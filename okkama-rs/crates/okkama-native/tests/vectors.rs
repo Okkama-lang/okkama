@@ -106,6 +106,24 @@ fn macs_and_key_derivation_match_rfc_vectors() {
 }
 
 /// RFC 7914 §11: two output blocks, and 80 000 chained rounds.
+/// Every hash that HMAC takes derives keys (#1711). The SHA-224 and SHA3-256 values are those of Python's `hashlib` and
+/// of RFC 5869 written out over its `hmac`.
+#[test]
+fn every_hash_derives_keys() {
+    let hex = |bytes: Vec<u8>| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    for (hash, hkdf, pbkdf2) in [
+        ("sha224", "907c85ca7147a0c8791edd4e386039ef23c71a3f34ec4419af8ecde25e4ab3bc821eb07c9cd7a2e7", "947cf079cfc7f2016dcd7ec418840443edaabb90c496f98cabeec4bfb1a5a4aaff68cca92cf05a6d"),
+        ("sha3-256", "0a35ce133619c6dda6c47247ba3a65352b8fa7313a3ccddfc707ea425085517cbcaa618df8674ec8", "6677065466c97fdef1c15ae8d95020ca948334f53eceeafc6115ddf405f6d6a4f75ba13a75082d8d"),
+    ] {
+        assert_eq!(hex(call(&format!("hkdf-{hash}"), &[b"ikm", b"salt", b"info", b"40"]).unwrap()), hkdf);
+        assert_eq!(hex(call(&format!("pbkdf2-{hash}"), &[b"password", b"salt", b"3", b"40"]).unwrap()), pbkdf2);
+    }
+    for hash in ["sha384", "sha512", "sha3-512"] {
+        assert_eq!(call(&format!("hkdf-{hash}"), &[b"ikm", b"", b"", b"100"]).unwrap().len(), 100);
+        assert_eq!(call(&format!("pbkdf2-{hash}"), &[b"p", b"s", b"2", b"100"]).unwrap().len(), 100);
+    }
+}
+
 #[test]
 fn pbkdf2_chains_rounds_and_blocks() {
     assert_eq!(
@@ -179,6 +197,23 @@ fn aead_matches_gcm_vectors_and_rejects_tampering() {
             .unwrap(),
             b"secret"
         );
+        // With the nonce in front: the same message after it, and nothing shorter opens.
+        let front = call(
+            &format!("aead-seal-front:{algorithm}"),
+            &[&key, &nonce, b"header", b"secret"],
+        )
+        .unwrap();
+        assert_eq!(front, [&nonce[..], &sealed[..]].concat());
+        let open = |sealed: &[u8]| {
+            call(
+                &format!("aead-open-front:{algorithm}"),
+                &[&key, b"", b"header", sealed],
+            )
+        };
+        assert_eq!(open(&front).unwrap(), b"secret");
+        for short in [0, 5, nonce.len(), front.len() - 1] {
+            assert!(matches!(open(&front[..short]), Err(Error::Authentication(_))));
+        }
         let mut tampered = sealed.clone();
         tampered[0] ^= 1;
         assert!(matches!(
@@ -398,12 +433,12 @@ fn x509_verifies_ecdsa_signatures_on_both_paths() {
 
 #[test]
 fn rsa_signatures_and_oaep_round_trip() {
-    let private = call("rsa-generate", &[b"2048", &[1; 32]]).unwrap();
+    let private = call("rsa-generate", &[b"2048"]).unwrap();
     let public = call("rsa-public", &[&private]).unwrap();
     assert_eq!(call("rsa-bits", &[&public]).unwrap(), b"2048");
     for scheme in ["pss", "pkcs1"] {
         let signature = if scheme == "pss" {
-            call("rsa-pss-sign:sha256", &[&private, b"message", &[2; 32]]).unwrap()
+            call("rsa-pss-sign:sha256", &[&private, b"message"]).unwrap()
         } else {
             call("rsa-pkcs1-sign:sha256", &[&private, b"message"]).unwrap()
         };
@@ -418,23 +453,23 @@ fn rsa_signatures_and_oaep_round_trip() {
             [0]
         );
     }
-    let cipher = call("rsa-oaep-encrypt:sha256", &[&public, b"secret", &[3; 32]]).unwrap();
+    let cipher = call("rsa-oaep-encrypt:sha256", &[&public, b"secret"]).unwrap();
     assert_eq!(
-        call("rsa-oaep-decrypt:sha256", &[&private, &cipher, &[4; 32]]).unwrap(),
+        call("rsa-oaep-decrypt:sha256", &[&private, &cipher]).unwrap(),
         b"secret"
     );
     let mut broken = cipher.clone();
     broken[10] ^= 1;
     assert!(matches!(
-        call("rsa-oaep-decrypt:sha256", &[&private, &broken, &[4; 32]]),
+        call("rsa-oaep-decrypt:sha256", &[&private, &broken]),
         Err(Error::Authentication(_))
     ));
     assert!(matches!(
-        call("rsa-generate", &[b"1024", &[1; 32]]),
+        call("rsa-generate", &[b"1024"]),
         Err(Error::Invalid(_))
     ));
     for hash in ["sha384", "sha512"] {
-        let pss = call(&format!("rsa-pss-sign:{hash}"), &[&private, b"m", &[2; 32]]).unwrap();
+        let pss = call(&format!("rsa-pss-sign:{hash}"), &[&private, b"m"]).unwrap();
         let pkcs1 = call(&format!("rsa-pkcs1-sign:{hash}"), &[&private, b"m"]).unwrap();
         for (scheme, signature) in [("pss", pss), ("pkcs1", pkcs1)] {
             let verify = format!("rsa-{scheme}-verify:{hash}");
@@ -459,7 +494,7 @@ fn rsa_interoperates_with_openssl_including_x509_legacy_forms() {
     assert_eq!(call("rsa-pkcs1-verify:sha512", &[spki, b"hello", pkcs1]).unwrap(), [1]);
     assert_eq!(call("rsa-pkcs1-sign:sha512", &[pkcs8, b"hello"]).unwrap(), pkcs1);
     let sealed = include_bytes!("rsa/c_oaep_384.bin").as_slice();
-    assert_eq!(call("rsa-oaep-decrypt:sha384", &[pkcs8, sealed, &[0; 32]]).unwrap(), b"hello");
+    assert_eq!(call("rsa-oaep-decrypt:sha384", &[pkcs8, sealed]).unwrap(), b"hello");
     // X.509 keeps what the JDK accepts: SHA-224, PSS with any salt and the
     // default (SHA-1) parameters, keys below 2048 bits.
     let x509 = |key: &[u8], algorithm: &str, signature: &[u8]| {

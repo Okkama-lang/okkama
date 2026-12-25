@@ -24,7 +24,7 @@ import "http/auth_challenge" take AuthenticationChallenge, AuthenticationChallen
 import "http/header" take Header, HeaderName, Headers, HttpAsciiLowercase;
 import "http/message" take Request, Response;
 import "http/client_request" take HttpDirectRequest;
-import "crypto/secret" take SecretBytes, ExportedSecret;
+import "crypto" take SecretBytes;
 import "encoding/single_byte" take AsciiEncoded, AsciiDecoded, Latin1Encoded, Latin1Decoded,
     UnrepresentableAsciiCharacter, UnrepresentableLatin1Character;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
@@ -68,7 +68,7 @@ object DigestCredentials {
         count is string
     ) is string {
         let identity = self.identity(challenge);
-        let raw_password = ExportedSecret(password).bytes();
+        let raw_password = password.bytes();
         let password = if challenge::Challenge::utf8 {
             let text = try {
                 Utf8Decoded(raw_password).string();

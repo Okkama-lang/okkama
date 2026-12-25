@@ -28,7 +28,7 @@ import "http/version" take HttpVersion;
 import "io/stream" take WritingText;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
-import "crypto/constant_time" take ConstantTimeEqual;
+import "crypto" take ConstantTimeEqual;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
@@ -111,10 +111,7 @@ object BearerAuth does Surrounding {
             );
         }
         let supplied = given.slice(7, given.length()).trim();
-        if !ConstantTimeEqual(
-            left: Utf8Encoded(token).bytes(),
-            right: Utf8Encoded(supplied).bytes()
-        ).matches() {
+        if !ConstantTimeEqual(token, supplied).matches() {
             return ProblemReply(
                 status: Status.unauthorized,
                 detail: "the bearer token is not valid",

@@ -25,7 +25,7 @@ import "http/proxy_connection" take HttpProxyRouting;
 import "http/proxy_request" take HttpForwardRequest;
 import "http/proxy" take Proxied;
 import "http/auth" take BasicCredentials;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "net/tls" take TlsClientPolicy;
 import "crypto/x509/trust" take TrustedCertificates;
 import "net/dns" take FixedResolution;

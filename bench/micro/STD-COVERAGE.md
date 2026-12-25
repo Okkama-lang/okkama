@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-386 of 431 non-runtime module files have an explicitly declared measured action.
+378 of 423 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -23,7 +23,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `calendar` | calendar-month, calendar-month-items, calendar-iso-week |
 | `cbor` | cbor-round-trip |
 | `cell` | cell-replace |
-| `checksum` | crc32, adler32, checksum-state-work, checksum-state-work |
+| `checksum` | crc32, adler32, checksum-state-work |
 | `cli` | cli-invocation, cli-invocation-values, cli-command-help |
 | `cli/arguments` | process-arguments, cli-argument-items |
 | `collections/combinatorics` | combinations-count, collections-combinatorics |
@@ -51,22 +51,14 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `config/document` | layered-settings, config-document-work |
 | `config/environment` | layered-settings |
 | `config/ini` | ini-parse, config-ini-write |
-| `crypto/aead` | — |
-| `crypto/aes_gcm` | aes-gcm-round-trip, crypto-aead-text |
-| `crypto/chacha20_poly1305` | chacha20-round-trip, crypto-aead-text, crypto-xchacha |
-| `crypto/constant_time` | constant-time-equal |
-| `crypto/ecdsa` | ecdsa-sign-verify, crypto-ecdsa-keys |
-| `crypto/ed25519` | ed25519-sign-verify, crypto-ed25519-x25519 |
-| `crypto/error` | decimal-argument, crypto-host-nonce |
+| `crypto` | constant-time-equal, hkdf-sha256, pbkdf2-sha256, x25519-public-key, http-auth-authorization, smtp-session-response, http-digest-response-digest, crypto-hmac-secret, crypto-host-nonce |
+| `crypto/cipher` | aes-gcm-round-trip, chacha20-round-trip, counter-nonce, crypto-aead-text, crypto-xchacha |
 | `crypto/hmac` | hmac-sha256, crypto-hmac-secret |
+| `crypto/internal/host` | — |
 | `crypto/jwt` | jwt-hs256-sign, crypto-ecdsa-keys, crypto-jwt-keys, crypto-rsa-keys, crypto-rsa-pss-oaep |
 | `crypto/kdf` | hkdf-sha256, pbkdf2-sha256 |
-| `crypto/key` | ed25519-sign-verify |
-| `crypto/key_format` | parsed-key-algorithm, crypto-key-format |
-| `crypto/nonce` | counter-nonce, crypto-host-nonce |
+| `crypto/key` | ed25519-sign-verify, ecdsa-sign-verify, parsed-key-algorithm, rsa-pkcs1-sign, crypto-ed25519-x25519, crypto-ecdsa-keys, crypto-rsa-keys, crypto-rsa-pss-oaep, crypto-key-format, crypto-host-nonce |
 | `crypto/password` | argon2-password, crypto-hmac-secret, crypto-host-nonce |
-| `crypto/rsa` | rsa-pkcs1-sign, crypto-rsa-keys, crypto-rsa-pss-oaep |
-| `crypto/secret` | hkdf-sha256, pbkdf2-sha256, x25519-public-key, http-auth-authorization, smtp-session-response, http-digest-response-digest, crypto-hmac-secret |
 | `crypto/x25519` | x25519-public-key, crypto-ed25519-x25519 |
 | `crypto/x509/certificate` | x509-certificate, crypto-x509-values, crypto-x509-extensions, crypto-x509-chain |
 | `crypto/x509/name` | x509-certificate, crypto-x509-values |

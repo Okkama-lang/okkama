@@ -201,11 +201,8 @@ compression/internal/codec/NativeCompressed
 compression/internal/codec/NativeCompressor
 compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
-crypto/aead/Sealing
 crypto/key/PublicKey
-crypto/key/SigningKey
 crypto/key/VerifyingKey
-crypto/key_format/KeyAlgorithmName
 crypto/x509/certificate/Certificate
 crypto/x509/certificate/CertificateExtension
 crypto/x509/certificate/CertificateExtensions

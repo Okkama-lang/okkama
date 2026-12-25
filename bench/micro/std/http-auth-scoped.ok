@@ -16,7 +16,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "http/auth" take AuthenticationScope, BasicCredentials, BasicExchanging, BearerAuthorization, BearerExchanging, ScopedAuthorization;
 import "http/exchange" take Exchanging;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "encoding/utf" take Utf8Encoded;
 import "url/value" take ParsedUrl;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }

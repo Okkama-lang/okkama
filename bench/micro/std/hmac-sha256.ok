@@ -2,8 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/secret" take SecretBytes;
+import "crypto/hmac" take Hmac;
+import "crypto" take SecretBytes;
 
 
 object Bench {
@@ -14,7 +14,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let bytes = [byte(i % 256), byte(1), byte(2), byte(3), byte(4), byte(5), byte(6), byte(7)];
-        self.run(i + 1, n, acc + (Hmac(HmacHash.sha256, key, bytes).bytes()[0].int()) % 7);
+        self.run(i + 1, n, acc + (Hmac(key, bytes).bytes()[0].int()) % 7);
     }
 }
 

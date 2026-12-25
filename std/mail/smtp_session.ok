@@ -80,7 +80,7 @@ import "mail/smtp_reply" take SmtpReply, InvalidSmtpReply, SmtpLimitExceeded;
 import "mail/smtp_reading" take SmtpReplyReading, SmtpReplyRead;
 import "mail/smtp_data" take PreparedSmtpData, SmtpBodyMode, MissingSmtpExtension;
 import "message/header" take MessageHeader, MessageHeaderName;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "crypto/x509/trust" take TrustStore, SystemTrustStore, CertificateIdentity,
     DnsCertificateIdentity, IpCertificateIdentity;
 import "net/tcp" take TcpConnecting, TcpConnection;
@@ -173,7 +173,7 @@ object SmtpCredentials {
         SecretBytes(
             Utf8Encoded(
                 Base64Encoded(
-                    [0.byte()] + Utf8Encoded(user).bytes() + [0.byte()] + password.export_bytes()
+                    [0.byte()] + Utf8Encoded(user).bytes() + [0.byte()] + password.bytes()
                 ).string()
             ).bytes()
         );
@@ -640,7 +640,7 @@ hidden object SmtpOpening {
             defer response.close();
             await wire.send(
                 SmtpStep.authentication,
-                Utf8Encoded("AUTH PLAIN ").bytes() + response.export_bytes() + [
+                Utf8Encoded("AUTH PLAIN ").bytes() + response.bytes() + [
                     13.byte(),
                     10.byte()
                 ]
@@ -2236,7 +2236,7 @@ test "credentials need TLS, and the client name is a domain" {
     SmtpConnecting(host: "smtp.example.test", client: "[192.0.2.1]");
     test.is(
         test_utf.Utf8Decoded(
-            SmtpCredentials(user: "ada", password: SecretBytes("secret")).response().export_bytes()
+            SmtpCredentials(user: "ada", password: SecretBytes("secret")).response().bytes()
         ).string(),
         "AGFkYQBzZWNyZXQ="
     );

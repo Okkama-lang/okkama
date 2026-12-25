@@ -17,7 +17,7 @@ import "net/ip" take IpAddress;
 import "http/exchange" take Exchanging;
 import "http/body" take TextBody;import "http/digest" take DigestChallenge, DigestCredentials, DigestAuthorization, DigestServerProof, DigestExchanging;
 import "http/auth_challenge" take AuthenticationChallenges;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "random/source" take SecureRandom;
 import "url/value" take ParsedUrl;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }

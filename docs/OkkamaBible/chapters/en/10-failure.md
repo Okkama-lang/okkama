@@ -602,11 +602,11 @@ can appear in `message`, so portable branching uses the stable domain and code.
 
 Most programs never see a `NativeFailure` directly. The standard library
 catches it at the boundary and rethrows a typed error that belongs to the
-module's own vocabulary. `crypto/error` turns a `NativeFailure` with
-`invalid_input` into `InvalidCryptoInput.because(message)`, `permission_denied`
-into `AuthenticationFailed.failed`, and anything else into
-`CryptoUnavailable`. A program that uses `crypto/kdf` catches the crypto
-errors, not the host's codes.
+module's own vocabulary. `crypto` turns a `NativeFailure` with
+`invalid_input` into `CryptoError.invalid(reason)`, `permission_denied` into
+`CryptoError.authentication_failed`, and anything else into
+`CryptoError.unsupported(reason)`. A program that uses `crypto/cipher` catches
+`CryptoError`, not the host's codes.
 
 An *unexpected* host error, one the provider has no stable code for, is not
 a `NativeFailure`. It is a runtime error and ends the run.
@@ -723,10 +723,10 @@ A module's error enums are part of its public API, as much as its actions.
 The standard library follows a handful of rules, and they work outside it
 too.
 
-- **One enum per kind of failure the caller tells apart.** `strings/parse`
-  has `InvalidInteger`. `crypto/error` has `InvalidCryptoInput`,
-  `AuthenticationFailed` and `CryptoUnavailable`, because a caller reacts
-  differently to bad input, a forged message and a missing algorithm.
+- **One enum per module, one case per failure the caller tells apart.**
+  `CryptoError` of `crypto` has `invalid`, `authentication_failed` and
+  `unsupported`, because a caller reacts differently to bad input, a forged
+  message and a missing algorithm.
 - **Name the case after what happened, not after who noticed.**
   `ConfigError.missing(path)`, not `ConfigError.file_system_error`. The
   caller decides from what happened. Who noticed is in the stack trace.

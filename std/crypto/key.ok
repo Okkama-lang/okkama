@@ -1,37 +1,1129 @@
 module crypto/key v1.0.0;
 
-// The roles keys play across crypto: PublicKey, VerifyingKey and SigningKey.
+// Signatures: a private key signs, its public key checks. Ed25519, ECDSA and RSA, read from PEM files and written to them.
 //
-//     let key is SigningKey = Ed25519PrivateKey(entropy: SystemEntropy());
-//     let signature = key.signature(message);
-//     let check is VerifyingKey = key.public_key();
-//     check.verified(message, signature);
+//     let key = Ed25519PrivateKey();                          // new; or Ed25519PrivateKey(pem)
+//     let signature = key.signature("pay 10 to ann");
+//     key.public_key().verified("pay 10 to ann", signature);
+//     key.pem();                                              // "-----BEGIN PRIVATE KEY-----…"
 //
-// Code that signs or verifies takes the role, so the algorithm can change
-// without it.
+//     ParsedPrivateKey(pem).signing_key();                    // a key of whatever algorithm the file says
+//     ParsedPublicKey(pem).verifying_key();
+//
+// Take Ed25519 unless the other side asks for something else. EcdsaPrivateKey is on P-256 or P-384. An RsaPrivateKey signs by
+// a scheme: RsaPkcs1Signing(key), what most systems expect, or RsaPssSigning(key), and RsaOaepEncryption encrypts to an RSA
+// key. ParsedPrivateKey reads the older `RSA PRIVATE KEY` files too.
+//
+// Code that signs or checks takes the role, SigningKey or VerifyingKey, and works with any of them.
 
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes, Entropy, SystemEntropy, SecureHash, CryptoError;
+import "crypto/internal/host" take HostOperation, HostInt, HostHash;
+import "encoding/pem" take PemEncoded, PemBlock, InvalidPem;
+import "encoding/utf" take Utf8Encoded;
+import "encoding/hex" take HexEncoded, HexDecoded;
+import "strings/parse" take Number;
+import "error" take InvalidArgument;
 
-// A public key in its interchange form.
+// What kind of key a file holds.
+enum KeyAlgorithm = (ed25519, ecdsa_p256, ecdsa_p384, rsa, other);
+
+// How a key signs. P-256 goes with SHA-256 and P-384 with SHA-384.
+enum SignatureAlgorithm = (
+    ed25519,
+    ecdsa_p256,
+    ecdsa_p384,
+    rsa_pkcs1(hash is SecureHash),
+    rsa_pss(hash is SecureHash)
+);
+
+// A public key as it is passed around.
 role PublicKey {
     // The key as DER SubjectPublicKeyInfo.
     bytes() is @byte;
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string;
 }
 
-// A key that checks signatures.
+// A public key that checks signatures.
 role VerifyingKey {
     // The key as DER SubjectPublicKeyInfo.
     bytes() is @byte;
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string;
+    // How the signatures it checks are made.
+    algorithm() is SignatureAlgorithm;
     // Whether signature signs message.
     verified(message is @byte, signature is @byte) is bool;
+    // The same with a text, as UTF-8.
+    verified(message is string, signature is @byte) is bool;
 }
 
 // A private key that makes signatures.
 role SigningKey {
     // The key as DER PKCS#8.
     pkcs8() is SecretBytes;
+    // The key as a `PRIVATE KEY` PEM text, for a file that nobody else reads.
+    pem() is string;
+    // How it signs.
+    algorithm() is SignatureAlgorithm;
     // The key that checks its signatures.
     public_key() is VerifyingKey;
     // The signature of message.
     signature(message is @byte) is @byte;
+    // The signature of a text, as UTF-8.
+    signature(message is string) is @byte;
+}
+
+// A private key from a file, of any algorithm; CryptoError.invalid when it is not one.
+object ParsedPrivateKey {
+    has key is SecretBytes;
+
+    // From PEM text: `PRIVATE KEY`, or `RSA PRIVATE KEY` as GitHub and older OpenSSL write it.
+    ParsedPrivateKey(pem is string) {
+        key = PrivatePem(pem).pkcs8();
+    }
+
+    // From DER PKCS#8.
+    ParsedPrivateKey(pkcs8 is SecretBytes) {
+        key = pkcs8;
+    }
+
+    // Which algorithm it is for.
+    algorithm() is KeyAlgorithm {
+        KeyIdentifier(HostOperation("pkcs8-algorithm", [key.bytes()]).text()).algorithm();
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        key;
+    }
+
+    // The key, ready to sign; an RSA key signs by PKCS#1 v1.5 with SHA-256. CryptoError.unsupported for an algorithm that is
+    // KeyAlgorithm.other.
+    signing_key() is SigningKey {
+        match self.algorithm() {
+            case KeyAlgorithm.ed25519: Ed25519PrivateKey(key);
+            case KeyAlgorithm.ecdsa_p256: EcdsaPrivateKey(key);
+            case KeyAlgorithm.ecdsa_p384: EcdsaPrivateKey(key);
+            case KeyAlgorithm.rsa: RsaPkcs1Signing(RsaPrivateKey(key));
+            case KeyAlgorithm.other {
+                throw CryptoError.unsupported("a private key of an unknown algorithm");
+            }
+        };
+    }
+}
+
+// A public key from a file or a certificate, of any algorithm; CryptoError.invalid when it is not one.
+object ParsedPublicKey {
+    has key is @byte;
+
+    // From a `PUBLIC KEY` PEM text.
+    ParsedPublicKey(pem is string) {
+        key = PublicPem(pem).spki();
+    }
+
+    // From DER SubjectPublicKeyInfo.
+    ParsedPublicKey(spki is @byte) {
+        key = spki;
+    }
+
+    // Which algorithm it is for.
+    algorithm() is KeyAlgorithm {
+        KeyIdentifier(HostOperation("spki-algorithm", [key]).text()).algorithm();
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    spki() is @byte {
+        key;
+    }
+
+    // The key, ready to check; an RSA key checks PKCS#1 v1.5 signatures with SHA-256. CryptoError.unsupported for an algorithm
+    // that is KeyAlgorithm.other.
+    verifying_key() is VerifyingKey {
+        match self.algorithm() {
+            case KeyAlgorithm.ed25519: Ed25519PublicKey(key);
+            case KeyAlgorithm.ecdsa_p256: EcdsaPublicKey(key);
+            case KeyAlgorithm.ecdsa_p384: EcdsaPublicKey(key);
+            case KeyAlgorithm.rsa: RsaPkcs1Verifying(RsaPublicKey(key));
+            case KeyAlgorithm.other {
+                throw CryptoError.unsupported("a public key of an unknown algorithm");
+            }
+        };
+    }
+}
+
+// An Ed25519 private key (RFC 8032). Its signatures have 64 bytes and are the same every time.
+object Ed25519PrivateKey does SigningKey {
+    has seed is SecretBytes;
+
+    // A new key.
+    Ed25519PrivateKey(entropy is Entropy = SystemEntropy()) {
+        seed = SecretBytes(32, entropy);
+    }
+
+    // The key of a `PRIVATE KEY` PEM text.
+    Ed25519PrivateKey(pem is string) {
+        seed = Ed25519Seed(PrivatePem(pem).pkcs8()).secret();
+    }
+
+    // The key of a seed of 32 bytes or of a DER PKCS#8 document.
+    Ed25519PrivateKey(key is SecretBytes) {
+        seed = Ed25519Seed(key).secret();
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        SecretBytes(HostOperation("ed25519-pkcs8", [seed.bytes()]).bytes());
+    }
+
+    // The key as a `PRIVATE KEY` PEM text.
+    pem() is string {
+        PemEncoded("PRIVATE KEY", self.pkcs8().bytes()).string();
+    }
+
+    // SignatureAlgorithm.ed25519.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.ed25519;
+    }
+
+    // Its public key.
+    public_key() is VerifyingKey {
+        Ed25519PublicKey(HostOperation("ed25519-public", [seed.bytes()]).bytes());
+    }
+
+    // The signature of message.
+    signature(message is @byte) is @byte {
+        HostOperation("ed25519-sign", [seed.bytes(), message]).bytes();
+    }
+
+    // The signature of a text, as UTF-8.
+    signature(message is string) is @byte {
+        self.signature(Utf8Encoded(message).bytes());
+    }
+}
+
+// An Ed25519 public key. It checks strictly: a signature that is not canonical is not one.
+object Ed25519PublicKey does PublicKey, VerifyingKey {
+    has point is @byte;
+
+    // The key of its 32 bytes or of a DER SubjectPublicKeyInfo document.
+    Ed25519PublicKey(key is @byte) {
+        point = if key.size() == 32 {
+            key;
+        }
+        else {
+            HostOperation("ed25519-from-spki", [key]).bytes();
+        };
+    }
+
+    // The key of a `PUBLIC KEY` PEM text.
+    Ed25519PublicKey(pem is string) {
+        point = HostOperation("ed25519-from-spki", [PublicPem(pem).spki()]).bytes();
+    }
+
+    // Its 32 bytes.
+    raw() is @byte {
+        point;
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    bytes() is @byte {
+        HostOperation("ed25519-spki", [point]).bytes();
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        PemEncoded("PUBLIC KEY", self.bytes()).string();
+    }
+
+    // SignatureAlgorithm.ed25519.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.ed25519;
+    }
+
+    // Whether signature signs message.
+    verified(message is @byte, signature is @byte) is bool {
+        signature.size() == 64
+            && HostOperation("ed25519-verify", [point, message, signature]).truth();
+    }
+
+    // The same with a text, as UTF-8.
+    verified(message is string, signature is @byte) is bool {
+        self.verified(Utf8Encoded(message).bytes(), signature);
+    }
+}
+
+// The curve of an ECDSA key: P-256, signing with SHA-256, or P-384, signing with SHA-384.
+enum EcdsaCurve = (p256, p384);
+
+// An ECDSA private key (FIPS 186-5). Its signatures are DER, as TLS and X.509 have them, and the same every time (RFC 6979).
+object EcdsaPrivateKey does SigningKey {
+    has curve is HostCurve;
+    has key is SecretBytes;
+
+    // A new key.
+    EcdsaPrivateKey(curve is EcdsaCurve = EcdsaCurve.p256, entropy is Entropy = SystemEntropy()) {
+        self.curve = HostCurve(curve);
+        key = EcdsaScalar(HostCurve(curve), entropy).pkcs8();
+    }
+
+    // The key of a `PRIVATE KEY` PEM text, on the curve it names.
+    EcdsaPrivateKey(pem is string) {
+        let document = PrivatePem(pem).pkcs8();
+        curve = HostCurve(HostOperation("pkcs8-algorithm", [document.bytes()]).text());
+        key = document;
+    }
+
+    // The key of a DER PKCS#8 document, on the curve it names.
+    EcdsaPrivateKey(pkcs8 is SecretBytes) {
+        key = pkcs8;
+        curve = HostCurve(HostOperation("pkcs8-algorithm", [pkcs8.bytes()]).text());
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        SecretBytes(key.bytes());
+    }
+
+    // The key as a `PRIVATE KEY` PEM text.
+    pem() is string {
+        PemEncoded("PRIVATE KEY", key.bytes()).string();
+    }
+
+    // SignatureAlgorithm.ecdsa_p256 or ecdsa_p384.
+    algorithm() is SignatureAlgorithm {
+        curve.algorithm();
+    }
+
+    // Its public key.
+    public_key() is VerifyingKey {
+        EcdsaPublicKey(HostOperation("ecdsa-" + curve.name() + "-public", [key.bytes()]).bytes());
+    }
+
+    // The signature of message.
+    signature(message is @byte) is @byte {
+        HostOperation("ecdsa-" + curve.name() + "-sign", [key.bytes(), message]).bytes();
+    }
+
+    // The signature of a text, as UTF-8.
+    signature(message is string) is @byte {
+        self.signature(Utf8Encoded(message).bytes());
+    }
+}
+
+// An ECDSA public key.
+object EcdsaPublicKey does PublicKey, VerifyingKey {
+    has curve is HostCurve;
+    has key is @byte;
+
+    // The key of a DER SubjectPublicKeyInfo document, on the curve it names.
+    EcdsaPublicKey(spki is @byte) {
+        key = spki;
+        curve = HostCurve(HostOperation("spki-algorithm", [spki]).text());
+    }
+
+    // The key of a `PUBLIC KEY` PEM text.
+    EcdsaPublicKey(pem is string) {
+        let document = PublicPem(pem).spki();
+        curve = HostCurve(HostOperation("spki-algorithm", [document]).text());
+        key = document;
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    bytes() is @byte {
+        key;
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        PemEncoded("PUBLIC KEY", key).string();
+    }
+
+    // SignatureAlgorithm.ecdsa_p256 or ecdsa_p384.
+    algorithm() is SignatureAlgorithm {
+        curve.algorithm();
+    }
+
+    // Whether signature signs message.
+    verified(message is @byte, signature is @byte) is bool {
+        HostOperation("ecdsa-" + curve.name() + "-verify", [key, message, signature]).truth();
+    }
+
+    // The same with a text, as UTF-8.
+    verified(message is string, signature is @byte) is bool {
+        self.verified(Utf8Encoded(message).bytes(), signature);
+    }
+}
+
+// An RSA private key. It signs by a scheme: RsaPkcs1Signing or RsaPssSigning.
+object RsaPrivateKey {
+    has key is SecretBytes;
+
+    // A new key of 2048, 3072 or 4096 bits; it takes from a tenth of a second to several seconds.
+    RsaPrivateKey(bits is int = 2048) {
+        confirm bits == 2048 || bits == 3072 || bits == 4096
+            else throw InvalidArgument.because("an RSA key has 2048, 3072 or 4096 bits");
+        key = SecretBytes(HostOperation("rsa-generate", [HostInt(bits).bytes()]).bytes());
+    }
+
+    // The key of a `PRIVATE KEY` or `RSA PRIVATE KEY` PEM text.
+    RsaPrivateKey(pem is string) {
+        key = RsaDocument(PrivatePem(pem).pkcs8()).checked();
+    }
+
+    // The key of a DER PKCS#8 document.
+    RsaPrivateKey(pkcs8 is SecretBytes) {
+        key = RsaDocument(pkcs8).checked();
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        SecretBytes(key.bytes());
+    }
+
+    // The key as a `PRIVATE KEY` PEM text.
+    pem() is string {
+        PemEncoded("PRIVATE KEY", key.bytes()).string();
+    }
+
+    // Its public key.
+    public_key() is RsaPublicKey {
+        RsaPublicKey(HostOperation("rsa-public", [key.bytes()]).bytes());
+    }
+}
+
+// An RSA public key. It checks by a scheme: RsaPkcs1Verifying or RsaPssVerifying.
+object RsaPublicKey does PublicKey {
+    has key is @byte;
+
+    // The key of a DER SubjectPublicKeyInfo document.
+    RsaPublicKey(spki is @byte) {
+        key = RsaSpki(spki).checked();
+    }
+
+    // The key of a `PUBLIC KEY` PEM text.
+    RsaPublicKey(pem is string) {
+        key = RsaSpki(PublicPem(pem).spki()).checked();
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    bytes() is @byte {
+        key;
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        PemEncoded("PUBLIC KEY", key).string();
+    }
+
+    // How many bits its modulus has.
+    bits() is int {
+        Number(HostOperation("rsa-bits", [key]).text()).int();
+    }
+}
+
+// Signs with an RSA key by PKCS#1 v1.5: RS256 of JWT, SHA256withRSA, what `openssl dgst -sha256 -sign` does.
+object RsaPkcs1Signing does SigningKey {
+    has key is RsaPrivateKey;
+    has hash is SecureHash;
+
+    // Signs with key over sha256, sha384 or sha512.
+    RsaPkcs1Signing(key is RsaPrivateKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA signs over sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        key.pkcs8();
+    }
+
+    // The key as a `PRIVATE KEY` PEM text.
+    pem() is string {
+        key.pem();
+    }
+
+    // SignatureAlgorithm.rsa_pkcs1 with the hash.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.rsa_pkcs1(hash);
+    }
+
+    // The key that checks its signatures.
+    public_key() is VerifyingKey {
+        RsaPkcs1Verifying(key.public_key(), hash);
+    }
+
+    // The signature of message.
+    signature(message is @byte) is @byte {
+        HostOperation(
+            "rsa-pkcs1-sign:" + HostHash(hash).name(),
+            [key.pkcs8().bytes(), message]
+        ).bytes();
+    }
+
+    // The signature of a text, as UTF-8.
+    signature(message is string) is @byte {
+        self.signature(Utf8Encoded(message).bytes());
+    }
+}
+
+// Checks RSA signatures by PKCS#1 v1.5.
+object RsaPkcs1Verifying does PublicKey, VerifyingKey {
+    has key is RsaPublicKey;
+    has hash is SecureHash;
+
+    // Checks with key over sha256, sha384 or sha512.
+    RsaPkcs1Verifying(key is RsaPublicKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA signs over sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    bytes() is @byte {
+        key.bytes();
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        key.pem();
+    }
+
+    // SignatureAlgorithm.rsa_pkcs1 with the hash.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.rsa_pkcs1(hash);
+    }
+
+    // Whether signature signs message.
+    verified(message is @byte, signature is @byte) is bool {
+        HostOperation(
+            "rsa-pkcs1-verify:" + HostHash(hash).name(),
+            [key.bytes(), message, signature]
+        ).truth();
+    }
+
+    // The same with a text, as UTF-8.
+    verified(message is string, signature is @byte) is bool {
+        self.verified(Utf8Encoded(message).bytes(), signature);
+    }
+}
+
+// Signs with an RSA key by PSS, the newer scheme: PS256 of JWT. Its salt is random and as long as the hash.
+object RsaPssSigning does SigningKey {
+    has key is RsaPrivateKey;
+    has hash is SecureHash;
+
+    // Signs with key over sha256, sha384 or sha512.
+    RsaPssSigning(key is RsaPrivateKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA signs over sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The key as DER PKCS#8.
+    pkcs8() is SecretBytes {
+        key.pkcs8();
+    }
+
+    // The key as a `PRIVATE KEY` PEM text.
+    pem() is string {
+        key.pem();
+    }
+
+    // SignatureAlgorithm.rsa_pss with the hash.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.rsa_pss(hash);
+    }
+
+    // The key that checks its signatures.
+    public_key() is VerifyingKey {
+        RsaPssVerifying(key.public_key(), hash);
+    }
+
+    // The signature of message.
+    signature(message is @byte) is @byte {
+        HostOperation(
+            "rsa-pss-sign:" + HostHash(hash).name(),
+            [key.pkcs8().bytes(), message]
+        ).bytes();
+    }
+
+    // The signature of a text, as UTF-8.
+    signature(message is string) is @byte {
+        self.signature(Utf8Encoded(message).bytes());
+    }
+}
+
+// Checks RSA signatures by PSS.
+object RsaPssVerifying does PublicKey, VerifyingKey {
+    has key is RsaPublicKey;
+    has hash is SecureHash;
+
+    // Checks with key over sha256, sha384 or sha512.
+    RsaPssVerifying(key is RsaPublicKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA signs over sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The key as DER SubjectPublicKeyInfo.
+    bytes() is @byte {
+        key.bytes();
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        key.pem();
+    }
+
+    // SignatureAlgorithm.rsa_pss with the hash.
+    algorithm() is SignatureAlgorithm {
+        SignatureAlgorithm.rsa_pss(hash);
+    }
+
+    // Whether signature signs message.
+    verified(message is @byte, signature is @byte) is bool {
+        HostOperation(
+            "rsa-pss-verify:" + HostHash(hash).name(),
+            [key.bytes(), message, signature]
+        ).truth();
+    }
+
+    // The same with a text, as UTF-8.
+    verified(message is string, signature is @byte) is bool {
+        self.verified(Utf8Encoded(message).bytes(), signature);
+    }
+}
+
+// Encrypts a short message to an RSA key by OAEP: a key for a cipher, not a file.
+object RsaOaepEncryption {
+    has key is RsaPublicKey;
+    has hash is SecureHash;
+
+    // Encrypts to key over sha256, sha384 or sha512.
+    RsaOaepEncryption(key is RsaPublicKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA-OAEP takes sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The message, encrypted; CryptoError.invalid when it is too long for the key.
+    encrypted(message is @byte) is @byte {
+        HostOperation("rsa-oaep-encrypt:" + HostHash(hash).name(), [key.bytes(), message]).bytes();
+    }
+
+    // A secret, encrypted.
+    encrypted(message is SecretBytes) is @byte {
+        self.encrypted(message.bytes());
+    }
+}
+
+// Decrypts what was encrypted to an RSA key by OAEP.
+object RsaOaepDecryption {
+    has key is RsaPrivateKey;
+    has hash is SecureHash;
+
+    // Decrypts with key over the hash it was encrypted with.
+    RsaOaepDecryption(key is RsaPrivateKey, hash is SecureHash = SecureHash.sha256) {
+        confirm RsaHash(hash).valid()
+            else throw InvalidArgument.because("RSA-OAEP takes sha256, sha384 or sha512");
+        self.key = key;
+        self.hash = hash;
+    }
+
+    // The message; CryptoError.authentication_failed when it was not made for this key.
+    decrypted(sealed is @byte) is SecretBytes {
+        SecretBytes(
+            HostOperation(
+                "rsa-oaep-decrypt:" + HostHash(hash).name(),
+                [key.pkcs8().bytes(), sealed]
+            ).bytes()
+        );
+    }
+}
+
+hidden object RsaHash {
+    has hash is SecureHash;
+
+    RsaHash(hash is SecureHash) {
+        self.hash = hash;
+    }
+
+    valid() is bool {
+        hash == SecureHash.sha256 || hash == SecureHash.sha384 || hash == SecureHash.sha512;
+    }
+}
+
+hidden object RsaDocument {
+    has pkcs8 is SecretBytes;
+
+    RsaDocument(pkcs8 is SecretBytes) {
+        self.pkcs8 = pkcs8;
+    }
+
+    checked() is SecretBytes {
+        let identifier = HostOperation("pkcs8-algorithm", [pkcs8.bytes()]).text();
+        confirm KeyIdentifier(identifier).algorithm() == KeyAlgorithm.rsa
+            else throw CryptoError.invalid("not an RSA private key");
+        pkcs8;
+    }
+}
+
+hidden object RsaSpki {
+    has spki is @byte;
+
+    RsaSpki(spki is @byte) {
+        self.spki = spki;
+    }
+
+    checked() is @byte {
+        let identifier = HostOperation("spki-algorithm", [spki]).text();
+        confirm KeyIdentifier(identifier).algorithm() == KeyAlgorithm.rsa
+            else throw CryptoError.invalid("not an RSA public key");
+        spki;
+    }
+}
+
+// The seed of an Ed25519 key, given as it is or in a PKCS#8 document.
+hidden object Ed25519Seed {
+    has key is SecretBytes;
+
+    Ed25519Seed(key is SecretBytes) {
+        self.key = key;
+    }
+
+    secret() is SecretBytes {
+        if key.size() == 32 {
+            key;
+        }
+        else {
+            SecretBytes(HostOperation("ed25519-from-pkcs8", [key.bytes()]).bytes());
+        }
+    }
+}
+
+// A curve as the host knows it.
+hidden object HostCurve {
+    has curve is EcdsaCurve;
+
+    HostCurve(curve is EcdsaCurve) {
+        self.curve = curve;
+    }
+
+    // The curve that the algorithm of a document names.
+    HostCurve(identifier is string) {
+        curve = match KeyIdentifier(identifier).algorithm() {
+            case KeyAlgorithm.ecdsa_p256: EcdsaCurve.p256;
+            case KeyAlgorithm.ecdsa_p384: EcdsaCurve.p384;
+            else {
+                throw CryptoError.invalid("not an ECDSA key on P-256 or P-384");
+            }
+        };
+    }
+
+    name() is string {
+        match curve {
+            case EcdsaCurve.p256: "p256";
+            case EcdsaCurve.p384: "p384";
+        };
+    }
+
+    width() is int {
+        match curve {
+            case EcdsaCurve.p256: 32;
+            case EcdsaCurve.p384: 48;
+        };
+    }
+
+    algorithm() is SignatureAlgorithm {
+        match curve {
+            case EcdsaCurve.p256: SignatureAlgorithm.ecdsa_p256;
+            case EcdsaCurve.p384: SignatureAlgorithm.ecdsa_p384;
+        };
+    }
+}
+
+// A new ECDSA key: random bytes are drawn again until they are below the order of the curve.
+hidden object EcdsaScalar {
+    has curve is HostCurve;
+    has entropy is Entropy;
+
+    EcdsaScalar(curve is HostCurve, entropy is Entropy) {
+        self.curve = curve;
+        self.entropy = entropy;
+    }
+
+    pkcs8() is SecretBytes {
+        let candidate = entropy.bytes(curve.width());
+        try {
+            SecretBytes(
+                HostOperation("ecdsa-" + curve.name() + "-from-scalar", [candidate]).bytes()
+            );
+        }
+        catch CryptoError.invalid(_reason) {
+            self.pkcs8();
+        }
+    }
+}
+
+// The object identifiers of a key document: the algorithm and, after a bar, the curve.
+hidden object KeyIdentifier {
+    has origin is string;
+
+    KeyIdentifier(origin is string) {
+        self.origin = origin;
+    }
+
+    algorithm() is KeyAlgorithm {
+        match origin {
+            case "1.3.101.112": KeyAlgorithm.ed25519;
+            case "1.2.840.10045.2.1|1.2.840.10045.3.1.7": KeyAlgorithm.ecdsa_p256;
+            case "1.2.840.10045.2.1|1.3.132.0.34": KeyAlgorithm.ecdsa_p384;
+            case "1.2.840.113549.1.1.1": KeyAlgorithm.rsa;
+            else {
+                KeyAlgorithm.other;
+            }
+        };
+    }
+}
+
+// A private key in PEM.
+hidden object PrivatePem {
+    has origin is string;
+
+    PrivatePem(origin is string) {
+        self.origin = origin;
+    }
+
+    pkcs8() is SecretBytes {
+        try {
+            let block = PemBlock(origin);
+            match block.kind() {
+                case "PRIVATE KEY": SecretBytes(block.bytes());
+                case "RSA PRIVATE KEY": SecretBytes(RsaPkcs8Wrapping(block.bytes()).bytes());
+                else {
+                    throw CryptoError.invalid(
+                        "expected PRIVATE KEY or RSA PRIVATE KEY in PEM, not " + block.kind()
+                    );
+                }
+            };
+        }
+        catch failure is InvalidPem {
+            throw CryptoError.invalid("not a PEM text");
+        }
+    }
+}
+
+// A public key in PEM.
+hidden object PublicPem {
+    has origin is string;
+
+    PublicPem(origin is string) {
+        self.origin = origin;
+    }
+
+    spki() is @byte {
+        try {
+            let block = PemBlock(origin);
+            confirm block.kind() == "PUBLIC KEY"
+                else throw CryptoError.invalid("expected PUBLIC KEY in PEM, not " + block.kind());
+            block.bytes();
+        }
+        catch failure is InvalidPem {
+            throw CryptoError.invalid("not a PEM text");
+        }
+    }
+}
+
+// A PKCS#1 RSAPrivateKey as a PKCS#8 PrivateKeyInfo: version 0, the
+// rsaEncryption AlgorithmIdentifier (1.2.840.113549.1.1.1 with NULL
+// parameters) and the PKCS#1 bytes as an OCTET STRING.
+hidden object RsaPkcs8Wrapping {
+    has pkcs1 is @byte;
+
+    RsaPkcs8Wrapping(pkcs1 is @byte) {
+        confirm pkcs1.size() > 0 && pkcs1[0].int() == 48
+            else throw CryptoError.invalid("an RSA PRIVATE KEY that is not a DER sequence");
+        confirm pkcs1.size() < 65000
+            else throw CryptoError.invalid("an RSA PRIVATE KEY too long");
+        self.pkcs1 = pkcs1;
+    }
+
+    bytes() is @byte {
+        let version is @byte = [2, 1, 0].map() -> octet {
+            octet.byte();
+        };
+        let algorithm is @byte = [48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0]
+            .map() -> octet {
+                octet.byte();
+            };
+        let key is @byte = [4.byte()] + DerLength(pkcs1.size()).bytes() + pkcs1;
+        let inner = version + algorithm + key;
+        [48.byte()] + DerLength(inner.size()).bytes() + inner;
+    }
+}
+
+// A DER definite length below 65536.
+hidden object DerLength {
+    has size is int;
+
+    DerLength(size is int) {
+        self.size = size;
+    }
+
+    bytes() is @byte {
+        if size < 128 {
+            [size.byte()];
+        }
+        else if size < 256 {
+            [129.byte(), size.byte()];
+        }
+        else {
+            [130.byte(), ((size >> 8) & 255).byte(), (size & 255).byte()];
+        }
+    }
+}
+
+// The RSA key of the tests, PKCS#1 and PKCS#8 (made with openssl).
+hidden const RSA_TEST_PKCS1 = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpQIBAAKCAQEApXK3hfNeafhb+Q2vhlh1MNhgBscPEto29NJQFaQaXVOlSEvM\nvOO1Lap8VeIipc9bTKngjR5qPUNBG/PR2fCeVgagNaxDIKYlqwEinVvKs0CcbAfY\nWRJ+XT2RYBmQzwiEl2Jq8+fyZpDxXUWJJsr+q05pFoZoGOew7oZlEgzYITu98bvL\nZ210+8OR0li1JoX6tPNQ0MKv1l9IBPBfSMqCkBXRX5DWiTvGuNWLytkpql8peqRg\nHJ8mc3QGm8+Uj3yCELrK8xMjarYfZ2i4/PDXvQI7N/YvajQQ4JPWWixil50T+aVr\nOeIMts+3Qd4hI71Nd9qmEu94zyl9umnr5Zu+iwIDAQABAoIBADVlnlyhjL231fs+\nEwHRh9UhaHCXi0Ji4izGuekaIxYu2l/IcwYdmcpoxSM0zkjkcQt/okT5ZYFrNNbQ\nLNDhi0Cpd8iK1clyRiL4RVMzHmsW9cUaDRXGVblDFynEZoujLKPtNCaPHBlFO1kG\nibrW9jWUo28NJwiuslhxUKpwMcsbh1v3wN87Zi/E3Oe/7xqOvxICE0jJiEyuJ0Hy\nSi06dxkAg7ulIumipJgRRkJzrcUyLJP2r31tXEgfhHK9tIpQxzPEq1Fu3i8/2qh5\nKERjm2jbTWc4q93BBkm+AOJ8vvFkPwbHJOOqhOP6r9a95CNMVCdhD7Qb4VJyloMt\n7bYJ5QUCgYEA2uUc05Yio0XXUbcD5uLRvQ5H62w3hjSDYvMyXStbpoHHq0tmVdWe\nuwTIlo+PqJkJzjOVv43g263Y10dY7WeTnYRftLBqVqamhevrrmis173j7o1WBhZJ\nbhCaDTtc3QCO9JIpnTdaRFB5QZ3mTeLhpTy2QWyp0BhngKd4XzgkRWUCgYEAwX5K\n4JFLJBITYkXKhdhmNc+pQZ4SeAclE8rXYYxVJHm81E1FM50BC5kP6cd9qoXFxgBm\n2QFfyb8RHgHW40i949iBIErsb9xPJGqpRoT+Mou8gkPbVrpHxPCpr3SprqFVopu2\nde5yQbQl5EnYW8M6RjFiaKQ4OCT9BzzHYijbbS8CgYEAqhqb4S1t83XF0yGnLZic\nJw/fAetR5sAOTinxvIeCLI30DYCFoTRlqq4X9zDPEdUD0rMxru9hizW5KeqvB6aT\nBzikazUhHf9Zrv7cYufDUdCmPW6mKArPu3G5VYkJLFFPxm2DW0J1qlrjMAO1wlcK\nxS6972+zMxyT6l26ZDyrqyUCgYEAr7O13JwzBmsfjPJhCA9MKPsL8BjRHosmYQWl\ndOAQhJHDJWmROGAOjfCMobXT6B+XSsgcnFuCFtnYek4jSrpILHjyMFe4wY7lkuUE\nF5Q2m8GGCSgDKYr4Ft6Ox1OBraC0+Xa6RfajbARhEB76R8FMzmaTvP+6SUlVNtg7\nGWiOcGMCgYEAn2C0ynKdmERNUhVB5ao6WB8g4AmqIICx8KtCUkWX4lnRPHjdyKas\nNm3qf6juyJC+5q/EtfsfBzG5XFwKiMUfuKQr0k4g/fyhBi4jZlnOE4rIZrk3dMn1\nxYYYx1RqGez1QSIzwklKXwnc3nmppWglYY7p0WDSKDu484KP5rmNpMw=\n-----END RSA PRIVATE KEY-----\n";
+
+hidden const RSA_TEST_PKCS8 = "-----BEGIN PRIVATE KEY-----\nMIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQClcreF815p+Fv5\nDa+GWHUw2GAGxw8S2jb00lAVpBpdU6VIS8y847UtqnxV4iKlz1tMqeCNHmo9Q0Eb\n89HZ8J5WBqA1rEMgpiWrASKdW8qzQJxsB9hZEn5dPZFgGZDPCISXYmrz5/JmkPFd\nRYkmyv6rTmkWhmgY57DuhmUSDNghO73xu8tnbXT7w5HSWLUmhfq081DQwq/WX0gE\n8F9IyoKQFdFfkNaJO8a41YvK2SmqXyl6pGAcnyZzdAabz5SPfIIQusrzEyNqth9n\naLj88Ne9Ajs39i9qNBDgk9ZaLGKXnRP5pWs54gy2z7dB3iEjvU132qYS73jPKX26\naevlm76LAgMBAAECggEANWWeXKGMvbfV+z4TAdGH1SFocJeLQmLiLMa56RojFi7a\nX8hzBh2ZymjFIzTOSORxC3+iRPllgWs01tAs0OGLQKl3yIrVyXJGIvhFUzMeaxb1\nxRoNFcZVuUMXKcRmi6Mso+00Jo8cGUU7WQaJutb2NZSjbw0nCK6yWHFQqnAxyxuH\nW/fA3ztmL8Tc57/vGo6/EgITSMmITK4nQfJKLTp3GQCDu6Ui6aKkmBFGQnOtxTIs\nk/avfW1cSB+Ecr20ilDHM8SrUW7eLz/aqHkoRGObaNtNZzir3cEGSb4A4ny+8WQ/\nBsck46qE4/qv1r3kI0xUJ2EPtBvhUnKWgy3ttgnlBQKBgQDa5RzTliKjRddRtwPm\n4tG9DkfrbDeGNINi8zJdK1umgcerS2ZV1Z67BMiWj4+omQnOM5W/jeDbrdjXR1jt\nZ5OdhF+0sGpWpqaF6+uuaKzXvePujVYGFkluEJoNO1zdAI70kimdN1pEUHlBneZN\n4uGlPLZBbKnQGGeAp3hfOCRFZQKBgQDBfkrgkUskEhNiRcqF2GY1z6lBnhJ4ByUT\nytdhjFUkebzUTUUznQELmQ/px32qhcXGAGbZAV/JvxEeAdbjSL3j2IEgSuxv3E8k\naqlGhP4yi7yCQ9tWukfE8KmvdKmuoVWim7Z17nJBtCXkSdhbwzpGMWJopDg4JP0H\nPMdiKNttLwKBgQCqGpvhLW3zdcXTIactmJwnD98B61HmwA5OKfG8h4IsjfQNgIWh\nNGWqrhf3MM8R1QPSszGu72GLNbkp6q8HppMHOKRrNSEd/1mu/txi58NR0KY9bqYo\nCs+7cblViQksUU/GbYNbQnWqWuMwA7XCVwrFLr3vb7MzHJPqXbpkPKurJQKBgQCv\ns7XcnDMGax+M8mEID0wo+wvwGNEeiyZhBaV04BCEkcMlaZE4YA6N8IyhtdPoH5dK\nyBycW4IW2dh6TiNKukgsePIwV7jBjuWS5QQXlDabwYYJKAMpivgW3o7HU4GtoLT5\ndrpF9qNsBGEQHvpHwUzOZpO8/7pJSVU22DsZaI5wYwKBgQCfYLTKcp2YRE1SFUHl\nqjpYHyDgCaoggLHwq0JSRZfiWdE8eN3Ipqw2bep/qO7IkL7mr8S1+x8HMblcXAqI\nxR+4pCvSTiD9/KEGLiNmWc4TishmuTd0yfXFhhjHVGoZ7PVBIjPCSUpfCdzeeaml\naCVhjunRYNIoO7jzgo/muY2kzA==\n-----END PRIVATE KEY-----\n";
+
+test "OpenSSL Ed25519 and P-256 keys and signatures interoperate" {
+    let message = Utf8Encoded("hello").bytes();
+    let ed = ParsedPublicKey(
+        "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAigREzzduCyebc+NFzycZPZorxURCPJ/PUBcIYWCzXO4=\n-----END PUBLIC KEY-----\n"
+    );
+    test.ok(ed.algorithm() == KeyAlgorithm.ed25519);
+    test.ok(
+        ed.verifying_key().verified(
+            message,
+            HexDecoded(
+                "efd86a94f80f236bde04c219dec81680071cb95bbffb8d9d7cf3737551af5492e51241ce6d7ebc7c18634b93a93985138ba5495e3d4f7a1fccd2353b2da4f107"
+            ).bytes()
+        )
+    );
+    let ed_private = ParsedPrivateKey(
+        "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEILmznXjfrPnt4ER4da3s+SVFZyxPzXMcIAazX8bXBS01\n-----END PRIVATE KEY-----\n"
+    );
+    test.is(
+        ed_private.signing_key().signature(message),
+        HexDecoded(
+            "efd86a94f80f236bde04c219dec81680071cb95bbffb8d9d7cf3737551af5492e51241ce6d7ebc7c18634b93a93985138ba5495e3d4f7a1fccd2353b2da4f107"
+        ).bytes()
+    );
+    test.is(
+        ed_private.signing_key().pem(),
+        "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEILmznXjfrPnt4ER4da3s+SVFZyxPzXMcIAazX8bXBS01\n-----END PRIVATE KEY-----\n"
+    );
+    test.is(
+        ed_private.signing_key().public_key().pem(),
+        "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAigREzzduCyebc+NFzycZPZorxURCPJ/PUBcIYWCzXO4=\n-----END PUBLIC KEY-----\n"
+    );
+    let ec = ParsedPublicKey(
+        "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEot188YicOl/iy+JmmT1+T3ZtDwwN\nwe1aRv/HHrB83zKNoF8Ht388b7Gh/hSxzToQJ7CNcA6HNHOf69V1xBhJ0g==\n-----END PUBLIC KEY-----\n"
+    );
+    test.ok(ec.algorithm() == KeyAlgorithm.ecdsa_p256);
+    test.ok(
+        ec.verifying_key().verified(
+            message,
+            HexDecoded(
+                "3046022100cc4a3f8e27a9fe88aa38acfb231a4e7cdb6b16c9df49d6b6a8952e63e400d17c022100971a65d6c19b498b48f27cc6a24d803bc7aa16ebb0e915d30ed8e89b47e46343"
+            ).bytes()
+        )
+    );
+    let ec_key = ParsedPrivateKey(
+        "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg+lDbqcGuZXqERDIH\n4LlloV5sT9St+iLgqSCMyxFGCSWhRANCAASi3XzxiJw6X+LL4maZPX5Pdm0PDA3B\n7VpG/8cesHzfMo2gXwe3fzxvsaH+FLHNOhAnsI1wDoc0c5/r1XXEGEnS\n-----END PRIVATE KEY-----\n"
+    ).signing_key();
+    test.ok(ec.verifying_key().verified(message, ec_key.signature(message)));
+    test.is(ec_key.public_key().bytes(), ec.spki());
+}
+
+test "OpenSSL RSA keys, PKCS#1 v1.5, PSS and OAEP interoperate" {
+    let message = Utf8Encoded("hello").bytes();
+    let public = RsaPublicKey(
+        "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApXK3hfNeafhb+Q2vhlh1\nMNhgBscPEto29NJQFaQaXVOlSEvMvOO1Lap8VeIipc9bTKngjR5qPUNBG/PR2fCe\nVgagNaxDIKYlqwEinVvKs0CcbAfYWRJ+XT2RYBmQzwiEl2Jq8+fyZpDxXUWJJsr+\nq05pFoZoGOew7oZlEgzYITu98bvLZ210+8OR0li1JoX6tPNQ0MKv1l9IBPBfSMqC\nkBXRX5DWiTvGuNWLytkpql8peqRgHJ8mc3QGm8+Uj3yCELrK8xMjarYfZ2i4/PDX\nvQI7N/YvajQQ4JPWWixil50T+aVrOeIMts+3Qd4hI71Nd9qmEu94zyl9umnr5Zu+\niwIDAQAB\n-----END PUBLIC KEY-----\n"
+    );
+    test.is(public.bits(), 2048);
+    let signature = HexDecoded(
+        "a25ee1feb4491ae4b5abf67c3d86faaaa9ce36fccb226222a2767cb28d9e066aa1a3647cd84d6d1c427ba3c008d6c81fd45b117522143159803ff526fe97b9dfab4c087e21a4f4950a0531ceb15efae385868c56285404ca4cd6de19096ca362880ff4216bf23514f52615c403d081699e305cf4369300201cf5c158364edf63a0bb2ce1afa7f7c587fb01e529b78bd98a392b800851586e7da6f7449666edd37dc1c19f85a4e248835c4e9152baf07c74a11500da55855af89e95ef61e48392d60e5301b38df9c491835e6aab2a0d8ef34672e8763f3aa2253b7b2ed644f7250286507e8671da4b8647565093caa6a934f3f806ab1a35ba59ee2dbb030d49e9"
+    ).bytes();
+    test.ok(RsaPkcs1Verifying(public).verified(message, signature));
+    let owner = RsaPrivateKey(
+        "-----BEGIN PRIVATE KEY-----\nMIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQClcreF815p+Fv5\nDa+GWHUw2GAGxw8S2jb00lAVpBpdU6VIS8y847UtqnxV4iKlz1tMqeCNHmo9Q0Eb\n89HZ8J5WBqA1rEMgpiWrASKdW8qzQJxsB9hZEn5dPZFgGZDPCISXYmrz5/JmkPFd\nRYkmyv6rTmkWhmgY57DuhmUSDNghO73xu8tnbXT7w5HSWLUmhfq081DQwq/WX0gE\n8F9IyoKQFdFfkNaJO8a41YvK2SmqXyl6pGAcnyZzdAabz5SPfIIQusrzEyNqth9n\naLj88Ne9Ajs39i9qNBDgk9ZaLGKXnRP5pWs54gy2z7dB3iEjvU132qYS73jPKX26\naevlm76LAgMBAAECggEANWWeXKGMvbfV+z4TAdGH1SFocJeLQmLiLMa56RojFi7a\nX8hzBh2ZymjFIzTOSORxC3+iRPllgWs01tAs0OGLQKl3yIrVyXJGIvhFUzMeaxb1\nxRoNFcZVuUMXKcRmi6Mso+00Jo8cGUU7WQaJutb2NZSjbw0nCK6yWHFQqnAxyxuH\nW/fA3ztmL8Tc57/vGo6/EgITSMmITK4nQfJKLTp3GQCDu6Ui6aKkmBFGQnOtxTIs\nk/avfW1cSB+Ecr20ilDHM8SrUW7eLz/aqHkoRGObaNtNZzir3cEGSb4A4ny+8WQ/\nBsck46qE4/qv1r3kI0xUJ2EPtBvhUnKWgy3ttgnlBQKBgQDa5RzTliKjRddRtwPm\n4tG9DkfrbDeGNINi8zJdK1umgcerS2ZV1Z67BMiWj4+omQnOM5W/jeDbrdjXR1jt\nZ5OdhF+0sGpWpqaF6+uuaKzXvePujVYGFkluEJoNO1zdAI70kimdN1pEUHlBneZN\n4uGlPLZBbKnQGGeAp3hfOCRFZQKBgQDBfkrgkUskEhNiRcqF2GY1z6lBnhJ4ByUT\nytdhjFUkebzUTUUznQELmQ/px32qhcXGAGbZAV/JvxEeAdbjSL3j2IEgSuxv3E8k\naqlGhP4yi7yCQ9tWukfE8KmvdKmuoVWim7Z17nJBtCXkSdhbwzpGMWJopDg4JP0H\nPMdiKNttLwKBgQCqGpvhLW3zdcXTIactmJwnD98B61HmwA5OKfG8h4IsjfQNgIWh\nNGWqrhf3MM8R1QPSszGu72GLNbkp6q8HppMHOKRrNSEd/1mu/txi58NR0KY9bqYo\nCs+7cblViQksUU/GbYNbQnWqWuMwA7XCVwrFLr3vb7MzHJPqXbpkPKurJQKBgQCv\ns7XcnDMGax+M8mEID0wo+wvwGNEeiyZhBaV04BCEkcMlaZE4YA6N8IyhtdPoH5dK\nyBycW4IW2dh6TiNKukgsePIwV7jBjuWS5QQXlDabwYYJKAMpivgW3o7HU4GtoLT5\ndrpF9qNsBGEQHvpHwUzOZpO8/7pJSVU22DsZaI5wYwKBgQCfYLTKcp2YRE1SFUHl\nqjpYHyDgCaoggLHwq0JSRZfiWdE8eN3Ipqw2bep/qO7IkL7mr8S1+x8HMblcXAqI\nxR+4pCvSTiD9/KEGLiNmWc4TishmuTd0yfXFhhjHVGoZ7PVBIjPCSUpfCdzeeaml\naCVhjunRYNIoO7jzgo/muY2kzA==\n-----END PRIVATE KEY-----\n"
+    );
+    test.is(RsaPkcs1Signing(owner).signature(message), signature);
+    // OpenSSL: dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:digest, and
+    // pkeyutl -encrypt -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256.
+    test.ok(
+        RsaPssVerifying(public).verified(
+            message,
+            HexDecoded(
+                "26145c8d8d7998673ff7007044ceedac5b9675c32d188dcf5af7a331dd4f2618fad19261c41b03431f7eca74dce9a0c05355a148371864caec1b032c0f69ebe80236a188ebbf954fc525293b839ee3d80a37e17496256a8cb2c77b9db25eb5f1f32df3cc0ed81a4f4f0f37282863a2f869ade0f10c3d020a76dc404f7b23b3aa9da42923fc4010d58fc0cb24cad466df7f0d38e3bdbd8429dd55b0432b92c5c203d5b7358de7073c0ed8f055f8437456a3dbad72dd8ab9effb0db0777e31935b4040c6fcfc3297bd246124e99c40647f96592363b88d8e53014ec579381b553e95e4bf188dacca2a43075290a766054dfae2402d6a35f76b0b1bb76f8aa68609"
+            ).bytes()
+        )
+    );
+    test.is(
+        RsaOaepDecryption(owner).decrypted(
+            HexDecoded(
+                "0de7f50b4ded4626e43111e7b2bd568089aacb553e82d0d16da1b7e1b8c921a62f784cf39a50a07d986c60b97b2272cb2035a0d817f871c93afc7a793c8bff31ecddb10674e813fcbe05dad8fdc42989915d2d439f86c4d04baead181878d5d67860fa0eaaa3b68381b4b966db7d32e5d27b4196e84988488df8072a4648b6cccf76f1fe36b91e18f08dc0214d22db3ebc4c48ce4015384302a10eb7805ab2e3c75848e27ed8f658cae13d5b76d79c98dfdd5f32e43c017b5941ee72bc060d70cca966e3161421e23a51a10a5c2df526bba102a1056549160de26d2b2f4d2d011a0d0cdd4845e3bab94e2b7e7e6fae46723cf8fbe4a5bbee24ce65a10a9b70c3"
+            ).bytes()
+        ).bytes(),
+        message
+    );
+}
+
+test "RSA keys sign, check and encrypt" {
+    let key = RsaPrivateKey();
+    test.is(key.public_key().bits(), 2048);
+    let schemes is @SigningKey = [
+        RsaPkcs1Signing(key),
+        RsaPkcs1Signing(key, SecureHash.sha384),
+        RsaPssSigning(key),
+        RsaPssSigning(key, SecureHash.sha512)
+    ];
+    for schemes -> signer {
+        let signature = signer.signature("pay 10");
+        test.is(signature.size(), 256);
+        test.is(signer.public_key().verified("pay 10", signature), true);
+        test.is(signer.public_key().verified("pay 99", signature), false);
+        test.is(signer.public_key().algorithm(), signer.algorithm());
+    }
+    test.is(
+        RsaPkcs1Signing(key).signature("a"),
+        RsaPkcs1Signing(RsaPrivateKey(key.pem())).signature("a")
+    );
+    test.is(
+        RsaPssSigning(key).public_key().verified("a", RsaPkcs1Signing(key).signature("a")),
+        false
+    );
+    let sealed = RsaOaepEncryption(key.public_key()).encrypted(SecretBytes("a cipher key"));
+    test.is(RsaOaepDecryption(key).decrypted(sealed).text(), "a cipher key");
+    test.is(
+        test.throws(CryptoError) {
+            RsaOaepDecryption(key, SecureHash.sha512).decrypted(sealed);
+        },
+        CryptoError.authentication_failed
+    );
+    test.throws(InvalidArgument) {
+        RsaPrivateKey(1024);
+    };
+    test.throws(InvalidArgument) {
+        RsaPssSigning(key, SecureHash.sha224);
+    };
+}
+
+test "an RSA key from a file signs by PKCS#1 v1.5 with SHA-256" {
+    let parsed = ParsedPrivateKey(RSA_TEST_PKCS1);
+    test.is(parsed.algorithm(), KeyAlgorithm.rsa);
+    test.is(parsed.pkcs8().bytes(), ParsedPrivateKey(RSA_TEST_PKCS8).pkcs8().bytes());
+    let signer = parsed.signing_key();
+    test.is(signer.algorithm(), SignatureAlgorithm.rsa_pkcs1(SecureHash.sha256));
+    let public = ParsedPublicKey(signer.public_key().pem());
+    test.is(public.algorithm(), KeyAlgorithm.rsa);
+    test.is(public.verifying_key().verified("a", signer.signature("a")), true);
+    test.is(signer.pem(), RSA_TEST_PKCS8);
+}
+
+test "DER lengths take one to three bytes" {
+    test.is(DerLength(127).bytes().size(), 1);
+    test.is(DerLength(200).bytes()[0].int(), 129);
+    test.is(DerLength(1190).bytes()[1].int() * 256 + DerLength(1190).bytes()[2].int(), 1190);
+}
+
+test "ECDSA keys sign the same way every time and name their curve" {
+    for [EcdsaCurve.p256, EcdsaCurve.p384] -> curve {
+        let key = EcdsaPrivateKey(curve, Entropy.fake());
+        let signature = key.signature("pay 10");
+        test.is(key.signature("pay 10"), signature);
+        test.is(key.public_key().verified("pay 10", signature), true);
+        test.is(key.public_key().verified("pay 99", signature), false);
+        test.is(key.public_key().verified("pay 10", [48.byte()]), false);
+        test.is(EcdsaPrivateKey(key.pkcs8()).signature("a"), key.signature("a"));
+        test.is(EcdsaPrivateKey(key.pem()).algorithm(), key.algorithm());
+        test.is(EcdsaPublicKey(key.public_key().pem()).verified("pay 10", signature), true);
+        test.is(EcdsaPublicKey(key.public_key().bytes()).algorithm(), key.algorithm());
+    }
+    test.is(EcdsaPrivateKey().algorithm(), SignatureAlgorithm.ecdsa_p256);
+}
+
+test "Ed25519 matches RFC 8032 test 1" {
+    let key = Ed25519PrivateKey(
+        SecretBytes(
+            HexDecoded("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").bytes()
+        )
+    );
+    let raw = HexDecoded("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        .bytes();
+    let public = Ed25519PublicKey(raw);
+    test.is(HexEncoded(key.signature("").slice(0, 8)).string(), "e5564300c360ac72");
+    test.is(public.verified("", key.signature("")), true);
+    test.is(public.verified("a", key.signature("")), false);
+    test.is(public.verified("", [1.byte()]), false);
+    test.is(public.bytes().size(), 44);
+    test.is(key.public_key().bytes(), public.bytes());
+    test.is(Ed25519PublicKey(public.bytes()).raw(), raw);
+    test.is(Ed25519PublicKey(public.pem()).raw(), raw);
+    test.is(Ed25519PrivateKey(key.pkcs8()).signature("a"), key.signature("a"));
+    test.is(Ed25519PrivateKey(key.pem()).signature("a"), key.signature("a"));
+}
+
+test "new keys differ, and a given entropy repeats them" {
+    test.ok(Ed25519PrivateKey().pem() != Ed25519PrivateKey().pem());
+    test.is(Ed25519PrivateKey(Entropy.fake()).pem(), Ed25519PrivateKey(Entropy.fake()).pem());
+}
+
+test "a key of another kind is refused" {
+    let ed = Ed25519PrivateKey();
+    let refused = [
+        () is void {
+            EcdsaPrivateKey(ed.pem());
+        },
+        () is void {
+            EcdsaPublicKey(ed.public_key().pem());
+        },
+        () is void {
+            RsaPrivateKey(ed.pkcs8());
+        },
+        () is void {
+            RsaPublicKey(ed.public_key().bytes());
+        },
+        () is void {
+            Ed25519PrivateKey(EcdsaPrivateKey().pem());
+        },
+        () is void {
+            Ed25519PublicKey(EcdsaPrivateKey().public_key().bytes());
+        },
+        () is void {
+            Ed25519PrivateKey(SecretBytes([1.byte()]));
+        },
+        () is void {
+            ParsedPrivateKey("no key").signing_key();
+        },
+        () is void {
+            ParsedPrivateKey(ed.public_key().pem());
+        },
+        () is void {
+            ParsedPublicKey(ed.pem());
+        },
+        () is void {
+            ParsedPublicKey([1.byte()]).verifying_key();
+        }
+    ];
+    for refused -> attempt {
+        match test.throws(CryptoError) {
+            attempt();
+        } {
+            case CryptoError.invalid(reason): test.ok(reason != "");
+            else {
+                test.ok(false);
+            }
+        }
+    }
 }

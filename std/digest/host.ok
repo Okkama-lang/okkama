@@ -4,7 +4,8 @@ module digest/host v1.0.0;
 // blake2 and legacy. Use those modules, not this.
 
 import "runtime/host_crypto" take DigestState, digest_create, digest_update, digest_bytes;
-import "crypto/error" take InvalidCryptoInput, CryptoUnavailable;
+import "crypto" take CryptoError;
+import "crypto/internal/host" take HostFailure;
 
 // A runtime digest state; the digest objects keep one.
 object HostDigest {
@@ -18,10 +19,7 @@ object HostDigest {
             digest_create(algorithm, key, width);
         }
         catch failure is NativeFailure {
-            if failure.code() == "invalid_input" {
-                throw InvalidCryptoInput.because(failure.message());
-            }
-            throw CryptoUnavailable.because(failure.message());
+            throw HostFailure(failure).error();
         };
         self.width = width;
     }
@@ -48,10 +46,7 @@ object HostDigest {
             digest_bytes(handle, width);
         }
         catch failure is NativeFailure {
-            if failure.code() == "invalid_input" {
-                throw InvalidCryptoInput.because(failure.message());
-            }
-            throw CryptoUnavailable.because(failure.message());
+            throw HostFailure(failure).error();
         }
     }
 }
@@ -60,7 +55,7 @@ test "host digest states branch and reject unknown algorithms" {
     let origin = HostDigest(algorithm: "sha256", key: [], width: 0).appended([1.byte()]);
     test.ok(origin.appended([2.byte()]).bytes() != origin.bytes());
     test.is(origin.appended([]).bytes(), origin.bytes());
-    test.throws(CryptoUnavailable) {
+    test.throws(CryptoError) {
         HostDigest(algorithm: "md4", key: [], width: 0);
     };
 }

@@ -7,7 +7,7 @@ import "strings/parse" take Number;
 //
 //     let database = PostgresDatabase(
 //         PostgresTcp(IpEndpoint(IpAddress("127.0.0.1"), 5432)),
-//         PostgresCredentials("app", SecretBytes(Utf8Encoded("secret").bytes())),
+//         PostgresCredentials("app", SecretBytes("secret")),
 //         PostgresOptions("app"),
 //         SystemEntropy());
 //     let connection = await database.connection();
@@ -64,8 +64,7 @@ import "net/endpoint" take IpEndpoint, HostName;
 import "net/ip" take IpAddress;
 import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity,
     SystemTrustStore;
-import "crypto/secret" take SecretBytes;
-import "crypto/nonce" take Entropy, RandomNonce, SystemEntropy;
+import "crypto" take SecretBytes, Entropy, SystemEntropy;
 import "url/value" take ParsedUrl, UrlParts, UrlHostKind, InvalidUrl;
 import "url/percent" take PercentDecoded;
 import "url/query" take ParsedQuery;
@@ -886,7 +885,7 @@ hidden object PgAuthentication {
                 await output.send(
                     PgFrame(
                         kind: "p",
-                        body: @byte(credentials.password().export_bytes()..., 0.byte())
+                        body: @byte(credentials.password().bytes()..., 0.byte())
                     ).bytes()
                 );
             }
@@ -938,7 +937,7 @@ hidden object PgAuthentication {
                 "PG_AUTH_METHOD",
                 "server offers no SCRAM-SHA-256"
             );
-        let nonce = Base64Encoded(RandomNonce(entropy: entropy, size: 18).bytes()).string();
+        let nonce = Base64Encoded(entropy.bytes(18)).string();
         let exchange = try {
             ScramExchange(user: "", password: credentials.password(), nonce: nonce);
         }
@@ -2906,7 +2905,7 @@ test "a URL names the server, the user, the database and TLS" {
     test.is(plain.options()::Settings::application, "okkama");
     let kept = PostgresDatabase(
         url: "postgres://app@db/shop",
-        password: SecretBytes(Utf8Encoded("secret").bytes())
+        password: SecretBytes("secret")
     );
     test.is(kept.options()::Settings::database, "shop");
     let refused = (url is string) is string {
@@ -3059,7 +3058,7 @@ test "credentials hold a user and, when given, a password that is asked for only
     test.throws(DbFailure) {
         bare.password();
     };
-    let full = PostgresCredentials("app", SecretBytes(Utf8Encoded("secret").bytes()));
+    let full = PostgresCredentials("app", SecretBytes("secret"));
     test.ok(full.has_password());
     test.throws(InvalidPostgresOptions) {
         PostgresCredentials("");

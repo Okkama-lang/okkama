@@ -18,9 +18,8 @@ import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "crypto/secret" take SecretBytes;
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/constant_time" take ConstantTimeEqual;
+import "crypto" take SecretBytes, ConstantTimeEqual;
+import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
 import "encoding/utf" take Utf8Encoded;
 import "random/source" take Randomizing, SecureRandom;
@@ -224,10 +223,7 @@ object Sessions {
             }
         };
         if id == ""
-            || !ConstantTimeEqual(
-                left: Utf8Encoded(self.signed(id)).bytes(),
-                right: Utf8Encoded(given).bytes()
-            ).matches() {
+            || !ConstantTimeEqual(self.signed(id), given).matches() {
             return Maybe<Session>.none;
         }
         let values = await store.values(id);
@@ -259,13 +255,13 @@ object Sessions {
             id: id,
             values: values,
             cookie: SetCookie(name: cookie, value: self.signed(id), max_age: lifetime),
-            token: SessionText(Hmac(HmacHash.sha256, key, "csrf\n" + id).bytes()).string()
+            token: SessionText(Hmac(key, "csrf\n" + id).bytes()).string()
         );
     }
 
     // The cookie value of an id: the id and its signature.
     hidden signed(id is string) is string {
-        id + "." + SessionText(Hmac(HmacHash.sha256, key, "sid\n" + id).bytes()).string();
+        id + "." + SessionText(Hmac(key, "sid\n" + id).bytes()).string();
     }
 }
 
@@ -363,10 +359,7 @@ object CsrfProtection does Surrounding {
         else {
             await CsrfFormToken(request).token();
         };
-        if !ConstantTimeEqual(
-            left: Utf8Encoded(expected).bytes(),
-            right: Utf8Encoded(given).bytes()
-        ).matches() {
+        if !ConstantTimeEqual(expected, given).matches() {
             return ProblemReply(status: Status.forbidden, detail: "a CSRF token is required");
         }
         await inner(request);

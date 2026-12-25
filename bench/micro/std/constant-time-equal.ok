@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/constant_time" take ConstantTimeEqual;
+import "crypto" take ConstantTimeEqual;
 
 object Bench {
     Bench();
@@ -11,7 +11,7 @@ object Bench {
         let left = [byte(i % 256), byte(1), byte(2), byte(3), byte(4), byte(5), byte(6), byte(7), byte(8), byte(9), byte(10), byte(11), byte(12), byte(13), byte(14), byte(15)];
         let ending = if i % 3 == 0 { byte(255); } else { byte(15); };
         let right = left.slice(0, 15) + [ending];
-        let contribution = if ConstantTimeEqual(left: left, right: right).matches() { 1; } else { 2; };
+        let contribution = if ConstantTimeEqual(left, right).matches() { 1; } else { 2; };
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

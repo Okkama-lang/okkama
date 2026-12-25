@@ -24,6 +24,47 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`crypto`: a cipher that keeps its own nonce, keys from PEM files, one error (#1711).**
+
+  ```okkama
+  let key = SecretBytes(32);                                // a new random key
+  let cipher = XChaCha20Poly1305(key);
+  let sealed = cipher.sealed("balance: 42", "record 7");    // a fresh nonce stands in front
+  cipher.opened_text(sealed, "record 7");
+
+  Hmac(key, body).matches(request.header().text("X-Signature"));
+  PasswordCheck(PasswordHash("correct horse").string(), attempt).matches();
+
+  let token = JwtToken(claims, JwtKey(Ed25519PrivateKey(pem)), lifetime).string();
+  JwtVerified(token, JwtKey(ParsedPublicKey(public_pem).verifying_key())).claims();
+  ```
+
+  Before, a program drew the nonce itself with `RandomNonce(entropy: SystemEntropy(), size: 12)`, kept it beside the
+  message and gave it back to `opened(nonce, aad, sealed)`. Breaking:
+  - `crypto` has what every module needs: `SecretBytes`, `Entropy`, `SystemEntropy`, `ConstantTimeEqual`, `SecureHash`,
+    `CryptoError`. `crypto/cipher` has the ciphers, `crypto/key` all keys that sign. `crypto/error`, `secret`, `nonce`,
+    `constant_time`, `aead`, `aes_gcm`, `chacha20_poly1305`, `ed25519`, `ecdsa`, `rsa` and `key_format` are gone;
+  - `AesGcm(key)`, `ChaCha20Poly1305(key)` and `XChaCha20Poly1305(key)` put a new nonce in front of every message:
+    `sealed(message, context)`, `opened(sealed, context)`. For a protocol with nonces of its own, `AesGcm(key, nonce)` adds
+    nothing to the message. The role `Sealing` is `Cipher`;
+  - `export_bytes()` of a secret is `bytes()`, and there is `text()`; `ExportedSecret` and `RandomNonce` are gone:
+    `entropy.bytes(12)`;
+  - `Hmac(key, message)` is HMAC-SHA-256, another hash comes last: `Hmac(key, message, SecureHash.sha512)`; `HmacHash`,
+    `KdfHash` and `RsaHash` are one `SecureHash`; `HkdfSecret` is `Hkdf(input, info, salt)`, `Pbkdf2Secret` is
+    `Pbkdf2(password, salt, rounds)`;
+  - `PasswordHash` and `PasswordCheck` take the password as text or as a secret; the policy and the entropy have defaults.
+    `Argon2Policy(memory:, iterations:, parallelism:)`;
+  - a private or public key is made from the text of a PEM file or from its document, and `pem()` writes it back;
+    `PrivateKeyPem`, `PublicKeyPem` and the curve beside a document are gone. The operations of RSA take no entropy: the
+    host never used it. An RSA key of a PEM file signs by PKCS #1 v1.5 with SHA-256, it refused before;
+  - one `JwtKey` for every kind of key, which says the algorithm itself, instead of `JwtHmacKey`, `JwtRsaKey`, `JwtEcdsaKey`
+    and `JwtEd25519Key` with a `JwtAlgorithm`; `JwtKeys.key(id)` is `get(id)`;
+  - `InvalidCryptoInput`, `AuthenticationFailed` and `CryptoUnavailable` are `CryptoError.invalid`,
+    `authentication_failed` and `unsupported`; nine errors of JWT are `JwtError`; a wrong argument is `InvalidArgument`, a
+    closed secret `InvalidState`;
+  - `X25519PrivateKey()` makes a key; `raw()` of the public one is `bytes()`.
+
+  New: JWT with RSA-PSS (PS256, PS384, PS512), HMAC tags compared as hex, HKDF and PBKDF2 over SHA-224 and SHA-3.
 - **`config`: settings from everywhere they can be given, read by a dotted name (#1709).**
 
   ```okkama

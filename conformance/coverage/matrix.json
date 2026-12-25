@@ -14516,15 +14516,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.CRYPTO.AEAD",
+   "contract": "STD.CRYPTO",
    "discrepancies": [],
    "family": "Standard library: crypto",
    "scope": "stdlib",
    "spec_refs": [
-    "std/crypto/aead.ok"
+    "std/crypto.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/aead public contract (Sealing)"
+   "title": "std crypto public contract (ConstantTimeEqual, CryptoError, Entropy, SecretBytes, SecureHash, SystemEntropy)"
   },
   {
    "aspects": {
@@ -14552,195 +14552,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.CRYPTO.AES_GCM",
+   "contract": "STD.CRYPTO.CIPHER",
    "discrepancies": [],
    "family": "Standard library: crypto",
    "scope": "stdlib",
    "spec_refs": [
-    "std/crypto/aes_gcm.ok"
+    "std/crypto/cipher.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/aes_gcm public contract (AesGcm)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.CHACHA20_POLY1305",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/chacha20_poly1305.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/chacha20_poly1305 public contract (ChaCha20Poly1305, XChaCha20Poly1305)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.CONSTANT_TIME",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/constant_time.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/constant_time public contract (ConstantTimeEqual)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.ECDSA",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/ecdsa.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/ecdsa public contract (EcdsaCurve, EcdsaPrivateKey, EcdsaPublicKey)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.ED25519",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/ed25519.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/ed25519 public contract (Ed25519PrivateKey, Ed25519PublicKey)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.ERROR",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/error.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/error public contract (AuthenticationFailed, CryptoUnavailable, DecimalArgument, HostOperation, InvalidCryptoInput)"
+   "title": "std crypto/cipher public contract (AesGcm, ChaCha20Poly1305, Cipher, CounterNonce, XChaCha20Poly1305)"
   },
   {
    "aspects": {
@@ -14776,7 +14596,43 @@
     "std/crypto/hmac.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/hmac public contract (Hmac, HmacHash)"
+   "title": "std crypto/hmac public contract (Hmac)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.CRYPTO.INTERNAL.HOST",
+   "discrepancies": [],
+   "family": "Standard library: crypto",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/crypto/internal/host.ok"
+   ],
+   "status": "mandatory",
+   "title": "std crypto/internal/host public contract (HostFailure, HostHash, HostInt, HostOperation)"
   },
   {
    "aspects": {
@@ -14812,7 +14668,7 @@
     "std/crypto/jwt.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/jwt public contract (InvalidJwt, InvalidJwtKey, JwtAlgorithm, JwtAlgorithmMismatch, JwtAlgorithmName, JwtAudienceMismatch, JwtEcdsaKey, JwtEd25519Key, JwtExpired, JwtHmacKey, JwtIssuerMismatch, JwtKey, JwtKeyCannotSign, JwtKeys, JwtNotYetValid, JwtRsaKey, JwtSignatureMismatch, JwtToken, JwtUnknownKey, JwtVerified)"
+   "title": "std crypto/jwt public contract (JwtError, JwtKey, JwtKeys, JwtToken, JwtVerified)"
   },
   {
    "aspects": {
@@ -14848,7 +14704,7 @@
     "std/crypto/kdf.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/kdf public contract (HkdfSecret, KdfHash, Pbkdf2Secret)"
+   "title": "std crypto/kdf public contract (Hkdf, Pbkdf2)"
   },
   {
    "aspects": {
@@ -14884,79 +14740,7 @@
     "std/crypto/key.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/key public contract (PublicKey, SigningKey, VerifyingKey)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.KEY_FORMAT",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/key_format.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/key_format public contract (KeyAlgorithm, KeyAlgorithmName, ParsedPrivateKey, ParsedPublicKey, PrivateKeyPem, PublicKeyPem)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.NONCE",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/nonce.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/nonce public contract (CounterNonce, Entropy, RandomNonce, SystemEntropy)"
+   "title": "std crypto/key public contract (EcdsaCurve, EcdsaPrivateKey, EcdsaPublicKey, Ed25519PrivateKey, Ed25519PublicKey, KeyAlgorithm, ParsedPrivateKey, ParsedPublicKey, PublicKey, RsaOaepDecryption, RsaOaepEncryption, RsaPkcs1Signing, RsaPkcs1Verifying, RsaPrivateKey, RsaPssSigning, RsaPssVerifying, RsaPublicKey, SignatureAlgorithm, SigningKey, VerifyingKey)"
   },
   {
    "aspects": {
@@ -14993,78 +14777,6 @@
    ],
    "status": "mandatory",
    "title": "std crypto/password public contract (Argon2Policy, PasswordCheck, PasswordHash)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.RSA",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/rsa.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/rsa public contract (RsaHash, RsaOaepDecryption, RsaOaepEncryption, RsaPkcs1Signing, RsaPkcs1Verifying, RsaPrivateKey, RsaPssSigning, RsaPssVerifying, RsaPublicKey)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.SECRET",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/secret.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/secret public contract (ExportedSecret, SecretBytes, SecretClosed, SecretLimit)"
   },
   {
    "aspects": {
@@ -35401,30 +35113,18 @@
    "STD.CONFIG.ENVIRONMENT [normal]",
    "STD.CONFIG.ENVIRONMENT [boundary]",
    "STD.CONFIG.ENVIRONMENT [invalid]",
-   "STD.CRYPTO.AEAD [normal]",
-   "STD.CRYPTO.AEAD [boundary]",
-   "STD.CRYPTO.AEAD [invalid]",
-   "STD.CRYPTO.AES_GCM [normal]",
-   "STD.CRYPTO.AES_GCM [boundary]",
-   "STD.CRYPTO.AES_GCM [invalid]",
-   "STD.CRYPTO.CHACHA20_POLY1305 [normal]",
-   "STD.CRYPTO.CHACHA20_POLY1305 [boundary]",
-   "STD.CRYPTO.CHACHA20_POLY1305 [invalid]",
-   "STD.CRYPTO.CONSTANT_TIME [normal]",
-   "STD.CRYPTO.CONSTANT_TIME [boundary]",
-   "STD.CRYPTO.CONSTANT_TIME [invalid]",
-   "STD.CRYPTO.ECDSA [normal]",
-   "STD.CRYPTO.ECDSA [boundary]",
-   "STD.CRYPTO.ECDSA [invalid]",
-   "STD.CRYPTO.ED25519 [normal]",
-   "STD.CRYPTO.ED25519 [boundary]",
-   "STD.CRYPTO.ED25519 [invalid]",
-   "STD.CRYPTO.ERROR [normal]",
-   "STD.CRYPTO.ERROR [boundary]",
-   "STD.CRYPTO.ERROR [invalid]",
+   "STD.CRYPTO [normal]",
+   "STD.CRYPTO [boundary]",
+   "STD.CRYPTO [invalid]",
+   "STD.CRYPTO.CIPHER [normal]",
+   "STD.CRYPTO.CIPHER [boundary]",
+   "STD.CRYPTO.CIPHER [invalid]",
    "STD.CRYPTO.HMAC [normal]",
    "STD.CRYPTO.HMAC [boundary]",
    "STD.CRYPTO.HMAC [invalid]",
+   "STD.CRYPTO.INTERNAL.HOST [normal]",
+   "STD.CRYPTO.INTERNAL.HOST [boundary]",
+   "STD.CRYPTO.INTERNAL.HOST [invalid]",
    "STD.CRYPTO.JWT [normal]",
    "STD.CRYPTO.JWT [boundary]",
    "STD.CRYPTO.JWT [invalid]",
@@ -35434,21 +35134,9 @@
    "STD.CRYPTO.KEY [normal]",
    "STD.CRYPTO.KEY [boundary]",
    "STD.CRYPTO.KEY [invalid]",
-   "STD.CRYPTO.KEY_FORMAT [normal]",
-   "STD.CRYPTO.KEY_FORMAT [boundary]",
-   "STD.CRYPTO.KEY_FORMAT [invalid]",
-   "STD.CRYPTO.NONCE [normal]",
-   "STD.CRYPTO.NONCE [boundary]",
-   "STD.CRYPTO.NONCE [invalid]",
    "STD.CRYPTO.PASSWORD [normal]",
    "STD.CRYPTO.PASSWORD [boundary]",
    "STD.CRYPTO.PASSWORD [invalid]",
-   "STD.CRYPTO.RSA [normal]",
-   "STD.CRYPTO.RSA [boundary]",
-   "STD.CRYPTO.RSA [invalid]",
-   "STD.CRYPTO.SECRET [normal]",
-   "STD.CRYPTO.SECRET [boundary]",
-   "STD.CRYPTO.SECRET [invalid]",
    "STD.CRYPTO.X25519 [normal]",
    "STD.CRYPTO.X25519 [boundary]",
    "STD.CRYPTO.X25519 [invalid]",
@@ -36407,22 +36095,14 @@
    "STD.CONFIG",
    "STD.CONFIG.DOCUMENT",
    "STD.CONFIG.ENVIRONMENT",
-   "STD.CRYPTO.AEAD",
-   "STD.CRYPTO.AES_GCM",
-   "STD.CRYPTO.CHACHA20_POLY1305",
-   "STD.CRYPTO.CONSTANT_TIME",
-   "STD.CRYPTO.ECDSA",
-   "STD.CRYPTO.ED25519",
-   "STD.CRYPTO.ERROR",
+   "STD.CRYPTO",
+   "STD.CRYPTO.CIPHER",
    "STD.CRYPTO.HMAC",
+   "STD.CRYPTO.INTERNAL.HOST",
    "STD.CRYPTO.JWT",
    "STD.CRYPTO.KDF",
    "STD.CRYPTO.KEY",
-   "STD.CRYPTO.KEY_FORMAT",
-   "STD.CRYPTO.NONCE",
    "STD.CRYPTO.PASSWORD",
-   "STD.CRYPTO.RSA",
-   "STD.CRYPTO.SECRET",
    "STD.CRYPTO.X25519",
    "STD.CRYPTO.X509.CERTIFICATE",
    "STD.CRYPTO.X509.NAME",
@@ -36726,5 +36406,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ea47dcd5e5338fcbf2346214fa2764856c78dd293ca92c738a8a0b8312e77d60"
+ "suite_tree_sha256": "ad975edb12e61d18168bd54a4091c71da11f4f4c02a4b4c76852fccc4ae70abd"
 }

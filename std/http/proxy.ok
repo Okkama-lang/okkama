@@ -25,7 +25,7 @@ import "crypto/x509/trust" take TrustedCertificates;
 import "url/value" take ParsedUrl;
 import "collections/set" take Set, OrderedSet;
 import "http/version" take HttpVersion;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
 // A client that sends everything through one proxy.
@@ -120,7 +120,7 @@ async test "a proxied exchange sends the absolute target and the proxy credentia
             origin: proxy_url,
             credentials: BasicCredentials(
                 username: "ada",
-                password: SecretBytes(Utf8Encoded("pw").bytes())
+                password: SecretBytes("pw")
             )
         ),
         resolver: FixedResolution(),

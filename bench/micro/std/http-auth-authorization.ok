@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 
 import "http/auth" take BasicCredentials;
 import "http/header" take Header;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 
 
 

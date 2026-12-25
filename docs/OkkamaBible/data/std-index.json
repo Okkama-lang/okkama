@@ -39,6 +39,10 @@
     "The settings of a program, from everywhere they can be given."
    ],
    [
+    "crypto",
+    "What every use of cryptography needs: secrets, randomness, a safe comparison, one error."
+   ],
+   [
     "csv",
     "In-memory Unicode CSV representations; defaults are comma / double quote / CRLF."
    ],
@@ -229,72 +233,32 @@
   ],
   "crypto": [
    [
-    "crypto/aead",
-    "The role of authenticated encryption with associated data, played by AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305."
-   ],
-   [
-    "crypto/aes_gcm",
-    "AES-GCM (NIST SP 800-38D): a 16- or 32-byte key, a 12-byte nonce and a 16-byte tag."
-   ],
-   [
-    "crypto/chacha20_poly1305",
-    "ChaCha20-Poly1305 (RFC 8439) with a 12-byte nonce, and XChaCha20-Poly1305 with a 24-byte nonce, long enough to pick at random for every message."
-   ],
-   [
-    "crypto/constant_time",
-    "Equality of two byte strings whose running time does not depend on where they differ (host `subtle`)."
-   ],
-   [
-    "crypto/ecdsa",
-    "ECDSA signatures on P-256 with SHA-256 and P-384 with SHA-384 (FIPS 186-5), with deterministic nonces."
-   ],
-   [
-    "crypto/ed25519",
-    "Ed25519 signatures (RFC 8032, pure, deterministic)."
-   ],
-   [
-    "crypto/error",
-    "The failures of digest and crypto modules."
+    "crypto/cipher",
+    "Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305."
    ],
    [
     "crypto/hmac",
-    "HMAC (RFC 2104) with an explicit hash."
+    "HMAC (RFC 2104): a tag that only the holders of a shared key can make, so that a message can be trusted."
    ],
    [
     "crypto/jwt",
-    "JSON Web Tokens (RFC 7519) signed as JWS compact serialization (RFC 7515): HS256/384/512, RS256/384/512, ES256/384 and EdDSA (Ed25519, RFC 8037)."
+    "JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another."
    ],
    [
     "crypto/kdf",
-    "Key derivation."
+    "Keys made from other secrets."
    ],
    [
     "crypto/key",
-    "The roles keys play across crypto: PublicKey, VerifyingKey and SigningKey."
-   ],
-   [
-    "crypto/key_format",
-    "Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8 equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`."
-   ],
-   [
-    "crypto/nonce",
-    "Entropy is the explicit randomness capability of crypto/*: keys, salts, nonces and randomized signatures draw from the Entropy they are given and never from ambient state."
+    "Signatures: a private key signs, its public key checks."
    ],
    [
     "crypto/password",
-    "Password storage with Argon2id (RFC 9106) in PHC string format."
-   ],
-   [
-    "crypto/rsa",
-    "RSA (RFC 8017) over the host provider (aws-lc: constant-time, blinded private operations)."
-   ],
-   [
-    "crypto/secret",
-    "Secret bytes kept out of sight: keys, passwords and shared secrets."
+    "The passwords of users: stored as a hash that is slow to guess, Argon2id (RFC 9106), and checked against it."
    ],
    [
     "crypto/x25519",
-    "X25519 key agreement (RFC 7748): two parties reach the same shared secret."
+    "Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret."
    ],
    [
     "crypto/x509/certificate",
@@ -1484,7 +1448,7 @@
    ],
    [
     "runtime/host_crypto",
-    "The native layer under crypto/error, digest/host: the calls those modules make into the host runtime."
+    "The native layer under crypto, digest/host: the calls those modules make into the host runtime."
    ],
    [
     "runtime/hpack",
@@ -1568,7 +1532,7 @@
    ],
    [
     "runtime/secret",
-    "The native layer under crypto/secret: the calls those modules make into the host runtime."
+    "The native layer under crypto: the calls those modules make into the host runtime."
    ],
    [
     "runtime/signal",

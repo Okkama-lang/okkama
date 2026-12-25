@@ -3,12 +3,11 @@
 //! Ed25519, #1097). Каждая операция —
 //! имя и список байтовых аргументов; целые передаются десятичным ASCII.
 //! Случайность: аргумент-зерно (энтропию выбирает вызывающий), явная операция
-//! `random`, а у RSA — `SystemRandom` aws-lc; аргументы энтропии RSA
-//! (`rsa-generate`, PSS, OAEP) принимаются ради ABI и не используются (#1015).
+//! `random`, а у RSA — `SystemRandom` aws-lc.
 
 use std::fmt;
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::aead::{Aead, AeadInOut, KeyInit, Payload};
 use blake2::digest::consts::{U16, U20, U28, U32, U48, U64};
 use hmac::Mac;
 use sha2::Digest;
@@ -338,8 +337,10 @@ pub fn call(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
         "argon2" => argon2_raw(args),
         "argon2-phc" => argon2_phc(args),
         "argon2-verify" => argon2_verify(args),
-        _ if op.starts_with("aead-seal:") => aead(&op[10..], args, true),
-        _ if op.starts_with("aead-open:") => aead(&op[10..], args, false),
+        _ if op.starts_with("aead-seal:") => aead(&op[10..], args, Sealing::Seal),
+        _ if op.starts_with("aead-open:") => aead(&op[10..], args, Sealing::Open),
+        _ if op.starts_with("aead-seal-front:") => aead(&op[16..], args, Sealing::SealFront),
+        _ if op.starts_with("aead-open-front:") => aead(&op[16..], args, Sealing::OpenFront),
         _ if op.starts_with("ed25519-") => ed25519(&op[8..], args),
         _ if op.starts_with("x25519-") => x25519(&op[7..], args),
         _ if op.starts_with("ecdsa-") => ecdsa(&op[6..], args),
@@ -375,33 +376,27 @@ fn hkdf(hash: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
     let (ikm, salt, info) = (args[0], args[1], args[2]);
     let length = number(args[3], "length")? as usize;
     let salt = if salt.is_empty() { None } else { Some(salt) };
+    match hash {
+        "sha224" => hkdf_expanded::<hmac::Hmac<sha2::Sha224>>(salt, ikm, info, length),
+        "sha256" => hkdf_expanded::<hmac::Hmac<sha2::Sha256>>(salt, ikm, info, length),
+        "sha384" => hkdf_expanded::<hmac::Hmac<sha2::Sha384>>(salt, ikm, info, length),
+        "sha512" => hkdf_expanded::<hmac::Hmac<sha2::Sha512>>(salt, ikm, info, length),
+        "sha3-256" => hkdf_expanded::<hmac::SimpleHmac<sha3::Sha3_256>>(salt, ikm, info, length),
+        "sha3-512" => hkdf_expanded::<hmac::SimpleHmac<sha3::Sha3_512>>(salt, ikm, info, length),
+        other => Err(Error::Unsupported(format!("unknown HKDF hash {other}"))),
+    }
+}
+
+/// HKDF extract and expand over the HMAC `M`.
+fn hkdf_expanded<M: hkdf::HmacImpl>(salt: Option<&[u8]>, ikm: &[u8], info: &[u8], length: usize) -> Result<Vec<u8>> {
     // RFC 5869: at most 255 hash lengths. Checked before the buffer is
     // allocated, or a huge length aborts the process (#1015).
-    let hash_length = match hash {
-        "sha256" => 32,
-        "sha384" => 48,
-        "sha512" => 64,
-        other => return Err(Error::Unsupported(format!("unknown HKDF hash {other}"))),
-    };
-    if length == 0 || length > 255 * hash_length {
-        return Err(invalid("HKDF output length must be 1..255 hash lengths"));
+    let refused = || invalid("HKDF output length must be 1..255 hash lengths");
+    if length == 0 || length > 255 * <M as hmac::digest::OutputSizeUser>::output_size() {
+        return Err(refused());
     }
     let mut out = vec![0; length];
-    let expanded = match hash {
-        "sha256" => hkdf::Hkdf::<sha2::Sha256>::new(salt, ikm)
-            .expand(info, &mut out)
-            .is_ok(),
-        "sha384" => hkdf::Hkdf::<sha2::Sha384>::new(salt, ikm)
-            .expand(info, &mut out)
-            .is_ok(),
-        "sha512" => hkdf::Hkdf::<sha2::Sha512>::new(salt, ikm)
-            .expand(info, &mut out)
-            .is_ok(),
-        other => return Err(Error::Unsupported(format!("unknown HKDF hash {other}"))),
-    };
-    if length == 0 || !expanded {
-        return Err(invalid("HKDF output length must be 1..255 hash lengths"));
-    }
+    hkdf::GenericHkdf::<M>::new(salt, ikm).expand(info, &mut out).map_err(|_| refused())?;
     Ok(out)
 }
 
@@ -488,9 +483,12 @@ fn pbkdf2(hash: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
     let rounds = rounds as u32;
     let mut out = vec![0; length];
     match hash {
+        "sha224" => pbkdf2_rounds::<hmac::Hmac<sha2::Sha224>>(password, salt, rounds, &mut out)?,
         "sha256" => pbkdf2_rounds::<hmac::Hmac<sha2::Sha256>>(password, salt, rounds, &mut out)?,
         "sha384" => pbkdf2_rounds::<hmac::Hmac<sha2::Sha384>>(password, salt, rounds, &mut out)?,
         "sha512" => pbkdf2_rounds::<hmac::Hmac<sha2::Sha512>>(password, salt, rounds, &mut out)?,
+        "sha3-256" => pbkdf2_rounds::<hmac::SimpleHmac<sha3::Sha3_256>>(password, salt, rounds, &mut out)?,
+        "sha3-512" => pbkdf2_rounds::<hmac::SimpleHmac<sha3::Sha3_512>>(password, salt, rounds, &mut out)?,
         "sha1" => {
             return Err(Error::Unsupported(
                 "PBKDF2-HMAC-SHA1 is not provided".into(),
@@ -629,10 +627,20 @@ fn argon2_verify(args: &[&[u8]]) -> Result<Vec<u8>> {
     Ok(truth(computed.is_ok_and(|computed| computed.hash.as_ref() == Some(expected))))
 }
 
-fn aead(algorithm: &str, args: &[&[u8]], seal: bool) -> Result<Vec<u8>> {
+/// What an AEAD call does; the `Front` ones keep the nonce in front of the sealed message, written
+/// once and never copied: SealFront returns it there, OpenFront reads it there (its nonce argument is
+/// empty).
+#[derive(Clone, Copy, PartialEq)]
+enum Sealing {
+    Seal,
+    Open,
+    SealFront,
+    OpenFront,
+}
+
+fn aead(algorithm: &str, args: &[&[u8]], sealing: Sealing) -> Result<Vec<u8>> {
     arity(args, 4, "aead")?;
     let (key, nonce, aad, data) = (args[0], args[1], args[2], args[3]);
-    let payload = Payload { msg: data, aad };
     let failed = || Error::Authentication("authentication failed".into());
     macro_rules! run {
         ($cipher:ty, $key_len:expr, $nonce_len:expr) => {{
@@ -642,6 +650,11 @@ fn aead(algorithm: &str, args: &[&[u8]], seal: bool) -> Result<Vec<u8>> {
                     $key_len
                 )));
             }
+            let (nonce, data) = if sealing == Sealing::OpenFront {
+                data.split_at_checked($nonce_len).ok_or_else(failed)?
+            } else {
+                (nonce, data)
+            };
             if nonce.len() != $nonce_len {
                 return Err(invalid(format!(
                     "{algorithm} nonce must be {} bytes",
@@ -649,13 +662,25 @@ fn aead(algorithm: &str, args: &[&[u8]], seal: bool) -> Result<Vec<u8>> {
                 )));
             }
             let cipher = <$cipher>::new_from_slice(key).map_err(|_| invalid("AEAD key"))?;
+            let front = nonce;
             let nonce = nonce.try_into().map_err(|_| invalid("AEAD nonce"))?;
-            if seal {
-                cipher
-                    .encrypt(nonce, payload)
-                    .map_err(|_| Error::Failed("AEAD encryption".into()))
-            } else {
-                cipher.decrypt(nonce, payload).map_err(|_| failed())
+            match sealing {
+                Sealing::Seal => cipher
+                    .encrypt(nonce, Payload { msg: data, aad })
+                    .map_err(|_| Error::Failed("AEAD encryption".into())),
+                Sealing::SealFront => {
+                    let mut sealed = Vec::with_capacity(front.len() + data.len() + 16);
+                    sealed.extend_from_slice(front);
+                    sealed.extend_from_slice(data);
+                    let tag = cipher
+                        .encrypt_inout_detached(nonce, aad, (&mut sealed[$nonce_len..]).into())
+                        .map_err(|_| Error::Failed("AEAD encryption".into()))?;
+                    sealed.extend_from_slice(&tag);
+                    Ok(sealed)
+                }
+                Sealing::Open | Sealing::OpenFront => {
+                    cipher.decrypt(nonce, Payload { msg: data, aad }).map_err(|_| failed())
+                }
             }
         }};
     }
@@ -882,8 +907,7 @@ fn rsa_op(op: &str, _args: &[&[u8]]) -> Result<Vec<u8>> {
 
 /// RSA через aws-lc: закрытые операции (генерация, подпись, расшифровка OAEP)
 /// постоянного времени с ослеплением (RUSTSEC-2023-0071 у крейта `rsa`, #70).
-/// Случайность генерации, соли PSS и OAEP берётся из CSPRNG aws-lc;
-/// энтропия вызывающего остаётся аргументом ABI и не используется.
+/// Случайность генерации, соли PSS и OAEP берётся из CSPRNG aws-lc.
 #[cfg(feature = "aws-lc")]
 fn rsa_op(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
     use aws_lc_rs::encoding::AsDer;
@@ -927,7 +951,7 @@ fn rsa_op(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
     };
     match action {
         "generate" => {
-            arity(args, 2, op)?;
+            arity(args, 1, op)?;
             let size = match number(args[0], "bits")? {
                 2048 => KeySize::Rsa2048,
                 3072 => KeySize::Rsa3072,
@@ -947,7 +971,7 @@ fn rsa_op(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
             Ok(public(args[0])?.bits().to_string().into_bytes())
         }
         "pss-sign" => {
-            arity(args, 3, op)?;
+            arity(args, 2, op)?;
             sign(&private(args[0])?, pss, args[1])
         }
         "pss-verify" => {
@@ -964,7 +988,7 @@ fn rsa_op(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
             Ok(truth(public(args[0])?.pkcs1(digest, &hashed(args[1]), args[2])))
         }
         "oaep-encrypt" => {
-            arity(args, 3, op)?;
+            arity(args, 2, op)?;
             let key = PublicEncryptingKey::from_der(args[0]).map_err(|_| invalid("invalid RSA SPKI key"))?;
             let key = OaepPublicEncryptingKey::new(key).map_err(|_| invalid("invalid RSA SPKI key"))?;
             let mut out = vec![0; key.ciphertext_size()];
@@ -974,7 +998,7 @@ fn rsa_op(op: &str, args: &[&[u8]]) -> Result<Vec<u8>> {
             Ok(sealed.to_vec())
         }
         "oaep-decrypt" => {
-            arity(args, 3, op)?;
+            arity(args, 2, op)?;
             let key = PrivateDecryptingKey::from_pkcs8(args[0]).map_err(|_| invalid("invalid RSA PKCS#8 key"))?;
             let key = OaepPrivateDecryptingKey::new(key).map_err(|_| invalid("invalid RSA PKCS#8 key"))?;
             let mut out = vec![0; key.min_output_size()];

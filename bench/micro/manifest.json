@@ -1285,12 +1285,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/aes_gcm"
+      "crypto/cipher"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/aes_gcm:AesGcm.opened",
-      "crypto/aes_gcm:AesGcm.sealed"
+      "crypto/cipher:AesGcm.opened",
+      "crypto/cipher:AesGcm.sealed"
     ]
   },
   "ed25519-sign-verify": {
@@ -1299,13 +1299,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/ed25519",
       "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/ed25519:Ed25519PrivateKey.public_key",
-      "crypto/ed25519:Ed25519PrivateKey.signature",
+      "crypto/key:Ed25519PrivateKey.public_key",
+      "crypto/key:Ed25519PrivateKey.signature",
       "crypto/key:VerifyingKey.verified"
     ]
   },
@@ -2265,12 +2264,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/constant_time"
+      "crypto"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/constant_time:ConstantTimeEqual.matches",
-      "crypto/constant_time:ConstantTimeEqual.new"
+      "crypto:ConstantTimeEqual.matches",
+      "crypto:ConstantTimeEqual.new"
     ]
   },
   "hkdf-sha256": {
@@ -2280,14 +2279,14 @@
     "allocation_sensitive": false,
     "targets": [
       "crypto/kdf",
-      "crypto/secret"
+      "crypto"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/kdf:HkdfSecret.new",
-      "crypto/kdf:HkdfSecret.secret",
-      "crypto/secret:SecretBytes.export_bytes",
-      "crypto/secret:SecretBytes.new"
+      "crypto/kdf:Hkdf.new",
+      "crypto/kdf:Hkdf.secret",
+      "crypto:SecretBytes.bytes",
+      "crypto:SecretBytes.new"
     ]
   },
   "pbkdf2-sha256": {
@@ -2297,14 +2296,14 @@
     "allocation_sensitive": false,
     "targets": [
       "crypto/kdf",
-      "crypto/secret"
+      "crypto"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/kdf:Pbkdf2Secret.new",
-      "crypto/kdf:Pbkdf2Secret.secret",
-      "crypto/secret:SecretBytes.export_bytes",
-      "crypto/secret:SecretBytes.new"
+      "crypto/kdf:Pbkdf2.new",
+      "crypto/kdf:Pbkdf2.secret",
+      "crypto:SecretBytes.bytes",
+      "crypto:SecretBytes.new"
     ]
   },
   "chacha20-round-trip": {
@@ -2313,12 +2312,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/chacha20_poly1305"
+      "crypto/cipher"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/chacha20_poly1305:ChaCha20Poly1305.opened",
-      "crypto/chacha20_poly1305:ChaCha20Poly1305.sealed"
+      "crypto/cipher:ChaCha20Poly1305.opened",
+      "crypto/cipher:ChaCha20Poly1305.sealed"
     ]
   },
   "jwt-hs256-sign": {
@@ -2671,15 +2670,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/secret",
+      "crypto",
       "crypto/x25519"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/secret:SecretBytes.new",
       "crypto/x25519:X25519PrivateKey.new",
       "crypto/x25519:X25519PrivateKey.public_key",
-      "crypto/x25519:X25519PublicKey.raw"
+      "crypto/x25519:X25519PublicKey.bytes",
+      "crypto:SecretBytes.new"
     ]
   },
   "cookie-date": {
@@ -2769,13 +2768,13 @@
     "targets": [
       "http/auth",
       "http/header",
-      "crypto/secret"
+      "crypto"
     ],
     "actions": [
+      "crypto:SecretBytes.new",
       "http/auth:BasicCredentials.authorization",
       "http/auth:BasicCredentials.new",
-      "http/header:Header.value",
-      "crypto/secret:SecretBytes.new"
+      "http/header:Header.value"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3706,14 +3705,13 @@
     "allocation_sensitive": true,
     "targets": [
       "mail/smtp_session",
-      "crypto/secret"
+      "crypto"
     ],
     "actions": [
-      "mail/smtp_session:SmtpCredentials.response",
+      "crypto:SecretBytes.bytes",
+      "crypto:SecretBytes.new",
       "mail/smtp_session:SmtpCredentials.new",
-      "crypto/secret:SecretBytes.new",
-      "crypto/secret:ExportedSecret.new",
-      "crypto/secret:ExportedSecret.bytes"
+      "mail/smtp_session:SmtpCredentials.response"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4382,15 +4380,15 @@
     "targets": [
       "http/digest",
       "http/auth_challenge",
-      "crypto/secret"
+      "crypto"
     ],
     "actions": [
-      "http/digest:DigestCredentials.response_digest",
-      "http/digest:DigestCredentials.new",
-      "http/digest:DigestChallenge.new",
+      "crypto:SecretBytes.new",
       "http/auth_challenge:AuthenticationChallenges.new",
       "http/auth_challenge:AuthenticationChallenges.values",
-      "crypto/secret:SecretBytes.new"
+      "http/digest:DigestChallenge.new",
+      "http/digest:DigestCredentials.new",
+      "http/digest:DigestCredentials.response_digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -5182,12 +5180,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/nonce"
+      "crypto/cipher"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/nonce:CounterNonce.bytes",
-      "crypto/nonce:CounterNonce.new"
+      "crypto/cipher:CounterNonce.bytes",
+      "crypto/cipher:CounterNonce.new"
     ]
   },
   "process-exit": {
@@ -5443,12 +5441,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/ecdsa"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/ecdsa:EcdsaPrivateKey.signature",
-      "crypto/ecdsa:EcdsaPublicKey.verified"
+      "crypto/key:EcdsaPrivateKey.signature",
+      "crypto/key:EcdsaPublicKey.verified"
     ]
   },
   "parsed-key-algorithm": {
@@ -5457,14 +5455,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/key_format"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/key_format:ParsedPrivateKey.algorithm",
-      "crypto/key_format:ParsedPrivateKey.new",
-      "crypto/key_format:ParsedPublicKey.algorithm",
-      "crypto/key_format:ParsedPublicKey.new"
+      "crypto/key:ParsedPrivateKey.algorithm",
+      "crypto/key:ParsedPrivateKey.new",
+      "crypto/key:ParsedPublicKey.algorithm",
+      "crypto/key:ParsedPublicKey.new"
     ]
   },
   "rsa-pkcs1-sign": {
@@ -5473,11 +5471,11 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/rsa"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/rsa:RsaPkcs1Signing.signature"
+      "crypto/key:RsaPkcs1Signing.signature"
     ]
   },
   "argon2-password": {
@@ -5494,20 +5492,6 @@
       "crypto/password:PasswordCheck.new",
       "crypto/password:PasswordHash.new",
       "crypto/password:PasswordHash.string"
-    ]
-  },
-  "decimal-argument": {
-    "path": "std/decimal-argument.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "crypto/error"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "crypto/error:DecimalArgument.bytes",
-      "crypto/error:DecimalArgument.new"
     ]
   },
   "async-channel-items": {
@@ -10605,16 +10589,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/aes_gcm",
-      "crypto/chacha20_poly1305"
+      "crypto/cipher"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/aes_gcm:AesGcm.algorithm",
-      "crypto/aes_gcm:AesGcm.new",
-      "crypto/aes_gcm:AesGcm.opened_text",
-      "crypto/chacha20_poly1305:ChaCha20Poly1305.new",
-      "crypto/chacha20_poly1305:ChaCha20Poly1305.opened_text"
+      "crypto/cipher:AesGcm.new",
+      "crypto/cipher:AesGcm.nonce_size",
+      "crypto/cipher:AesGcm.opened_text",
+      "crypto/cipher:ChaCha20Poly1305.new",
+      "crypto/cipher:ChaCha20Poly1305.opened_text"
     ]
   },
   "crypto-xchacha": {
@@ -10623,14 +10606,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/chacha20_poly1305"
+      "crypto/cipher"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/chacha20_poly1305:XChaCha20Poly1305.new",
-      "crypto/chacha20_poly1305:XChaCha20Poly1305.opened",
-      "crypto/chacha20_poly1305:XChaCha20Poly1305.opened_text",
-      "crypto/chacha20_poly1305:XChaCha20Poly1305.sealed"
+      "crypto/cipher:XChaCha20Poly1305.new",
+      "crypto/cipher:XChaCha20Poly1305.opened",
+      "crypto/cipher:XChaCha20Poly1305.opened_text",
+      "crypto/cipher:XChaCha20Poly1305.sealed"
     ]
   },
   "crypto-ed25519-x25519": {
@@ -10639,16 +10622,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/ed25519",
+      "crypto/key",
       "crypto/x25519"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/ed25519:Ed25519PrivateKey.new",
-      "crypto/ed25519:Ed25519PrivateKey.pkcs8",
-      "crypto/ed25519:Ed25519PublicKey.bytes",
-      "crypto/ed25519:Ed25519PublicKey.new",
-      "crypto/ed25519:Ed25519PublicKey.verified",
+      "crypto/key:Ed25519PrivateKey.new",
+      "crypto/key:Ed25519PrivateKey.pkcs8",
+      "crypto/key:Ed25519PublicKey.bytes",
+      "crypto/key:Ed25519PublicKey.new",
+      "crypto/key:Ed25519PublicKey.verified",
       "crypto/x25519:X25519PrivateKey.shared_secret",
       "crypto/x25519:X25519PublicKey.new"
     ]
@@ -10659,18 +10642,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/ecdsa",
+      "crypto/key",
       "crypto/jwt"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/ecdsa:EcdsaPrivateKey.new",
-      "crypto/ecdsa:EcdsaPrivateKey.pkcs8",
-      "crypto/ecdsa:EcdsaPrivateKey.public_key",
-      "crypto/ecdsa:EcdsaPublicKey.new",
-      "crypto/jwt:JwtEcdsaKey.new",
-      "crypto/jwt:JwtEcdsaKey.signature",
-      "crypto/jwt:JwtEcdsaKey.verified"
+      "crypto/jwt:JwtKey.new",
+      "crypto/jwt:JwtKey.signature",
+      "crypto/jwt:JwtKey.verified",
+      "crypto/key:EcdsaPrivateKey.new",
+      "crypto/key:EcdsaPrivateKey.pkcs8",
+      "crypto/key:EcdsaPrivateKey.public_key",
+      "crypto/key:EcdsaPublicKey.new"
     ]
   },
   "crypto-jwt-keys": {
@@ -10683,13 +10666,11 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/jwt:JwtAlgorithmName.string",
-      "crypto/jwt:JwtEd25519Key.new",
-      "crypto/jwt:JwtEd25519Key.signature",
-      "crypto/jwt:JwtHmacKey.new",
-      "crypto/jwt:JwtHmacKey.signature",
-      "crypto/jwt:JwtHmacKey.verified",
-      "crypto/jwt:JwtKeys.key",
+      "crypto/jwt:JwtKey.algorithm",
+      "crypto/jwt:JwtKey.new",
+      "crypto/jwt:JwtKey.signature",
+      "crypto/jwt:JwtKey.verified",
+      "crypto/jwt:JwtKeys.get",
       "crypto/jwt:JwtKeys.new"
     ]
   },
@@ -10700,18 +10681,20 @@
     "allocation_sensitive": false,
     "targets": [
       "crypto/jwt",
-      "crypto/rsa"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/jwt:JwtRsaKey.new",
-      "crypto/rsa:RsaPkcs1Signing.public_key",
-      "crypto/rsa:RsaPkcs1Verifying.verified",
-      "crypto/rsa:RsaPrivateKey.new",
-      "crypto/rsa:RsaPrivateKey.pkcs8",
-      "crypto/rsa:RsaPrivateKey.public_key",
-      "crypto/rsa:RsaPublicKey.bits",
-      "crypto/rsa:RsaPublicKey.new"
+      "crypto/jwt:JwtKey.new",
+      "crypto/key:RsaPkcs1Signing.new",
+      "crypto/key:RsaPkcs1Signing.public_key",
+      "crypto/key:RsaPkcs1Verifying.new",
+      "crypto/key:RsaPkcs1Verifying.verified",
+      "crypto/key:RsaPrivateKey.new",
+      "crypto/key:RsaPrivateKey.pkcs8",
+      "crypto/key:RsaPrivateKey.public_key",
+      "crypto/key:RsaPublicKey.bits",
+      "crypto/key:RsaPublicKey.new"
     ]
   },
   "crypto-rsa-pss-oaep": {
@@ -10721,18 +10704,22 @@
     "allocation_sensitive": false,
     "targets": [
       "crypto/jwt",
-      "crypto/rsa"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/jwt:JwtRsaKey.signature",
-      "crypto/jwt:JwtRsaKey.verified",
+      "crypto/jwt:JwtKey.signature",
+      "crypto/jwt:JwtKey.verified",
       "crypto/jwt:JwtVerified.new",
-      "crypto/rsa:RsaOaepDecryption.decrypted",
-      "crypto/rsa:RsaOaepEncryption.encrypted",
-      "crypto/rsa:RsaPssSigning.public_key",
-      "crypto/rsa:RsaPssSigning.signature",
-      "crypto/rsa:RsaPssVerifying.verified"
+      "crypto/key:RsaOaepDecryption.decrypted",
+      "crypto/key:RsaOaepDecryption.new",
+      "crypto/key:RsaOaepEncryption.encrypted",
+      "crypto/key:RsaOaepEncryption.new",
+      "crypto/key:RsaPssSigning.new",
+      "crypto/key:RsaPssSigning.public_key",
+      "crypto/key:RsaPssSigning.signature",
+      "crypto/key:RsaPssVerifying.new",
+      "crypto/key:RsaPssVerifying.verified"
     ]
   },
   "crypto-key-format": {
@@ -10741,17 +10728,20 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/key_format"
+      "crypto/key"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/key_format:KeyAlgorithmName.algorithm",
-      "crypto/key_format:ParsedPrivateKey.pkcs8",
-      "crypto/key_format:ParsedPrivateKey.signing_key",
-      "crypto/key_format:ParsedPublicKey.spki",
-      "crypto/key_format:ParsedPublicKey.verifying_key",
-      "crypto/key_format:PrivateKeyPem.string",
-      "crypto/key_format:PublicKeyPem.string"
+      "crypto/key:EcdsaPrivateKey.pem",
+      "crypto/key:EcdsaPublicKey.pem",
+      "crypto/key:ParsedPrivateKey.algorithm",
+      "crypto/key:ParsedPrivateKey.pkcs8",
+      "crypto/key:ParsedPrivateKey.signing_key",
+      "crypto/key:ParsedPublicKey.spki",
+      "crypto/key:ParsedPublicKey.verifying_key",
+      "crypto/key:PublicKey.pem",
+      "crypto/key:RsaPublicKey.pem",
+      "crypto/key:SigningKey.pem"
     ]
   },
   "crypto-hmac-secret": {
@@ -10762,18 +10752,18 @@
     "targets": [
       "crypto/hmac",
       "crypto/password",
-      "crypto/secret"
+      "crypto"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "crypto/hmac:Hmac.hex",
       "crypto/hmac:Hmac.matches",
       "crypto/hmac:Hmac.state",
-      "crypto/password:Argon2Policy.arguments",
       "crypto/password:Argon2Policy.new",
-      "crypto/password:Argon2Policy.parameters",
-      "crypto/secret:SecretBytes.matches",
-      "crypto/secret:SecretBytes.size"
+      "crypto/password:Argon2Policy.string",
+      "crypto:SecretBytes.matches",
+      "crypto:SecretBytes.size",
+      "crypto:SecretBytes.text"
     ]
   },
   "crypto-host-nonce": {
@@ -10782,16 +10772,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/error",
-      "crypto/nonce",
+      "crypto",
+      "crypto/key",
       "crypto/password"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/error:HostOperation.bytes",
-      "crypto/error:HostOperation.truth",
-      "crypto/nonce:RandomNonce.new",
-      "crypto/password:PasswordCheck.outdated"
+      "crypto/password:PasswordCheck.outdated",
+      "crypto:ConstantTimeEqual.matches",
+      "crypto:ConstantTimeEqual.new",
+      "crypto:SecretBytes.new"
     ]
   },
   "crypto-x509-values": {
@@ -11698,7 +11688,6 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "checksum",
       "checksum"
     ],
     "actions": [

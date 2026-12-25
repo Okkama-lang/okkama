@@ -13,7 +13,7 @@ module digest/blake2 v1.0.0;
 import "digest/state" take Digesting;
 import "encoding/utf" take Utf8Encoded;
 import "digest/host" take HostDigest;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "encoding/hex" take HexEncoded;
 
 // BLAKE2b with the output length given.
@@ -137,19 +137,19 @@ object Blake2bMac does Digesting {
 
     // An empty MAC with key.
     Blake2bMac(key is SecretBytes) {
-        digest = HostDigest(algorithm: "blake2b-mac", key: key.export_bytes(), width: 0);
+        digest = HostDigest(algorithm: "blake2b-mac", key: key.bytes(), width: 0);
     }
 
     // The MAC of these bytes.
     Blake2bMac(key is SecretBytes, origin is @byte) {
-        digest = HostDigest(algorithm: "blake2b-mac", key: key.export_bytes(), width: 0).appended(
+        digest = HostDigest(algorithm: "blake2b-mac", key: key.bytes(), width: 0).appended(
             origin
         );
     }
 
     // Text, as UTF-8.
     Blake2bMac(key is SecretBytes, text is string) {
-        digest = HostDigest(algorithm: "blake2b-mac", key: key.export_bytes(), width: 0).appended(
+        digest = HostDigest(algorithm: "blake2b-mac", key: key.bytes(), width: 0).appended(
             Utf8Encoded(text).bytes()
         );
     }
@@ -183,19 +183,19 @@ object Blake2sMac does Digesting {
 
     // An empty MAC with key.
     Blake2sMac(key is SecretBytes) {
-        digest = HostDigest(algorithm: "blake2s-mac", key: key.export_bytes(), width: 0);
+        digest = HostDigest(algorithm: "blake2s-mac", key: key.bytes(), width: 0);
     }
 
     // The MAC of these bytes.
     Blake2sMac(key is SecretBytes, origin is @byte) {
-        digest = HostDigest(algorithm: "blake2s-mac", key: key.export_bytes(), width: 0).appended(
+        digest = HostDigest(algorithm: "blake2s-mac", key: key.bytes(), width: 0).appended(
             origin
         );
     }
 
     // Text, as UTF-8.
     Blake2sMac(key is SecretBytes, text is string) {
-        digest = HostDigest(algorithm: "blake2s-mac", key: key.export_bytes(), width: 0).appended(
+        digest = HostDigest(algorithm: "blake2s-mac", key: key.bytes(), width: 0).appended(
             Utf8Encoded(text).bytes()
         );
     }

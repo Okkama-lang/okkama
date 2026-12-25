@@ -8,6 +8,90 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `crypto`: #1711. Done 2026-12-25
+
+`crypto/x509` is #1712 and has an entry of its own.
+
+**What was wrong.** To encrypt one text a program needed four modules and a nonce, which it had to draw, never repeat, and
+store beside the message: the one mistake that breaks AES-GCM was left to the caller. Every object took its hash first and
+its entropy last without defaults. Three enums named the same hashes. A key of a PEM file went through `PemBlock`,
+`SecretBytes` and a curve given again. `JwtHmacKey`, `JwtRsaKey`, `JwtEcdsaKey` and `JwtEd25519Key` took the algorithm beside
+the key, which could contradict it. Thirteen error enums. The entropy given to RSA was read and thrown away.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `crypto/secret`, `crypto/nonce` (the entropy), `crypto/constant_time`, `crypto/error` | `crypto` |
+| `crypto/aead`, `aes_gcm`, `chacha20_poly1305`, `nonce` (`CounterNonce`) | `crypto/cipher` |
+| `crypto/ed25519`, `ecdsa`, `rsa`, `key_format` | `crypto/key` |
+| `secret.export_bytes()`, `ExportedSecret(secret).bytes()` | `secret.bytes()`; `text()` |
+| `SecretBytes(SystemEntropy().bytes(32))` | `SecretBytes(32)` |
+| | `secret.matches("text")` |
+| `RandomNonce(entropy: e, size: 12).bytes()` | nothing to do, or `e.bytes(12)` |
+| `AesGcm(key).sealed(nonce, aad, message)` | `AesGcm(key).sealed(message, context)`: the nonce is in front |
+| the same, for a protocol | `AesGcm(key, nonce).sealed(message, context)`: the bytes are the old ones |
+| `opened(nonce, aad, sealed)`, `opened_text` | `opened(sealed, context)`, `opened_text` |
+| role `Sealing`; `algorithm()` of a cipher | role `Cipher`; gone |
+| `HmacHash`, `KdfHash`, `RsaHash` | `SecureHash` |
+| `Hmac(hash:, key:, origin:)` | `Hmac(key, message)`, `Hmac(key, message, hash)`; `matches` takes hex too |
+| `HkdfSecret(hash, input, salt, info, length)` | `Hkdf(input, info, salt, size, hash)`; info is text or bytes |
+| `Pbkdf2Secret(hash, password, salt, iterations, length)` | `Pbkdf2(password, salt, rounds, size, hash)` |
+| `PasswordHash(password:, policy:, entropy:)` | `PasswordHash("…")`, `PasswordHash("…", policy, entropy)` |
+| `PasswordCheck(stored:, password:)` | `PasswordCheck(stored, "…")`; `outdated()` has a default |
+| `Argon2Policy(memory_kib:, …)`, `parameters()`, `arguments()` | `Argon2Policy(memory:, …)`, `string()` |
+| `Ed25519PrivateKey(seed:)`, `(entropy:)` | `Ed25519PrivateKey(secret)`, `()`, `(pem)`; the secret is a seed or a document |
+| `EcdsaPrivateKey(curve:, pkcs8:)`, `EcdsaPublicKey(curve:, spki:)` | `EcdsaPrivateKey(pem)`, `EcdsaPublicKey(pem)`, or the document: the curve is read from it |
+| `RsaPrivateKey(bits:, entropy:)`, the `entropy:` of PSS and OAEP | `RsaPrivateKey(bits)`; gone |
+| `PrivateKeyPem(pkcs8:).string()`, `PublicKeyPem(key:).string()` | `key.pem()` |
+| `KeyAlgorithmName(oid)` | `ParsedPrivateKey(pem).algorithm()` |
+| | `algorithm()` of every key that signs: `SignatureAlgorithm` |
+| `X25519PrivateKey(entropy:)`, `raw()` | `X25519PrivateKey()`, `bytes()` |
+| `JwtHmacKey(algorithm:, secret:, id:)` | `JwtKey(secret, id, hash)` |
+| `JwtRsaKey`, `JwtEcdsaKey`, `JwtEd25519Key` with `signing:` or `verifying:` | `JwtKey(key, id)` |
+| `JwtAlgorithm`, `JwtAlgorithmName` | `key.algorithm()`, a string |
+| `JwtKeys.key(id)` | `JwtKeys.get(id)` |
+| `InvalidJwt`, `JwtAlgorithmMismatch`, `JwtSignatureMismatch`, `JwtExpired`, `JwtNotYetValid`, `JwtAudienceMismatch`, `JwtIssuerMismatch`, `JwtUnknownKey` | `JwtError.invalid`, `wrong_algorithm`, `wrong_signature`, `expired`, `not_yet_valid`, `wrong_audience`, `wrong_issuer`, `unknown_key` |
+| `InvalidJwtKey`; `JwtKeyCannotSign` | `InvalidArgument`; `InvalidState` |
+| `InvalidCryptoInput`, `AuthenticationFailed`, `CryptoUnavailable` | `CryptoError.invalid`, `authentication_failed`, `unsupported` |
+| `SecretLimit`; `SecretClosed` | `InvalidArgument`; `InvalidState` |
+| `HostOperation`, `DecimalArgument` | `crypto/internal/host` |
+
+**Behaves differently.** An RSA key of a PEM file signs and checks by PKCS #1 v1.5 with SHA-256; it was refused as a key
+without a scheme. The signature of a token is checked once, its times at every question. New: PS256, PS384 and PS512; HKDF
+and PBKDF2 over SHA-224 and SHA-3.
+
+**Speed**, release build, µs. Most of it is the host's, and stays as it was.
+
+| | Before | After | Python |
+|---|---|---|---|
+| HMAC of a text | 0.64 | 0.63 | 1.41 |
+| seal a text with AES-GCM | 1.03 | 0.98 | |
+| open it | 1.08 | 1.04 | |
+| seal 100 KB with AES-GCM | 58 | 61 | |
+| sign with Ed25519; check | 21.6; 33.1 | 21.8; 33.0 | |
+| sign with P-256; check | 88.7; 42.3 | 87.2; 41.3 | |
+| sign with RSA-2048 | 718 | 707 | |
+| HKDF | 1.23 | 1.17 | |
+| hash a password | 13 880 | 13 535 | |
+| make an HS256 token | 5.1 | 5.1 | |
+| check it, one question | 5.7 | 6.2 | |
+| check it, two questions | 11.4 | 6.2 | |
+
+A token is checked once and the result kept: that costs 0.4 µs and saves a whole check at the second question.
+
+**Decided.**
+- The nonce is the cipher's business. It stands in front, 12 or 24 bytes, as other libraries write it. The host writes it
+  there (`aead-seal-front:`), so nothing is copied twice.
+- A context is called so and not `aad`; it comes last, because most messages have none.
+- A key knows its algorithm and a token cannot choose. That is why `JwtKey` takes no name of an algorithm.
+- `JwtError.expired(at)` has seconds since 1970, as the token does: an error cannot carry an `Instant`.
+- ECDSA stays deterministic, on RustCrypto (#943).
+- `internal/host` has the operations over the host; `digest` uses them too.
+
+**Left for later.** Argon2 takes 14 ms on the thread of the program, so a login holds up a server's worker for that long. A
+reader of JWKS (RFC 7517). `db/postgres/auth` derives the salted password twice, for `db`.
+
 ## `config`: #1709. Done 2026-12-25
 
 **What was wrong.** To read a port from a file and the environment one had to know `SettingKey`, `EnvironmentBinding`,

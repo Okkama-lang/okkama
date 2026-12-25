@@ -1,390 +1,492 @@
 module crypto/jwt v1.0.0;
 
-// JSON Web Tokens (RFC 7519) signed as JWS compact serialization (RFC 7515):
-// HS256/384/512, RS256/384/512, ES256/384 and EdDSA (Ed25519, RFC 8037).
+// JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another.
 //
-//     let key = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: secret);
-//     let token = JwtToken(
-//         claims: Json(JsonField("sub", "user-7"), JsonField("role", "admin")),
-//         key: key,
-//         expires: Duration(seconds: (15 * 60).rat())
-//     ).string();
+//     let key = JwtKey(SecretBytes(config.text("jwt.secret")));              // HS256, both sides know the secret
+//     let token = JwtToken(Json(JsonField("sub", "user-7")), key, Duration(seconds: 900.rat())).string();
 //
-//     let verified = JwtVerified(token: token, key: key, leeway: Duration(seconds: 30.rat()));
-//     verified.claims().text("sub");                       // "user-7"
-//     verified.claims().maybe("role").text() else "user";
+//     let claims = JwtVerified(token, key).claims();                         // JwtError says why not
+//     claims.text("sub");
 //
-// The key decides the algorithm, both when signing and when verifying: a
-// token whose `alg` is not the key's is JwtAlgorithmMismatch, and `none` is
-// never accepted, so one algorithm cannot stand in for another. exp and nbf
-// are checked whenever they are present (within the leeway), aud and iss when
-// the verifier names them. Several keys go in JwtKeys, chosen by the token's
-// kid. Tokens are at most 8 KiB.
+// A service that only checks tokens holds the public key:
 //
-// A service that only checks tokens holds the public half: JwtRsaKey,
-// JwtEcdsaKey and JwtEd25519Key take `verifying:` a public key as well as
-// `signing:` a private one, and such a key throws JwtKeyCannotSign when asked
-// to sign.
+//     let issuer = JwtKey(Ed25519PrivateKey(private_pem), "2026-12");        // EdDSA, its kid
+//     let checker = JwtKey(ParsedPublicKey(public_pem).verifying_key(), "2026-12");
+//     JwtVerified(token, JwtKeys(checker, former), "orders", "auth").claims();   // for whom and from whom
 //
-//     let issuer = JwtEd25519Key(signing: private, id: "2026-11");
-//     let checker = JwtKeys(JwtEd25519Key(verifying: public, id: "2026-11"));
-//     JwtVerified(token: token, keys: checker, issuer: "auth").claims();
-//
-// # Errors
-//
-// - InvalidJwt: not a compact JWS with a JSON header and claims.
-// - JwtAlgorithmMismatch: the token's alg is not the key's.
-// - JwtSignatureMismatch: the signature does not verify.
-// - JwtExpired, JwtNotYetValid: outside exp or nbf (and iat in the future).
-// - JwtAudienceMismatch, JwtIssuerMismatch: aud or iss is not the expected one.
-// - JwtUnknownKey: no key has the token's kid.
-// - InvalidJwtKey: a key that does not fit its algorithm.
-// - JwtKeyCannotSign: a verifying key asked to sign.
+// The key says the algorithm, when signing and when checking, so a token cannot choose a weaker one: HS256, HS384 and HS512
+// for a secret, EdDSA for Ed25519, ES256 and ES384 for ECDSA, RS256 to RS512 for RsaPkcs1Signing, PS256 to PS512 for
+// RsaPssSigning. `none` is never taken. The times exp, nbf and iat are checked whenever they are there. A token has at most
+// 8 KiB.
 
-import "json" take Json, JsonField, JsonKind, ParsedJson, JsonError;
+import "crypto" take SecretBytes, SecureHash, CryptoError;
+import "crypto/hmac" take Hmac;
+import "crypto/internal/host" take HostHash;
+import "crypto/key" take SigningKey, VerifyingKey, SignatureAlgorithm, RsaPublicKey, RsaPrivateKey,
+    RsaPkcs1Signing, RsaPssSigning, RsaPkcs1Verifying, EcdsaPrivateKey, EcdsaPublicKey, EcdsaCurve,
+    Ed25519PrivateKey;
 import "encoding/base64" take Base64Encoded, Base64Decoded, Base64Alphabet, InvalidBase64;
+import "encoding/hex" take HexDecoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
-import "crypto/secret" take SecretBytes;
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/rsa" take RsaPrivateKey, RsaPublicKey, RsaHash, RsaPkcs1Signing, RsaPkcs1Verifying;
-import "crypto/ecdsa" take EcdsaPrivateKey, EcdsaPublicKey, EcdsaCurve;
-import "crypto/ed25519" take Ed25519PrivateKey, Ed25519PublicKey;
-import "crypto/key" take VerifyingKey;
-import "crypto/error" take InvalidCryptoInput;
-import "collections/sequence" take Sequencing;
-import "time/clock" take Timing, SystemClock;
-import "time/duration" take Duration;
-import "time/clock" take Instant;
+import "error" take InvalidArgument, InvalidState;
+import "json" take Json, JsonField, JsonKind, ParsedJson, JsonError;
 import "testing/time" take ManualClock;
-import "crypto/nonce" take Entropy;
-import "encoding/hex" take HexEncoded, HexDecoded;
+import "time/clock" take Timing, SystemClock, Instant;
+import "time/duration" take Duration;
 
-// The JWS algorithms std signs and verifies.
-enum JwtAlgorithm = (hs256, hs384, hs512, rs256, rs384, rs512, es256, es384, eddsa);
+// Why a token is not taken.
+enum JwtError is Error = (
+    // It is not a signed token with a JSON header and claims; reason says what is wrong.
+    invalid(reason is string),
+    // It names another algorithm than the key has.
+    wrong_algorithm(expected is string, actual is string),
+    // It was changed, or signed with another key.
+    wrong_signature,
+    // It was good until then, in seconds since 1970 as the token has it.
+    expired(at is int),
+    // It is good from then on, in the same seconds.
+    not_yet_valid(at is int),
+    // It is for somebody else: aud.
+    wrong_audience,
+    // It is from somebody else: iss.
+    wrong_issuer,
+    // No key has its kid.
+    unknown_key(id is string)
+);
 
-// The `alg` name of an algorithm.
-object JwtAlgorithmName {
-    has origin is JwtAlgorithm;
+// A key that signs tokens and checks them, or one that only checks.
+object JwtKey {
+    has work is JwtSigning;
+    has id is string;
 
-    // The algorithm.
-    JwtAlgorithmName(origin is JwtAlgorithm) {
-        self.origin = origin;
+    // A secret that both sides know: HS256, or HS384 and HS512 for another hash. It has at least the length of the hash, 32
+    // bytes for SHA-256. id is its kid.
+    JwtKey(secret is SecretBytes, id is string = "", hash is SecureHash = SecureHash.sha256) {
+        confirm hash == SecureHash.sha256 || hash == SecureHash.sha384 || hash == SecureHash.sha512
+            else throw InvalidArgument.because("a token is signed over sha256, sha384 or sha512");
+        confirm secret.size() >= HostHash(hash).size()
+            else throw InvalidArgument.because("the secret of a token is shorter than the hash");
+        work = JwtSecret(secret, hash);
+        self.id = id;
     }
 
-    // `HS256`, `RS256`, `ES256`, `EdDSA` and the like.
-    string() is string {
-        match origin {
-            case JwtAlgorithm.hs256 {
-                "HS256";
-            }
-            case JwtAlgorithm.hs384 {
-                "HS384";
-            }
-            case JwtAlgorithm.hs512 {
-                "HS512";
-            }
-            case JwtAlgorithm.rs256 {
-                "RS256";
-            }
-            case JwtAlgorithm.rs384 {
-                "RS384";
-            }
-            case JwtAlgorithm.rs512 {
-                "RS512";
-            }
-            case JwtAlgorithm.es256 {
-                "ES256";
-            }
-            case JwtAlgorithm.es384 {
-                "ES384";
-            }
-            case JwtAlgorithm.eddsa {
-                "EdDSA";
-            }
-        }
+    // A private key; an RSA key has at least 2048 bits.
+    JwtKey(signing is SigningKey, id is string = "") {
+        work = JwtPair(signing.public_key(), Maybe.some(signing));
+        self.id = id;
+    }
+
+    // A public key, which checks and does not sign.
+    JwtKey(verifying is VerifyingKey, id is string = "") {
+        work = JwtPair(verifying, Maybe<SigningKey>.none);
+        self.id = id;
+    }
+
+    // Its algorithm as a token names it: "HS256", "EdDSA".
+    algorithm() is string {
+        work.algorithm();
+    }
+
+    // Its kid, "" when it has none.
+    id() is string {
+        id;
+    }
+
+    // The signature of input as a token has it; InvalidState for a public key.
+    signature(input is @byte) is @byte {
+        work.signature(input);
+    }
+
+    // Whether signature signs input.
+    verified(input is @byte, signature is @byte) is bool {
+        work.verified(input, signature);
     }
 }
 
-// A key that signs or verifies tokens of one algorithm.
-role JwtKey {
-    // Its algorithm.
-    algorithm() is JwtAlgorithm;
-    // Its kid, "" for none.
-    id() is string;
-    // The JWS signature of input; JwtKeyCannotSign for a verifying key.
+// Several keys, one of which a token names by its kid: the present key and the former ones.
+object JwtKeys {
+    has keys is @JwtKey;
+
+    // Keys, each with a kid of its own.
+    JwtKeys(keys is ...JwtKey) {
+        let listed is @JwtKey = keys...;
+        self.keys = JwtKeyList(listed).checked();
+    }
+
+    // The same from an array.
+    JwtKeys(keys is @JwtKey) {
+        self.keys = JwtKeyList(keys).checked();
+    }
+
+    // The key with that kid; JwtError.unknown_key when none has it.
+    get(id is string) is JwtKey {
+        for keys -> key {
+            if key.id() == id {
+                return key;
+            }
+        }
+        throw JwtError.unknown_key(id);
+    }
+}
+
+// A new token.
+object JwtToken {
+    has claims is Json;
+    has key is JwtKey;
+    has lifetime is Maybe<Duration>;
+    has clock is Timing;
+
+    // These claims, signed with key.
+    JwtToken(claims is Json, key is JwtKey) {
+        self.claims = claims;
+        self.key = key;
+        lifetime = Maybe<Duration>.none;
+        clock = SystemClock();
+    }
+
+    // The same with iat, now, and exp, when it expires.
+    JwtToken(claims is Json, key is JwtKey, expires is Duration, clock is Timing = SystemClock()) {
+        self.claims = claims;
+        self.key = key;
+        lifetime = Maybe.some(expires);
+        self.clock = clock;
+    }
+
+    // The token as it is sent; InvalidArgument when the claims are not a JSON object.
+    string() is string {
+        confirm claims.kind() == JsonKind.object_value
+            else throw InvalidArgument.because("the claims of a token are a JSON object");
+        let input = JwtSegment(Utf8Encoded(self.header().string()).bytes()).string() +
+            "." + JwtSegment(Utf8Encoded(self.body().string()).bytes()).string();
+        input + "." + JwtSegment(key.signature(Utf8Encoded(input).bytes())).string();
+    }
+
+    hidden header() is Json {
+        let plain = Json(JsonField("alg", key.algorithm()), JsonField("typ", "JWT"));
+        if key.id() == "" {
+            plain;
+        }
+        else {
+            plain.merged(Json(JsonField("kid", key.id())));
+        }
+    }
+
+    hidden body() is Json {
+        match lifetime {
+            case Maybe.some(lifetime) {
+                let now = JwtNow(clock).seconds();
+                claims.merged(
+                    Json(
+                        JsonField("iat", now),
+                        JsonField("exp", now + lifetime::Span::seconds.int())
+                    )
+                );
+            }
+            case Maybe.none: claims;
+        };
+    }
+}
+
+// A token that somebody sent. The first question checks its signature, by the algorithm of the key, and, when given, for whom
+// and from whom it is; every question checks the times.
+object JwtVerified {
+    has token is string;
+    has keys is JwtKeyChoice;
+    has audience, issuer is string;
+    has leeway is Duration;
+    has clock is Timing;
+
+    // A token checked with key. leeway forgives clocks that differ.
+    JwtVerified(
+        token is string,
+        key is JwtKey,
+        audience is string = "",
+        issuer is string = "",
+        leeway is Duration = Duration(seconds: 0.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        self.token = token;
+        keys = JwtOnlyKey(key);
+        self.audience = audience;
+        self.issuer = issuer;
+        self.leeway = leeway;
+        self.clock = clock;
+    }
+
+    // The same with the key that the token names.
+    JwtVerified(
+        token is string,
+        keys is JwtKeys,
+        audience is string = "",
+        issuer is string = "",
+        leeway is Duration = Duration(seconds: 0.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        self.token = token;
+        self.keys = JwtNamedKey(keys);
+        self.audience = audience;
+        self.issuer = issuer;
+        self.leeway = leeway;
+        self.clock = clock;
+    }
+
+    // Its claims; JwtError when it is not to be trusted.
+    claims() is Json {
+        self.checked()[1];
+    }
+
+    // Its header, checked too.
+    header() is Json {
+        self.checked()[0];
+    }
+
+    hidden checked() is @Json {
+        once let all = self.read();
+        self.check_times(all[1]);
+        all;
+    }
+
+    hidden read() is @Json {
+        confirm token.length() <= 8192
+            else throw JwtError.invalid("the token is longer than 8 KiB");
+        let parts = token.split(".");
+        confirm parts.size() == 3 && parts[0] != "" && parts[1] != "" && parts[2] != ""
+            else throw JwtError.invalid("a token has three nonempty parts");
+        let header = JwtSegmentJson(origin: parts[0], part: "header").json();
+        confirm !header.has("crit") else throw JwtError.invalid("crit is not supported");
+        let algorithm = JwtText(header, "alg").string();
+        confirm algorithm != "" else throw JwtError.invalid("the header has no alg");
+        let key = keys.get(JwtText(header, "kid").string());
+        confirm algorithm == key.algorithm()
+            else throw JwtError.wrong_algorithm(key.algorithm(), algorithm);
+        let signature = JwtSegmentBytes(origin: parts[2], part: "signature").bytes();
+        confirm key.verified(Utf8Encoded(parts[0] + "." + parts[1]).bytes(), signature)
+            else throw JwtError.wrong_signature;
+        let claims = JwtSegmentJson(origin: parts[1], part: "claims").json();
+        confirm audience == "" || self.for_audience(claims) else throw JwtError.wrong_audience;
+        confirm issuer == "" || JwtText(claims, "iss").string() == issuer
+            else throw JwtError.wrong_issuer;
+        [header, claims];
+    }
+
+    // A time that is absent counts as one that holds now.
+    hidden check_times(claims is Json) is void {
+        let now = JwtNow(clock).seconds();
+        let slack = leeway::Span::seconds.int();
+        let end = self.date(claims, "exp", now + 1);
+        confirm now < end + slack else throw JwtError.expired(end);
+        let start = self.date(claims, "nbf", now);
+        confirm now + slack >= start else throw JwtError.not_yet_valid(start);
+        let issued = self.date(claims, "iat", now);
+        confirm now + slack >= issued else throw JwtError.not_yet_valid(issued);
+    }
+
+    // The NumericDate of a claim.
+    hidden date(claims is Json, name is string, absent is int) is int {
+        if !claims.has(name) {
+            return absent;
+        }
+        try {
+            claims.int(name);
+        }
+        catch failure is JsonError {
+            throw JwtError.invalid(name + " is not a whole number of seconds");
+        }
+    }
+
+    hidden for_audience(claims is Json) is bool {
+        if !claims.has("aud") {
+            return false;
+        }
+        let aud = claims.get("aud");
+        if aud.kind() == JsonKind.array_value {
+            return aud.items().any() -> item {
+                item.kind() == JsonKind.string_value && item.text() == audience;
+            };
+        }
+        aud.kind() == JsonKind.string_value && aud.text() == audience;
+    }
+}
+
+// The key for a token that names it by its kid.
+hidden role JwtKeyChoice {
+    get(id is string) is JwtKey;
+}
+
+// One key, for a token that names it or nothing.
+hidden object JwtOnlyKey does JwtKeyChoice {
+    has key is JwtKey;
+
+    JwtOnlyKey(key is JwtKey) {
+        self.key = key;
+    }
+
+    get(id is string) is JwtKey {
+        confirm id == "" || key.id() == "" || id == key.id() else throw JwtError.unknown_key(id);
+        key;
+    }
+}
+
+// The one of several that it names.
+hidden object JwtNamedKey does JwtKeyChoice {
+    has keys is JwtKeys;
+
+    JwtNamedKey(keys is JwtKeys) {
+        self.keys = keys;
+    }
+
+    get(id is string) is JwtKey {
+        keys.get(id);
+    }
+}
+
+// What a key does for tokens.
+hidden role JwtSigning {
+    algorithm() is string;
     signature(input is @byte) is @byte;
-    // Whether signature signs input.
     verified(input is @byte, signature is @byte) is bool;
 }
 
-// An HMAC key: HS256, HS384 or HS512.
-object JwtHmacKey does JwtKey {
-    has kind is JwtAlgorithm;
+// A shared secret: HMAC.
+hidden object JwtSecret does JwtSigning {
     has secret is SecretBytes;
-    has hash is HmacHash;
-    has label is string;
+    has hash is SecureHash;
+    has name is string;
 
-    // secret for algorithm, at least as long as the hash (32, 48 or 64 bytes);
-    // InvalidJwtKey otherwise.
-    JwtHmacKey(algorithm is JwtAlgorithm, secret is SecretBytes, id is string = "") {
-        let pair is @int = match algorithm {
-            case JwtAlgorithm.hs256 {
-                [0, 32];
-            }
-            case JwtAlgorithm.hs384 {
-                [1, 48];
-            }
-            case JwtAlgorithm.hs512 {
-                [2, 64];
-            }
-            else {
-                [-1, 0];
-            }
-        };
-        confirm pair[0] >= 0
-            else throw InvalidJwtKey.because("an HMAC key needs HS256, HS384 or HS512");
-        confirm secret.size() >= (pair[1])
-            else throw InvalidJwtKey.because("the HMAC secret is shorter than the hash");
-        kind = algorithm;
+    JwtSecret(secret is SecretBytes, hash is SecureHash) {
         self.secret = secret;
-        hash = match pair[0] {
-            case 0 {
-                HmacHash.sha256;
-            }
-            case 1 {
-                HmacHash.sha384;
-            }
+        self.hash = hash;
+        name = "HS" + (HostHash(hash).size() * 8).string();
+    }
+
+    algorithm() is string {
+        name;
+    }
+
+    signature(input is @byte) is @byte {
+        Hmac(secret, input, hash).bytes();
+    }
+
+    verified(input is @byte, signature is @byte) is bool {
+        Hmac(secret, input, hash).matches(signature);
+    }
+}
+
+// A public key and, on the side that signs, its private one. A token has R and S of an ECDSA signature side by side, not DER.
+hidden object JwtPair does JwtSigning {
+    has public is VerifyingKey;
+    has private is Maybe<SigningKey>;
+    has name is string;
+    has width is int;
+
+    JwtPair(public is VerifyingKey, private is Maybe<SigningKey>) {
+        self.public = public;
+        self.private = private;
+        let algorithm = public.algorithm();
+        name = match algorithm {
+            case SignatureAlgorithm.ed25519: "EdDSA";
+            case SignatureAlgorithm.ecdsa_p256: "ES256";
+            case SignatureAlgorithm.ecdsa_p384: "ES384";
+            case SignatureAlgorithm.rsa_pkcs1(hash): "RS" + (HostHash(hash).size() * 8).string();
+            case SignatureAlgorithm.rsa_pss(hash): "PS" + (HostHash(hash).size() * 8).string();
+        };
+        width = match algorithm {
+            case SignatureAlgorithm.ecdsa_p256: 32;
+            case SignatureAlgorithm.ecdsa_p384: 48;
             else {
-                HmacHash.sha512;
+                0;
             }
         };
-        label = id;
-    }
-
-    // Its algorithm.
-    algorithm() is JwtAlgorithm {
-        kind;
-    }
-
-    // Its kid.
-    id() is string {
-        label;
-    }
-
-    // The HMAC of input.
-    signature(input is @byte) is @byte {
-        Hmac(hash, secret, input).bytes();
-    }
-
-    // Whether signature is the HMAC of input, compared in constant time.
-    verified(input is @byte, signature is @byte) is bool {
-        Hmac(hash, secret, input).matches(signature);
-    }
-}
-
-// An RSA key: RS256, RS384 or RS512 (PKCS#1 v1.5), at least 2048 bits.
-object JwtRsaKey does JwtKey {
-    has kind is JwtAlgorithm;
-    has hash is RsaHash;
-    has signing is @RsaPrivateKey;
-    has public is RsaPublicKey;
-    has label is string;
-
-    // Signs and verifies with key; InvalidJwtKey for another algorithm or a key
-    // under 2048 bits.
-    JwtRsaKey(algorithm is JwtAlgorithm, signing is RsaPrivateKey, id is string = "") {
-        kind = algorithm;
-        hash = JwtRsaHash(algorithm).hash();
-        self.signing = [signing];
-        public = signing.public_key();
-        confirm signing.public_key().bits() >= 2048
-            else throw InvalidJwtKey.because("an RSA key needs 2048 bits or more");
-        label = id;
-    }
-
-    // Verifies with key only; InvalidJwtKey for another algorithm or a key under
-    // 2048 bits.
-    JwtRsaKey(algorithm is JwtAlgorithm, verifying is RsaPublicKey, id is string = "") {
-        kind = algorithm;
-        hash = JwtRsaHash(algorithm).hash();
-        let empty is @RsaPrivateKey = [];
-        signing = empty;
-        public = verifying;
-        confirm verifying.bits() >= 2048
-            else throw InvalidJwtKey.because("an RSA key needs 2048 bits or more");
-        label = id;
-    }
-
-    // Its algorithm.
-    algorithm() is JwtAlgorithm {
-        kind;
-    }
-
-    // Its kid.
-    id() is string {
-        label;
-    }
-
-    // The PKCS#1 v1.5 signature of input; JwtKeyCannotSign without the private key.
-    signature(input is @byte) is @byte {
-        confirm signing.size() == 1 else throw JwtKeyCannotSign.verifying;
-        RsaPkcs1Signing(key: signing[0], hash: hash).signature(input);
-    }
-
-    // Whether signature signs input.
-    verified(input is @byte, signature is @byte) is bool {
-        RsaPkcs1Verifying(key: public, hash: hash).verified(input, signature);
-    }
-}
-
-hidden object JwtRsaHash {
-    has origin is JwtAlgorithm;
-
-    JwtRsaHash(origin is JwtAlgorithm) {
-        self.origin = origin;
-    }
-
-    hash() is RsaHash {
-        match origin {
-            case JwtAlgorithm.rs256 {
-                RsaHash.sha256;
-            }
-            case JwtAlgorithm.rs384 {
-                RsaHash.sha384;
-            }
-            case JwtAlgorithm.rs512 {
-                RsaHash.sha512;
-            }
+        let rsa = match algorithm {
+            case SignatureAlgorithm.rsa_pkcs1(_hash): true;
+            case SignatureAlgorithm.rsa_pss(_hash): true;
             else {
-                throw InvalidJwtKey.because("an RSA key needs RS256, RS384 or RS512");
+                false;
             }
-        }
-    }
-}
-
-// An ECDSA key: ES256 on P-256 or ES384 on P-384. Signatures on the wire are
-// the fixed-width R and S of RFC 7518, not DER.
-object JwtEcdsaKey does JwtKey {
-    has kind is JwtAlgorithm;
-    has width is int;
-    has signing is @EcdsaPrivateKey;
-    has public is VerifyingKey;
-    has label is string;
-
-    // Signs and verifies with key; InvalidJwtKey unless the algorithm is ES256 on
-    // P-256 or ES384 on P-384.
-    JwtEcdsaKey(algorithm is JwtAlgorithm, signing is EcdsaPrivateKey, id is string = "") {
-        kind = algorithm;
-        width = JwtEcdsaWidth(algorithm).width();
-        public = JwtEcdsaPublic(
-            curve: JwtEcdsaWidth(algorithm).curve(),
-            origin: signing.public_key()
-        ).key();
-        self.signing = [signing];
-        label = id;
+        };
+        confirm !rsa || RsaPublicKey(public.bytes()).bits() >= 2048
+            else throw InvalidArgument.because("an RSA key for tokens has 2048 bits or more");
     }
 
-    // Verifies with key only, an EcdsaPublicKey or any VerifyingKey whose
-    // SubjectPublicKeyInfo is on the algorithm's curve; InvalidJwtKey otherwise.
-    JwtEcdsaKey(algorithm is JwtAlgorithm, verifying is VerifyingKey, id is string = "") {
-        kind = algorithm;
-        width = JwtEcdsaWidth(algorithm).width();
-        let empty is @EcdsaPrivateKey = [];
-        signing = empty;
-        public = JwtEcdsaPublic(curve: JwtEcdsaWidth(algorithm).curve(), origin: verifying).key();
-        label = id;
+    algorithm() is string {
+        name;
     }
 
-    // Its algorithm.
-    algorithm() is JwtAlgorithm {
-        kind;
-    }
-
-    // Its kid.
-    id() is string {
-        label;
-    }
-
-    // R and S of input's signature; JwtKeyCannotSign without the private key.
     signature(input is @byte) is @byte {
-        confirm signing.size() == 1 else throw JwtKeyCannotSign.verifying;
-        JwtEcdsaRaw(der: signing[0].signature(input), width: width).bytes();
+        match private {
+            case Maybe.some(key) {
+                if width == 0 {
+                    key.signature(input);
+                }
+                else {
+                    JwtEcdsaRaw(der: key.signature(input), width: width).bytes();
+                }
+            }
+            case Maybe.none {
+                throw InvalidState.because("a public key does not sign tokens");
+            }
+        };
     }
 
-    // Whether the R and S in signature sign input.
     verified(input is @byte, signature is @byte) is bool {
-        if signature.size() != width * 2 {
-            return false;
+        if width == 0 {
+            return public.verified(input, signature);
         }
-        public.verified(input, JwtEcdsaDer(raw: signature, width: width).bytes());
+        signature.size() == width * 2
+            && public.verified(input, JwtEcdsaDer(raw: signature, width: width).bytes());
     }
 }
 
-hidden object JwtEcdsaWidth {
-    has origin is JwtAlgorithm;
+hidden object JwtKeyList {
+    has keys is @JwtKey;
 
-    JwtEcdsaWidth(origin is JwtAlgorithm) {
+    JwtKeyList(keys is @JwtKey) {
+        self.keys = keys;
+    }
+
+    checked() is @JwtKey {
+        confirm keys.size() > 0 else throw InvalidArgument.because("JwtKeys has a key at least");
+        let nobody is %string:int = [:];
+        keys.reduce(nobody) -> known, key {
+            confirm key.id() != ""
+                else throw InvalidArgument.because("every key of JwtKeys has a kid");
+            confirm !known.has(key.id())
+                else throw InvalidArgument.because("two keys have the kid " + key.id());
+            known + [key.id(): 1];
+        };
+        keys;
+    }
+}
+
+// A member that is a text, or "".
+hidden object JwtText {
+    has origin is Json;
+    has name is string;
+
+    JwtText(origin is Json, name is string) {
         self.origin = origin;
+        self.name = name;
     }
 
-    width() is int {
-        match origin {
-            case JwtAlgorithm.es256 {
-                32;
-            }
-            case JwtAlgorithm.es384 {
-                48;
-            }
-            else {
-                throw InvalidJwtKey.because("an ECDSA key needs ES256 or ES384");
-            }
-        }
-    }
-
-    curve() is EcdsaCurve {
-        if self.width() == 32 {
-            EcdsaCurve.p256;
+    string() is string {
+        if origin.has(name) && origin.get(name).kind() == JsonKind.string_value {
+            origin.text(name);
         }
         else {
-            EcdsaCurve.p384;
+            "";
         }
     }
 }
 
-// A verifying key as an ECDSA public key on curve.
-hidden object JwtEcdsaPublic {
-    has curve is EcdsaCurve;
-    has origin is VerifyingKey;
+hidden object JwtNow {
+    has clock is Timing;
 
-    JwtEcdsaPublic(curve is EcdsaCurve, origin is VerifyingKey) {
-        self.curve = curve;
-        self.origin = origin;
+    JwtNow(clock is Timing) {
+        self.clock = clock;
     }
 
-    key() is VerifyingKey {
-        try {
-            EcdsaPublicKey(curve: curve, spki: origin.bytes());
-        }
-        catch failure is InvalidCryptoInput {
-            throw InvalidJwtKey.because("the key is not an ECDSA key on the algorithm's curve");
-        };
-    }
-}
-
-// A verifying key as an Ed25519 public key.
-hidden object JwtEd25519Public {
-    has origin is VerifyingKey;
-
-    JwtEd25519Public(origin is VerifyingKey) {
-        self.origin = origin;
-    }
-
-    key() is VerifyingKey {
-        let spki = origin.bytes();
-        confirm spki.size() == 44
-            && HexEncoded(spki.slice(0, 12)).string() == "302a300506032b6570032100"
-            else throw InvalidJwtKey.because("the key is not an Ed25519 key");
-        Ed25519PublicKey(spki.slice(12, 44));
+    seconds() is int {
+        clock.instant().unix_duration()::Span::seconds.int();
     }
 }
 
@@ -400,7 +502,7 @@ hidden object JwtEcdsaRaw {
 
     bytes() is @byte {
         confirm der.size() >= 8 && der[0].int() == 48
-            else throw InvalidJwtKey.because("the ECDSA signature is not DER");
+            else throw CryptoError.invalid("the ECDSA signature is not DER");
         let start = if der[1].int() == 129 {
             3;
         }
@@ -414,10 +516,10 @@ hidden object JwtEcdsaRaw {
 
     hidden integer(at is int) is @byte {
         confirm at + 2 <= der.size() && der[at].int() == 2
-            else throw InvalidJwtKey.because("the ECDSA signature is not DER");
+            else throw CryptoError.invalid("the ECDSA signature is not DER");
         let size = der[at + 1].int();
         confirm at + 2 + size <= der.size()
-            else throw InvalidJwtKey.because("the ECDSA signature is not DER");
+            else throw CryptoError.invalid("the ECDSA signature is not DER");
         let value = der.slice(at + 2, at + 2 + size);
         let first = (0..value.size()).reduce(value.size()) -> found, index {
             if found == value.size() && value[index].int() != 0 {
@@ -429,7 +531,7 @@ hidden object JwtEcdsaRaw {
         };
         let trimmed = value.slice(first, value.size());
         confirm trimmed.size() <= width
-            else throw InvalidJwtKey.because("the ECDSA key is on another curve");
+            else throw CryptoError.invalid("the ECDSA key is on another curve");
         let pad is @byte = (0..width - trimmed.size()).map() -> index {
             byte(0);
         };
@@ -491,101 +593,6 @@ hidden object JwtLeadingZeros {
     }
 }
 
-// An Ed25519 key: EdDSA (RFC 8037).
-object JwtEd25519Key does JwtKey {
-    has signing is @Ed25519PrivateKey;
-    has public is VerifyingKey;
-    has label is string;
-
-    // Signs and verifies with key.
-    JwtEd25519Key(signing is Ed25519PrivateKey, id is string = "") {
-        self.signing = [signing];
-        public = signing.public_key();
-        label = id;
-    }
-
-    // Verifies with key only, an Ed25519PublicKey or any VerifyingKey whose
-    // SubjectPublicKeyInfo is Ed25519; InvalidJwtKey otherwise.
-    JwtEd25519Key(verifying is VerifyingKey, id is string = "") {
-        let empty is @Ed25519PrivateKey = [];
-        signing = empty;
-        public = JwtEd25519Public(verifying).key();
-        label = id;
-    }
-
-    // JwtAlgorithm.eddsa.
-    algorithm() is JwtAlgorithm {
-        JwtAlgorithm.eddsa;
-    }
-
-    // Its kid.
-    id() is string {
-        label;
-    }
-
-    // The 64-byte signature of input; JwtKeyCannotSign without the private key.
-    signature(input is @byte) is @byte {
-        confirm signing.size() == 1 else throw JwtKeyCannotSign.verifying;
-        signing[0].signature(input);
-    }
-
-    // Whether signature signs input.
-    verified(input is @byte, signature is @byte) is bool {
-        public.verified(input, signature);
-    }
-}
-
-// Several keys, chosen by the kid of a token, as a JWKS lists them.
-object JwtKeys {
-    has origin is @JwtKey;
-
-    // The keys, each with a distinct, nonempty kid; InvalidJwtKey otherwise.
-    JwtKeys(keys is ...JwtKey) {
-        let listed is @JwtKey = keys...;
-        origin = JwtKeySnapshot(listed).keys();
-    }
-
-    // The keys of a sequence.
-    JwtKeys(keys is Sequencing<JwtKey>) {
-        let listed is @JwtKey = (0..keys.size()).map() -> index {
-            keys.item(index);
-        };
-        origin = JwtKeySnapshot(listed).keys();
-    }
-
-    // The key with kid id; JwtUnknownKey when none has it.
-    key(id is string) is JwtKey {
-        for origin -> candidate {
-            if candidate.id() == id {
-                return candidate;
-            }
-        }
-        throw JwtUnknownKey.id(id);
-    }
-}
-
-hidden object JwtKeySnapshot {
-    has origin is @JwtKey;
-
-    JwtKeySnapshot(origin is @JwtKey) {
-        self.origin = origin;
-    }
-
-    keys() is @JwtKey {
-        confirm origin.size() > 0 && origin.size() <= 256
-            else throw InvalidJwtKey.because("JwtKeys holds 1 to 256 keys");
-        for (0..origin.size()) -> index {
-            let id = origin[index].id();
-            confirm id != "" else throw InvalidJwtKey.because("every key in JwtKeys needs a kid");
-            for (0..index) -> earlier {
-                confirm origin[earlier].id() != id
-                    else throw InvalidJwtKey.because("two keys have kid " + id);
-            }
-        }
-        origin;
-    }
-}
-
 // Base64url without padding, as JWS writes segments.
 hidden object JwtSegment {
     has origin is @byte;
@@ -610,7 +617,7 @@ hidden object JwtSegmentBytes {
 
     bytes() is @byte {
         confirm !origin.contains("=") && origin.length() % 4 != 1
-            else throw InvalidJwt.because("the " + part + " is not base64url");
+            else throw JwtError.invalid("the " + part + " is not base64url");
         let padded = origin + match origin.length() % 4 {
             case 2 {
                 "==";
@@ -626,7 +633,7 @@ hidden object JwtSegmentBytes {
             Base64Decoded(origin: padded, alphabet: Base64Alphabet.url).bytes();
         }
         catch failure is InvalidBase64 {
-            throw InvalidJwt.because("the " + part + " is not base64url");
+            throw JwtError.invalid("the " + part + " is not base64url");
         }
     }
 }
@@ -646,264 +653,16 @@ hidden object JwtSegmentJson {
             ParsedJson(Utf8Decoded(bytes).string()).root();
         }
         catch failure is InvalidUtf8 {
-            throw InvalidJwt.because("the " + part + " is not UTF-8");
+            throw JwtError.invalid("the " + part + " is not UTF-8");
         }
         catch failure is JsonError {
-            throw InvalidJwt.because("the " + part + " is not JSON: " + failure.text());
+            throw JwtError.invalid("the " + part + " is not JSON: " + failure.text());
         };
         confirm value.kind() == JsonKind.object_value
-            else throw InvalidJwt.because("the " + part + " is not a JSON object");
+            else throw JwtError.invalid("the " + part + " is not a JSON object");
         value;
     }
 }
-
-hidden object JwtNow {
-    has clock is Timing;
-
-    JwtNow(clock is Timing) {
-        self.clock = clock;
-    }
-
-    seconds() is int {
-        clock.instant().unix_duration()::Span::seconds.int();
-    }
-}
-
-// A token: claims signed with a key.
-object JwtToken {
-    has claims is Json;
-    has key is JwtKey;
-    has lifetime is @Duration;
-    // The clock that dates iat and exp; a token as it is has none to date.
-    has clock is @Timing;
-
-    // claims signed with key, as they are.
-    JwtToken(claims is Json, key is JwtKey) {
-        self.claims = claims;
-        self.key = key;
-        let empty is @Duration = [];
-        lifetime = empty;
-        let none_given is @Timing = [];
-        clock = none_given;
-    }
-
-    // claims with iat now and exp after expires, signed with key.
-    JwtToken(claims is Json, key is JwtKey, expires is Duration, clock is Timing = SystemClock()) {
-        self.claims = claims;
-        self.key = key;
-        lifetime = [expires];
-        self.clock = [clock];
-    }
-
-    // The compact token; InvalidJwt when claims is not an object.
-    string() is string {
-        confirm claims.kind() == JsonKind.object_value
-            else throw InvalidJwt.because("the claims are not a JSON object");
-        let header = if key.id() == "" {
-            Json(
-                JsonField("alg", JwtAlgorithmName(key.algorithm()).string()),
-                JsonField("typ", "JWT")
-            );
-        }
-        else {
-            Json(
-                JsonField("alg", JwtAlgorithmName(key.algorithm()).string()),
-                JsonField("typ", "JWT"),
-                JsonField("kid", key.id())
-            );
-        };
-        let body = if lifetime.size() == 1 {
-            let now = JwtNow(clock[0]).seconds();
-            claims.merged(
-                Json(
-                    JsonField("iat", now),
-                    JsonField("exp", now + lifetime[0]::Span::seconds.int())
-                )
-            );
-        }
-        else {
-            claims;
-        };
-        let input = JwtSegment(Utf8Encoded(header.string()).bytes()).string() +
-            "." + JwtSegment(Utf8Encoded(body.string()).bytes()).string();
-        input + "." + JwtSegment(key.signature(Utf8Encoded(input).bytes())).string();
-    }
-}
-
-// A token checked: its signature with the key of its algorithm, its times and,
-// when given, its audience and issuer.
-object JwtVerified {
-    has token is string;
-    has keys is @JwtKeys;
-    has single is @JwtKey;
-    has clock is Timing;
-    has leeway is int;
-    has audience is string;
-    has issuer is string;
-
-    // token checked with key at the clock's time; aud and iss are checked when
-    // not "".
-    JwtVerified(
-        token is string,
-        key is JwtKey,
-        clock is Timing = SystemClock(),
-        leeway is Duration = Duration(seconds: 0.rat()),
-        audience is string = "",
-        issuer is string = ""
-    ) {
-        self.token = token;
-        let empty is @JwtKeys = [];
-        keys = empty;
-        single = [key];
-        self.clock = clock;
-        self.leeway = leeway::Span::seconds.int();
-        self.audience = audience;
-        self.issuer = issuer;
-    }
-
-    // The same with the key chosen by the token's kid.
-    JwtVerified(
-        token is string,
-        keys is JwtKeys,
-        clock is Timing = SystemClock(),
-        leeway is Duration = Duration(seconds: 0.rat()),
-        audience is string = "",
-        issuer is string = ""
-    ) {
-        self.token = token;
-        self.keys = [keys];
-        let empty is @JwtKey = [];
-        single = empty;
-        self.clock = clock;
-        self.leeway = leeway::Span::seconds.int();
-        self.audience = audience;
-        self.issuer = issuer;
-    }
-
-    // The header, once everything checks.
-    header() is Json {
-        self.checked()[0];
-    }
-
-    // The claims, once everything checks.
-    claims() is Json {
-        self.checked()[1];
-    }
-
-    hidden checked() is @Json {
-        confirm token.length() <= 8192
-            else throw InvalidJwt.because("the token is longer than 8 KiB");
-        let parts = token.split(".");
-        confirm parts.size() == 3 && parts[0] != "" && parts[1] != "" && parts[2] != ""
-            else throw InvalidJwt.because("a token has three nonempty parts");
-        let header = JwtSegmentJson(origin: parts[0], part: "header").json();
-        confirm !header.has("crit") else throw InvalidJwt.because("crit is not supported");
-        confirm header.has("alg") && header.get("alg").kind() == JsonKind.string_value
-            else throw InvalidJwt.because("the header has no alg");
-        let alg = header.text("alg");
-        let key = self.key(header);
-        let expected = JwtAlgorithmName(key.algorithm()).string();
-        confirm alg == expected else throw JwtAlgorithmMismatch.detailed(expected, alg);
-        let signature = JwtSegmentBytes(origin: parts[2], part: "signature").bytes();
-        confirm key.verified(Utf8Encoded(parts[0] + "." + parts[1]).bytes(), signature)
-            else throw JwtSignatureMismatch.mismatch;
-        let claims = JwtSegmentJson(origin: parts[1], part: "claims").json();
-        let now = JwtNow(clock).seconds();
-        let exp = self.date(claims, "exp");
-        confirm exp.size() == 0 || now < exp[0] + leeway else throw JwtExpired.at(exp[0]);
-        let nbf = self.date(claims, "nbf");
-        confirm nbf.size() == 0 || now + leeway >= (nbf[0]) else throw JwtNotYetValid.at(nbf[0]);
-        let iat = self.date(claims, "iat");
-        confirm iat.size() == 0 || now + leeway >= (iat[0]) else throw JwtNotYetValid.at(iat[0]);
-        if audience != "" {
-            confirm self.audience_matches(claims) else throw JwtAudienceMismatch.mismatch;
-        }
-        if issuer != "" {
-            confirm claims.has("iss")
-                && claims.get("iss").kind() == JsonKind.string_value
-                && claims.text("iss") == issuer
-                else throw JwtIssuerMismatch.mismatch;
-        }
-        [header, claims];
-    }
-
-    hidden key(header is Json) is JwtKey {
-        let kid = if header.has("kid") && header.get("kid").kind() == JsonKind.string_value {
-            header.text("kid");
-        }
-        else {
-            "";
-        };
-        if keys.size() == 1 {
-            confirm kid != "" else throw JwtUnknownKey.id("");
-            return keys[0].key(kid);
-        }
-        let key = single[0];
-        confirm kid == "" || key.id() == "" || kid == key.id() else throw JwtUnknownKey.id(kid);
-        key;
-    }
-
-    hidden date(claims is Json, name is string) is @int {
-        if !claims.has(name) {
-            let empty is @int = [];
-            return empty;
-        }
-        let value = try {
-            claims.int(name);
-        }
-        catch failure is JsonError {
-            throw InvalidJwt.because(name + " must be a whole NumericDate");
-        };
-        [value];
-    }
-
-    hidden audience_matches(claims is Json) is bool {
-        if !claims.has("aud") {
-            return false;
-        }
-        let aud = claims.get("aud");
-        if aud.kind() == JsonKind.string_value {
-            return aud.text() == audience;
-        }
-        if aud.kind() == JsonKind.array_value {
-            return aud.items().reduce(false) -> found, item {
-                found || (item.kind() == JsonKind.string_value && item.text() == audience);
-            };
-        }
-        false;
-    }
-}
-
-// A token that is not a compact JWS with a JSON header and claims; reason says
-// why.
-enum InvalidJwt is Error = (because(reason is string));
-
-// The token's alg is not the key's: expected and actual name them.
-enum JwtAlgorithmMismatch is Error = (detailed(expected is string, actual is string));
-
-// The signature does not verify.
-enum JwtSignatureMismatch is Error = (mismatch);
-
-// The token expired at the NumericDate seconds.
-enum JwtExpired is Error = (at(seconds is int));
-
-// The token is not valid before the NumericDate seconds.
-enum JwtNotYetValid is Error = (at(seconds is int));
-
-// aud does not name the expected audience.
-enum JwtAudienceMismatch is Error = (mismatch);
-
-// iss is not the expected issuer.
-enum JwtIssuerMismatch is Error = (mismatch);
-
-// No key has the token's kid.
-enum JwtUnknownKey is Error = (id(id is string));
-
-// A key that does not fit its algorithm; reason says why.
-enum InvalidJwtKey is Error = (because(reason is string));
-
-// A verifying key was asked to sign.
-enum JwtKeyCannotSign is Error = (verifying);
 
 hidden object JwtTestVectors {
     JwtTestVectors() {}
@@ -915,10 +674,9 @@ hidden object JwtTestVectors {
             ".dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     }
 
-    hs256_key() is JwtHmacKey {
-        JwtHmacKey(
-            algorithm: JwtAlgorithm.hs256,
-            secret: SecretBytes(
+    hs256_key() is JwtKey {
+        JwtKey(
+            SecretBytes(
                 HexDecoded(
                     "0323354b2b0fa5bc837e0665777ba68f5ab328e6f054c928a90f84b2d2502ebf" +
                         "d3fb5a92d20647ef968ab4c377623d223d2e2172052e4f08c0cd9af567d080a3"
@@ -936,8 +694,7 @@ hidden object JwtTestVectors {
 
     es256_key_public() is EcdsaPublicKey {
         EcdsaPublicKey(
-            curve: EcdsaCurve.p256,
-            spki: HexDecoded(
+            HexDecoded(
                 "3059301306072a8648ce3d020106082a8648ce3d030107034200" +
                     "047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445" +
                     "c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad"
@@ -945,8 +702,8 @@ hidden object JwtTestVectors {
         );
     }
 
-    es256_key() is JwtEcdsaKey {
-        JwtEcdsaKey(algorithm: JwtAlgorithm.es256, verifying: self.es256_key_public());
+    es256_key() is JwtKey {
+        JwtKey(self.es256_key_public());
     }
 
     clock(seconds is int) is ManualClock {
@@ -954,7 +711,7 @@ hidden object JwtTestVectors {
     }
 
     secret() is SecretBytes {
-        SecretBytes(Utf8Encoded("0123456789abcdef0123456789abcdef").bytes());
+        SecretBytes("0123456789abcdef0123456789abcdef");
     }
 
     // header and claims JSON texts, signed with key.
@@ -972,7 +729,7 @@ test "JWT verifies the RFC 7515 HS256 example" {
     test.is(verified.claims().text("iss"), "joe");
     test.is(verified.claims().boolean("http://example.com/is_root"), true);
     test.is(verified.header().text("typ"), "JWT");
-    test.throws(JwtExpired) {
+    test.throws(JwtError) {
         JwtVerified(token: v.hs256(), key: v.hs256_key(), clock: v.clock(1300819380)).claims();
     };
     test.is(
@@ -994,11 +751,11 @@ test "JWT verifies the RFC 7515 ES256 example" {
         ),
         "joe"
     );
-    test.throws(JwtKeyCannotSign) {
+    test.throws(InvalidState) {
         v.es256_key().signature([1.byte()]);
     };
     let parts = v.es256().split(".");
-    test.throws(JwtSignatureMismatch) {
+    test.throws(JwtError) {
         JwtVerified(
             token: parts[0] + "." + parts[1] + ".AAAA",
             key: v.es256_key(),
@@ -1008,9 +765,9 @@ test "JWT verifies the RFC 7515 ES256 example" {
 }
 
 test "JWT signs the RFC 8037 Ed25519 example" {
-    let key = JwtEd25519Key(
-        signing: Ed25519PrivateKey(
-            seed: SecretBytes(
+    let key = JwtKey(
+        Ed25519PrivateKey(
+            SecretBytes(
                 HexDecoded("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
                     .bytes()
             )
@@ -1021,274 +778,243 @@ test "JWT signs the RFC 8037 Ed25519 example" {
         JwtSegment(key.signature(input)).string(),
         "hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg"
     );
-    let public = JwtEd25519Key(
-        verifying: Ed25519PublicKey(
-            HexDecoded("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").bytes()
-        )
-    );
-    test.ok(public.verified(input, key.signature(input)));
-    test.ok(!public.verified([1.byte()], key.signature(input)));
 }
 
-test "JWT round-trips every algorithm" {
+test "the key says the algorithm" {
     let v = JwtTestVectors();
-    let rsa = RsaPrivateKey(bits: 2048, entropy: Entropy.fake());
-    let p384 = EcdsaPrivateKey(curve: EcdsaCurve.p384, entropy: Entropy.fake());
-    let p256 = EcdsaPrivateKey(curve: EcdsaCurve.p256, entropy: Entropy.fake());
-    let keys is @JwtKey = [
-        JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret()),
-        JwtHmacKey(
-            algorithm: JwtAlgorithm.hs384,
-            secret: SecretBytes(HexDecoded("00".repeat(48)).bytes())
-        ),
-        JwtHmacKey(
-            algorithm: JwtAlgorithm.hs512,
-            secret: SecretBytes(HexDecoded("01".repeat(64)).bytes())
-        ),
-        JwtRsaKey(algorithm: JwtAlgorithm.rs256, signing: rsa),
-        JwtRsaKey(algorithm: JwtAlgorithm.rs384, signing: rsa),
-        JwtRsaKey(algorithm: JwtAlgorithm.rs512, signing: rsa),
-        JwtEcdsaKey(algorithm: JwtAlgorithm.es256, signing: p256),
-        JwtEcdsaKey(algorithm: JwtAlgorithm.es384, signing: p384),
-        JwtEd25519Key(signing: Ed25519PrivateKey(entropy: Entropy.fake()))
+    let rsa = RsaPrivateKey();
+    let keys is %string:JwtKey = [
+        "HS256": JwtKey(v.secret()),
+        "HS384": JwtKey(SecretBytes(48), "", SecureHash.sha384),
+        "HS512": JwtKey(SecretBytes(64), "", SecureHash.sha512),
+        "RS256": JwtKey(RsaPkcs1Signing(rsa)),
+        "RS384": JwtKey(RsaPkcs1Signing(rsa, SecureHash.sha384)),
+        "PS256": JwtKey(RsaPssSigning(rsa)),
+        "PS512": JwtKey(RsaPssSigning(rsa, SecureHash.sha512)),
+        "ES256": JwtKey(EcdsaPrivateKey()),
+        "ES384": JwtKey(EcdsaPrivateKey(EcdsaCurve.p384)),
+        "EdDSA": JwtKey(Ed25519PrivateKey())
     ];
-    for keys -> key {
+    for keys.keys() -> name {
+        let key = keys[name];
+        test.is(key.algorithm(), name);
         let token = JwtToken(
-            claims: Json(JsonField("sub", "user-7")),
-            key: key,
-            expires: Duration(seconds: (15 * 60).rat()),
-            clock: v.clock(1700000000)
+            Json(JsonField("sub", "user-7")),
+            key,
+            Duration(seconds: 900.rat()),
+            v.clock(1700000000)
         ).string();
-        let claims = JwtVerified(token: token, key: key, clock: v.clock(1700000100)).claims();
-        test.is(claims.text("sub"), "user-7");
-        test.is(claims.int("iat"), 1700000000);
-        test.is(claims.int("exp"), 1700000900);
+        let verified = JwtVerified(token: token, key: key, clock: v.clock(1700000100));
+        test.is(verified.header().text("alg"), name);
+        test.is(verified.claims().text("sub"), "user-7");
+        test.is(verified.claims().int("iat"), 1700000000);
+        test.is(verified.claims().int("exp"), 1700000900);
     }
-    let public = JwtRsaKey(algorithm: JwtAlgorithm.rs256, verifying: rsa.public_key());
-    let token = JwtToken(claims: Json(JsonField("n", 1)), key: keys[3]).string();
-    test.is(JwtVerified(token: token, key: public).claims().int("n"), 1);
-    let es = JwtEcdsaKey(
-        algorithm: JwtAlgorithm.es256,
-        verifying: EcdsaPublicKey(curve: EcdsaCurve.p256, spki: p256.public_key().bytes())
-    );
-    test.is(
-        JwtVerified(
-            token: JwtToken(claims: Json(JsonField("n", 2)), key: keys[6]).string(),
-            key: es
-        ).claims().int("n"),
-        2
-    );
-    test.is(token.split(".")[2].length(), 342);
+}
+
+test "a public key checks and does not sign" {
+    let pairs is @SigningKey = [
+        RsaPkcs1Signing(RsaPrivateKey()),
+        EcdsaPrivateKey(),
+        EcdsaPrivateKey(EcdsaCurve.p384),
+        Ed25519PrivateKey()
+    ];
+    for pairs -> private {
+        let token = JwtToken(Json(JsonField("n", 1)), JwtKey(private)).string();
+        let public = JwtKey(private.public_key());
+        test.is(JwtVerified(token, public).claims().int("n"), 1);
+        test.throws(InvalidState) {
+            JwtToken(Json(JsonField("n", 1)), public).string();
+        };
+    }
+}
+
+test "ECDSA signatures have a fixed width" {
+    let keys = [JwtKey(EcdsaPrivateKey()), JwtKey(EcdsaPrivateKey(EcdsaCurve.p384))];
     for 0..24 -> index {
         let input = Utf8Encoded("message " + index.string()).bytes();
-        test.ok(keys[6].verified(input, keys[6].signature(input)));
-        test.ok(keys[7].verified(input, keys[7].signature(input)));
-        test.is(keys[7].signature(input).size(), 96);
+        test.ok(keys[0].verified(input, keys[0].signature(input)));
+        test.ok(keys[1].verified(input, keys[1].signature(input)));
+        test.is(keys[0].signature(input).size(), 64);
+        test.is(keys[1].signature(input).size(), 96);
     }
 }
 
-test "JWT refuses another algorithm and none" {
+test "a token cannot choose its algorithm" {
     let v = JwtTestVectors();
-    let hs = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret());
-    let hs512 = JwtHmacKey(
-        algorithm: JwtAlgorithm.hs512,
-        secret: SecretBytes(HexDecoded("01".repeat(64)).bytes())
+    let hs = JwtKey(v.secret());
+    let token = JwtToken(
+        Json(JsonField("a", 1)),
+        JwtKey(SecretBytes(64), "", SecureHash.sha512)
+    ).string();
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(token, hs).claims();
+        },
+        JwtError.wrong_algorithm("HS256", "HS512")
     );
-    let token = JwtToken(claims: Json(JsonField("a", 1)), key: hs512).string();
-    test.throws(JwtAlgorithmMismatch) {
-        JwtVerified(token: token, key: hs).claims();
-    };
     let unsecured = v.forged("{\"alg\":\"none\"}", "{\"a\":1}", hs);
-    test.throws(JwtAlgorithmMismatch) {
-        JwtVerified(token: unsecured, key: hs).claims();
-    };
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(unsecured, hs).claims();
+        },
+        JwtError.wrong_algorithm("HS256", "none")
+    );
     let unsigned = unsecured.split(".")[0] + "." + unsecured.split(".")[1] + ".";
-    test.throws(InvalidJwt) {
-        JwtVerified(token: unsigned, key: hs).claims();
-    };
-    test.throws(JwtAlgorithmMismatch) {
-        JwtVerified(token: v.hs256(), key: v.es256_key()).claims();
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(unsigned, hs).claims();
+        },
+        JwtError.invalid("a token has three nonempty parts")
+    );
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(v.hs256(), v.es256_key()).claims();
+        },
+        JwtError.wrong_algorithm("ES256", "HS256")
+    );
+}
+
+test "what is not a token is invalid" {
+    let v = JwtTestVectors();
+    let hs = JwtKey(v.secret());
+    let good = JwtToken(Json(JsonField("a", 1)), hs).string();
+    test.is(JwtVerified(good, hs).claims().int("a"), 1);
+    let bad = [
+        "",
+        good + ".x",
+        "a.b",
+        "e30.e30.%%%",
+        good + "=",
+        "x".repeat(8193),
+        v.forged("{\"alg\":\"HS256\",\"alg\":\"none\"}", "{}", hs),
+        v.forged("{\"alg\":\"HS256\",\"crit\":[\"b64\"]}", "{}", hs),
+        v.forged("{\"alg\":\"HS256\"}", "[1]", hs),
+        v.forged("{\"alg\":\"HS256\"}", "{\"exp\":\"soon\"}", hs),
+        v.forged("{\"alg\":\"HS256\"}", "{\"exp\":1.5}", hs),
+        v.forged("{\"alg\":256}", "{}", hs)
+    ];
+    for bad -> token {
+        match test.throws(JwtError) {
+            JwtVerified(token, hs).claims();
+        } {
+            case JwtError.invalid(reason): test.ok(reason != "");
+            else {
+                test.ok(false);
+            }
+        }
+    }
+    test.throws(InvalidArgument) {
+        JwtToken(Json([Json(1)]), hs).string();
     };
 }
 
-test "JWT checks the shape of a token" {
+test "a token has its times, its audience and its issuer" {
     let v = JwtTestVectors();
-    let hs = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret());
-    let good = JwtToken(claims: Json(JsonField("a", 1)), key: hs).string();
-    test.is(JwtVerified(token: good, key: hs).claims().int("a"), 1);
-    test.throws(InvalidJwt) {
-        JwtVerified(token: good + ".x", key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: "a.b", key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: "e30.e30.%%%", key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: good + "=", key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: "x".repeat(8193), key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: v.forged("{\"alg\":\"HS256\",\"alg\":\"none\"}", "{}", hs), key: hs)
-            .claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: v.forged("{\"alg\":\"HS256\",\"crit\":[\"b64\"]}", "{}", hs), key: hs)
-            .claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: v.forged("{\"alg\":\"HS256\"}", "[1]", hs), key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: v.forged("{\"alg\":\"HS256\"}", "{\"exp\":\"soon\"}", hs), key: hs)
-            .claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtVerified(token: v.forged("{\"alg\":256}", "{}", hs), key: hs).claims();
-    };
-    test.throws(InvalidJwt) {
-        JwtToken(claims: Json([Json(1)]), key: hs).string();
-    };
-}
-
-test "JWT checks nbf, iat, aud and iss" {
-    let v = JwtTestVectors();
-    let hs = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret());
+    let hs = JwtKey(v.secret());
     let early = v.forged("{\"alg\":\"HS256\"}", "{\"nbf\":1000,\"iat\":990}", hs);
-    test.throws(JwtNotYetValid) {
-        JwtVerified(token: early, key: hs, clock: v.clock(999)).claims();
-    };
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(token: early, key: hs, clock: v.clock(999)).claims();
+        },
+        JwtError.not_yet_valid(1000)
+    );
     test.is(JwtVerified(token: early, key: hs, clock: v.clock(1000)).claims().int("nbf"), 1000);
     test.is(
-        JwtVerified(token: early, key: hs, clock: v.clock(995), leeway: Duration(seconds: 5.rat()))
+        JwtVerified(token: early, key: hs, leeway: Duration(seconds: 5.rat()), clock: v.clock(995))
             .claims()
-            .int(
-                "nbf"
-            ),
+            .int("nbf"),
         1000
     );
     let future = v.forged("{\"alg\":\"HS256\"}", "{\"iat\":2000}", hs);
-    test.throws(JwtNotYetValid) {
-        JwtVerified(token: future, key: hs, clock: v.clock(1000)).claims();
-    };
-    let aud = v.forged("{\"alg\":\"HS256\"}", "{\"aud\":[\"api\",\"web\"],\"iss\":\"auth\"}", hs);
     test.is(
-        JwtVerified(token: aud, key: hs, audience: "web", issuer: "auth").claims().text("iss"),
-        "auth"
+        test.throws(JwtError) {
+            JwtVerified(token: future, key: hs, clock: v.clock(1000)).claims();
+        },
+        JwtError.not_yet_valid(2000)
     );
-    test.throws(JwtAudienceMismatch) {
-        JwtVerified(token: aud, key: hs, audience: "admin").claims();
-    };
-    test.throws(JwtIssuerMismatch) {
-        JwtVerified(token: aud, key: hs, issuer: "other").claims();
-    };
-    test.throws(JwtAudienceMismatch) {
-        JwtVerified(token: v.forged("{\"alg\":\"HS256\"}", "{}", hs), key: hs, audience: "web")
-            .claims();
-    };
+    let named = v.forged("{\"alg\":\"HS256\"}", "{\"aud\":[\"api\",\"web\"],\"iss\":\"auth\"}", hs);
+    test.is(JwtVerified(named, hs, "web", "auth").claims().text("iss"), "auth");
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(token: named, key: hs, audience: "admin").claims();
+        },
+        JwtError.wrong_audience
+    );
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(token: named, key: hs, issuer: "other").claims();
+        },
+        JwtError.wrong_issuer
+    );
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(token: v.forged("{\"alg\":\"HS256\"}", "{}", hs), key: hs, audience: "web")
+                .claims();
+        },
+        JwtError.wrong_audience
+    );
 }
 
-test "JWT chooses keys by kid" {
+test "a token names one of several keys" {
     let v = JwtTestVectors();
-    let a = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret(), id: "a");
-    let b = JwtEd25519Key(signing: Ed25519PrivateKey(entropy: Entropy.fake()), id: "b");
+    let a = JwtKey(v.secret(), "a");
+    let b = JwtKey(Ed25519PrivateKey(), "b");
     let keys = JwtKeys(a, b);
-    let token = JwtToken(claims: Json(JsonField("k", "b")), key: b).string();
-    test.is(JwtVerified(token: token, keys: keys).header().text("kid"), "b");
+    let claims = Json(JsonField("k", 1));
+    test.is(JwtVerified(JwtToken(claims, b).string(), keys).header().text("kid"), "b");
+    test.is(JwtVerified(JwtToken(claims, a).string(), keys).claims().int("k"), 1);
+    let stranger = JwtToken(claims, JwtKey(v.secret(), "c")).string();
     test.is(
-        JwtVerified(token: JwtToken(claims: Json(JsonField("k", 1)), key: a).string(), keys: keys)
-            .claims()
-            .int(
-                "k"
-            ),
-        1
+        test.throws(JwtError) {
+            JwtVerified(stranger, keys).claims();
+        },
+        JwtError.unknown_key("c")
     );
-    let stranger = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret(), id: "c");
-    test.throws(JwtUnknownKey) {
-        JwtVerified(
-            token: JwtToken(claims: Json(JsonField("k", 1)), key: stranger).string(),
-            keys: keys
-        ).claims();
-    };
-    test.throws(JwtUnknownKey) {
-        JwtVerified(
-            token: JwtToken(claims: Json(JsonField("k", 1)), key: stranger).string(),
-            key: a
-        ).claims();
-    };
-    test.throws(JwtUnknownKey) {
-        JwtVerified(token: v.hs256(), keys: keys).claims();
-    };
-    test.throws(InvalidJwtKey) {
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(stranger, a).claims();
+        },
+        JwtError.unknown_key("c")
+    );
+    test.is(
+        test.throws(JwtError) {
+            JwtVerified(v.hs256(), keys).claims();
+        },
+        JwtError.unknown_key("")
+    );
+    test.throws(InvalidArgument) {
         JwtKeys(a, a);
     };
-    test.throws(InvalidJwtKey) {
-        JwtKeys(a, JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: v.secret()));
+    test.throws(InvalidArgument) {
+        JwtKeys(a, JwtKey(v.secret()));
+    };
+    test.throws(InvalidArgument) {
+        JwtKeys([]);
     };
 }
 
-test "JWT refuses keys that do not fit" {
-    let v = JwtTestVectors();
-    test.throws(InvalidJwtKey) {
-        JwtHmacKey(
-            algorithm: JwtAlgorithm.hs256,
-            secret: SecretBytes(HexDecoded("00".repeat(31)).bytes())
-        );
+test "weak keys are refused" {
+    test.throws(InvalidArgument) {
+        JwtKey(SecretBytes(31));
     };
-    test.throws(InvalidJwtKey) {
-        JwtHmacKey(algorithm: JwtAlgorithm.hs512, secret: v.secret());
+    test.throws(InvalidArgument) {
+        JwtKey(SecretBytes(32), "", SecureHash.sha512);
     };
-    test.throws(InvalidJwtKey) {
-        JwtHmacKey(algorithm: JwtAlgorithm.rs256, secret: v.secret());
+    test.throws(InvalidArgument) {
+        JwtKey(SecretBytes(64), "", SecureHash.sha3_512);
     };
-    test.throws(InvalidJwtKey) {
-        JwtRsaKey(
-            algorithm: JwtAlgorithm.rs256,
-            verifying: RsaPublicKey(
-                HexDecoded(
-                    "30819f300d06092a864886f70d010101050003818d0030818902818100cc12ea" +
-                        "0429ef8530581d3ef6a38befc635deff11e21f66e1d124e6940a3c6c6bc7fb85" +
-                        "1bab78f2f27fc75b90c6494306909a784d431286effd55f09b48d8c7d2eed5bb" +
-                        "83c9c73e1952da764bfa008c9903444c31b9f8599cb2fb06b96361be613d680c" +
-                        "4beb27cc1b0bb17e25d8ebce9d8a6b1f732ac439bf4f2e3a7daa06c3c3020301" +
-                        "0001"
-                ).bytes()
-            )
-        );
-    };
-    test.throws(InvalidJwtKey) {
-        let p384 = EcdsaPrivateKey(curve: EcdsaCurve.p384, entropy: Entropy.fake());
-        JwtEcdsaKey(
-            algorithm: JwtAlgorithm.es256,
-            verifying: p384.public_key()
-        );
-    };
-    test.throws(InvalidJwtKey) {
-        JwtEcdsaKey(
-            algorithm: JwtAlgorithm.es384,
-            signing: EcdsaPrivateKey(curve: EcdsaCurve.p256, entropy: Entropy.fake())
-        );
-    };
-    test.throws(InvalidJwtKey) {
-        JwtRsaKey(
-            algorithm: JwtAlgorithm.hs256,
-            signing: RsaPrivateKey(bits: 2048, entropy: Entropy.fake())
-        );
-    };
-    test.throws(InvalidJwtKey) {
-        JwtEd25519Key(verifying: v.es256_key_public());
-    };
-    let ed = Ed25519PrivateKey(entropy: Entropy.fake());
-    let input = [5.byte()];
-    test.ok(
-        JwtEd25519Key(verifying: ed.public_key()).verified(
-            input,
-            JwtEd25519Key(signing: ed).signature(input)
-        )
+    let short = RsaPublicKey(
+        HexDecoded(
+            "30819f300d06092a864886f70d010101050003818d0030818902818100cc12ea" +
+                "0429ef8530581d3ef6a38befc635deff11e21f66e1d124e6940a3c6c6bc7fb85" +
+                "1bab78f2f27fc75b90c6494306909a784d431286effd55f09b48d8c7d2eed5bb" +
+                "83c9c73e1952da764bfa008c9903444c31b9f8599cb2fb06b96361be613d680c" +
+                "4beb27cc1b0bb17e25d8ebce9d8a6b1f732ac439bf4f2e3a7daa06c3c3020301" +
+                "0001"
+        ).bytes()
     );
-    test.is(JwtAlgorithmName(JwtAlgorithm.eddsa).string(), "EdDSA");
-    test.is(JwtAlgorithmName(JwtAlgorithm.rs384).string(), "RS384");
+    test.throws(InvalidArgument) {
+        JwtKey(RsaPkcs1Verifying(short));
+    };
 }

@@ -612,11 +612,11 @@ catch failure is NativeFailure {
 
 Большинство программ никогда не видят `NativeFailure` напрямую. Стандартная
 библиотека ловит его на границе и бросает типизированную ошибку из словаря
-самого модуля. `crypto/error` превращает `NativeFailure` с `invalid_input`
-в `InvalidCryptoInput.because(message)`, `permission_denied` — в
-`AuthenticationFailed.failed`, а всё остальное — в `CryptoUnavailable`.
-Программа, пользующаяся `crypto/kdf`, ловит криптографические ошибки, а не
-коды хоста.
+самого модуля. `crypto` превращает `NativeFailure` с `invalid_input`
+в `CryptoError.invalid(reason)`, `permission_denied` — в
+`CryptoError.authentication_failed`, а всё остальное — в
+`CryptoError.unsupported(reason)`. Программа, пользующаяся `crypto/cipher`,
+ловит `CryptoError`, а не коды хоста.
 
 *Неожиданная* ошибка хоста — та, для которой у провайдера нет стабильного
 кода, — не `NativeFailure`. Это ошибка исполнения, и запуск
@@ -739,11 +739,10 @@ Caused by:
 действиями. Стандартная библиотека следует нескольким правилам, и вне её
 они работают так же.
 
-- **Одно перечисление на каждый род отказа, который вызывающий различает.**
-  В `strings/parse` есть `InvalidInteger`. В `crypto/error` —
-  `InvalidCryptoInput`, `AuthenticationFailed` и `CryptoUnavailable`:
-  на плохой ввод, поддельное сообщение и отсутствующий алгоритм вызывающий
-  отвечает по-разному.
+- **Одно перечисление на модуль, один случай на отказ, который вызывающий
+  различает.** В `CryptoError` модуля `crypto` есть `invalid`,
+  `authentication_failed` и `unsupported`: на плохой ввод, поддельное
+  сообщение и отсутствующий алгоритм вызывающий отвечает по-разному.
 - **Называйте случай по тому, что произошло, а не по тому, кто заметил.**
   `ConfigError.missing(path)`, а не `ConfigError.file_system_error`.
   Вызывающий решает по тому, что произошло; кто заметил — видно в стеке.

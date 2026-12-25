@@ -5141,14 +5141,17 @@ implementations.
   `Sha256().state(part).state(part)`, which continues without changing the
   original. SHA-2, SHA-3, SHAKE, BLAKE2, MD5 and SHA-1 are there.
 - Keys live in `SecretBytes`, which compares itself in constant time:
-  `stored.matches(supplied)`. Entropy, nonces and trust are explicit values.
-- `Hmac(hash:, key:, origin:)` answers `bytes()` and `matches(signature)`,
-  in constant time.
-- `PasswordHash(password:, policy: Argon2Policy(), entropy:)` stores a
-  password, and `PasswordCheck(stored:, password:).matches()` checks it.
-- An AEAD such as `ChaCha20Poly1305(key)` answers `sealed(nonce, header,
-  text)` and `opened(…)`. The latter throws `AuthenticationFailed` on any
-  change.
+  `stored.matches(supplied)`. `SecretBytes(32)` is a new random key.
+- `Hmac(key, message)` answers `hex()`, `bytes()` and `matches(tag)`, in
+  constant time.
+- `PasswordHash("…").string()` is what to store of a password, and
+  `PasswordCheck(stored, "…").matches()` checks an attempt.
+- A cipher such as `XChaCha20Poly1305(key)` answers `sealed(text)` and
+  `opened_text(sealed)`. It keeps a fresh nonce in front of every message, and
+  opening throws `CryptoError.authentication_failed` on any change.
+- `crypto/key` signs with Ed25519, ECDSA and RSA keys from PEM files, and
+  `crypto/jwt` makes and checks tokens: `JwtToken(claims, key).string()`,
+  `JwtVerified(token, key).claims()`.
 - `ParsedCertificate(der).certificate()` reads X.509, and the trust module
   verifies chains.
 

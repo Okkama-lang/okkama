@@ -1,95 +1,107 @@
 module crypto/x25519 v1.0.0;
 
-// X25519 key agreement (RFC 7748): two parties reach the same shared secret.
+// Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret.
 //
-//     let mine = X25519PrivateKey(entropy: SystemEntropy());
-//     send(mine.public_key().raw());
-//     let shared = mine.shared_secret(X25519PublicKey(their_raw));
-//     let key = HkdfSecret(KdfHash.sha256, shared, salt, info, 32).secret();
+//     let mine = X25519PrivateKey();
+//     send(mine.public_key().bytes());
+//     let shared = mine.shared_secret(X25519PublicKey(theirs));
+//     let cipher = XChaCha20Poly1305(Hkdf(shared, "chat").secret());
 //
-// Run the shared secret through a KDF before using it as a key.
+// The shared secret is not a key yet: crypto/kdf makes keys of it. It does not tell who the other side is either; sign the
+// public keys with crypto/key for that.
 
-import "crypto/secret" take SecretBytes;
-import "crypto/nonce" take Entropy;
-import "crypto/error" take HostOperation, InvalidCryptoInput, AuthenticationFailed;
+import "crypto" take SecretBytes, Entropy, SystemEntropy, CryptoError;
+import "crypto/internal/host" take HostOperation;
 import "encoding/hex" take HexEncoded, HexDecoded;
+import "error" take InvalidArgument;
 
-// An X25519 private key.
+// One side's private key.
 object X25519PrivateKey {
-    has secret is SecretBytes;
+    has key is SecretBytes;
+
+    // A new key.
+    X25519PrivateKey(entropy is Entropy = SystemEntropy()) {
+        key = SecretBytes(32, entropy);
+    }
 
     // The key of 32 secret bytes.
-    X25519PrivateKey(secret is SecretBytes) {
-        confirm secret.size() == 32
-            else throw InvalidCryptoInput.because("X25519 private key must be 32 bytes");
-        self.secret = secret;
+    X25519PrivateKey(key is SecretBytes) {
+        confirm key.size() == 32
+            else throw InvalidArgument.because("an X25519 private key has 32 bytes");
+        self.key = key;
     }
 
-    // A new key from entropy.
-    X25519PrivateKey(entropy is Entropy) {
-        secret = SecretBytes(entropy.bytes(32));
-    }
-
-    // Its public key.
+    // The key to send to the other side.
     public_key() is X25519PublicKey {
-        X25519PublicKey(
-            HostOperation(operation: "x25519-public", arguments: [secret.export_bytes()]).bytes()
-        );
+        X25519PublicKey(HostOperation("x25519-public", [key.bytes()]).bytes());
     }
 
-    // The secret shared with peer; an all-zero result is refused.
-    shared_secret(peer is X25519PublicKey) is SecretBytes {
-        SecretBytes(
-            HostOperation(
-                operation: "x25519-shared",
-                arguments: [secret.export_bytes(), peer.raw()]
-            ).bytes()
-        );
+    // The secret that only the two sides know; CryptoError.authentication_failed for a public key made to give a known one.
+    shared_secret(other is X25519PublicKey) is SecretBytes {
+        SecretBytes(HostOperation("x25519-shared", [key.bytes(), other.bytes()]).bytes());
     }
 }
 
-// An X25519 public key.
+// The other side's public key.
 object X25519PublicKey {
-    has origin is @byte;
+    has key is @byte;
 
-    // The key of its 32 raw bytes.
-    X25519PublicKey(raw is @byte) {
-        confirm raw.size() == 32
-            else throw InvalidCryptoInput.because("X25519 public key must be 32 bytes");
-        origin = raw;
+    // The key of its 32 bytes; CryptoError.invalid for another number of them.
+    X25519PublicKey(key is @byte) {
+        confirm key.size() == 32
+            else throw CryptoError.invalid("an X25519 public key has 32 bytes");
+        self.key = key;
     }
 
     // Its 32 bytes.
-    raw() is @byte {
-        origin;
+    bytes() is @byte {
+        key;
     }
 }
 
 test "X25519 matches RFC 7748 section 6.1" {
     let alice = X25519PrivateKey(
-        secret: SecretBytes(
+        SecretBytes(
             HexDecoded("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a").bytes()
         )
     );
     let bob = X25519PrivateKey(
-        secret: SecretBytes(
+        SecretBytes(
             HexDecoded("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb").bytes()
         )
     );
     test.is(
-        HexEncoded(alice.public_key().raw()).string(),
+        HexEncoded(alice.public_key().bytes()).string(),
         "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
     );
     let shared = alice.shared_secret(bob.public_key());
     test.is(
-        HexEncoded(shared.export_bytes()).string(),
+        HexEncoded(shared.bytes()).string(),
         "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
     );
-    test.is(bob.shared_secret(alice.public_key()).export_bytes(), shared.export_bytes());
+    test.is(bob.shared_secret(alice.public_key()).matches(shared), true);
+}
+
+test "new keys agree, and bad ones are refused" {
+    let mine = X25519PrivateKey();
+    let theirs = X25519PrivateKey();
+    test.is(
+        mine.shared_secret(theirs.public_key()).matches(theirs.shared_secret(mine.public_key())),
+        true
+    );
     let zero is @byte = (0..32).map() -> i {
         0.byte();
     };
-    test.throws(AuthenticationFailed) {
-        alice.shared_secret(X25519PublicKey(zero));
+    test.is(
+        test.throws(CryptoError) {
+            mine.shared_secret(X25519PublicKey(zero));
+        },
+        CryptoError.authentication_failed
+    );
+    test.throws(CryptoError) {
+        X25519PublicKey([1.byte()]);
+    };
+    test.throws(InvalidArgument) {
+        X25519PrivateKey(SecretBytes("short"));
     };
 }

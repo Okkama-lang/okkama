@@ -52,6 +52,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `compression` (#1708): `std/compression.ok` (`Coding`, `CodedReading`, `CodedWriting`, `CompressionError`) and the five
   formats over `std/compression/internal/codec.ok`; `okkama-runtime-core/src/native/compression.rs` (zlib-rs inflates,
   miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.
+- `crypto` (#1711): `std/crypto.ok` (`SecretBytes`, `Entropy`, `CryptoError`), `crypto/cipher.ok`, `crypto/key.ok` (Ed25519,
+  ECDSA, RSA, PEM), `hmac`, `kdf`, `password`, `x25519`, `jwt`; the host behind `crypto/internal/host.ok`; the nonce in front is
+  the host operation `aead-seal-front:` of okkama-native. `crypto/x509` is next (#1712).
 - `config` (#1709): `std/config.ok` (`Setting`, `Settings`, role `SettingSource`, `SettingError`; `SettingMerge` reads the
   sources once), `config/document.ok`, `config/environment.ok`, `config/ini.ok`; `cli` gives its settings as such a source.
   Conformance `ini.native-equivalence`. Benchmarks `config-*`, `layered-settings`, `ini-parse`.

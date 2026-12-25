@@ -8669,11 +8669,11 @@ catch failure is NativeFailure {
 
 Большинство программ никогда не видят `NativeFailure` напрямую. Стандартная
 библиотека ловит его на границе и бросает типизированную ошибку из словаря
-самого модуля. `crypto/error` превращает `NativeFailure` с `invalid_input`
-в `InvalidCryptoInput.because(message)`, `permission_denied` — в
-`AuthenticationFailed.failed`, а всё остальное — в `CryptoUnavailable`.
-Программа, пользующаяся `crypto/kdf`, ловит криптографические ошибки, а не
-коды хоста.
+самого модуля. `crypto` превращает `NativeFailure` с `invalid_input`
+в `CryptoError.invalid(reason)`, `permission_denied` — в
+`CryptoError.authentication_failed`, а всё остальное — в
+`CryptoError.unsupported(reason)`. Программа, пользующаяся `crypto/cipher`,
+ловит `CryptoError`, а не коды хоста.
 
 *Неожиданная* ошибка хоста — та, для которой у провайдера нет стабильного
 кода, — не `NativeFailure`. Это ошибка исполнения, и запуск
@@ -8902,11 +8902,10 @@ Caused by:
 действиями. Стандартная библиотека следует нескольким правилам, и вне её
 они работают так же.
 
-- **Одно перечисление на каждый род отказа, который вызывающий различает.**
-  В `strings/parse` есть `InvalidInteger`. В `crypto/error` —
-  `InvalidCryptoInput`, `AuthenticationFailed` и `CryptoUnavailable`:
-  на плохой ввод, поддельное сообщение и отсутствующий алгоритм вызывающий
-  отвечает по-разному.
+- **Одно перечисление на модуль, один случай на отказ, который вызывающий
+  различает.** В `CryptoError` модуля `crypto` есть `invalid`,
+  `authentication_failed` и `unsupported`: на плохой ввод, поддельное
+  сообщение и отсутствующий алгоритм вызывающий отвечает по-разному.
 - **Называйте случай по тому, что произошло, а не по тому, кто заметил.**
   `ConfigError.missing(path)`, а не `ConfigError.file_system_error`.
   Вызывающий решает по тому, что произошло; кто заметил — видно в стеке.
@@ -24017,36 +24016,34 @@ module bible/crypto v1.0.0;
 // Passwords are stored as Argon2id hashes and checked in constant time; a
 // message is signed with HMAC; data is sealed with AES-GCM, and a changed
 // byte is refused, not decrypted into something else. Keys are secrets.
-import "crypto/password" take PasswordHash, PasswordCheck, Argon2Policy;
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/aes_gcm" take AesGcm;
-import "crypto/nonce" take SystemEntropy, RandomNonce;
-import "crypto/secret" take SecretBytes;
-import "crypto/error" take AuthenticationFailed;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "crypto" take SecretBytes, CryptoError;
+import "crypto/password" take PasswordHash, PasswordCheck;
+import "crypto/hmac" take Hmac;
+import "crypto/cipher" take AesGcm;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let stored = PasswordHash(SecretBytes(Utf8Encoded("correct horse").bytes()), Argon2Policy(),
-        SystemEntropy()).string();
+    let stored = PasswordHash("correct horse").string();
     out.writeln("stored as " + stored.slice(0, 10) + "...");
     for ["correct horse", "wrong horse"] -> attempt {
-        let check = PasswordCheck(stored, SecretBytes(Utf8Encoded(attempt).bytes()));
-        out.writeln(attempt + ": " + check.matches().string());
+        out.writeln(attempt + ": " + PasswordCheck(stored, attempt).matches().string());
     }
-    let key = SecretBytes(Utf8Encoded("a key of thirty-two bytes, exact").bytes());
+    let key = SecretBytes(32);
     defer key.close();
-    let tag = Hmac(HmacHash.sha256, key, "pay 10 to ann").bytes();
-    out.writeln("signed: " + Hmac(HmacHash.sha256, key, "pay 10 to ann").matches(tag).string()
-        + ", altered: " + Hmac(HmacHash.sha256, key, "pay 99 to ann").matches(tag).string());
+    let tag = Hmac(key, "pay 10 to ann").hex();
+    out.writeln("signed: " + Hmac(key, "pay 10 to ann").matches(tag).string() +
+        ", altered: " + Hmac(key, "pay 99 to ann").matches(tag).string());
     let cipher = AesGcm(key);
-    let nonce = RandomNonce(SystemEntropy(), cipher.nonce_size()).bytes();
-    let sealed = cipher.sealed(nonce, [], Utf8Encoded("meet at noon").bytes());
-    out.writeln("opened: " + Utf8Decoded(cipher.opened(nonce, [], sealed)).string());
+    let sealed = cipher.sealed("meet at noon");
+    out.writeln("opened: " + cipher.opened_text(sealed));
     let changed = sealed.replaced(0, (sealed[0].int() ^ 1).byte());
-    out.writeln(try { Utf8Decoded(cipher.opened(nonce, [], changed)).string(); }
-        catch e is AuthenticationFailed { "changed in transit: refused"; });
+    out.writeln(try {
+        cipher.opened_text(changed);
+    }
+    catch e is CryptoError {
+        "changed in transit: refused";
+    });
     0;
 }
 ```
@@ -24062,18 +24059,28 @@ opened: meet at noon
 changed in transit: refused
 ```
 
-Для хранения паролей сохраняют хеш Argon2id: `PasswordHash`
-получает политику (цену в памяти и итерациях) и источник соли аргументами, а
-`PasswordCheck` сравнивает попытку с сохранённым текстом за постоянное время,
-так что длительность проверки ничего не говорит о том, насколько попытка
-была близка. Ключи и пароли передаются как `SecretBytes` — ресурс, который не
-показывает свои байты ни при печати, ни при сравнении; `close()` затирает
-их, хотя копия, которую программа выгрузила сама, может остаться. `Hmac`
-подписывает сообщение ключом, а `matches` проверяет тег — тоже за
-постоянное время. `AesGcm` запечатывает данные под nonce, который программа
-берёт из названного ею источника энтропии; при открытии до выдачи открытого текста проверяется
-тег, поэтому один изменённый байт — это `AuthenticationFailed`, а не тихо
-подменённый открытый текст.
+Для хранения паролей сохраняют хеш Argon2id: `PasswordHash` берёт для каждого
+пароля свою соль, а `PasswordCheck` сравнивает попытку с сохранённым текстом за
+постоянное время, так что длительность проверки ничего не говорит о том,
+насколько попытка была близка. Если цену однажды поднимут,
+`PasswordCheck(…).outdated()` скажет, какие хеши обновить при следующем входе.
+
+Ключи и пароли передаются как `SecretBytes` — ресурс, который не показывает
+свои байты ни при печати, ни при сравнении; `close()` затирает их, хотя копия,
+которую программа взяла через `bytes()`, может остаться. `SecretBytes(32)` —
+новый случайный ключ. `Hmac` подписывает сообщение ключом, а `matches`
+проверяет тег, байтами или в hex, — тоже за постоянное время.
+
+`AesGcm` шифрует данные. Для каждого сообщения он берёт новый nonce и кладёт
+его впереди, так что программе нечего хранить, кроме ключа. При открытии тег
+проверяется до выдачи открытого текста: один изменённый байт — это
+`CryptoError.authentication_failed`, а не тихо подменённый открытый текст.
+Второй аргумент, `sealed(text, "order 7")`, — контекст: он не секретен и не
+хранится, но при открытии должен быть тем же, поэтому сообщение нельзя
+переставить в другое место.
+
+Ключи для подписи — в `crypto/key`, они читаются из файлов PEM, которые пишет
+OpenSSL, а `crypto/jwt` выпускает и проверяет ими JSON Web Tokens.
 
 ### Упаковка: `compression`, `archive`
 
@@ -30020,23 +30027,13 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `crypto/aead` | The role of authenticated encryption with associated data, played by AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305. |
-| `crypto/aes_gcm` | AES-GCM (NIST SP 800-38D): a 16- or 32-byte key, a 12-byte nonce and a 16-byte tag. |
-| `crypto/chacha20_poly1305` | ChaCha20-Poly1305 (RFC 8439) with a 12-byte nonce, and XChaCha20-Poly1305 with a 24-byte nonce, long enough to pick at random for every message. |
-| `crypto/constant_time` | Equality of two byte strings whose running time does not depend on where they differ (host `subtle`). |
-| `crypto/ecdsa` | ECDSA signatures on P-256 with SHA-256 and P-384 with SHA-384 (FIPS 186-5), with deterministic nonces. |
-| `crypto/ed25519` | Ed25519 signatures (RFC 8032, pure, deterministic). |
-| `crypto/error` | The failures of digest and crypto modules. |
-| `crypto/hmac` | HMAC (RFC 2104) with an explicit hash. |
-| `crypto/jwt` | JSON Web Tokens (RFC 7519) signed as JWS compact serialization (RFC 7515): HS256/384/512, RS256/384/512, ES256/384 and EdDSA (Ed25519, RFC 8037). |
-| `crypto/kdf` | Key derivation. |
-| `crypto/key` | The roles keys play across crypto: PublicKey, VerifyingKey and SigningKey. |
-| `crypto/key_format` | Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8 equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`. |
-| `crypto/nonce` | Entropy is the explicit randomness capability of crypto/*: keys, salts, nonces and randomized signatures draw from the Entropy they are given and never from ambient state. |
-| `crypto/password` | Password storage with Argon2id (RFC 9106) in PHC string format. |
-| `crypto/rsa` | RSA (RFC 8017) over the host provider (aws-lc: constant-time, blinded private operations). |
-| `crypto/secret` | Secret bytes kept out of sight: keys, passwords and shared secrets. |
-| `crypto/x25519` | X25519 key agreement (RFC 7748): two parties reach the same shared secret. |
+| `crypto/cipher` | Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305. |
+| `crypto/hmac` | HMAC (RFC 2104): a tag that only the holders of a shared key can make, so that a message can be trusted. |
+| `crypto/jwt` | JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another. |
+| `crypto/kdf` | Keys made from other secrets. |
+| `crypto/key` | Signatures: a private key signs, its public key checks. |
+| `crypto/password` | The passwords of users: stored as a hash that is slow to guess, Argon2id (RFC 9106), and checked against it. |
+| `crypto/x25519` | Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret. |
 | `crypto/x509/certificate` | X.509 certificates read from DER: subject, issuer, validity, key, names and extensions. |
 | `crypto/x509/name` | Distinguished names: the subject and issuer of a certificate, kept as their RDN groups in DER order. |
 | `crypto/x509/trust` | Verifying certificate chains against trusted roots. |
@@ -30446,7 +30443,7 @@ is a role`, раздел 4.7).
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex: the calls those modules make into the host runtime. |
-| `runtime/host_crypto` | The native layer under crypto/error, digest/host: the calls those modules make into the host runtime. |
+| `runtime/host_crypto` | The native layer under crypto, digest/host: the calls those modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/input_state` | The native layer under io/stdin: the calls those modules make into the host runtime. |
@@ -30467,7 +30464,7 @@ is a role`, раздел 4.7).
 | `runtime/random` | The native layer under random/source: the calls those modules make into the host runtime. |
 | `runtime/random_distribution` | The native layer under random/distribution: the calls those modules make into the host runtime. |
 | `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
-| `runtime/secret` | The native layer under crypto/secret: the calls those modules make into the host runtime. |
+| `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
 | `runtime/single_byte` | The native layer under encoding/single_byte, http/http1_chunk, http/http1_head: the calls those modules make into the host runtime. |
 | `runtime/snapshot` | The native layer under testing/snapshot: the calls those modules make into the host runtime. |
@@ -30623,6 +30620,7 @@ is a role`, раздел 4.7).
 | `compare` | The order of values: which of two comes first. |
 | `compression` | Compression: what the formats share. |
 | `config` | The settings of a program, from everywhere they can be given. |
+| `crypto` | What every use of cryptography needs: secrets, randomness, a safe comparison, one error. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |

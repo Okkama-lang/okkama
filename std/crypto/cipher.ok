@@ -1,0 +1,522 @@
+module crypto/cipher v1.0.0;
+
+// Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305.
+//
+//     let cipher = XChaCha20Poly1305(SecretBytes(32));
+//     let sealed = cipher.sealed("meet at noon");
+//     cipher.opened_text(sealed);                          // CryptoError.authentication_failed when sealed was changed
+//
+//     let row = cipher.sealed("balance: 42", "account 7"); // bound to its place: opens only with "account 7"
+//     cipher.opened_text(row, "account 7");
+//
+// Every message is sealed under a nonce, a number used once. A cipher made from a key draws a new random one for each message
+// and puts it in front of the result, so nothing has to be kept beside it. A cipher made from a key and a nonce seals one
+// message for a protocol that counts its messages, and adds nothing:
+//
+//     AesGcm(key, CounterNonce(prefix, number).bytes()).sealed(record, header);
+//
+// Two messages under one nonce and key give both away. Random nonces of 12 bytes, those of AesGcm and ChaCha20Poly1305, are
+// safe for four billion messages with a key; those of XChaCha20Poly1305, of 24 bytes, for any number.
+//
+// The context of a message is authenticated and not encrypted: the number of a record, the name of a file.
+
+import "crypto" take SecretBytes, Entropy, SystemEntropy, CryptoError;
+import "crypto/internal/host" take HostOperation;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/hex" take HexEncoded, HexDecoded;
+import "error" take InvalidArgument;
+
+// Seals messages and opens them; opening what was changed, or sealed with another key or in another context, is
+// CryptoError.authentication_failed.
+role Cipher {
+    // The message, encrypted.
+    sealed(message is @byte) is @byte;
+    // The same, bound to a context that is not encrypted.
+    sealed(message is @byte, context is @byte) is @byte;
+    // The same, bound to a context in text.
+    sealed(message is @byte, context is string) is @byte;
+    // A text, encrypted as UTF-8.
+    sealed(message is string) is @byte;
+    // The same, bound to a context in text.
+    sealed(message is string, context is string) is @byte;
+    // The message that was sealed.
+    opened(sealed is @byte) is @byte;
+    // The same, when it was sealed in a context.
+    opened(sealed is @byte, context is @byte) is @byte;
+    // The same, when the context was a text.
+    opened(sealed is @byte, context is string) is @byte;
+    // The message as text.
+    opened_text(sealed is @byte) is string;
+    // The same, when the context was a text.
+    opened_text(sealed is @byte, context is string) is string;
+    // How many bytes a nonce has.
+    nonce_size() is int;
+    // How many bytes longer a sealed message is, without a nonce in front.
+    tag_size() is int;
+}
+
+// AES-GCM (NIST SP 800-38D), the fastest where the processor knows AES.
+object AesGcm does Cipher {
+    has work is HostCipher;
+
+    // Seals any number of messages with key, 16 or 32 bytes, each under a new nonce that stands in front of it.
+    AesGcm(key is SecretBytes, entropy is Entropy = SystemEntropy()) {
+        confirm key.size() == 16 || key.size() == 32
+            else throw InvalidArgument.because("a key of AesGcm has 16 or 32 bytes");
+        work = HostCipher(
+            "aes-" + (key.size() * 8).string() + "-gcm",
+            key,
+            FreshNonce(entropy, 12)
+        );
+    }
+
+    // Seals one message with key under a nonce of 12 bytes that the caller chose and keeps.
+    AesGcm(key is SecretBytes, nonce is @byte) {
+        confirm key.size() == 16 || key.size() == 32
+            else throw InvalidArgument.because("a key of AesGcm has 16 or 32 bytes");
+        confirm nonce.size() == 12
+            else throw InvalidArgument.because("a nonce of AesGcm has 12 bytes");
+        work = HostCipher("aes-" + (key.size() * 8).string() + "-gcm", key, GivenNonce(nonce));
+    }
+
+    // The message, encrypted.
+    sealed(message is @byte) is @byte uses work;
+
+    // The message, bound to a context that is not encrypted.
+    sealed(message is @byte, context is @byte) is @byte uses work;
+
+    // The message, bound to a context in text.
+    sealed(message is @byte, context is string) is @byte uses work;
+
+    // A text, encrypted as UTF-8.
+    sealed(message is string) is @byte uses work;
+
+    // A text, bound to a context.
+    sealed(message is string, context is string) is @byte uses work;
+
+    // The message that was sealed.
+    opened(sealed is @byte) is @byte uses work;
+
+    // The message that was sealed in a context.
+    opened(sealed is @byte, context is @byte) is @byte uses work;
+
+    // The message that was sealed in a context in text.
+    opened(sealed is @byte, context is string) is @byte uses work;
+
+    // The message as text.
+    opened_text(sealed is @byte) is string uses work;
+
+    // The message as text, when it was sealed in a context.
+    opened_text(sealed is @byte, context is string) is string uses work;
+
+    // 12.
+    nonce_size() is int uses work;
+
+    // 16.
+    tag_size() is int uses work;
+}
+
+// ChaCha20-Poly1305 (RFC 8439).
+object ChaCha20Poly1305 does Cipher {
+    has work is HostCipher;
+
+    // Seals any number of messages with key, 32 bytes, each under a new nonce that stands in front of it.
+    ChaCha20Poly1305(key is SecretBytes, entropy is Entropy = SystemEntropy()) {
+        confirm key.size() == 32
+            else throw InvalidArgument.because("a key of ChaCha20Poly1305 has 32 bytes");
+        work = HostCipher("chacha20-poly1305", key, FreshNonce(entropy, 12));
+    }
+
+    // Seals one message with key under a nonce of 12 bytes that the caller chose and keeps.
+    ChaCha20Poly1305(key is SecretBytes, nonce is @byte) {
+        confirm key.size() == 32
+            else throw InvalidArgument.because("a key of ChaCha20Poly1305 has 32 bytes");
+        confirm nonce.size() == 12
+            else throw InvalidArgument.because("a nonce of ChaCha20Poly1305 has 12 bytes");
+        work = HostCipher("chacha20-poly1305", key, GivenNonce(nonce));
+    }
+
+    // The message, encrypted.
+    sealed(message is @byte) is @byte uses work;
+
+    // The message, bound to a context that is not encrypted.
+    sealed(message is @byte, context is @byte) is @byte uses work;
+
+    // The message, bound to a context in text.
+    sealed(message is @byte, context is string) is @byte uses work;
+
+    // A text, encrypted as UTF-8.
+    sealed(message is string) is @byte uses work;
+
+    // A text, bound to a context.
+    sealed(message is string, context is string) is @byte uses work;
+
+    // The message that was sealed.
+    opened(sealed is @byte) is @byte uses work;
+
+    // The message that was sealed in a context.
+    opened(sealed is @byte, context is @byte) is @byte uses work;
+
+    // The message that was sealed in a context in text.
+    opened(sealed is @byte, context is string) is @byte uses work;
+
+    // The message as text.
+    opened_text(sealed is @byte) is string uses work;
+
+    // The message as text, when it was sealed in a context.
+    opened_text(sealed is @byte, context is string) is string uses work;
+
+    // 12.
+    nonce_size() is int uses work;
+
+    // 16.
+    tag_size() is int uses work;
+}
+
+// XChaCha20-Poly1305: a nonce long enough for any number of messages with one key.
+object XChaCha20Poly1305 does Cipher {
+    has work is HostCipher;
+
+    // Seals any number of messages with key, 32 bytes, each under a new nonce that stands in front of it.
+    XChaCha20Poly1305(key is SecretBytes, entropy is Entropy = SystemEntropy()) {
+        confirm key.size() == 32
+            else throw InvalidArgument.because("a key of XChaCha20Poly1305 has 32 bytes");
+        work = HostCipher("xchacha20-poly1305", key, FreshNonce(entropy, 24));
+    }
+
+    // Seals one message with key under a nonce of 24 bytes that the caller chose and keeps.
+    XChaCha20Poly1305(key is SecretBytes, nonce is @byte) {
+        confirm key.size() == 32
+            else throw InvalidArgument.because("a key of XChaCha20Poly1305 has 32 bytes");
+        confirm nonce.size() == 24
+            else throw InvalidArgument.because("a nonce of XChaCha20Poly1305 has 24 bytes");
+        work = HostCipher("xchacha20-poly1305", key, GivenNonce(nonce));
+    }
+
+    // The message, encrypted.
+    sealed(message is @byte) is @byte uses work;
+
+    // The message, bound to a context that is not encrypted.
+    sealed(message is @byte, context is @byte) is @byte uses work;
+
+    // The message, bound to a context in text.
+    sealed(message is @byte, context is string) is @byte uses work;
+
+    // A text, encrypted as UTF-8.
+    sealed(message is string) is @byte uses work;
+
+    // A text, bound to a context.
+    sealed(message is string, context is string) is @byte uses work;
+
+    // The message that was sealed.
+    opened(sealed is @byte) is @byte uses work;
+
+    // The message that was sealed in a context.
+    opened(sealed is @byte, context is @byte) is @byte uses work;
+
+    // The message that was sealed in a context in text.
+    opened(sealed is @byte, context is string) is @byte uses work;
+
+    // The message as text.
+    opened_text(sealed is @byte) is string uses work;
+
+    // The message as text, when it was sealed in a context.
+    opened_text(sealed is @byte, context is string) is string uses work;
+
+    // 24.
+    nonce_size() is int uses work;
+
+    // 16.
+    tag_size() is int uses work;
+}
+
+// A nonce that a protocol counts: a prefix, then a big-endian counter, size bytes in all. Each counter is used once with a
+// key; that is up to the caller.
+object CounterNonce {
+    has prefix is @byte;
+    has counter, size is int;
+
+    // The nonce number counter after prefix; the counter has to fit in what the prefix leaves.
+    CounterNonce(prefix is @byte, counter is int, size is int = 12) {
+        let width = size - prefix.size();
+        confirm width >= 1 && size <= 1024
+            else throw InvalidArgument.because("the prefix of a nonce is shorter than the nonce");
+        confirm counter >= 0 && (width >= 8 || counter < (1 << (8 * width)))
+            else throw InvalidArgument.because("the counter does not fit in the nonce");
+        self.prefix = prefix;
+        self.counter = counter;
+        self.size = size;
+    }
+
+    // The nonce.
+    bytes() is @byte {
+        let width = size - prefix.size();
+        prefix + (0..width).map() -> index {
+            let shift = 8 * (width - 1 - index);
+            if shift >= 64 {
+                0.byte();
+            }
+            else {
+                ((counter >> shift) & 255).byte();
+            }
+        };
+    }
+}
+
+// Where the nonce of a message comes from and where it goes.
+hidden role NonceUse {
+    // The nonce for the next message.
+    next() is @byte;
+    // The nonce to open a message with; nothing when it stands in front.
+    known() is @byte;
+    // How the host's operations that keep it so are called.
+    place() is string;
+}
+
+// A new nonce for each message, in front of it.
+hidden object FreshNonce does NonceUse {
+    has entropy is Entropy;
+    has size is int;
+
+    FreshNonce(entropy is Entropy, size is int) {
+        self.entropy = entropy;
+        self.size = size;
+    }
+
+    next() is @byte {
+        entropy.bytes(size);
+    }
+
+    known() is @byte {
+        [];
+    }
+
+    place() is string {
+        "-front:";
+    }
+}
+
+// The nonce the caller gave and keeps.
+hidden object GivenNonce does NonceUse {
+    has value is @byte;
+
+    GivenNonce(value is @byte) {
+        self.value = value;
+    }
+
+    next() is @byte {
+        value;
+    }
+
+    known() is @byte {
+        value;
+    }
+
+    place() is string {
+        ":";
+    }
+}
+
+// Any of the ciphers over the host.
+hidden object HostCipher does Cipher {
+    has algorithm is string;
+    has key is SecretBytes;
+    has nonces is NonceUse;
+
+    HostCipher(algorithm is string, key is SecretBytes, nonces is NonceUse) {
+        self.algorithm = algorithm;
+        self.key = key;
+        self.nonces = nonces;
+    }
+
+    sealed(message is @byte, context is @byte) is @byte {
+        HostOperation(
+            "aead-seal" + nonces.place() + algorithm,
+            [key.bytes(), nonces.next(), context, message]
+        ).bytes();
+    }
+
+    opened(sealed is @byte, context is @byte) is @byte {
+        HostOperation(
+            "aead-open" + nonces.place() + algorithm,
+            [key.bytes(), nonces.known(), context, sealed]
+        ).bytes();
+    }
+
+    sealed(message is @byte) is @byte {
+        self.sealed(message, []);
+    }
+
+    sealed(message is @byte, context is string) is @byte {
+        self.sealed(message, Utf8Encoded(context).bytes());
+    }
+
+    sealed(message is string) is @byte {
+        self.sealed(Utf8Encoded(message).bytes(), []);
+    }
+
+    sealed(message is string, context is string) is @byte {
+        self.sealed(Utf8Encoded(message).bytes(), Utf8Encoded(context).bytes());
+    }
+
+    opened(sealed is @byte) is @byte {
+        self.opened(sealed, []);
+    }
+
+    opened(sealed is @byte, context is string) is @byte {
+        self.opened(sealed, Utf8Encoded(context).bytes());
+    }
+
+    opened_text(sealed is @byte) is string {
+        Utf8Decoded(self.opened(sealed, [])).string();
+    }
+
+    opened_text(sealed is @byte, context is string) is string {
+        Utf8Decoded(self.opened(sealed, context)).string();
+    }
+
+    nonce_size() is int {
+        if algorithm == "xchacha20-poly1305" {
+            24;
+        }
+        else {
+            12;
+        }
+    }
+
+    tag_size() is int {
+        16;
+    }
+}
+
+hidden object Counting {
+    Counting();
+
+    // size bytes: from, from + 1, …
+    bytes(size is int, from is int = 0) is @byte {
+        (0..size).map() -> index {
+            (from + index).byte();
+        };
+    }
+}
+
+test "a cipher made from a key keeps its nonce in front" {
+    let ciphers is @Cipher = [
+        AesGcm(SecretBytes(16)),
+        AesGcm(SecretBytes(32)),
+        ChaCha20Poly1305(SecretBytes(32)),
+        XChaCha20Poly1305(SecretBytes(32))
+    ];
+    for ciphers -> cipher {
+        let sealed = cipher.sealed("balance: 42 é", "record 7");
+        test.is(cipher.opened_text(sealed, "record 7"), "balance: 42 é");
+        test.is(sealed.size(), 14 + cipher.nonce_size() + cipher.tag_size());
+        test.ok(cipher.sealed("same") != cipher.sealed("same"));
+        test.is(cipher.opened_text(cipher.sealed("noon")), "noon");
+        test.is(cipher.opened(cipher.sealed([1.byte()])), [1.byte()]);
+        test.is(cipher.opened(cipher.sealed([1.byte()], "x"), "x"), [1.byte()]);
+        test.is(cipher.opened(cipher.sealed([1.byte()], [2.byte()]), [2.byte()]), [1.byte()]);
+    }
+}
+
+test "what was changed does not open" {
+    let cipher = AesGcm(SecretBytes(32));
+    let sealed = cipher.sealed("pay 10", "ann");
+    let changed is @@byte = [
+        sealed.replaced(0, (sealed[0].int() ^ 1).byte()),
+        sealed.replaced(20, (sealed[20].int() ^ 1).byte()),
+        sealed.slice(0, sealed.size() - 1),
+        sealed.slice(0, 12),
+        sealed.slice(0, 5),
+        []
+    ];
+    for changed -> bytes {
+        test.is(
+            test.throws(CryptoError) {
+                cipher.opened(bytes, "ann");
+            },
+            CryptoError.authentication_failed
+        );
+    }
+    test.is(
+        test.throws(CryptoError) {
+            cipher.opened(sealed, "bob");
+        },
+        CryptoError.authentication_failed
+    );
+    test.is(
+        test.throws(CryptoError) {
+            AesGcm(SecretBytes(32)).opened(sealed, "ann");
+        },
+        CryptoError.authentication_failed
+    );
+}
+
+test "keys and nonces have their sizes" {
+    test.throws(InvalidArgument) {
+        AesGcm(SecretBytes(24));
+    };
+    test.throws(InvalidArgument) {
+        ChaCha20Poly1305(SecretBytes(16));
+    };
+    test.throws(InvalidArgument) {
+        XChaCha20Poly1305(SecretBytes(31));
+    };
+    test.throws(InvalidArgument) {
+        AesGcm(SecretBytes(32), Counting().bytes(11));
+    };
+    test.throws(InvalidArgument) {
+        XChaCha20Poly1305(SecretBytes(32), Counting().bytes(12));
+    };
+}
+
+test "AES-GCM matches test case 2 of its specification" {
+    let zeros is @byte = (0..16).map() -> i {
+        0.byte();
+    };
+    let cipher = AesGcm(SecretBytes(zeros), zeros.slice(0, 12));
+    let sealed = cipher.sealed(zeros);
+    test.is(
+        HexEncoded(sealed).string(),
+        "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf"
+    );
+    test.is(cipher.opened(sealed), zeros);
+}
+
+test "ChaCha20-Poly1305 matches RFC 8439 section 2.8.2" {
+    let cipher = ChaCha20Poly1305(
+        SecretBytes(Counting().bytes(32, 128)),
+        HexDecoded("070000004041424344454647").bytes()
+    );
+    let context = HexDecoded("50515253c0c1c2c3c4c5c6c7").bytes();
+    let text = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future," +
+        " sunscreen would be it.";
+    let sealed = cipher.sealed(Utf8Encoded(text).bytes(), context);
+    test.is(HexEncoded(sealed.slice(0, 16)).string(), "d31a8d34648e60db7b86afbc53ef7ec2");
+    test.is(
+        HexEncoded(sealed.slice(sealed.size() - 16, sealed.size())).string(),
+        "1ae10b594f09e26a7e902ecbd0600691"
+    );
+    test.is(Utf8Decoded(cipher.opened(sealed, context)).string(), text);
+}
+
+test "a counter nonce is a prefix and a big-endian counter" {
+    test.is(
+        CounterNonce([1.byte()], 258, 4).bytes(),
+        [1.byte(), 0.byte(), 1.byte(), 2.byte()]
+    );
+    test.is(
+        HexEncoded(CounterNonce([9.byte(), 9.byte()], 1).bytes()).string(),
+        "090900000000000000000001"
+    );
+    test.is(HexEncoded(CounterNonce([], 258, 24).bytes()).string().slice(40, 48), "00000102");
+    test.throws(InvalidArgument) {
+        CounterNonce([1.byte()], 256, 2);
+    };
+    test.throws(InvalidArgument) {
+        CounterNonce([], -1);
+    };
+    test.throws(InvalidArgument) {
+        CounterNonce([1.byte()], 1, 1);
+    };
+}

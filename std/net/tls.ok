@@ -33,7 +33,7 @@ import "async/scope" take FutureGroup;
 import "io/stream" take AsyncReading, AsyncWriting, Closing, ByteSource, InvalidReadLimit;
 import "error" take InvalidState;
 import "encoding/pem" take PemBlocks, PemBlock, InvalidPem;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "crypto/x509/value" take InvalidCertificate;
 import "crypto/x509/trust" as roots take PemTrustStore, IpCertificateIdentity;
 import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
@@ -217,7 +217,7 @@ object TlsServerHandshake {
         };
         let identity = policy.identity();
         let state = try {
-            origin.server(mask, protocols, identity.chain(), identity.secret().export_bytes());
+            origin.server(mask, protocols, identity.chain(), identity.secret().bytes());
         }
         catch e is NativeFailure {
             throw TlsFailure.detailed(TlsPhase.handshaking, e.code());

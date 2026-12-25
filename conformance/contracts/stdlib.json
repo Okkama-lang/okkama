@@ -149,6 +149,22 @@
       }
     },
     {
+      "id": "STD.CRYPTO",
+      "title": "std crypto public contract (ConstantTimeEqual, CryptoError, Entropy, SecretBytes, SecureHash, SystemEntropy)",
+      "family": "Standard library: crypto",
+      "spec_refs": [
+        "std/crypto.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CSV",
       "title": "std csv public contract (AsyncCsvOrigin, CsvDialect, CsvField, CsvLimit, CsvLimitExceeded, CsvMaybeValue, CsvRecord, CsvRecords, CsvRows, CsvString, CsvSymbol, EmptyCsvRecord, InvalidCsv, InvalidCsvDialect, InvalidCsvLimits, InvalidCsvValue, MissingCsvColumn, MissingCsvValue)",
       "family": "Standard library: csv",
@@ -885,107 +901,11 @@
       }
     },
     {
-      "id": "STD.CRYPTO.AEAD",
-      "title": "std crypto/aead public contract (Sealing)",
+      "id": "STD.CRYPTO.CIPHER",
+      "title": "std crypto/cipher public contract (AesGcm, ChaCha20Poly1305, Cipher, CounterNonce, XChaCha20Poly1305)",
       "family": "Standard library: crypto",
       "spec_refs": [
-        "std/crypto/aead.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.AES_GCM",
-      "title": "std crypto/aes_gcm public contract (AesGcm)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/aes_gcm.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.CHACHA20_POLY1305",
-      "title": "std crypto/chacha20_poly1305 public contract (ChaCha20Poly1305, XChaCha20Poly1305)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/chacha20_poly1305.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.CONSTANT_TIME",
-      "title": "std crypto/constant_time public contract (ConstantTimeEqual)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/constant_time.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.ECDSA",
-      "title": "std crypto/ecdsa public contract (EcdsaCurve, EcdsaPrivateKey, EcdsaPublicKey)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/ecdsa.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.ED25519",
-      "title": "std crypto/ed25519 public contract (Ed25519PrivateKey, Ed25519PublicKey)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/ed25519.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.ERROR",
-      "title": "std crypto/error public contract (AuthenticationFailed, CryptoUnavailable, DecimalArgument, HostOperation, InvalidCryptoInput)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/error.ok"
+        "std/crypto/cipher.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -998,7 +918,7 @@
     },
     {
       "id": "STD.CRYPTO.HMAC",
-      "title": "std crypto/hmac public contract (Hmac, HmacHash)",
+      "title": "std crypto/hmac public contract (Hmac)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/hmac.ok"
@@ -1014,7 +934,7 @@
     },
     {
       "id": "STD.CRYPTO.JWT",
-      "title": "std crypto/jwt public contract (InvalidJwt, InvalidJwtKey, JwtAlgorithm, JwtAlgorithmMismatch, JwtAlgorithmName, JwtAudienceMismatch, JwtEcdsaKey, JwtEd25519Key, JwtExpired, JwtHmacKey, JwtIssuerMismatch, JwtKey, JwtKeyCannotSign, JwtKeys, JwtNotYetValid, JwtRsaKey, JwtSignatureMismatch, JwtToken, JwtUnknownKey, JwtVerified)",
+      "title": "std crypto/jwt public contract (JwtError, JwtKey, JwtKeys, JwtToken, JwtVerified)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/jwt.ok"
@@ -1030,7 +950,7 @@
     },
     {
       "id": "STD.CRYPTO.KDF",
-      "title": "std crypto/kdf public contract (HkdfSecret, KdfHash, Pbkdf2Secret)",
+      "title": "std crypto/kdf public contract (Hkdf, Pbkdf2)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/kdf.ok"
@@ -1046,42 +966,10 @@
     },
     {
       "id": "STD.CRYPTO.KEY",
-      "title": "std crypto/key public contract (PublicKey, SigningKey, VerifyingKey)",
+      "title": "std crypto/key public contract (EcdsaCurve, EcdsaPrivateKey, EcdsaPublicKey, Ed25519PrivateKey, Ed25519PublicKey, KeyAlgorithm, ParsedPrivateKey, ParsedPublicKey, PublicKey, RsaOaepDecryption, RsaOaepEncryption, RsaPkcs1Signing, RsaPkcs1Verifying, RsaPrivateKey, RsaPssSigning, RsaPssVerifying, RsaPublicKey, SignatureAlgorithm, SigningKey, VerifyingKey)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/key.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.KEY_FORMAT",
-      "title": "std crypto/key_format public contract (KeyAlgorithm, KeyAlgorithmName, ParsedPrivateKey, ParsedPublicKey, PrivateKeyPem, PublicKeyPem)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/key_format.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.NONCE",
-      "title": "std crypto/nonce public contract (CounterNonce, Entropy, RandomNonce, SystemEntropy)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/nonce.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1109,43 +997,27 @@
       }
     },
     {
-      "id": "STD.CRYPTO.RSA",
-      "title": "std crypto/rsa public contract (RsaHash, RsaOaepDecryption, RsaOaepEncryption, RsaPkcs1Signing, RsaPkcs1Verifying, RsaPrivateKey, RsaPssSigning, RsaPssVerifying, RsaPublicKey)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/rsa.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.SECRET",
-      "title": "std crypto/secret public contract (ExportedSecret, SecretBytes, SecretClosed, SecretLimit)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/secret.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.CRYPTO.X25519",
       "title": "std crypto/x25519 public contract (X25519PrivateKey, X25519PublicKey)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/x25519.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.CRYPTO.INTERNAL.HOST",
+      "title": "std crypto/internal/host public contract (HostFailure, HostHash, HostInt, HostOperation)",
+      "family": "Standard library: crypto",
+      "spec_refs": [
+        "std/crypto/internal/host.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

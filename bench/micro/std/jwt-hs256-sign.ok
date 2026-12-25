@@ -2,19 +2,19 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/jwt" take JwtHmacKey, JwtToken, JwtAlgorithm;
-import "crypto/secret" take SecretBytes;
+import "crypto/jwt" take JwtKey, JwtToken;
+import "crypto" take SecretBytes;
 import "json" take Json, JsonField;
 
 object Bench {
-    has key is JwtHmacKey;
+    has key is JwtKey;
     Bench() {
-        key = JwtHmacKey(algorithm: JwtAlgorithm.hs256, secret: SecretBytes("a-benchmark-secret-of-32-or-more-bytes"));
+        key = JwtKey(SecretBytes("a-benchmark-secret-of-32-or-more-bytes"));
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let claims = Json(JsonField("sub", "user-" + i.string()), JsonField("n", i));
-        let token = JwtToken(claims: claims, key: key).string();
+        let token = JwtToken(claims, key).string();
         self.run(i + 1, n, acc + (token.length() + token.characters()[token.length() - 1].code()) % 7);
     }
 }

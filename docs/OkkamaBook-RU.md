@@ -5342,15 +5342,17 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
   `Sha256().state(part).state(part)`, который продолжает, не меняя
   исходного. Есть SHA-2, SHA-3, SHAKE, BLAKE2, MD5 и SHA-1.
 - Ключи хранятся в `SecretBytes`, который сравнивает себя за постоянное
-  время: `stored.matches(supplied)`. Энтропия, nonce и доверие — явные
-  значения.
-- `Hmac(hash:, key:, origin:)` отвечает на `bytes()` и `matches(signature)`
-  за постоянное время.
-- `PasswordHash(password:, policy: Argon2Policy(), entropy:)` сохраняет
-  пароль, а `PasswordCheck(stored:, password:).matches()` проверяет его.
-- AEAD вроде `ChaCha20Poly1305(key)` отвечает на `sealed(nonce, header,
-  text)` и `opened(…)`. Второй бросает `AuthenticationFailed` при любом
-  изменении.
+  время: `stored.matches(supplied)`. `SecretBytes(32)` — новый случайный ключ.
+- `Hmac(key, message)` отвечает на `hex()`, `bytes()` и `matches(tag)` за
+  постоянное время.
+- `PasswordHash("…").string()` — то, что хранят вместо пароля, а
+  `PasswordCheck(stored, "…").matches()` проверяет попытку.
+- Шифр вроде `XChaCha20Poly1305(key)` отвечает на `sealed(text)` и
+  `opened_text(sealed)`. Перед каждым сообщением он кладёт новый nonce, а при
+  любом изменении открытие бросает `CryptoError.authentication_failed`.
+- `crypto/key` подписывает ключами Ed25519, ECDSA и RSA из файлов PEM, а
+  `crypto/jwt` выпускает и проверяет токены: `JwtToken(claims, key).string()`,
+  `JwtVerified(token, key).claims()`.
 - `ParsedCertificate(der).certificate()` читает X.509, а модуль доверия
   проверяет цепочки.
 

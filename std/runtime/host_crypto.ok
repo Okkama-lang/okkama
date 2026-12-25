@@ -1,6 +1,6 @@
 module runtime/host_crypto v1.0.0;
 
-// The native layer under crypto/error, digest/host: the calls those modules
+// The native layer under crypto, digest/host: the calls those modules
 // make into the host runtime. Programs use those modules instead; these
 // declarations may change with the runtime.
 //

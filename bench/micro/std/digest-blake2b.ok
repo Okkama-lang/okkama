@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "digest/blake2" take Blake2b, Blake2bMac;
 
 // The first hex digit of a digest.

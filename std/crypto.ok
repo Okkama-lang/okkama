@@ -1,0 +1,228 @@
+module crypto v1.0.0;
+
+// What every use of cryptography needs: secrets, randomness, a safe comparison, one error.
+//
+//     let key = SecretBytes(32);                      // a new random key
+//     let shared = SecretBytes("a shared key");       // one that is known
+//     shared.matches(given);                          // in constant time
+//     SystemEntropy().bytes(16);                      // random bytes, for a salt or a token
+//
+// - crypto/cipher: encrypt and decrypt, AesGcm and XChaCha20Poly1305;
+// - crypto/password: store and check the passwords of users;
+// - crypto/hmac: sign a message with a shared key;
+// - crypto/key: sign with a private key, check with the public one; PEM files;
+// - crypto/jwt: JSON Web Tokens;
+// - crypto/kdf, crypto/x25519: derive a key, agree on one;
+// - crypto/x509: certificates.
+//
+// Hashes without a key are in digest.
+
+import "runtime/secret" as native_secret;
+import "runtime/host_crypto" as host;
+import "io/stream" take Closing;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "error" take InvalidArgument, InvalidState;
+
+// Why a cryptographic operation did not succeed.
+enum CryptoError is Error = (
+    // Sealed data was changed, or this is not its key.
+    authentication_failed,
+    // A key, a signature or a document that is not one; reason says why.
+    invalid(reason is string),
+    // What is not implemented here, such as a key of an unknown algorithm.
+    unsupported(reason is string)
+);
+
+// The hash that HMAC, key derivation and RSA are built on; SHA-256 unless told another. RSA takes the three in the middle.
+enum SecureHash = (sha224, sha256, sha384, sha512, sha3_256, sha3_512);
+
+// Bytes that must not be seen: a key, a password, a token. A printed object does not show them, comparing takes constant
+// time, and close() overwrites them. After it they cannot be used: InvalidState.
+object SecretBytes does Closing {
+    has state is native_secret.SecretState;
+
+    // These bytes, at most 1 MiB.
+    SecretBytes(origin is @byte) {
+        confirm origin.size() <= 1048576
+            else throw InvalidArgument.because("a secret has at most 1048576 bytes");
+        state = native_secret.create(origin);
+    }
+
+    // A secret written as text, kept as its UTF-8 bytes.
+    SecretBytes(text is string) {
+        let bytes = Utf8Encoded(text).bytes();
+        confirm bytes.size() <= 1048576
+            else throw InvalidArgument.because("a secret has at most 1048576 bytes");
+        state = native_secret.create(bytes);
+    }
+
+    // A new secret of size random bytes: SecretBytes(32) is a key for any cipher here.
+    SecretBytes(size is int, entropy is Entropy = SystemEntropy()) {
+        confirm size >= 1 && size <= 1048576
+            else throw InvalidArgument.because("a random secret has 1 to 1048576 bytes");
+        state = native_secret.create(entropy.bytes(size));
+    }
+
+    // How many bytes.
+    size() is int {
+        native_secret.size(self.open());
+    }
+
+    // The bytes, out of their protection: the caller holds a copy that close() does not reach.
+    bytes() is @byte {
+        native_secret.export(self.open());
+    }
+
+    // The bytes as UTF-8 text, a copy too.
+    text() is string {
+        Utf8Decoded(self.bytes()).string();
+    }
+
+    // Whether these are the same bytes. The time it takes does not tell where they differ.
+    matches(other is @byte) is bool {
+        ConstantTimeEqual(self.bytes(), other).matches();
+    }
+
+    // The same with text, such as a token from a request.
+    matches(other is string) is bool {
+        ConstantTimeEqual(self.bytes(), Utf8Encoded(other).bytes()).matches();
+    }
+
+    // Whether both hold the same bytes.
+    matches(other is SecretBytes) is bool {
+        ConstantTimeEqual(self.bytes(), other.bytes()).matches();
+    }
+
+    // Whether it is closed.
+    closed() is bool {
+        native_secret.closed(state);
+    }
+
+    // Overwrites the bytes.
+    close() is void {
+        native_secret.close(state);
+    }
+
+    destroy {
+        native_secret.close(state);
+    }
+
+    hidden open() is native_secret.SecretState {
+        confirm !native_secret.closed(state)
+            else throw InvalidState.because("the secret is closed");
+        state;
+    }
+}
+
+// Where random bytes come from. What draws them takes an Entropy and uses SystemEntropy() unless told: a test gives
+// Entropy.fake(), whose bytes are the same every time.
+role Entropy {
+    // size random bytes.
+    bytes(size is int) is @byte;
+
+    fake {
+        has origin is int = 0;
+
+        bytes(size is int) is @byte {
+            (0..size).map() -> index {
+                ((index * 167 + 13) % 256).byte();
+            };
+        }
+    }
+}
+
+// The operating system's source of random bytes, fit for keys.
+object SystemEntropy does Entropy {
+    // The system's source.
+    SystemEntropy();
+
+    // size new random bytes, at most 16 MiB.
+    bytes(size is int) is @byte {
+        confirm size >= 0 && size <= 16777216
+            else throw InvalidArgument.because("random bytes are drawn 0 to 16777216 at a time");
+        host.crypto("random", [Utf8Encoded(size.string()).bytes()]);
+    }
+}
+
+// Whether two values are the same, in a time that does not tell where they differ: for tags, tokens and digests, where ==
+// would let an attacker guess byte by byte. Different lengths differ; a length is not a secret.
+object ConstantTimeEqual {
+    has left, right is @byte;
+
+    // Two byte strings.
+    ConstantTimeEqual(left is @byte, right is @byte) {
+        self.left = left;
+        self.right = right;
+    }
+
+    // Two texts.
+    ConstantTimeEqual(left is string, right is string) {
+        self.left = Utf8Encoded(left).bytes();
+        self.right = Utf8Encoded(right).bytes();
+    }
+
+    // Whether they are equal.
+    matches() is bool {
+        host.crypto("ct-equal", [left, right])[0].int() == 1;
+    }
+}
+
+test "a secret compares itself in constant time" {
+    let stored = SecretBytes([1.byte(), 2.byte(), 3.byte()]);
+    test.is(stored.matches([1.byte(), 2.byte(), 3.byte()]), true);
+    test.is(stored.matches([1.byte(), 2.byte(), 4.byte()]), false);
+    test.is(stored.matches([1.byte(), 2.byte()]), false);
+    test.is(stored.matches(SecretBytes([1.byte(), 2.byte(), 3.byte()])), true);
+    test.is(SecretBytes("token").matches("token"), true);
+    test.is(SecretBytes("token").matches("Token"), false);
+}
+
+test "a secret is written as text and read back" {
+    let secret = SecretBytes("ké");
+    test.is(secret.size(), 3);
+    test.is(secret.bytes(), [107.byte(), 195.byte(), 169.byte()]);
+    test.is(secret.text(), "ké");
+}
+
+test "a closed secret is gone" {
+    let secret = SecretBytes([0.byte(), 255.byte()]);
+    test.is(secret.closed(), false);
+    secret.close();
+    test.is(secret.closed(), true);
+    test.throws(InvalidState) {
+        secret.bytes();
+    };
+    test.throws(InvalidState) {
+        secret.size();
+    };
+    test.throws(InvalidState) {
+        secret.matches("x");
+    };
+}
+
+test "a new secret is random and as long as asked" {
+    test.is(SecretBytes(32).size(), 32);
+    test.is(SecretBytes(32).matches(SecretBytes(32)), false);
+    test.is(SecretBytes(3, Entropy.fake()).bytes(), [13.byte(), 180.byte(), 91.byte()]);
+    test.throws(InvalidArgument) {
+        SecretBytes(0);
+    };
+}
+
+test "system entropy is fresh and sized" {
+    let entropy = SystemEntropy();
+    test.is(entropy.bytes(32).size(), 32);
+    test.ok(entropy.bytes(32) != entropy.bytes(32));
+    test.is(entropy.bytes(0).size(), 0);
+    test.throws(InvalidArgument) {
+        entropy.bytes(-1);
+    };
+}
+
+test "constant-time equality compares whole values" {
+    test.ok(ConstantTimeEqual([1.byte(), 2.byte()], [1.byte(), 2.byte()]).matches());
+    test.ok(!ConstantTimeEqual([1.byte(), 2.byte()], [1.byte(), 3.byte()]).matches());
+    test.ok(!ConstantTimeEqual([1.byte()], [1.byte(), 0.byte()]).matches());
+    test.ok(ConstantTimeEqual("", "").matches());
+    test.ok(!ConstantTimeEqual("a", "b").matches());
+}

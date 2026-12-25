@@ -14,10 +14,9 @@ module db/postgres/auth v1.0.0;
 //
 // Md5Password is the legacy "md5" response: md5(md5(password || user) || salt).
 
-import "crypto/secret" take SecretBytes;
-import "crypto/kdf" take Pbkdf2Secret, KdfHash;
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/constant_time" take ConstantTimeEqual;
+import "crypto" take SecretBytes;
+import "crypto/kdf" take Pbkdf2;
+import "crypto/hmac" take Hmac;
 import "digest/sha2" take Sha256;
 import "digest/legacy" take Md5;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
@@ -60,11 +59,7 @@ object ScramExchange {
         let keys = ScramKeys(password: password, first: parsed);
         let message = Utf8Encoded(self.bare() + "," + server_first + "," + without).bytes();
         let client_key = keys.client();
-        let signature = Hmac(
-            hash: HmacHash.sha256,
-            key: SecretBytes(Sha256(client_key).bytes()),
-            origin: message
-        ).bytes();
+        let signature = Hmac(SecretBytes(Sha256(client_key).bytes()), message).bytes();
         let proof is @byte = (0..32).map() -> index {
             client_key[index] ^ signature[index];
         };
@@ -78,15 +73,10 @@ object ScramExchange {
             else throw ScramFailure.because("server final message has no verifier");
         let without = "c=biws,r=" + parsed.nonce();
         let message = Utf8Encoded(self.bare() + "," + server_first + "," + without).bytes();
-        let expected = Hmac(
-            hash: HmacHash.sha256,
-            key: SecretBytes(ScramKeys(password: password, first: parsed).server()),
-            origin: message
-        ).bytes();
-        ConstantTimeEqual(
-            left: expected,
-            right: Base64Decoded(server_final.slice(2, server_final.length())).bytes()
-        ).matches();
+        let key = SecretBytes(ScramKeys(password: password, first: parsed).server());
+        Hmac(key, message).matches(
+            Base64Decoded(server_final.slice(2, server_final.length())).bytes()
+        );
     }
 }
 
@@ -139,23 +129,15 @@ hidden object ScramKeys {
     }
 
     salted() is SecretBytes {
-        Pbkdf2Secret(
-            hash: KdfHash.sha256,
-            password: password,
-            salt: first.salt(),
-            iterations: first.iterations(),
-            length: 32
-        ).secret();
+        Pbkdf2(password, first.salt(), first.iterations()).secret();
     }
 
     client() is @byte {
-        Hmac(hash: HmacHash.sha256, key: self.salted(), origin: Utf8Encoded("Client Key").bytes())
-            .bytes();
+        Hmac(self.salted(), "Client Key").bytes();
     }
 
     server() is @byte {
-        Hmac(hash: HmacHash.sha256, key: self.salted(), origin: Utf8Encoded("Server Key").bytes())
-            .bytes();
+        Hmac(self.salted(), "Server Key").bytes();
     }
 }
 
@@ -176,7 +158,7 @@ object Md5Password {
     // `md5` and the hex digest.
     string() is string {
         let inner = HexEncoded(
-            Md5(@byte(password.export_bytes()..., Utf8Encoded(user).bytes()...)).bytes()
+            Md5(@byte(password.bytes()..., Utf8Encoded(user).bytes()...)).bytes()
         ).string();
         "md5" + HexEncoded(Md5(@byte(Utf8Encoded(inner).bytes()..., salt...)).bytes()).string();
     }
@@ -188,7 +170,7 @@ enum ScramFailure is Error = (because(reason is string));
 test "SCRAM-SHA-256 matches RFC 7677 section 3" {
     let exchange = ScramExchange(
         user: "user",
-        password: SecretBytes(Utf8Encoded("pencil").bytes()),
+        password: SecretBytes("pencil"),
         nonce: "rOprNGfwEbeRWgbNEkqO"
     );
     test.is(exchange.client_first(), "n,,n=user,r=rOprNGfwEbeRWgbNEkqO");
@@ -214,7 +196,7 @@ test "SCRAM-SHA-256 matches RFC 7677 section 3" {
 test "MD5 password response matches the PostgreSQL formula" {
     let response = Md5Password(
         user: "postgres",
-        password: SecretBytes(Utf8Encoded("secret").bytes()),
+        password: SecretBytes("secret"),
         salt: [1.byte(), 2.byte(), 3.byte(), 4.byte()]
     ).string();
     test.is(response, "md5bb41a296aab6baccb36ff243a562abff");

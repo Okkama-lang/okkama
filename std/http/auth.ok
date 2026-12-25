@@ -15,7 +15,7 @@ module http/auth v1.0.0;
 // are SecretBytes and do not show in diagnostics. Digest authentication is in
 // http/digest.
 
-import "crypto/secret" take SecretBytes, ExportedSecret;
+import "crypto" take SecretBytes;
 import "http/exchange" take ClientResponse, Exchanging, HttpClientKey;
 import "http/message" take Request;
 import "http/header" take Header, HeaderName;
@@ -56,7 +56,7 @@ object BasicCredentials {
 
     // The Authorization field.
     authorization() is Header {
-        let password = ExportedSecret(password).bytes();
+        let password = password.bytes();
         let valid is bool = password.reduce(true) -> valid, octet {
             valid && octet.int() >= 32 && octet.int() <= 126;
         };
@@ -109,7 +109,7 @@ object BearerAuthorization does HttpAuthorizing {
 
     // `Authorization: Bearer …`.
     header() is Header {
-        let octets = ExportedSecret(token).bytes();
+        let octets = token.bytes();
         let padding is int = (0..octets.size()).reduce(octets.size()) -> position, index {
             if position == octets.size() && octets[index].int() == 61 {
                 index;

@@ -500,9 +500,6 @@ def contribution(name, i):
     if name=='argon2-password':
         # PHC string: $argon2id$v=19$m=8,t=1,p=1$ + 16-byte salt and 32-byte hash in unpadded Base64.
         return (len('$argon2id$v=19$m=8,t=1,p=1$')+22+1+43+(0 if i%3==0 else 1))%7
-    if name=='decimal-argument':
-        text=str(i*31-500)
-        return (len(text)+ord(text[0]))%7
     if name=='async-channel-items':return (i%5+i%3)%7
     if name=='async-event':return (2+i%3)%7
     if name=='async-lock-guard':return (1+2+i%2)%7
@@ -2342,7 +2339,7 @@ def _w244_crypto_aead_text(i):
     v = i % 9 + 1
     text = "note " + str(v) * 2
     # An AEAD ciphertext is the plaintext length plus a 16-byte tag; a changed AAD fails authentication.
-    return (1 if i % 2 == 0 else 2) + len(text) + 10 * (len(text) + 16) + len(text) + 100
+    return 12 + len(text) + 10 * (len(text) + 16) + len(text) + 100
 
 
 def _w244_crypto_xchacha(i):
@@ -2400,8 +2397,7 @@ def _w244_crypto_key_format(i):
         body = base64.b64encode(der).decode()
         lines = [body[k:k + 64] for k in range(0, len(body), 64)]
         return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(lines), kind)
-    # A PEM RSA key has no signature scheme, so it signs and verifies nothing.
-    return ((1 if which == 0 else 3) + 2 * (i % 4 + 1) + 10 * len(pem("PRIVATE KEY", pem_der(privates[which])))
+    return (1 + 2 * (2 if which == 0 else 3) + 10 * len(pem("PRIVATE KEY", pem_der(privates[which])))
             + 100000 * len(pem("PUBLIC KEY", pem_der(publics[which]))))
 
 
@@ -2411,7 +2407,7 @@ def _w244_crypto_hmac_secret(i):
     key = ("k" + str(v)).encode()
     tag = hmac.new(key, ("part" + str(v)).encode() + bytes([i % 256]), hashlib.sha256).hexdigest()
     params = "m=19456,t=2,p=1" if i % 2 == 0 else "m=%d,t=%d,p=1" % (1024 * v, v)
-    return int(tag[0], 16) + 16 + 0 + 64 + 128 * len(key) + 1000 * 3 + 10000 * len(params)
+    return int(tag[0], 16) + 16 + 0 + 64 + 128 * len(key) + 10000 * len(params)
 
 
 def _w244_crypto_host_nonce(i):

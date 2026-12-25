@@ -73,7 +73,7 @@ import "web/around" take BearerAuth;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply, JsonReply, CreatedReply, RedirectReply;
 import "web/session" take Sessions, SessionValue;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 import "json" take Json, JsonField;
 import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;

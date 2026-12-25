@@ -2,9 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/chacha20_poly1305" take XChaCha20Poly1305;
-import "crypto/secret" take SecretBytes;
-import "crypto/error" take AuthenticationFailed;
+import "crypto/cipher" take XChaCha20Poly1305;
+import "crypto" take SecretBytes, CryptoError;
 import "encoding/utf" take Utf8Encoded;
 
 // XChaCha20-Poly1305 with a 24-byte nonce: bytes and text sealed and opened; a flipped ciphertext byte refused.
@@ -15,15 +14,15 @@ object Bench {
         let v = i % 9 + 1;
         let key is @byte = (0..32).map() -> k { byte((k * 7 + i) % 256); };
         let nonce is @byte = (0..24).map() -> k { byte((k + i) % 256); };
-        let cipher = XChaCha20Poly1305(SecretBytes(key));
+        let cipher = XChaCha20Poly1305(SecretBytes(key), nonce);
         let plain is @byte = (0..(i % 40 + 1)).map() -> k { byte(k); };
         let aad is @byte = [byte(v)];
-        let sealed = cipher.sealed(nonce, aad, plain);
-        let opened = cipher.opened(nonce, aad, sealed);
-        let words = cipher.sealed(nonce, "a", "w" + v.string());
+        let sealed = cipher.sealed(plain, aad);
+        let opened = cipher.opened(sealed, aad);
+        let words = cipher.sealed("w" + v.string(), "a");
         let flipped is @byte = (0..sealed.size()).map() -> k { if k == 0 { byte((sealed[0].int() + 1) % 256); } else { sealed[k]; } };
-        let bad = try { cipher.opened(nonce, aad, flipped).size(); } catch e is AuthenticationFailed { 1000; };
-        let total = sealed.size() + opened[opened.size() - 1].int() + 10 * cipher.opened_text(nonce, "a", words).length() + bad;
+        let bad = try { cipher.opened(flipped, aad).size(); } catch e is CryptoError { 1000; };
+        let total = sealed.size() + opened[opened.size() - 1].int() + 10 * cipher.opened_text(words, "a").length() + bad;
         self.run(i + 1, n, acc + total % 7);
     }
 }

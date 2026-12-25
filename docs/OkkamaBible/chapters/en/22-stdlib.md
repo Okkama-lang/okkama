@@ -683,17 +683,28 @@ sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 
 {{example:22-crypto}}
 
-For password storage, keep the Argon2id hash: `PasswordHash` takes the
-policy (cost in memory and iterations) and the source of the salt as
-arguments, and `PasswordCheck` compares an attempt with the stored text in
-constant time, so how long the check takes says nothing about how close the
-attempt was. Keys and passwords travel as `SecretBytes`, a resource that
-never shows its bytes when printed or compared; `close()` overwrites them,
-though a copy the program exported may remain. `Hmac` signs a message with a
-key, and `matches` checks a tag, again in constant time. `AesGcm` seals data
-under a nonce that the program draws from an entropy source it names;
-opening verifies the tag before releasing plaintext, so a single changed byte is
-`AuthenticationFailed`, never a quietly different plaintext.
+For password storage, keep the Argon2id hash: `PasswordHash` draws a salt of
+its own for every password, and `PasswordCheck` compares an attempt with the
+stored text in constant time, so how long the check takes says nothing about
+how close the attempt was. When the cost is raised one day,
+`PasswordCheck(…).outdated()` tells which hashes to renew at the next login.
+
+Keys and passwords travel as `SecretBytes`, a resource that never shows its
+bytes when printed or compared; `close()` overwrites them, though a copy the
+program took with `bytes()` may remain. `SecretBytes(32)` is a new random key.
+`Hmac` signs a message with a key, and `matches` checks a tag, as bytes or as
+hex, again in constant time.
+
+`AesGcm` encrypts data. It draws a fresh nonce for every message and puts it in
+front, so the program has nothing to keep but the key. Opening verifies the tag
+before releasing plaintext: a single changed byte is
+`CryptoError.authentication_failed`, never a quietly different plaintext. The
+second argument, `sealed(text, "order 7")`, is a context that is not secret and
+not stored but must be the same at opening, so a message cannot be moved to
+another place.
+
+Keys that sign are in `crypto/key`, read from the PEM files that OpenSSL writes,
+and `crypto/jwt` makes and checks JSON Web Tokens with them.
 
 ### Packing: `compression`, `archive`
 

@@ -2,8 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/kdf" take Pbkdf2Secret, KdfHash;
-import "crypto/secret" take SecretBytes;
+import "crypto/kdf" take Pbkdf2;
+import "crypto" take SecretBytes;
 
 object Bench {
     Bench();
@@ -11,7 +11,7 @@ object Bench {
         if i == n { return acc; }
         let password = SecretBytes("password-" + i.string());
         let salt = [byte(115), byte(97), byte(108), byte(116)];
-        let key = Pbkdf2Secret(KdfHash.sha256, password, salt, 16, 32).secret().export_bytes();
+        let key = Pbkdf2(password, salt, 16).secret().bytes();
         self.run(i + 1, n, acc + (key[0].int() + key[31].int()) % 7);
     }
 }

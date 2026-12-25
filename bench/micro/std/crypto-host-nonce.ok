@@ -2,10 +2,9 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/error" take HostOperation;
-import "crypto/nonce" take RandomNonce, Entropy;
-import "crypto/password" take PasswordCheck, Argon2Policy;
-import "crypto/secret" take SecretBytes;
+import "crypto/key" take Ed25519PrivateKey;
+import "crypto/password" take PasswordCheck;
+import "crypto" take ConstantTimeEqual, Entropy, SecretBytes;
 
 // Deterministic "entropy": bytes counting up from a start.
 hidden object Counter does Entropy {
@@ -14,19 +13,19 @@ hidden object Counter does Entropy {
     bytes(size is int) is @byte { (0..size).map() -> k { byte((start + k) % 256); }; }
 }
 
-// Host crypto operations called directly (Ed25519 public key, constant-time equality); nonces from counted entropy; stored Argon2 hashes checked for an outdated cost.
+// The public key of an Ed25519 seed, constant-time equality; secrets drawn from counted entropy; stored Argon2 hashes checked for an outdated cost.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let s = i % 16;
         let seed is @byte = (0..32).map() -> k { byte((k * 3 + s) % 256); };
-        let public = HostOperation(operation: "ed25519-public", arguments: [seed]).bytes();
-        let same = HostOperation(operation: "ct-equal", arguments: [seed, if i % 3 == 0 { public; } else { seed; }]).truth();
-        let nonce = RandomNonce(entropy: Counter(i), size: i % 24 + 1).bytes();
+        let public = Ed25519PrivateKey(SecretBytes(seed)).public_key().bytes().slice(12, 44);
+        let same = ConstantTimeEqual(seed, if i % 3 == 0 { public; } else { seed; }).matches();
+        let nonce = SecretBytes(i % 24 + 1, Counter(i)).bytes();
         let stored = "$argon2id$v=19$m=" + (if i % 2 == 0 { "19456,t=2"; } else { "1024,t=1"; }) + ",p=1$c2FsdA$aGFzaA";
         let total = public[0].int() + (if same { 256; } else { 0; }) + 1000 * nonce.size() + 100000 * nonce[nonce.size() - 1].int()
-            + (if PasswordCheck(stored: stored, password: SecretBytes("pw")).outdated(Argon2Policy()) { 512; } else { 0; });
+            + (if PasswordCheck(stored, "pw").outdated() { 512; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

@@ -18,6 +18,7 @@ import "crypto/x509/value" take CertificateValidity, CertificateConstraints, Inv
 import "crypto/x509/name" take DistinguishedName, RelativeDistinguishedName, NameAttribute,
     InvalidDistinguishedName;
 import "crypto/key" take PublicKey;
+import "encoding/pem" take PemEncoded;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "strings/parse" take Number;
@@ -180,6 +181,10 @@ hidden object CertificatePublicKey does PublicKey {
 
     bytes() is @byte {
         origin;
+    }
+
+    pem() is string {
+        PemEncoded("PUBLIC KEY", origin).string();
     }
 }
 
