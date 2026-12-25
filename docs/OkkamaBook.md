@@ -4664,7 +4664,7 @@ without `blade.toml` is installed with a generated one (`[module] name` and
 
 `blade` manages a project:
 
-- `blade new NAME` creates one (`blade.toml`, `src/main.ok`);
+- `blade new NAME` creates one (`blade.toml`, `src/main.ok` with a first test);
 - `blade add NAME GIT [MIN]` declares a dependency on the package in git
   repository `GIT`, version `MIN` or later (by default its newest tag), and
   installs it into `pkg/`, recording it in `blade.lock`; adding it again with

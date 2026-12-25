@@ -179,7 +179,7 @@ impl Command for CommandNew {
     }
 }
 
-/// The files of a new project `name` in the new directory `root`: `src/main.ok`, `blade.toml` and an empty
+/// The files of a new project `name` in the new directory `root`: `src/main.ok` with a first test (#1683), `blade.toml` and an empty
 /// `pkg/` for dependencies. Each directory and file is created new, so nothing existing is overwritten.
 fn new_project(root: &std::path::Path, name: &str) -> std::io::Result<()> {
     if let Some(parent) = root.parent() {
@@ -193,9 +193,28 @@ fn new_project(root: &std::path::Path, name: &str) -> std::io::Result<()> {
 
 import "io/stdout" take Stdout;
 
+// A greeting from someone.
+object Greeting {{
+    has name is string;
+
+    // A greeting from name.
+    Greeting(name is string) {{
+        name = name;
+    }}
+
+    // The greeting as one line.
+    line() is string {{
+        "hello from " + name;
+    }}
+}}
+
 main() is int {{
-    Stdout().writeln("hello from okkama");
+    Stdout().writeln(Greeting("okkama").line());
     0;
+}}
+
+test "a greeting names who it comes from" {{
+    test.is(Greeting("{name}").line(), "hello from {name}");
 }}
 "#
     );

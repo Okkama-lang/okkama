@@ -261,11 +261,11 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 97 files, 32568 lines
+## other — 97 files, 32580 lines
 
 - `blade/src/generate.rs` 462 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
-- `blade/src/lib.rs` 429 — Core library for the Blade command-line tool.
+- `blade/src/lib.rs` 441 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
 - `blade/src/manifest.rs` 460 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.

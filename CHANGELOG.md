@@ -153,6 +153,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `blade new` makes a project with a first test: `src/main.ok` has an object, `main` and a `test` block, so `blade test`
+  passes at once and shows where tests go. It used to end in "Test run requires at least one test", exit status 4
+  (#1683).
 - `okkama agents` teaches application design and project layout offline (#1680): `okkama agents design` and
   `okkama agents layout`, their checklists alone (`--checklist`) or the section of one (`design AD-06`,
   `layout PL-03`), each also as JSON. The entry page, `AGENTS.md` and `CLAUDE.md` route an agent by task, and

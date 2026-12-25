@@ -4853,7 +4853,7 @@ import "io/*";                             // все модули папки: io
 
 `blade` управляет проектом:
 
-- `blade new NAME` создаёт его (`blade.toml`, `src/main.ok`);
+- `blade new NAME` создаёт его (`blade.toml`, `src/main.ok` с первым тестом);
 - `blade add NAME GIT [MIN]` объявляет зависимость от пакета из git-репозитория
   `GIT`, версии `MIN` или новее (по умолчанию — его последний тег), ставит её в
   `pkg/` и записывает в `blade.lock`; повторный `add` с другим `MIN` её сдвигает;

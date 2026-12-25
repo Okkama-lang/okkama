@@ -268,6 +268,25 @@ fn a_project_without_apps_builds_and_runs_as_before() {
     assert!(err(&named).contains("names no apps"), "{}", err(&named));
 }
 
+/// #1683: every command works on the project `blade new` has just made, and its source needs no formatting or lint.
+#[test]
+fn a_new_project_passes_its_own_test() {
+    let place = Project::new("fresh");
+    place.write("README.md", "The directory the project is made in.\n");
+    ok(place.blade(&["new", "acme/hello"]));
+    let new = |args: &[&str]| place.command(args).current_dir(place.0.join("acme/hello")).output().unwrap();
+    ok(new(&["check"]));
+    let tested = new(&["test"]);
+    assert!(tested.status.success() && out(&tested).contains("--- PASS: a greeting"), "{}{}", out(&tested), err(&tested));
+    assert_eq!(ok(new(&["run"])), "hello from okkama\n");
+    let okkama = bin_dir().join(format!("okkama{}", std::env::consts::EXE_SUFFIX));
+    for args in [&["fmt", "--check"][..], &["lint"]] {
+        let output = Command::new(&okkama).args(args).arg("src/main.ok").current_dir(place.0.join("acme/hello"))
+            .env("OKKAMA_STDLIB_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std")).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {}{}", out(&output), err(&output));
+    }
+}
+
 /// The directory with the built `blade` and `okkama`: OKKAMA_TEST_BIN_DIR, or the nearest ancestor of this test
 /// binary that holds both (cargo test puts it in target/<profile>/deps; other runners may nest it deeper).
 fn bin_dir() -> PathBuf {

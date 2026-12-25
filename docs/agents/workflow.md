@@ -62,7 +62,7 @@ the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
 
 ## Blade projects
 
-`blade new NAME` makes `blade.toml` and `src/main.ok`. `blade.toml` names the entry (`[build] entry`, one file or
+`blade new NAME` makes `blade.toml` and `src/main.ok` with a first test. `blade.toml` names the entry (`[build] entry`, one file or
 the list of the files of the entry module), or several programs as `[apps.…]`. `blade --help` shows every key. The
 version is the project's, set once in `blade.toml`: a module header in a Blade project has none (`module shop/cart;`),
 and `module shop/cart v1.0.0;` is an error there.
