@@ -5122,15 +5122,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "archive/path"
+      "archive"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "archive/path:ArchivePath.name",
-      "archive/path:ArchivePath.new",
-      "archive/path:ArchivePath.parent",
-      "archive/path:ArchivePath.segments",
-      "archive/path:ArchivePath.string"
+      "archive:ArchivePath.name",
+      "archive:ArchivePath.new",
+      "archive:ArchivePath.parent",
+      "archive:ArchivePath.segments",
+      "archive:ArchivePath.string"
     ]
   },
   "tar-round-trip": {
@@ -5139,25 +5139,19 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "archive/entry",
-      "archive/limits",
-      "archive/metadata",
-      "archive/path",
+      "archive",
       "archive/tar"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "archive/entry:ArchiveFile.accept",
-      "archive/entry:ArchiveFile.data",
-      "archive/entry:ArchiveFile.new",
-      "archive/limits:ArchiveLimits.new",
-      "archive/metadata:ArchiveMetadata.new",
-      "archive/metadata:ArchiveModificationFromEpoch.local_date_time",
-      "archive/metadata:ArchiveModificationFromEpoch.new",
       "archive/tar:ParsedTar.entries",
       "archive/tar:ParsedTar.new",
       "archive/tar:TarArchive.bytes",
-      "archive/tar:TarArchive.new"
+      "archive/tar:TarArchive.new",
+      "archive:ArchiveFile.bytes",
+      "archive:ArchiveFile.new",
+      "archive:ArchiveLimits.new",
+      "archive:ArchiveMetadata.new"
     ]
   },
   "setting-key": {
@@ -5809,23 +5803,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "archive/zip",
-      "io/buffer"
+      "archive",
+      "archive/zip"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "archive/zip:ZipArchive.entries",
+      "archive/zip:ParsedZip.entries",
+      "archive/zip:ParsedZip.new",
+      "archive/zip:ZipArchive.bytes",
       "archive/zip:ZipArchive.new",
-      "archive/zip:ZipEntry.bytes",
-      "archive/zip:ZipEntry.name",
-      "archive/zip:ZipEntry.size",
-      "archive/zip:ZipWriting.add",
-      "archive/zip:ZipWriting.close",
-      "archive/zip:ZipWriting.new",
-      "io/buffer:BufferContent.bytes",
-      "io/buffer:ByteBuffer.content",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.writing"
+      "archive:ArchiveFile.new"
     ]
   },
   "fs-temporary-tree": {
@@ -12079,16 +12066,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "archive/entry",
-      "archive/metadata",
-      "archive/path",
+      "archive",
       "fs/stat"
     ],
     "actions": [
-      "archive/entry:ArchiveDevice.new",
-      "archive/metadata:ArchiveOwnership.new",
-      "archive/metadata:ArchiveMetadata.mode",
-      "archive/metadata:ArchiveMetadata.ownership"
+      "archive:ArchiveDevice.new",
+      "archive:ArchiveMetadata.new",
+      "archive:ArchiveMetadata.owner",
+      "archive:ArchiveOwner.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12098,16 +12083,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "archive/limits"
+      "archive"
     ],
     "actions": [
-      "archive/limits:ArchiveBudget.new",
-      "archive/limits:ArchiveBudget.entered",
-      "archive/limits:ArchiveBudget.expanded",
-      "archive/limits:ArchiveBudget.entry_remaining",
-      "archive/limits:ArchiveBudget.path",
-      "archive/limits:ArchiveBudget.completed",
-      "archive/limits:ArchiveLimits.path"
+      "archive:ArchiveBudget.admitted",
+      "archive:ArchiveBudget.extended",
+      "archive:ArchiveLimits.budget",
+      "archive:ArchiveLimits.new",
+      "archive:ArchiveLimits.path"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12117,18 +12100,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "archive/entry",
-      "archive/metadata",
-      "archive/path",
-      "archive/stream",
-      "async/atomic"
+      "archive/tar",
+      "io/buffer"
     ],
     "actions": [
-      "archive/stream:ArchiveReading.new",
-      "archive/stream:ArchiveReading.entry",
-      "archive/stream:ArchiveReading.finished",
-      "archive/stream:ArchiveReading.close",
-      "archive/stream:ArchiveReading.closed"
+      "archive/tar:TarReading.batch",
+      "archive/tar:TarReading.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12138,19 +12115,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "archive/entry",
-      "archive/metadata",
-      "archive/path",
-      "archive/stream",
-      "async/atomic"
+      "archive",
+      "archive/tar",
+      "io/buffer"
     ],
     "actions": [
-      "archive/stream:ArchiveWriting.new",
-      "archive/stream:ArchiveWriting.write",
-      "archive/stream:ArchiveWriting.finish",
-      "archive/stream:ArchiveWriting.finished",
-      "archive/stream:ArchiveWriting.close",
-      "archive/stream:ArchiveWriting.closed"
+      "archive/tar:TarWriting.add",
+      "archive/tar:TarWriting.close",
+      "archive/tar:TarWriting.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12160,22 +12132,17 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "archive/entry",
-      "archive/limits",
-      "archive/metadata",
-      "archive/path",
-      "archive/stream",
+      "archive",
       "archive/tar",
       "io/buffer"
     ],
     "actions": [
-      "archive/tar:TarWriting.new",
-      "archive/tar:TarWriting.close",
+      "archive/tar:TarReading.batch",
       "archive/tar:TarReading.new",
-      "archive/tar:TarReading.entry",
-      "archive/tar:TarReading.finished",
-      "archive/tar:TarReading.close",
-      "archive/tar:TarReading.closed"
+      "archive/tar:TarWriting.add",
+      "archive/tar:TarWriting.close",
+      "archive/tar:TarWriting.new",
+      "archive:ArchiveOwner.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12185,10 +12152,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
+      "archive",
       "archive/zip"
     ],
     "actions": [
-      "archive/zip:ZipCompression.new"
+      "archive/zip:ParsedZip.get",
+      "archive/zip:ParsedZip.method",
+      "archive/zip:ParsedZip.new",
+      "archive/zip:ZipArchive.bytes",
+      "archive/zip:ZipArchive.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

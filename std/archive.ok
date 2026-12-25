@@ -1,0 +1,1135 @@
+module archive v1.0.0;
+
+// What an archive holds, the same for TAR and ZIP: entries with a path, a kind, content and metadata. archive/tar
+// and archive/zip read and write them; nothing here touches the disk.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let entry = ArchiveFile("docs/readme.txt", "Read me first.");
+// Stdout().writeln(entry.path() + ": " + entry.text());
+// ```
+// ```output
+// docs/readme.txt: Read me first.
+// ```
+//
+//     let bytes = ZipArchive(ArchiveDirectory("docs"), entry).bytes();
+//     ParsedZip(bytes).get("docs/readme.txt").text();
+//
+// A mode, a time, an owner or a comment comes in an ArchiveMetadata, which many entries may share:
+//
+//     let stamp = ArchiveMetadata(modified: SystemClock().instant());
+//     let script = ArchiveMetadata(mode: PermissionMode(493), modified: SystemClock().instant());
+//     ArchiveFile(path: "docs/readme.txt", text: "Read me first.\n", metadata: stamp);
+//     ArchiveFile(path: "bin/run", text: "#!/bin/sh\n", metadata: script);
+//
+// An archive comes from outside, so its reader trusts nothing in it. A path that could leave the directory it is
+// unpacked into never becomes an entry, a path given twice is refused, and ArchiveLimits bound what is read. The
+// target of a link is held to the same rules as a path, when it is asked for. Everything that goes wrong is an
+// ArchiveError.
+
+import "async/atomic" take Atomic;
+import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "fs/stat" take PermissionMode;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+
+// What an entry is.
+//
+// - `file`: A regular file.
+// - `directory`: A directory.
+// - `symbolic_link`: A link to a path.
+// - `hard_link`: A second name of an earlier file; TAR only.
+// - `fifo`: A named pipe; TAR only.
+// - `character_device`: A character device; TAR only.
+// - `block_device`: A block device; TAR only.
+enum ArchiveKind = (
+    file,
+    directory,
+    symbolic_link,
+    hard_link,
+    fifo,
+    character_device,
+    block_device
+);
+
+// What goes wrong with an archive.
+//
+// - `malformed`: The bytes are not an archive of this format; reason says why.
+// - `unsupported`: The archive uses something std does not read or write.
+// - `damaged`: The content of the entry is not what the archive says it is.
+// - `unsafe_path`: A path, or the target of a link, that is not a plain relative one.
+// - `duplicate_path`: Two entries have the same path.
+// - `missing`: The archive has no such entry.
+// - `wrong_kind`: An entry of another kind was asked for its content, target or numbers.
+// - `not_text`: The content of the file is not UTF-8.
+// - `over_limit`: The archive goes past the ArchiveLimits; limit names which one.
+// - `unrepresentable`: The format has no way to write this entry.
+enum ArchiveError is Error = (
+    malformed(reason is string),
+    unsupported(reason is string),
+    damaged(path is string, reason is string),
+    unsafe_path(path is string, reason is string),
+    duplicate_path(path is string),
+    missing(path is string),
+    wrong_kind(path is string, expected is ArchiveKind, actual is ArchiveKind),
+    not_text(path is string),
+    over_limit(limit is string, maximum is int),
+    unrepresentable(path is string, reason is string)
+);
+
+// One entry of an archive, made in code or read from one.
+role ArchiveEntry {
+    // Its path in the archive: relative, `/`-separated, with no `/` at the end of a directory's.
+    path() is string;
+    // What it is.
+    kind() is ArchiveKind;
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata;
+    // How many bytes a file holds; 0 for any other kind.
+    size() is int;
+    // The bytes of a file; ArchiveError.wrong_kind for any other kind.
+    bytes() is @byte;
+    // The text of a file; ArchiveError.not_text when it is not UTF-8.
+    text() is string;
+    // Where a link points: a symbolic one from its own directory, a hard one from the root of the archive. A target that
+    // ArchivePath would not take, such as `../../etc`, is ArchiveError.unsafe_path.
+    target() is string;
+    // A device with its numbers; ArchiveError.wrong_kind for any other kind.
+    device() is ArchiveDevice;
+
+    // An empty file at `entry`.
+    fake {
+        path() is string {
+            "entry";
+        }
+
+        kind() is ArchiveKind {
+            ArchiveKind.file;
+        }
+
+        metadata() is ArchiveMetadata {
+            ArchiveMetadata();
+        }
+
+        size() is int {
+            0;
+        }
+
+        bytes() is @byte {
+            [];
+        }
+
+        text() is string {
+            "";
+        }
+
+        target() is string {
+            throw ArchiveError.wrong_kind("entry", ArchiveKind.symbolic_link, ArchiveKind.file);
+        }
+
+        device() is ArchiveDevice {
+            throw ArchiveError.wrong_kind("entry", ArchiveKind.character_device, ArchiveKind.file);
+        }
+    }
+}
+
+// An archive written entry by entry; TarWriting and ZipWriting are ones.
+role ArchiveWriting {
+    // Writes one entry.
+    add(entry is ArchiveEntry) is void;
+    // Writes the end of the archive and flushes; closing twice is fine.
+    close() is void;
+    // Whether it is closed.
+    closed() is bool;
+
+    // Takes entries until it is closed and keeps none.
+    fake {
+        has stopped is Atomic<bool> = Atomic(false);
+
+        add(entry is ArchiveEntry) is void {
+            confirm !stopped.value() else throw InvalidState.because("the archive is closed");
+        }
+
+        close() is void {
+            stopped.replace(true);
+        }
+
+        closed() is bool {
+            stopped.value();
+        }
+    }
+}
+
+// A regular file and its content.
+object ArchiveFile does ArchiveEntry {
+    has place is string;
+    has content is @byte;
+    has attributes is ArchiveMetadata;
+
+    // A file at path holding text, as UTF-8.
+    ArchiveFile(path is string, text is string, metadata is ArchiveMetadata = ArchiveMetadata()) {
+        ArchivePath(path);
+        place = path;
+        content = Utf8Encoded(text).bytes();
+        attributes = metadata;
+    }
+
+    // A file at path holding bytes.
+    ArchiveFile(path is string, bytes is @byte, metadata is ArchiveMetadata = ArchiveMetadata()) {
+        ArchivePath(path);
+        place = path;
+        content = bytes;
+        attributes = metadata;
+    }
+
+    // Its path in the archive.
+    path() is string {
+        place;
+    }
+
+    // ArchiveKind.file.
+    kind() is ArchiveKind {
+        ArchiveKind.file;
+    }
+
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata {
+        attributes;
+    }
+
+    // How many bytes it holds.
+    size() is int {
+        content.size();
+    }
+
+    // Its bytes.
+    bytes() is @byte {
+        content;
+    }
+
+    // Its text; ArchiveError.not_text when it is not UTF-8.
+    text() is string {
+        ArchiveText(path: place, bytes: content).string();
+    }
+
+    // ArchiveError.wrong_kind: a file points nowhere.
+    target() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, ArchiveKind.file);
+    }
+
+    // ArchiveError.wrong_kind: a file is not a device.
+    device() is ArchiveDevice {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.character_device, ArchiveKind.file);
+    }
+}
+
+// The content of a file read as text.
+object ArchiveText {
+    has path is string;
+    has bytes is @byte;
+
+    // The bytes of the file at path.
+    ArchiveText(:path, :bytes);
+
+    // The text; ArchiveError.not_text when the bytes are not UTF-8.
+    string() is string {
+        try {
+            Utf8Decoded(bytes).string();
+        }
+        catch failure is InvalidUtf8 {
+            throw ArchiveError.not_text(path);
+        }
+    }
+}
+
+// A directory. The files in it are entries of their own, and need none for it.
+object ArchiveDirectory does ArchiveEntry {
+    has place is string;
+    has attributes is ArchiveMetadata;
+
+    // A directory at path.
+    ArchiveDirectory(path is string, metadata is ArchiveMetadata = ArchiveMetadata()) {
+        ArchivePath(path);
+        place = path;
+        attributes = metadata;
+    }
+
+    // Its path in the archive, with no `/` at the end.
+    path() is string {
+        place;
+    }
+
+    // ArchiveKind.directory.
+    kind() is ArchiveKind {
+        ArchiveKind.directory;
+    }
+
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata {
+        attributes;
+    }
+
+    // 0.
+    size() is int {
+        0;
+    }
+
+    // ArchiveError.wrong_kind: a directory holds no bytes.
+    bytes() is @byte {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.directory);
+    }
+
+    // ArchiveError.wrong_kind: a directory holds no text.
+    text() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.directory);
+    }
+
+    // ArchiveError.wrong_kind: a directory points nowhere.
+    target() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, ArchiveKind.directory);
+    }
+
+    // ArchiveError.wrong_kind: a directory is not a device.
+    device() is ArchiveDevice {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.character_device, ArchiveKind.directory);
+    }
+}
+
+// A symbolic or a hard link.
+object ArchiveLink does ArchiveEntry {
+    has place, destination is string;
+    has form is ArchiveKind;
+    has attributes is ArchiveMetadata;
+
+    // A symbolic link at path to target, which is relative to the directory of the link:
+    // ArchiveLink(path: "docs/latest", target: "v2").
+    ArchiveLink(path is string, target is string, metadata is ArchiveMetadata = ArchiveMetadata()) {
+        ArchivePath(path);
+        place = path;
+        destination = target;
+        form = ArchiveKind.symbolic_link;
+        attributes = metadata;
+    }
+
+    // A link of this kind. A hard one is a second name of an earlier file, and its target is that file's path.
+    ArchiveLink(
+        path is string,
+        target is string,
+        kind is ArchiveKind,
+        metadata is ArchiveMetadata = ArchiveMetadata()
+    ) {
+        confirm kind == ArchiveKind.symbolic_link || kind == ArchiveKind.hard_link
+            else throw InvalidArgument.because("a link is symbolic or hard");
+        ArchivePath(path);
+        place = path;
+        destination = target;
+        form = kind;
+        attributes = metadata;
+    }
+
+    // Its path in the archive.
+    path() is string {
+        place;
+    }
+
+    // ArchiveKind.symbolic_link or ArchiveKind.hard_link.
+    kind() is ArchiveKind {
+        form;
+    }
+
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata {
+        attributes;
+    }
+
+    // 0.
+    size() is int {
+        0;
+    }
+
+    // ArchiveError.wrong_kind: a link holds no bytes of its own.
+    bytes() is @byte {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
+    }
+
+    // ArchiveError.wrong_kind: a link holds no text of its own.
+    text() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
+    }
+
+    // Where it points; ArchiveError.unsafe_path when that is no safe path.
+    target() is string {
+        ArchivePath(RecordedPath(destination).string()).string();
+    }
+
+    // ArchiveError.wrong_kind: a link is not a device.
+    device() is ArchiveDevice {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.character_device, form);
+    }
+}
+
+// A named pipe.
+object ArchiveFifo does ArchiveEntry {
+    has place is string;
+    has attributes is ArchiveMetadata;
+
+    // A pipe at path.
+    ArchiveFifo(path is string, metadata is ArchiveMetadata = ArchiveMetadata()) {
+        ArchivePath(path);
+        place = path;
+        attributes = metadata;
+    }
+
+    // Its path in the archive.
+    path() is string {
+        place;
+    }
+
+    // ArchiveKind.fifo.
+    kind() is ArchiveKind {
+        ArchiveKind.fifo;
+    }
+
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata {
+        attributes;
+    }
+
+    // 0.
+    size() is int {
+        0;
+    }
+
+    // ArchiveError.wrong_kind: a pipe holds no bytes in an archive.
+    bytes() is @byte {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo);
+    }
+
+    // ArchiveError.wrong_kind: a pipe holds no text in an archive.
+    text() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo);
+    }
+
+    // ArchiveError.wrong_kind: a pipe points nowhere.
+    target() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, ArchiveKind.fifo);
+    }
+
+    // ArchiveError.wrong_kind: a pipe is not a device.
+    device() is ArchiveDevice {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.character_device, ArchiveKind.fifo);
+    }
+}
+
+// A character or block device and its numbers.
+object ArchiveDevice does ArchiveEntry {
+    has place is string;
+    has form is ArchiveKind;
+    has major_number, minor_number is int;
+    has attributes is ArchiveMetadata;
+
+    // A device at path; kind is character_device or block_device, and the numbers are not negative.
+    ArchiveDevice(
+        path is string,
+        kind is ArchiveKind,
+        major is int,
+        minor is int,
+        metadata is ArchiveMetadata = ArchiveMetadata()
+    ) {
+        confirm kind == ArchiveKind.character_device || kind == ArchiveKind.block_device
+            else throw InvalidArgument.because("a device is a character or a block one");
+        confirm major >= 0 && minor >= 0
+            else throw InvalidArgument.because("a device number must not be negative");
+        ArchivePath(path);
+        place = path;
+        form = kind;
+        major_number = major;
+        minor_number = minor;
+        attributes = metadata;
+    }
+
+    // Its path in the archive.
+    path() is string {
+        place;
+    }
+
+    // ArchiveKind.character_device or ArchiveKind.block_device.
+    kind() is ArchiveKind {
+        form;
+    }
+
+    // Its mode, time, owner and comment.
+    metadata() is ArchiveMetadata {
+        attributes;
+    }
+
+    // 0.
+    size() is int {
+        0;
+    }
+
+    // ArchiveError.wrong_kind: a device holds no bytes in an archive.
+    bytes() is @byte {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
+    }
+
+    // ArchiveError.wrong_kind: a device holds no text in an archive.
+    text() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
+    }
+
+    // ArchiveError.wrong_kind: a device points nowhere.
+    target() is string {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, form);
+    }
+
+    // This device.
+    device() is ArchiveDevice {
+        self;
+    }
+
+    // The major number.
+    major() is int {
+        major_number;
+    }
+
+    // The minor number.
+    minor() is int {
+        minor_number;
+    }
+}
+
+// What an archive records about an entry besides its content. Everything has a default: no mode and no owner of its
+// own, no comment, and 1980-01-01T00:00:00Z, the earliest time both formats can write, so that the same entries always
+// make the same archive.
+object ArchiveMetadata {
+    has permission is Maybe<PermissionMode>;
+    has holder is Maybe<ArchiveOwner>;
+    has moment is Instant;
+    has note is string;
+
+    // A time and a comment.
+    ArchiveMetadata(
+        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        comment is string = ""
+    ) {
+        permission = Maybe<PermissionMode>.none;
+        holder = Maybe<ArchiveOwner>.none;
+        moment = modified;
+        note = comment;
+    }
+
+    // Permissions, a time and a comment.
+    ArchiveMetadata(
+        mode is PermissionMode,
+        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        comment is string = ""
+    ) {
+        permission = Maybe.some(mode);
+        holder = Maybe<ArchiveOwner>.none;
+        moment = modified;
+        note = comment;
+    }
+
+    // An owner, a time and a comment.
+    ArchiveMetadata(
+        owner is ArchiveOwner,
+        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        comment is string = ""
+    ) {
+        permission = Maybe<PermissionMode>.none;
+        holder = Maybe.some(owner);
+        moment = modified;
+        note = comment;
+    }
+
+    // Permissions, an owner, a time and a comment.
+    ArchiveMetadata(
+        mode is PermissionMode,
+        owner is ArchiveOwner,
+        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        comment is string = ""
+    ) {
+        permission = Maybe.some(mode);
+        holder = Maybe.some(owner);
+        moment = modified;
+        note = comment;
+    }
+
+    // The permissions, when the archive records them. A writer that is given none writes 0755 for a directory and 0644
+    // for anything else.
+    mode() is Maybe<PermissionMode> {
+        permission;
+    }
+
+    // The owner, when the archive records one. ZIP never does.
+    owner() is Maybe<ArchiveOwner> {
+        holder;
+    }
+
+    // When the entry was last changed. TAR keeps nanoseconds, ZIP whole seconds.
+    modified() is Instant {
+        moment;
+    }
+
+    // The comment, "" when there is none.
+    comment() is string {
+        note;
+    }
+}
+
+// Who owns an entry: names, ids or both, `ArchiveOwner(user: "web", user_id: 1000)`.
+object ArchiveOwner {
+    has user_name, group_name is string;
+    has user_number, group_number is int;
+
+    // The names and the ids; an id must not be negative.
+    ArchiveOwner(
+        user is string = "",
+        group is string = "",
+        user_id is int = 0,
+        group_id is int = 0
+    ) {
+        confirm user_id >= 0 && group_id >= 0
+            else throw InvalidArgument.because("an owner id must not be negative");
+        user_name = user;
+        group_name = group;
+        user_number = user_id;
+        group_number = group_id;
+    }
+
+    // The user name.
+    user() is string {
+        user_name;
+    }
+
+    // The group name.
+    group() is string {
+        group_name;
+    }
+
+    // The user id.
+    user_id() is int {
+        user_number;
+    }
+
+    // The group id.
+    group_id() is int {
+        group_number;
+    }
+}
+
+// A path inside an archive, held to the one form that is safe to unpack: relative, `/`-separated, with no empty, `.`
+// or `..` part, no backslash, no NUL and no Windows drive. Anything else is ArchiveError.unsafe_path. Nothing is
+// repaired or decoded: `%2e%2e` is a name like any other.
+//
+//     let path = ArchivePath("assets/icon.png");
+//     path.name();             // "icon.png"
+//     path.parent();           // Maybe.some(ArchivePath("assets"))
+object ArchivePath {
+    has origin is string;
+
+    // Checks origin.
+    ArchivePath(origin is string) {
+        confirm origin != "" else throw ArchiveError.unsafe_path(origin, "empty path");
+        confirm !origin.starts_with("/")
+            else throw ArchiveError.unsafe_path(origin, "absolute path");
+        confirm !origin.contains("\\") else throw ArchiveError.unsafe_path(origin, "backslash");
+        confirm !origin.contains("\u{0}")
+            else throw ArchiveError.unsafe_path(origin, "NUL character");
+        let framed = "/" + origin + "/";
+        confirm !framed.contains("//")
+            else throw ArchiveError.unsafe_path(origin, "empty segment");
+        confirm !framed.contains("/./")
+            else throw ArchiveError.unsafe_path(origin, "dot segment");
+        confirm !framed.contains("/../")
+            else throw ArchiveError.unsafe_path(origin, "parent segment");
+        confirm !origin.contains(":")
+            || origin.length() < 2
+            || origin.slice(1, 2) != ":"
+            || !"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".contains(origin.slice(0, 1))
+            else throw ArchiveError.unsafe_path(origin, "Windows drive prefix");
+        self.origin = origin;
+    }
+
+    // The path as given.
+    string() is string {
+        origin;
+    }
+
+    // Its parts.
+    segments() is @string {
+        origin.split("/");
+    }
+
+    // The last part.
+    name() is string {
+        origin.split("/").last();
+    }
+
+    // The path without its last part; none for a path of one part.
+    parent() is Maybe<ArchivePath> {
+        let parts = self.segments();
+        if parts.size() == 1 {
+            Maybe<ArchivePath>.none;
+        }
+        else {
+            Maybe.some(ArchivePath(parts.slice(0, parts.size() - 1).join("/")));
+        }
+    }
+}
+
+// A name as archivers record it: `./docs/` is docs.
+hidden object RecordedPath {
+    has origin is string;
+
+    RecordedPath(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        let named = if origin.starts_with("./") {
+            origin.slice(2, origin.length());
+        }
+        else {
+            origin;
+        };
+        if named.ends_with("/") && named != "/" {
+            named.slice(0, named.length() - 1);
+        }
+        else {
+            named;
+        }
+    }
+}
+
+// How much of an archive a reader takes before it stops with ArchiveError.over_limit; every part has a default, and a
+// caller names what differs: `ArchiveLimits(entry_size: 10485760)`.
+//
+// - entries: how many there may be, 65,536;
+// - entry_size: bytes in one of them unpacked, 1 GiB;
+// - total_size: bytes in all of them unpacked, 4 GiB;
+// - path_length: characters in a path or in the target of a link, 4,096;
+// - extensions: extension headers of a TAR archive, 262,144;
+// - extensions_size: bytes in all of those, 64 MiB.
+object ArchiveLimits {
+    has most_entries, most_entry_size, most_total_size, most_path_length is int;
+    has most_extensions, most_extensions_size is int;
+
+    // The limits, each of them positive.
+    ArchiveLimits(
+        entries is int = 65536,
+        entry_size is int = 1073741824,
+        total_size is int = 4294967296,
+        path_length is int = 4096,
+        extensions is int = 262144,
+        extensions_size is int = 67108864
+    ) {
+        confirm entries > 0
+            && entry_size > 0
+            && total_size > 0
+            && path_length > 0
+            && extensions > 0
+            && extensions_size > 0
+            else throw InvalidArgument.because("an archive limit must be positive");
+        most_entries = entries;
+        most_entry_size = entry_size;
+        most_total_size = total_size;
+        most_path_length = path_length;
+        most_extensions = extensions;
+        most_extensions_size = extensions_size;
+    }
+
+    // The limits as given.
+    cap Limits {
+        // How many entries there may be.
+        entries is int {
+            most_entries;
+        }
+
+        // Bytes in one of them.
+        entry_size is int {
+            most_entry_size;
+        }
+
+        // Bytes in all of them.
+        total_size is int {
+            most_total_size;
+        }
+
+        // Characters in a path or a target.
+        path_length is int {
+            most_path_length;
+        }
+
+        // How many extension headers there may be.
+        extensions is int {
+            most_extensions;
+        }
+
+        // Bytes in all of those.
+        extensions_size is int {
+            most_extensions_size;
+        }
+    }
+
+    // The path of an entry from the name an archive records for it: without the `./` that `tar -C dir -c .` puts
+    // before every name and the `/` after a directory's, and checked as ArchivePath checks it. "" is the directory
+    // the archive was made from, which is no entry of it.
+    path(recorded is string) is string {
+        confirm recorded.length() <= most_path_length
+            else throw ArchiveError.over_limit("path_length", most_path_length);
+        let name = RecordedPath(recorded).string();
+        if name == "." || name == "" && recorded != "" {
+            return "";
+        }
+        ArchivePath(name).string();
+    }
+
+    // Everything these limits allow, unspent.
+    budget() is ArchiveBudget {
+        ArchiveBudget(self);
+    }
+}
+
+// What is left of the limits while an archive is read, for the readers of std and of any other format. An entry is
+// admitted before its content is touched, so what an archive claims about itself costs nothing.
+//
+//     let budget = ArchiveLimits(entries: 100).budget();
+//     budget = budget.admitted("docs/a.txt", 14);
+//     budget = budget.admitted("docs/b.txt", 6);
+//     budget.size();           // 20
+//     budget.admitted("docs/a.txt", 1);    // ArchiveError.duplicate_path
+object ArchiveBudget {
+    has limits is ArchiveLimits;
+    has entries, size, extensions, extensions_size is int;
+    has paths is %string:bool;
+
+    // All that limits allow.
+    ArchiveBudget(limits is ArchiveLimits) {
+        self.limits = limits;
+        entries = 0;
+        size = 0;
+        extensions = 0;
+        extensions_size = 0;
+        paths = [:];
+    }
+
+    // After an entry at path with size bytes: one more path that was not there before, within every limit.
+    admitted(path is string, size is int) is ^ArchiveBudget {
+        confirm size >= 0 else throw ArchiveError.malformed("negative entry size");
+        confirm entries < limits::Limits::entries
+            else throw ArchiveError.over_limit("entries", limits::Limits::entries);
+        confirm size <= limits::Limits::entry_size
+            else throw ArchiveError.over_limit("entry_size", limits::Limits::entry_size);
+        confirm size <= limits::Limits::total_size - self.size
+            else throw ArchiveError.over_limit("total_size", limits::Limits::total_size);
+        confirm !paths.has(path) else throw ArchiveError.duplicate_path(path);
+        ^entries = entries + 1;
+        ^size = self.size + size;
+        ^paths = paths + [path: true];
+    }
+
+    // How many entries were admitted.
+    entries() is int {
+        entries;
+    }
+
+    // How many bytes they hold together.
+    size() is int {
+        size;
+    }
+
+    // After one more extension header with size bytes.
+    extended(size is int) is ^ArchiveBudget {
+        confirm size >= 0 else throw ArchiveError.malformed("negative extension size");
+        confirm extensions < limits::Limits::extensions
+            else throw ArchiveError.over_limit("extensions", limits::Limits::extensions);
+        confirm size <= limits::Limits::extensions_size - extensions_size
+            else throw ArchiveError.over_limit("extensions_size", limits::Limits::extensions_size);
+        ^extensions = extensions + 1;
+        ^extensions_size = extensions_size + size;
+    }
+}
+
+// How an action is refused: the name of the ArchiveError, or "nothing" when it is not.
+hidden object EntryRefusal {
+    has action is () is void;
+
+    EntryRefusal(action is () is void) {
+        self.action = action;
+    }
+
+    string() is string {
+        try {
+            action();
+            "nothing";
+        }
+        catch failure is ArchiveError {
+            failure.text().split("(")[0].replace("ArchiveError.", "");
+        }
+    }
+}
+
+test "an entry answers for its kind and refuses what others hold" {
+    let stamp = ArchiveMetadata(comment: "note");
+    let entries is @ArchiveEntry = [
+        ArchiveFile(path: "a", text: "чай", metadata: stamp),
+        ArchiveDirectory(path: "b", metadata: stamp),
+        ArchiveLink(path: "c", target: "a", metadata: stamp),
+        ArchiveLink(path: "d", target: "a", kind: ArchiveKind.hard_link, metadata: stamp),
+        ArchiveFifo(path: "e", metadata: stamp),
+        ArchiveDevice(
+            path: "f",
+            kind: ArchiveKind.block_device,
+            major: 8,
+            minor: 1,
+            metadata: stamp
+        )
+    ];
+    let answer = (entry is ArchiveEntry, action is () is string) is string {
+        try {
+            action();
+        }
+        catch ArchiveError.wrong_kind(path, expected, actual) {
+            test.is(path, entry.path());
+            test.is(actual, entry.kind());
+            test.ok(expected != actual);
+            "-";
+        }
+    };
+    let shown = entries.map() -> entry {
+        test.is(entry.metadata().comment(), "note");
+        [
+            entry.size().string(),
+            answer(entry, () is string {
+                entry.text();
+            }),
+            answer(entry, () is string {
+                entry.bytes().size().string();
+            }),
+            answer(entry, () is string {
+                entry.target();
+            }),
+            answer(entry, () is string {
+                entry.device().major().string() + ":" + entry.device().minor().string();
+            })
+        ].join(", ");
+    };
+    test.is(
+        shown,
+        [
+            "6, чай, 6, -, -",
+            "0, -, -, -, -",
+            "0, -, -, a, -",
+            "0, -, -, a, -",
+            "0, -, -, -, -",
+            "0, -, -, -, 8:1"
+        ]
+    );
+}
+
+test "a file that is not UTF-8 has bytes and no text" {
+    let file = ArchiveFile(path: "raw", bytes: [byte(255), byte(0)]);
+    test.is(file.bytes(), [byte(255), byte(0)]);
+    test.is(
+        EntryRefusal(() is void {
+            file.text();
+        }).string(),
+        "not_text"
+    );
+    test.is(ArchiveText(path: "a", bytes: [byte(104), byte(105)]).string(), "hi");
+}
+
+test "a link and a device are made of what they can be" {
+    test.throws(InvalidArgument) {
+        ArchiveLink(path: "a", target: "b", kind: ArchiveKind.file);
+    };
+    test.throws(InvalidArgument) {
+        ArchiveDevice(path: "a", kind: ArchiveKind.fifo, major: 1, minor: 1);
+    };
+    test.throws(InvalidArgument) {
+        ArchiveDevice(path: "a", kind: ArchiveKind.block_device, major: 1, minor: -1);
+    };
+    // A link that leads out is only refused by whoever follows it.
+    let link = ArchiveLink("up", "../../etc");
+    test.is(link.path(), "up");
+    test.is(
+        EntryRefusal(() is void {
+            link.target();
+        }).string(),
+        "unsafe_path"
+    );
+    test.is(ArchiveLink("here", "./docs/").target(), "docs");
+}
+
+test "metadata has a default for everything" {
+    let plain = ArchiveMetadata();
+    test.is(plain.mode(), Maybe<PermissionMode>.none);
+    test.is(plain.owner(), Maybe<ArchiveOwner>.none);
+    test.is(plain.modified().string(), "1980-01-01T00:00:00Z");
+    test.is(plain.comment(), "");
+    let at = Instant(Duration(seconds: 5.rat()));
+    let owner = ArchiveOwner(user: "web", group_id: 7);
+    let full = ArchiveMetadata(
+        mode: PermissionMode(448),
+        owner: owner,
+        modified: at,
+        comment: "note"
+    );
+    test.is((full.mode() else PermissionMode(0)).bits(), 448);
+    let kept = full.owner() else ArchiveOwner();
+    test.is(kept.user() + "," + kept.group(), "web,");
+    test.is([kept.user_id(), kept.group_id()], [0, 7]);
+    test.is(full.modified().string(), "1970-01-01T00:00:05Z");
+    test.is(full.comment(), "note");
+    let owned = ArchiveMetadata(owner: owner, comment: "x");
+    test.is(owned.mode(), Maybe<PermissionMode>.none);
+    test.is((owned.owner() else ArchiveOwner()).user(), "web");
+    test.is(ArchiveMetadata(modified: at).modified().string(), "1970-01-01T00:00:05Z");
+    test.throws(InvalidArgument) {
+        ArchiveOwner(user_id: -1);
+    };
+}
+
+test "only a plain relative path is a path" {
+    let bad is %string:string = [
+        "": "empty path",
+        "/etc/passwd": "absolute path",
+        "a\\b": "backslash",
+        "a\u{0}b": "NUL character",
+        "a//b": "empty segment",
+        "a/": "empty segment",
+        ".": "dot segment",
+        "./a": "dot segment",
+        "a/./b": "dot segment",
+        "..": "parent segment",
+        "a/../b": "parent segment",
+        "a/..": "parent segment",
+        "C:x": "Windows drive prefix",
+        "z:": "Windows drive prefix"
+    ];
+    for bad.keys() -> path {
+        test.is(
+            try {
+                ArchivePath(path).string();
+            }
+            catch ArchiveError.unsafe_path(refused, reason) {
+                test.is(refused, path);
+                reason;
+            },
+            bad[path]
+        );
+    }
+    for ["a", "a/b.c", "...", "..a/b..", "%2e%2e/a", "ab:c", "1:2", "чай/я", ".git"] -> path {
+        test.is(ArchivePath(path).string(), path);
+    }
+    let icon = ArchivePath("assets/img/icon.png");
+    test.is(icon.name(), "icon.png");
+    test.is(icon.segments(), ["assets", "img", "icon.png"]);
+    let parent = icon.parent() else ArchivePath("none");
+    test.is(parent.string(), "assets/img");
+    test.is(ArchivePath("a").parent(), Maybe<ArchivePath>.none);
+}
+
+test "a recorded name becomes a path or is refused" {
+    let limits = ArchiveLimits(path_length: 10);
+    test.is(limits.path("./docs/"), "docs");
+    test.is(limits.path("docs/a"), "docs/a");
+    test.is(limits.path("."), "");
+    test.is(limits.path("./"), "");
+    for ["", "/", "./..", ".//a", "docs//", "././a"] -> name {
+        test.is(
+            EntryRefusal(() is void {
+                limits.path(name);
+            }).string(),
+            "unsafe_path"
+        );
+    }
+    test.is(
+        EntryRefusal(() is void {
+            limits.path("12345678901");
+        }).string(),
+        "over_limit"
+    );
+}
+
+test "a budget is spent entry by entry" {
+    let refused = (action is () is ArchiveBudget) is string {
+        try {
+            action();
+            "taken";
+        }
+        catch failure is ArchiveError {
+            failure.text();
+        }
+    };
+    let budget = ArchiveLimits(
+        entries: 2,
+        entry_size: 10,
+        total_size: 15,
+        extensions: 2,
+        extensions_size: 5
+    ).budget().admitted("a", 10);
+    let admitted = (path is string, size is int) is string {
+        refused(() is ArchiveBudget {
+            budget.admitted(path, size);
+        });
+    };
+    test.is(admitted("b", 5), "taken");
+    test.is(admitted("a", 0), "ArchiveError.duplicate_path(\"a\")");
+    test.is(admitted("b", 6), "ArchiveError.over_limit(\"total_size\", 15)");
+    test.is(admitted("b", 11), "ArchiveError.over_limit(\"entry_size\", 10)");
+    test.is(admitted("b", -1), "ArchiveError.malformed(\"negative entry size\")");
+    let full = budget.admitted("b", 0);
+    test.is([full.entries(), full.size()], [2, 10]);
+    test.is(
+        refused(() is ArchiveBudget {
+            full.admitted("c", 0);
+        }),
+        "ArchiveError.over_limit(\"entries\", 2)"
+    );
+    let extended = budget.extended(4);
+    let more = (size is int) is string {
+        refused(() is ArchiveBudget {
+            extended.extended(size);
+        });
+    };
+    test.is(more(1), "taken");
+    test.is(more(2), "ArchiveError.over_limit(\"extensions_size\", 5)");
+    test.is(more(-1), "ArchiveError.malformed(\"negative extension size\")");
+    test.is(
+        refused(() is ArchiveBudget {
+            extended.extended(0).extended(0);
+        }),
+        "ArchiveError.over_limit(\"extensions\", 2)"
+    );
+    test.throws(InvalidArgument) {
+        ArchiveLimits(entries: 0);
+    };
+}
+
+test "the fakes of an entry and of a writing keep the contract" {
+    let entry = ArchiveEntry.fake();
+    test.is([entry.path(), entry.text()], ["entry", ""]);
+    test.is(entry.bytes().size(), entry.size());
+    test.is(entry.kind(), ArchiveKind.file);
+    test.is(entry.metadata().comment(), "");
+    test.throws(ArchiveError) {
+        entry.target();
+    };
+    test.throws(ArchiveError) {
+        entry.device();
+    };
+    let writing = ArchiveWriting.fake();
+    writing.add(entry);
+    test.ok(!writing.closed());
+    writing.close();
+    writing.close();
+    test.ok(writing.closed());
+    test.throws(InvalidState) {
+        writing.add(entry);
+    };
+    test.ok(!ArchiveWriting.fake().closed());
+}

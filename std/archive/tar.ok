@@ -1,485 +1,510 @@
 module archive/tar v1.0.0;
 
-import "numbers/bigint" take BoundedPower;
-// Complete uncompressed TAR writing: default PAX, or explicitly strict USTAR.
-// All seven entry kinds are values; no extraction or filesystem/account lookup.
-// Default absent mode is 0755 for directories, 0644 otherwise; absent ownership
-// is 0/0 with empty names. Explicit values, including zero, are preserved.
-// UTC calendar metadata converts exactly to epoch seconds/nanoseconds.
+// TAR archives, whole or as a stream; what is in them comes from `archive`.
 //
-//     let archive = TarArchive(entries); // binds traversal, no encoding yet
-//     let bytes = archive.bytes();       // complete independent in-memory value
-//     let output = TarWriting(sink);     // borrowed Writing, no output yet
-//     output.write(member); output.finish(); output.close();
+// ```okkama,run
+// import "archive" take ArchiveDirectory, ArchiveFile;
+// import "io/stdout" take Stdout;
+// let bytes = TarArchive(
+//     ArchiveDirectory("docs"),
+//     ArchiveFile("docs/readme.txt", "Read me first."),
+// ).bytes();
+// Stdout().writeln(ParsedTar(bytes).get("docs/readme.txt").text());
+// ```
+// ```output
+// Read me first.
+// ```
 //
-// PAX retains UTF-8/long names, large IDs, negative/fractional times and comments
-// using local length-framed records. Strict USTAR rejects unrepresentable values
-// rather than truncating. Device numbers fit seven octal digits in both formats.
-// Every written header has an unsigned checksum; padding and two EOF blocks are
-// zero. GNU and base-256 are never written; ParsedTar can read both.
+// An archive that should not be held in memory whole is written to any Writing and read from any Reading, one entry
+// at a time:
+//
+//     let tar = TarWriting(output);
+//     defer tar.close();
+//     tar.add(ArchiveFile("docs/readme.txt", "Read me first.\n"));
+//
+//     for TarReading(input) -> entry {
+//         entry.path();
+//     }
+//
+// What is written is PAX, which every tar of this century reads: an entry that fits the plain header of 1988 has
+// nothing else, and a long or non-ASCII name, a time with a fraction, a large number or a comment goes into an extended
+// header before it. TarFormat.ustar allows the plain header only. What is read is PAX, USTAR and GNU, as tar, bsdtar,
+// git and Python write them, within ArchiveLimits; sparse files and the headers of 1979 are refused.
+//
+// A tar.gz is a TAR archive that went through compression/gzip.
 
-import "archive/entry" take ArchiveEntry, ArchiveEntryVisitor, ArchiveEntryKind, ArchiveFile,
-    ArchiveDirectory, ArchiveSymbolicLink, ArchiveHardLink, ArchiveFifo, ArchiveDevice;
-import "archive/path" take ArchivePath;
-import "archive/metadata" take ArchiveMetadata, ArchiveOwnership, ArchiveModificationFromEpoch,
-    MissingArchiveMode, MissingArchiveOwnership;
-import "archive/stream" take WritingArchive, ArchiveWriting, ReadingArchive, EndOfArchive;
-import "collections/iteration" take Iterating, Cursor, IterationEnded;
-import "collections/sequence" take Sequencing, EmptySequence;
-import "collections/list" take List, EmptyList;
-import "archive/limits" take ArchiveLimits, ArchiveBudget, ArchiveLimitExceeded;
-import "io/stream" take Writing, Reading, Closing;
+import "archive" take ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveError, ArchiveFifo,
+    ArchiveFile, ArchiveKind, ArchiveBudget, ArchiveLimits, ArchiveLink, ArchiveMetadata,
+    ArchiveOwner, ArchiveWriting;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Batching;
+import "compression/gzip" take GzipDecompressed;
+import "encoding/base64" take Base64Decoded;
+import "encoding/bytes" take ByteRange, ByteSearch, InvalidByteDecimal;
+import "encoding/utf" take InvalidUtf8, Utf8Encoded;
+import "error" take InvalidState;
+import "fs/stat" take PermissionMode;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8, ByteOrder;
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "compare" take Order;
+import "io/stream" take ByteSource, Closing, Reading, Writing;
 import "strings/parse" take Number;
-import "fs/stat" take Permissions, PermissionMode;
-import "error" take InvalidArgument, InvalidState, OutOfRange;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
 
-// pax (the default, any name and size) or strict ustar.
+// How the headers are written.
+//
+// - `pax`: The default: a plain header, and an extended one before it for what does not fit there.
+// - `ustar`: The plain header of 1988 alone; an entry that does not fit it is refused.
 enum TarFormat = (pax, ustar);
 
-// Members written as one TAR archive in memory.
+// Entries made into one TAR archive in memory.
 object TarArchive {
-    has origin is Iterating<ArchiveEntry>;
+    has entries is @ArchiveEntry;
     has format is TarFormat;
 
-    // entries as a PAX archive.
-    TarArchive(entries is Iterating<ArchiveEntry>) {
-        origin = entries;
+    // The entries written out one by one: TarArchive(ArchiveFile("a.txt", "a"), ArchiveFile("b.txt", "b")).
+    TarArchive(entries is ...ArchiveEntry) {
+        self.entries = entries...;
         format = TarFormat.pax;
     }
 
-    // entries in format.
-    TarArchive(entries is Iterating<ArchiveEntry>, format is TarFormat) {
-        origin = entries;
+    // An array of entries.
+    TarArchive(entries is @ArchiveEntry, format is TarFormat = TarFormat.pax) {
+        self.entries = entries;
         self.format = format;
     }
 
-    // Repeats traversal in declared order. The complete output is buffered;
-    // streaming callers use TarWriting to avoid retaining the whole archive.
+    // The archive. The same entries always make the same bytes.
     bytes() is @byte {
         let buffer = ByteBuffer();
         defer buffer.closing().close();
-        let writer = TarWriting(origin: buffer.writing(), format: format);
-        defer writer.close();
-        for origin -> entry {
-            writer.write(entry);
+        let writing = TarWriting(sink: buffer.writing(), format: format);
+        for entries -> entry {
+            writing.add(entry);
         }
-        writer.finish();
+        writing.close();
         buffer.content().bytes();
     }
 }
 
-// Resource owner: only private path-tracking and lifecycle buffers. The sink is
-// borrowed. finish writes two zero blocks and flushes once; close/destroy never
-// finalize or flush. Processing Errors propagate unchanged and poison the writer;
-// no retries, rollback or implicit completion. finished() performs no I/O.
-// After close only close/closed remain valid. Names are retained for exact
-// duplicate checks (linear lookup); payloads are not retained between calls.
-object TarWriting does WritingArchive, Closing {
-    has lifecycle is ArchiveWriting;
-    has names is ByteBuffer;
+// A TAR archive in memory, read. It is read whole on the first question and kept.
+object ParsedTar {
+    has origin is @byte;
+    has limits is ArchiveLimits;
 
-    // Writes a PAX archive to origin.
-    TarWriting(origin is Writing) {
-        let paths = ByteBuffer();
-        names = paths;
-        let output = TarMemberWriting(destination: origin, format: TarFormat.pax, names: paths);
-        lifecycle = ArchiveWriting(write_entry: output.write, finish_stream: output.finish);
+    // Reads bytes within limits.
+    ParsedTar(bytes is @byte, limits is ArchiveLimits = ArchiveLimits()) {
+        origin = bytes;
+        self.limits = limits;
     }
 
-    // Writes an archive in format to origin.
-    TarWriting(origin is Writing, format is TarFormat) {
-        let paths = ByteBuffer();
-        names = paths;
-        let output = TarMemberWriting(destination: origin, format: format, names: paths);
-        lifecycle = ArchiveWriting(write_entry: output.write, finish_stream: output.finish);
+    // Everything in it, in the order of the archive.
+    entries() is @ArchiveEntry {
+        once let entries = self.read();
+        entries;
     }
 
-    // Writes one member.
-    write(entry is ArchiveEntry) is void {
-        lifecycle.write(entry);
+    // Whether it has an entry at path.
+    has(path is string) is bool {
+        self.places().has(path);
     }
 
-    // Writes the two empty blocks that end a TAR archive.
-    finish() is void {
-        lifecycle.finish();
+    // The entry at path; ArchiveError.missing when there is none.
+    get(path is string) is ArchiveEntry {
+        let places = self.places();
+        confirm places.has(path) else throw ArchiveError.missing(path);
+        self.entries()[places[path]];
     }
 
-    // Whether finish() was called.
-    finished() is bool {
-        lifecycle.finished();
+    hidden read() is @ArchiveEntry {
+        let walk = TarWalk(limits);
+        loop {
+            let at = walk.at();
+            confirm origin.size() - at >= 512
+                else throw ArchiveError.malformed("truncated archive");
+            walk = walk.header(origin.slice(at, at + 512));
+            last if walk.ended();
+            let end = walk.at() + walk.awaited();
+            confirm end <= origin.size() else throw ArchiveError.malformed("truncated archive");
+            walk = walk.content(origin.slice(walk.at(), end));
+        }
+        confirm origin.size() - walk.at() >= 512
+            else throw ArchiveError.malformed("truncated archive");
+        confirm origin.slice(walk.at(), origin.size()) ==
+            Utf8Encoded("\u{0}".repeat(origin.size() - walk.at())).bytes()
+            else throw ArchiveError.malformed("nonzero data after the end");
+        walk.entries();
     }
 
-    // Closes it; origin stays open.
+    hidden places() is %string:int {
+        once let places = self.placed();
+        places;
+    }
+
+    hidden placed() is %string:int {
+        let entries = self.entries();
+        let empty is %string:int = [:];
+        (0..entries.size()).reduce(empty) -> places, index {
+            places + [entries[index].path(): index];
+        };
+    }
+}
+
+// A TAR archive written entry by entry to a Writing, which stays open.
+//
+// An entry the archive cannot take, such as a second one at the same path, is refused before anything is written, and
+// the archive goes on without it. After a write that failed there is no going on: the archive takes no more entries, and
+// close() does not write its end, so what is there does not pass for a whole one.
+object TarWriting does ArchiveWriting, Closing {
+    has sink is Writing;
+    has format is TarFormat;
+    has paths is Atomic<%string:bool>;
+    has stage is Atomic<TarStage>;
+
+    // Writes to sink in format.
+    TarWriting(sink is Writing, format is TarFormat = TarFormat.pax) {
+        self.sink = sink;
+        self.format = format;
+        let empty is %string:bool = [:];
+        paths = Atomic(empty);
+        stage = Atomic(TarStage.open);
+    }
+
+    // Writes one entry; ArchiveError.duplicate_path when its path is taken and ArchiveError.unrepresentable when the
+    // format cannot hold it.
+    add(entry is ArchiveEntry) is void {
+        confirm stage.value() == TarStage.open
+            else throw InvalidState.because("the TAR archive takes no more entries");
+        let path = entry.path();
+        let taken = paths.value();
+        confirm !taken.has(path) else throw ArchiveError.duplicate_path(path);
+        let file = entry.kind() == ArchiveKind.file;
+        let content is @byte = if file {
+            entry.bytes();
+        }
+        else {
+            [];
+        };
+        let header = TarHeader(entry: entry, size: content.size(), format: format).bytes();
+        let padding = Utf8Encoded("\u{0}".repeat((512 - content.size() % 512) % 512)).bytes();
+        paths.replace(taken + [path: true]);
+        try {
+            if content.size() <= 65536 {
+                sink.write(header + content + padding);
+            }
+            else {
+                sink.write(header);
+                sink.write(content);
+                sink.write(padding);
+            }
+        }
+        catch failure is Error {
+            stage.replace(TarStage.broken);
+            throw failure;
+        }
+    }
+
+    // Writes the two empty blocks that end a TAR archive, and flushes.
     close() is void {
-        lifecycle.close();
-        names.closing().close();
+        let before = stage.value();
+        stage.replace(TarStage.closed);
+        if before == TarStage.open {
+            sink.write(Utf8Encoded("\u{0}".repeat(1024)).bytes());
+            sink.flush();
+        }
     }
 
     // Whether it is closed.
     closed() is bool {
-        lifecycle.closed();
-    }
-
-    destroy {
-        self.close();
+        stage.value() == TarStage.closed;
     }
 }
 
-// Bytes that are not a TAR archive; reason says why.
-enum InvalidTar is Error = (because(reason is string));
+// Where a TarWriting or a TarReading is.
+hidden enum TarStage = (open, broken, closed);
 
-// Two members with the same name.
-enum DuplicateArchivePath is Error = (path(path is string));
-
-// Internal typed dispatch over archive variants. Owns no resources: its writer
-// and NUL-delimited path store belong to TarWriting. NUL cannot occur in a path,
-// so newline and other legal filename characters cannot collide in this store.
-hidden object TarMemberWriting does ArchiveEntryVisitor {
-    has destination is Writing;
-    has format is TarFormat;
-    has names is ByteBuffer;
-
-    TarMemberWriting(destination is Writing, format is TarFormat, names is ByteBuffer) {
-        self.destination = destination;
-        self.format = format;
-        self.names = names;
-    }
-
-    write(entry is ArchiveEntry) is void {
-        let nul = Utf8Decoded([byte(0)]).string();
-        let previous = Utf8Decoded(names.content().bytes()).string().split(nul);
-        for previous -> name {
-            confirm name != entry.path().string()
-                else throw DuplicateArchivePath.path(entry.path().string());
-        }
-        entry.accept(self);
-        names.writing() <- entry.path().string() <- [byte(0)];
-    }
-
-    finish() is void {
-        destination <- TarZeroes(1024).bytes();
-        destination.flush();
-    }
-
-    file(entry is ArchiveFile) is void {
-        self.emit(entry, entry.data(), "0", "", 0, 0);
-    }
-
-    directory(entry is ArchiveDirectory) is void {
-        self.emit(entry, [], "5", "", 0, 0);
-    }
-
-    symbolic_link(entry is ArchiveSymbolicLink) is void {
-        self.emit(entry, [], "2", entry.target().string(), 0, 0);
-    }
-
-    hard_link(entry is ArchiveHardLink) is void {
-        self.emit(entry, [], "1", entry.target().string(), 0, 0);
-    }
-
-    fifo(entry is ArchiveFifo) is void {
-        self.emit(entry, [], "6", "", 0, 0);
-    }
-
-    device(entry is ArchiveDevice) is void {
-        let flag = if entry.kind() == ArchiveEntryKind.character_device {
-            "3";
-        }
-        else {
-            "4";
-        };
-        self.emit(entry, [], flag, "", entry.major(), entry.minor());
-    }
-
-    hidden emit(
-        entry is ArchiveEntry,
-        data is @byte,
-        flag is string,
-        link is string,
-        major is int,
-        minor is int
-    ) is void {
-        // All field checks and extension encoding complete BEFORE sink output.
-        let header = TarMemberHeader(
-            entry: entry,
-            size: data.size(),
-            flag: flag,
-            link: link,
-            major: major,
-            minor: minor,
-            format: format
-        ).bytes();
-        destination <- header;
-        if data.size() > 0 {
-            destination <- data;
-        }
-        let padding = (512 - data.size() % 512) % 512;
-        if padding > 0 {
-            destination <- TarZeroes(padding).bytes();
-        }
-    }
-}
-
-// Internal immutable wire projection. Variant coordinates come only from typed
-// dispatch above. PAX records and their ordinary USTAR header form one result;
-// file bytes are emitted separately and are never copied into this header value.
-hidden object TarMemberHeader {
+// The header of an entry, with the PAX one before it when the plain one cannot hold everything.
+hidden object TarHeader {
     has entry is ArchiveEntry;
-    has size, major, minor is int;
-    has flag, link is string;
+    has size is int;
     has format is TarFormat;
 
-    TarMemberHeader(
-        entry is ArchiveEntry,
-        size is int,
-        flag is string,
-        link is string,
-        major is int,
-        minor is int,
-        format is TarFormat
-    ) {
-        self.entry = entry;
-        self.size = size;
-        self.flag = flag;
-        self.link = link;
-        self.major = major;
-        self.minor = minor;
-        self.format = format;
-    }
+    TarHeader(:entry, :size, :format);
 
     bytes() is @byte {
-        confirm major >= 0 && major <= 2097151 && minor >= 0 && minor <= 2097151
-            else throw InvalidTar.because("device number exceeds USTAR field");
+        let kind = entry.kind();
         let metadata = entry.metadata();
-        let mode = try {
-            let permission = metadata.mode();
-            permission.special() * 512 + TarPermissionBits(permission.owner()).mode() * 64 +
-                TarPermissionBits(permission.group()).mode() * 8 + TarPermissionBits(
-                    permission.others()
-                ).mode();
+        let directory = kind == ArchiveKind.directory;
+        let path = if directory {
+            entry.path() + "/";
         }
-        catch absent is MissingArchiveMode {
-            if flag == "5" {
-                493;
-            }
-            else {
-                420;
-            }
+        else {
+            entry.path();
         };
-        let owner = try {
-            metadata.ownership();
-        }
-        catch absent is MissingArchiveOwnership {
-            ArchiveOwnership(user: "", group: "", user_identity: 0, group_identity: 0);
-        };
-        let seconds = metadata.modification().minus(
-            ArchiveModificationFromEpoch(0.rat()).local_date_time()
-        )::Span::seconds;
-        let ordinary_time = seconds >= 0.rat()
-            && seconds <= 8589934591.rat()
-            && seconds == seconds.int().rat();
-        let ordinary_size = size <= 8589934591;
-        let path = entry.path().string() + if flag == "5" {
-            "/";
+        let link = if kind == ArchiveKind.symbolic_link || kind == ArchiveKind.hard_link {
+            entry.target();
         }
         else {
             "";
         };
-        let fields = TarUstarPath(path).fields();
-        let ordinary_path = fields.size() == 2;
-        let ordinary_link = TarAsciiField(origin: link, width: 100).fits();
-        let ordinary_user = TarAsciiField(origin: owner.user(), width: 32).fits();
-        let ordinary_group = TarAsciiField(origin: owner.group(), width: 32).fits();
-        let ordinary_uid = owner.user_identity() < 2.pow(21);
-        let ordinary_gid = owner.group_identity() < 2.pow(21);
-        // Header strings and PAX values never silently stop at embedded NUL.
-        for [owner.user(), owner.group(), metadata.comment()] -> text {
-            confirm Utf8Encoded(text).bytes().reduce(true) -> valid, b {
-                valid && b != byte(0);
+        let mode = match metadata.mode() {
+            case Maybe.some(mode) {
+                mode.bits();
             }
-                else throw InvalidTar.because("NUL in metadata");
-        }
-        if format == TarFormat.ustar {
-            confirm ordinary_path
-                && ordinary_link
-                && ordinary_user
-                && ordinary_group
-                && ordinary_uid
-                && ordinary_gid
-                && ordinary_time
-                && ordinary_size
-                && metadata.comment() == ""
-                else throw InvalidTar.because("entry is not representable in USTAR");
-        }
-        let extensions = ByteBuffer();
-        defer extensions.closing().close();
-        if !ordinary_path {
-            extensions.writing() <- TarPaxRecord(key: "path", origin: path).bytes();
-        }
-        if !ordinary_link {
-            extensions.writing() <- TarPaxRecord(key: "linkpath", origin: link).bytes();
-        }
-        if !ordinary_user {
-            extensions.writing() <- TarPaxRecord(key: "uname", origin: owner.user()).bytes();
-        }
-        if !ordinary_group {
-            extensions.writing() <- TarPaxRecord(key: "gname", origin: owner.group()).bytes();
-        }
-        if !ordinary_uid {
-            extensions.writing() <- TarPaxRecord(key: "uid", origin: owner.user_identity().string())
-                .bytes();
-        }
-        if !ordinary_gid {
-            extensions.writing() <- TarPaxRecord(
-                key: "gid",
-                origin: owner.group_identity().string()
-            ).bytes();
-        }
-        if !ordinary_time {
-            extensions.writing() <- TarPaxRecord(
-                key: "mtime",
-                origin: TarEpochText(seconds).string()
-            ).bytes();
-        }
-        if !ordinary_size {
-            extensions.writing() <- TarPaxRecord(key: "size", origin: size.string()).bytes();
-        }
-        if metadata.comment() != "" {
-            extensions.writing() <- TarPaxRecord(key: "comment", origin: metadata.comment())
-                .bytes();
-        }
-        let name = if ordinary_path {
-            fields[1];
+            case Maybe.none {
+                if directory {
+                    493;
+                }
+                else {
+                    420;
+                }
+            }
+        };
+        let owner = metadata.owner() else ArchiveOwner();
+        let comment = metadata.comment();
+        confirm !(owner.user() + owner.group() + comment).contains("\u{0}")
+            else throw ArchiveError.unrepresentable(entry.path(), "NUL character in its metadata");
+        let seconds = metadata.modified().unix_duration()::Span::seconds;
+        let cut = self.cut(path);
+        let plain_path = cut >= 0;
+        let plain_link = self.plain(link, 100);
+        let plain_user = self.plain(owner.user(), 32);
+        let plain_group = self.plain(owner.group(), 32);
+        let plain_time = seconds.denominator() == 1
+            && seconds.numerator() >= 0
+            && seconds.numerator() < 8589934592;
+        let plain = plain_path
+            && plain_link
+            && plain_user
+            && plain_group
+            && plain_time
+            && owner.user_id() < 2097152
+            && owner.group_id() < 2097152
+            && size < 8589934592
+            && comment == "";
+        let extension is @byte = if plain {
+            [];
         }
         else {
-            if flag == "5" {
-                "PaxEntry/";
-            }
-            else {
+            confirm format == TarFormat.pax
+                else throw ArchiveError.unrepresentable(
+                    entry.path(),
+                    "more than a USTAR header holds"
+                );
+            let records = Utf8Encoded(
+                TarRecord("path", path, plain_path).string() +
+                    TarRecord("linkpath", link, plain_link).string() +
+                    TarRecord("uname", owner.user(), plain_user).string() +
+                    TarRecord("gname", owner.group(), plain_group).string() +
+                    TarRecord("uid", owner.user_id().string(), owner.user_id() < 2097152).string() +
+                    TarRecord("gid", owner.group_id().string(), owner.group_id() < 2097152)
+                    .string() +
+                    TarRecord("mtime", TarTime(seconds).string(), plain_time).string() +
+                    TarRecord("size", size.string(), size < 8589934592).string() +
+                    TarRecord("comment", comment, comment == "").string()
+            ).bytes();
+            TarBlock(name: "PaxHeaders/entry", flag: 120, size: records.size()).bytes() +
+                records +
+                Utf8Encoded("\u{0}".repeat((512 - records.size() % 512) % 512)).bytes();
+        };
+        let numbers = kind == ArchiveKind.character_device || kind == ArchiveKind.block_device;
+        let device = if numbers {
+            [entry.device().major(), entry.device().minor()];
+        }
+        else {
+            [0, 0];
+        };
+        confirm device[0] < 2097152 && device[1] < 2097152
+            else throw ArchiveError.unrepresentable(entry.path(), "a device number above 2097151");
+        let block = TarBlock(
+            name: if !plain_path {
                 "PaxEntry";
             }
-        };
-        let prefix = if ordinary_path {
-            fields[0];
-        }
-        else {
-            "";
-        };
-        let target = if ordinary_link {
-            link;
-        }
-        else {
-            "";
-        };
-        let user = if ordinary_user {
-            owner.user();
-        }
-        else {
-            "";
-        };
-        let group = if ordinary_group {
-            owner.group();
-        }
-        else {
-            "";
-        };
-        let uid = if ordinary_uid {
-            owner.user_identity();
-        }
-        else {
-            0;
-        };
-        let gid = if ordinary_gid {
-            owner.group_identity();
-        }
-        else {
-            0;
-        };
-        let mtime = if ordinary_time {
-            seconds.int();
-        }
-        else {
-            0;
-        };
-        let length = if ordinary_size {
-            size;
-        }
-        else {
-            0;
-        };
-        let result = ByteBuffer();
-        defer result.closing().close();
-        if extensions.content().size() > 0 {
-            let payload = extensions.content().bytes();
-            result.writing() <- TarUstarHeader(
-                name: "PaxHeaders/entry",
-                prefix: "",
-                mode: 420,
-                uid: 0,
-                gid: 0,
-                size: payload.size(),
-                mtime: 0,
-                flag: "x",
-                link: "",
-                user: "",
-                group: "",
-                major: 0,
-                minor: 0
-            ).bytes();
-            result.writing() <- payload <- TarZeroes((512 - payload.size() % 512) % 512).bytes();
-        }
-        result.writing() <- TarUstarHeader(
-            name: name,
-            prefix: prefix,
+            else if cut > 0 {
+                path.slice(cut + 1, path.length());
+            }
+            else {
+                path;
+            },
+            prefix: if cut > 0 {
+                path.slice(0, cut);
+            }
+            else {
+                "";
+            },
             mode: mode,
-            uid: uid,
-            gid: gid,
-            size: length,
-            mtime: mtime,
-            flag: flag,
-            link: target,
-            user: user,
-            group: group,
-            major: major,
-            minor: minor
+            user_id: if owner.user_id() < 2097152 {
+                owner.user_id();
+            }
+            else {
+                0;
+            },
+            group_id: if owner.group_id() < 2097152 {
+                owner.group_id();
+            }
+            else {
+                0;
+            },
+            size: if size < 8589934592 {
+                size;
+            }
+            else {
+                0;
+            },
+            modified: if plain_time {
+                seconds.numerator();
+            }
+            else {
+                0;
+            },
+            flag: match kind {
+                case ArchiveKind.file: 48;
+                case ArchiveKind.hard_link: 49;
+                case ArchiveKind.symbolic_link: 50;
+                case ArchiveKind.character_device: 51;
+                case ArchiveKind.block_device: 52;
+                case ArchiveKind.directory: 53;
+                case ArchiveKind.fifo: 54;
+            },
+            link: if plain_link {
+                link;
+            }
+            else {
+                "";
+            },
+            user: if plain_user {
+                owner.user();
+            }
+            else {
+                "";
+            },
+            group: if plain_group {
+                owner.group();
+            }
+            else {
+                "";
+            },
+            major: device[0],
+            minor: device[1]
         ).bytes();
-        result.content().bytes();
+        if extension.size() == 0 {
+            block;
+        }
+        else {
+            extension + block;
+        }
+    }
+
+    // Whether text fits a header field of width bytes: ASCII, and no longer than that.
+    hidden plain(text is string, width is int) is bool {
+        text == ""
+            || text.length() <= width
+            && Utf8Encoded(text).bytes().size() == text.length();
+    }
+
+    // Where the `/` is that divides path between the two name fields: 0 when the first field holds it all, -1 when the
+    // two of them cannot.
+    hidden cut(path is string) is int {
+        if self.plain(path, 100) {
+            return 0;
+        }
+        if !self.plain(path, 256) {
+            return -1;
+        }
+        let reach = if path.length() > 156 {
+            156;
+        }
+        else {
+            path.length() - 1;
+        };
+        let at = path.slice(0, reach).find_last("/") else -1;
+        if at > 0 && path.length() - at - 1 <= 100 {
+            at;
+        }
+        else {
+            -1;
+        }
     }
 }
 
-// Internal fixed USTAR wire record: only prevalidated ASCII/octal coordinates.
-// Each field encoder checks width; this projection never truncates on overflow.
-hidden object TarUstarHeader {
-    has name, prefix, flag, link, user, group is string;
-    has mode, uid, gid, size, mtime, major, minor is int;
+// One PAX record, `11 path=я` with its own length in front, or "" for what the plain header holds.
+hidden object TarRecord {
+    has key, text is string;
+    has plain is bool;
 
-    TarUstarHeader(
+    TarRecord(key is string, text is string, plain is bool) {
+        self.key = key;
+        self.text = text;
+        self.plain = plain;
+    }
+
+    string() is string {
+        if plain {
+            return "";
+        }
+        let body = " " + key + "=" + text + "\n";
+        let size = Utf8Encoded(body).bytes().size();
+        // The length counts its own digits, which may make it one digit longer.
+        let near = size + size.string().length();
+        (size + near.string().length()).string() + body;
+    }
+}
+
+// Seconds since 1970 as PAX writes them: "-1.5".
+hidden object TarTime {
+    has seconds is rat;
+
+    TarTime(seconds is rat) {
+        self.seconds = seconds;
+    }
+
+    string() is string {
+        let nanoseconds = (seconds * 1000000000.rat()).numerator();
+        let sign = if nanoseconds < 0 {
+            "-";
+        }
+        else {
+            "";
+        };
+        let digits = nanoseconds.abs().string();
+        let padded = "0".repeat(if digits.length() < 10 {
+            10 - digits.length();
+        }
+        else {
+            0;
+        }) + digits;
+        let whole = padded.length() - 9;
+        sign + padded.slice(0, whole) + "." + padded.slice(whole, padded.length());
+    }
+}
+
+// The 512 bytes of a header whose every field fits.
+hidden object TarBlock {
+    has name, prefix, link, user, group is string;
+    has mode, user_id, group_id, size, modified, flag, major, minor is int;
+
+    TarBlock(
         name is string,
-        prefix is string,
-        mode is int,
-        uid is int,
-        gid is int,
+        flag is int,
         size is int,
-        mtime is int,
-        flag is string,
-        link is string,
-        user is string,
-        group is string,
-        major is int,
-        minor is int
+        prefix is string = "",
+        mode is int = 420,
+        user_id is int = 0,
+        group_id is int = 0,
+        modified is int = 0,
+        link is string = "",
+        user is string = "",
+        group is string = "",
+        major is int = 0,
+        minor is int = 0
     ) {
         self.name = name;
+        self.flag = flag;
+        self.size = size;
         self.prefix = prefix;
         self.mode = mode;
-        self.uid = uid;
-        self.gid = gid;
-        self.size = size;
-        self.mtime = mtime;
-        self.flag = flag;
+        self.user_id = user_id;
+        self.group_id = group_id;
+        self.modified = modified;
         self.link = link;
         self.user = user;
         self.group = group;
@@ -488,1658 +513,1209 @@ hidden object TarUstarHeader {
     }
 
     bytes() is @byte {
-        let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let out = buffer.writing();
-        out <- TarAsciiField(origin: name, width: 100)
-            .bytes() <- TarOctal(number: mode, width: 8).bytes() <- TarOctal(
-                number: uid,
-                width: 8
-            )
-            .bytes() <- TarOctal(
-                number: gid,
-                width: 8
-            ).bytes() <- TarOctal(number: size, width: 12).bytes() <- TarOctal(
-                number: mtime,
-                width: 12
-            ).bytes() <- "        " <- TarAsciiField(
-                origin: flag,
-                width: 1
-            ).bytes() <- TarAsciiField(origin: link, width: 100)
-            .bytes() <- "ustar" <- [byte(0)] <- "00" <- TarAsciiField(
-                origin: user,
-                width: 32
-            )
-            .bytes() <- TarAsciiField(origin: group, width: 32).bytes() <- TarOctal(
-                number: major,
-                width: 8
-            ).bytes() <- TarOctal(
-                number: minor,
-                width: 8
-            ).bytes() <- TarAsciiField(origin: prefix, width: 155).bytes() <- TarZeroes(12).bytes();
-        let raw = buffer.content().bytes();
-        let checksum = raw.reduce(0) -> sum, b {
-            sum + b.int();
+        let nul = "\u{0}";
+        let head = Utf8Encoded(name + nul.repeat(100 - name.length())).bytes() +
+            self.short(mode) +
+            self.short(user_id) +
+            self.short(group_id) +
+            self.long(size) +
+            self.long(modified);
+        let owners = link + nul.repeat(100 - link.length()) +
+            "ustar\u{0}00" +
+            user +
+            nul.repeat(32 - user.length()) +
+            group +
+            nul.repeat(32 - group.length());
+        let tail = [byte(flag)] +
+            Utf8Encoded(owners).bytes() +
+            self.short(major) +
+            self.short(minor) +
+            Utf8Encoded(prefix + nul.repeat(167 - prefix.length())).bytes();
+        // The sum counts its own eight bytes as spaces.
+        let start = head.reduce(256) -> sum, value {
+            sum + value.int();
         };
-        let result = ByteBuffer();
-        defer result.closing().close();
-        result.writing() <- raw.slice(0, 148) <- TarOctal(number: checksum, width: 7)
-            .bytes() <- " " <- raw.slice(
-                156,
-                512
-            );
-        result.content().bytes();
-    }
-}
-
-// ASCII name splitting uses an existing slash and a nonempty suffix. A trailing
-// directory slash cannot become an empty name. Empty fields means no USTAR fit.
-hidden object TarUstarPath {
-    has origin is string;
-
-    TarUstarPath(origin is string) {
-        self.origin = origin;
-    }
-
-    fields() is @string {
-        if TarAsciiField(origin: origin, width: 100).fits() {
-            ["", origin];
-        }
-        else {
-            if !TarAsciiField(origin: origin, width: 256).fits() {
-                [];
-            }
-            else {
-                let splits = (1..origin.length()).filter() -> index {
-                    origin.slice(index, index + 1) == "/"
-                        && index <= 155
-                        && origin.length() - index - 1 > 0
-                        && origin.length() - index - 1 <= 100;
-                };
-                if splits.size() == 0 {
-                    [];
-                }
-                else {
-                    let at = splits[splits.size() - 1];
-                    [origin.slice(0, at), origin.slice(at + 1, origin.length())];
-                }
-            }
-        }
-    }
-}
-
-hidden object TarAsciiField {
-    has origin is string;
-    has width is int;
-
-    TarAsciiField(origin is string, width is int) {
-        self.origin = origin;
-        self.width = width;
-    }
-
-    fits() is bool {
-        let ascii = Utf8Encoded(origin).bytes().reduce(true) -> valid, b {
-            valid && b.int() > 0 && b.int() < 128;
+        let sum = tail.reduce(start) -> sum, value {
+            sum + value.int();
         };
-        origin.length() <= width && ascii;
+        head + self.short(sum).slice(1, 8) + [byte(32)] + tail;
     }
 
-    bytes() is @byte {
-        confirm self.fits() else throw InvalidTar.because("string exceeds USTAR field");
-        let text = Utf8Encoded(origin).bytes();
-        text + TarZeroes(width - text.size()).bytes();
-    }
-}
-
-// Width includes the final NUL. Internal widths are 7, 8 or 12, so shifts stay
-// within the signed int domain; the largest supported number is 8^11-1.
-hidden object TarOctal {
-    has number, width is int;
-
-    TarOctal(number is int, width is int) {
-        confirm width >= 2 && width <= 12 else throw InvalidTar.because("invalid octal width");
-        confirm number >= 0 && (number >> (3 * (width - 1))) == 0
-            else throw InvalidTar.because("number exceeds USTAR field");
-        self.number = number;
-        self.width = width;
-    }
-
-    bytes() is @byte {
-        let result is @byte = (0..width).map() -> index {
-            if index == width - 1 {
-                byte(0);
-            }
-            else {
-                byte(48 + ((number >> (3 * (width - 2 - index))) & 7));
-            }
-        };
-        result;
-    }
-}
-
-hidden object TarZeroes {
-    has size is int;
-
-    TarZeroes(size is int) {
-        confirm size >= 0 else throw InvalidTar.because("negative padding");
-        self.size = size;
-    }
-
-    // Made by the runtime in one go rather than a byte at a time (#943).
-    bytes() is @byte {
-        Utf8Encoded("\u{0}".repeat(size)).bytes();
-    }
-
-    // Whether origin is all zero bytes.
-    zero(origin is @byte) is bool {
-        origin.size() == size && origin == self.bytes();
-    }
-}
-
-// PAX length includes decimal digits, space, key, '=', UTF-8 value and newline.
-// The second length adjustment handles a decimal-width carry (e.g. 99 -> 100).
-hidden object TarPaxRecord {
-    has key, origin is string;
-
-    TarPaxRecord(key is string, origin is string) {
-        self.key = key;
-        self.origin = origin;
-    }
-
-    bytes() is @byte {
-        let body = " " + key + "=" + origin + "\n";
-        let payload_size = Utf8Encoded(body).bytes().size();
-        let first = payload_size + payload_size.string().length();
-        let length = payload_size + first.string().length();
-        Utf8Encoded(length.string() + body).bytes();
-    }
-}
-
-// Exact decimal epoch text. Metadata already guarantees integral nanoseconds;
-// truncate toward zero then emit sign separately, including -0.000000001.
-hidden object TarEpochText {
-    has seconds is rat;
-
-    TarEpochText(seconds is rat) {
-        self.seconds = seconds;
-    }
-
-    string() is string {
-        let magnitude = if seconds < 0.rat() {
-            -seconds;
-        }
-        else {
-            seconds;
-        };
-        let whole = magnitude.int();
-        let nanos = ((magnitude - whole.rat()) * 1000000000.rat()).int();
-        let sign = if seconds < 0.rat() {
-            "-";
-        }
-        else {
-            "";
-        };
-        if nanos == 0 {
-            sign + whole.string();
-        }
-        else {
-            let digits = nanos.string();
-            let zeros = (0..(9 - digits.length())).reduce("") -> prefix, ignored {
-                prefix + "0";
-            };
-            sign + whole.string() + "." + zeros + digits;
-        }
-    }
-}
-
-hidden object TarPermissionBits {
-    has origin is Permissions;
-
-    TarPermissionBits(origin is Permissions) {
-        self.origin = origin;
-    }
-
-    mode() is int {
-        let read = if origin::Access::readable {
-            4;
-        }
-        else {
-            0;
-        };
-        let write = if origin::Access::writable {
-            2;
-        }
-        else {
-            0;
-        };
-        let execute = if origin::Access::executable {
-            1;
-        }
-        else {
-            0;
-        };
-        read + write + execute;
-    }
-}
-
-test "TAR octal fields enforce exact bounds" {
-    test.is(
-        TarOctal(number: 2097151, width: 8).bytes(),
-        [byte(55), byte(55), byte(55), byte(55), byte(55), byte(55), byte(55), byte(0)]
-    );
-    test.throws(InvalidTar) {
-        TarOctal(number: 2097152, width: 8);
-    };
-    test.throws(InvalidTar) {
-        TarOctal(number: -1, width: 8);
-    };
-}
-
-test "PAX lengths count UTF8 bytes and decimal width carries" {
-    test.is(
-        TarPaxRecord(key: "path", origin: "я").bytes(),
+    // Seven octal digits and a NUL.
+    hidden short(number is int) is @byte {
         [
-            byte(49),
-            byte(49),
-            byte(32),
-            byte(112),
-            byte(97),
-            byte(116),
-            byte(104),
-            byte(61),
-            byte(209),
-            byte(143),
-            byte(10)
-        ]
-    );
-    let text = (0..90).reduce("") -> result, ignored {
-        result + "a";
-    };
-    test.is(TarPaxRecord(key: "path", origin: text).bytes().size(), 99);
-    test.is(TarPaxRecord(key: "path", origin: text + "a").bytes().size(), 101);
-}
-
-test "TAR epoch text retains the sign of fractional negative seconds" {
-    test.is(TarEpochText(rat(-1, 1000000000)).string(), "-0.000000001");
-    test.is(TarEpochText(rat(-3, 2)).string(), "-1.500000000");
-    test.is(TarEpochText(8589934592.rat()).string(), "8589934592");
-}
-
-// Bounded immutable TAR input projection, with no I/O or resources. entries()
-// reparses the bound bytes and yields a self-contained indexed snapshot. It
-// accepts USTAR/GNU headers, local/global PAX and GNU long-name/long-link records;
-// sparse formats and V7 are rejected. Every header checksum, numeric field,
-// payload/padding span, effective path/link and duplicate is checked.
-// Two zero EOF blocks are required; extra complete zero blocks are accepted.
-// Padding is strictly zero. Local extensions must have a following real member.
-//
-// ArchiveLimits is spent BEFORE copying file bytes. Separate cumulative extension
-// budgets default to 1 MiB and 4096 headers; the four-argument overload sets both.
-// Failure reports tar_metadata/tar_extensions via ArchiveLimitExceeded. The
-// caller already owns origin: these are NOT bounds on its original allocation.
-// Names decode strict UTF-8; sub-nanosecond time is rejected unless extra digits
-// are zero. Returned metadata contains explicit mode/ownership, including zero.
-//
-//     let entries = ParsedTar(bytes, ArchiveLimits(20,1024,8192,255)).entries();
-//     entries.first().path().string(); // immutable; no stream or file retained
-object ParsedTar {
-    has origin is @byte;
-    has limits is ArchiveLimits;
-    has maximum_metadata, maximum_extensions is int;
-
-    // Reads a TAR archive in memory within limits.
-    ParsedTar(origin is @byte, limits is ArchiveLimits) {
-        self.origin = origin;
-        self.limits = limits;
-        maximum_metadata = 1048576;
-        maximum_extensions = 4096;
+            byte(48 + ((number >> 18) & 7)),
+            byte(48 + ((number >> 15) & 7)),
+            byte(48 + ((number >> 12) & 7)),
+            byte(48 + ((number >> 9) & 7)),
+            byte(48 + ((number >> 6) & 7)),
+            byte(48 + ((number >> 3) & 7)),
+            byte(48 + (number & 7)),
+            byte(0)
+        ];
     }
 
-    // Within limits and these bounds on PAX metadata.
-    ParsedTar(
-        origin is @byte,
-        limits is ArchiveLimits,
-        maximum_metadata is int,
-        maximum_extensions is int
-    ) {
-        confirm maximum_metadata > 0 && maximum_extensions > 0
-            else throw InvalidArgument.because("TAR metadata limits must be positive");
-        self.origin = origin;
-        self.limits = limits;
-        self.maximum_metadata = maximum_metadata;
-        self.maximum_extensions = maximum_extensions;
+    // Eleven octal digits and a NUL.
+    hidden long(number is int) is @byte {
+        [
+            byte(48 + ((number >> 30) & 7)),
+            byte(48 + ((number >> 27) & 7)),
+            byte(48 + ((number >> 24) & 7)),
+            byte(48 + ((number >> 21) & 7)),
+            byte(48 + ((number >> 18) & 7)),
+            byte(48 + ((number >> 15) & 7)),
+            byte(48 + ((number >> 12) & 7)),
+            byte(48 + ((number >> 9) & 7)),
+            byte(48 + ((number >> 6) & 7)),
+            byte(48 + ((number >> 3) & 7)),
+            byte(48 + (number & 7)),
+            byte(0)
+        ];
+    }
+}
+
+// A TAR archive read entry by entry from a Reading, which stays open: `for TarReading(input) -> entry { … }`. Nothing
+// is read ahead of the entry asked for, and each entry is whole and independent of the reading.
+//
+// The walk ends after the end of the archive has been seen, to the last byte of the source. A source that holds more
+// than the archive has to be limited to it first, as LimitedReading does. After a failure the reading is over.
+object TarReading does Batching<ArchiveEntry> {
+    has source is Reading;
+    has walk is Atomic<TarWalk>;
+    has stage is Atomic<TarStage>;
+
+    // Reads source within limits.
+    TarReading(source is Reading, limits is ArchiveLimits = ArchiveLimits()) {
+        self.source = source;
+        walk = Atomic(TarWalk(limits));
+        stage = Atomic(TarStage.open);
     }
 
-    // Its members; InvalidTar when the bytes are not TAR.
-    entries() is Sequencing<ArchiveEntry> {
-        let progress = TarParseProgress(
-            limits: limits,
-            maximum_metadata: maximum_metadata,
-            maximum_extensions: maximum_extensions
-        );
+    // The next entry alone in an array; [] after the last one.
+    batch() is @ArchiveEntry {
+        if stage.value() == TarStage.closed {
+            return [];
+        }
+        confirm stage.value() == TarStage.open
+            else throw InvalidState.because("the TAR reading has failed");
+        // Broken until it is known to have gone well.
+        stage.replace(TarStage.broken);
+        let walk = self.walk.value().taken();
         loop {
-            if progress.finished() {
-                last;
+            walk = walk.header(self.exact(512));
+            if walk.ended() {
+                self.ending();
+                stage.replace(TarStage.closed);
+                return [];
             }
-            progress = progress.following(origin);
+            walk = walk.content(self.exact(walk.awaited()));
+            last if walk.entries().size() > 0;
         }
-        progress.entries();
-    }
-}
-
-// Internal persistent parse state. Each successor advances one wire header;
-// only admitted entries retain payload. Older states are immutable and share
-// entry/name list tails. Budgets count payload, not VM lifetime bookkeeping.
-// Extension records are independently bounded.
-hidden object TarParseProgress {
-    has limits is ArchiveLimits;
-    has budget is ArchiveBudget;
-    has at, metadata_left, extensions_left, maximum_metadata, maximum_extensions is int;
-    has done, pending is bool;
-    has local, global is TarAttributes;
-    has members is List<ArchiveEntry>;
-    has names is List<string>;
-
-    TarParseProgress(limits is ArchiveLimits, maximum_metadata is int, maximum_extensions is int) {
-        self.limits = limits;
-        budget = limits.budget();
-        at = 0;
-        done = false;
-        pending = false;
-        self.maximum_metadata = maximum_metadata;
-        self.maximum_extensions = maximum_extensions;
-        metadata_left = maximum_metadata;
-        extensions_left = maximum_extensions;
-        local = TarAttributes();
-        global = TarAttributes();
-        let empty is List<ArchiveEntry> = EmptyList();
-        members = empty;
-        let no_names is List<string> = EmptyList();
-        names = no_names;
+        self.walk.replace(walk);
+        stage.replace(TarStage.open);
+        walk.entries();
     }
 
-    finished() is bool {
-        done;
-    }
-
-    entries() is Sequencing<ArchiveEntry> {
-        let reverse is @ArchiveEntry = members.map() -> entry {
-            entry;
-        };
-        let forward is @ArchiveEntry = (0..reverse.size()).map() -> i {
-            reverse[reverse.size() - 1 - i];
-        };
-        TarEntrySequence(forward);
-    }
-
-    following(origin is @byte) is ^TarParseProgress {
-        confirm origin.size() - at >= 512
-            else throw InvalidTar.because("truncated header or missing EOF");
-        let raw = origin.slice(at, at + 512);
-        let zero = TarZeroes(512).zero(raw);
-        if zero {
-            confirm !pending else throw InvalidTar.because("orphan local extension");
-            confirm origin.size() - at >= 1024 && (origin.size() - at) % 512 == 0
-                else throw InvalidTar.because("incomplete EOF blocks");
-            // Scan bounded blocks rather than copying the whole trailing input.
-            let tail = TarReadOffset(at + 512);
-            loop {
-                if tail.at() == origin.size() {
-                    last;
-                }
-                let block = origin.slice(tail.at(), tail.at() + 512);
-                confirm TarZeroes(512).zero(block)
-                    else throw InvalidTar.because("nonzero data after EOF");
-                tail = tail.following(tail.at() + 512);
-            }
-            ^done = true;
+    // The next size bytes. Memory is taken as they come, not as a header promises them.
+    hidden exact(size is int) is @byte {
+        if size == 0 {
+            return [];
         }
-        else {
-            let header = TarInputHeader(raw);
-            let flag = header.flag();
-            if flag == "x" || flag == "g" || flag == "L" || flag == "K" {
-                confirm extensions_left > 0
-                    else throw ArchiveLimitExceeded.detailed("tar_extensions", maximum_extensions);
-                let length = header.number(124, 12);
-                confirm length.sign() >= 0 else throw InvalidTar.because("negative extension size");
-                confirm length.order((metadata_left)) != Order.greater
-                    else throw ArchiveLimitExceeded.detailed("tar_metadata", maximum_metadata);
-                let size = length;
-                let end = TarBodySpan(origin: origin, start: at + 512, size: size).end();
-                let payload = origin.slice(at + 512, at + 512 + size);
-                if flag == "g" {
-                    ^global = TarPaxPayload(payload).applied(global);
-                }
-                else {
-                    if flag == "x" {
-                        ^local = TarPaxPayload(payload).applied(local);
-                    }
-                    else {
-                        let key = if flag == "L" {
-                            "path";
-                        }
-                        else {
-                            "linkpath";
-                        };
-                        let text = TarGnuName(payload).string();
-                        let attributes = local.following(key, text);
-                        ^local = attributes;
-                    }
-                    ^pending = true;
-                }
-                ^at = end;
-                ^metadata_left = metadata_left - size;
-                ^extensions_left = extensions_left - 1;
-            }
-            else {
-                let member = TarInputMember(
-                    header: header,
-                    local: local,
-                    global: global,
-                    limits: limits
-                );
-                let admitted = budget.entered(member.path().string(), member.size());
-                for names -> name {
-                    confirm name != member.path().string()
-                        else throw DuplicateArchivePath.path(member.path().string());
-                }
-                let spent = admitted.expanded(member.size());
-                let end = TarBodySpan(origin: origin, start: at + 512, size: member.size()).end();
-                let entry = member.entry(origin.slice(at + 512, at + 512 + member.size()));
-                let completed = spent.completed();
-                ^budget = completed;
-                ^members = members.prefix(entry);
-                ^names = names.prefix(member.path().string());
-                ^local = TarAttributes();
-                ^pending = false;
-                ^at = end;
-            }
+        let first = self.piece(size);
+        if first.size() == size {
+            return first;
         }
-    }
-}
-
-// Internal wire span checks use subtraction before addition, including padding.
-// No payload slice happens until the declared size fits the remaining input.
-hidden object TarBodySpan {
-    has origin is @byte;
-    has start, size is int;
-
-    TarBodySpan(origin is @byte, start is int, size is int) {
-        self.origin = origin;
-        self.start = start;
-        self.size = size;
-    }
-
-    end() is int {
-        confirm start >= 0 && start <= origin.size() && size >= 0 && size <= origin.size() - start
-            else throw InvalidTar.because("truncated entry data");
-        let pad = (512 - size % 512) % 512;
-        confirm pad <= origin.size() - start - size
-            else throw InvalidTar.because("missing entry padding");
-        let padding = origin.slice(start + size, start + size + pad);
-        confirm TarZeroes(pad).zero(padding)
-            else throw InvalidTar.because("nonzero entry padding");
-        start + size + pad;
-    }
-}
-
-// A validated 512-byte header. Checksum validation precedes magic/type/fields.
-// GNU's layout does not have the POSIX prefix field at byte 345.
-hidden object TarInputHeader {
-    has origin is @byte;
-
-    TarInputHeader(origin is @byte) {
-        confirm origin.size() == 512 else throw InvalidTar.because("header width");
-        let sum = (0..512).reduce(0) -> result, i {
-            result + if i >= 148 && i < 156 {
-                32;
-            }
-            else {
-                origin[i].int();
-            };
-        };
-        confirm TarNumericField(origin.slice(148, 156)).integer().string() == sum.string()
-            else throw InvalidTar.because("header checksum mismatch");
-        let magic = origin.slice(257, 265);
-        confirm magic == [
-            byte(117),
-            byte(115),
-            byte(116),
-            byte(97),
-            byte(114),
-            byte(0),
-            byte(48),
-            byte(48)
-        ]
-            || magic == [
-                byte(117),
-                byte(115),
-                byte(116),
-                byte(97),
-                byte(114),
-                byte(32),
-                byte(32),
-                byte(0)
-            ]
-            else throw InvalidTar.because("unsupported TAR header format");
-        self.origin = origin;
-    }
-
-    flag() is string {
-        if origin[156] == byte(0) {
-            "0";
-        }
-        else {
-            TarUtf8(origin.slice(156, 157)).string();
-        }
-    }
-
-    text(at is int, width is int) is string {
-        let bytes = origin.slice(at, at + width);
-        let ends = (0..width).filter() -> i {
-            bytes[i] == byte(0);
-        };
-        let end = if ends.size() > 0 {
-            ends[0];
-        }
-        else {
-            width;
-        };
-        TarUtf8(bytes.slice(0, end)).string();
-    }
-
-    number(at is int, width is int) is int {
-        TarNumericField(origin.slice(at, at + width)).integer();
-    }
-
-    name() is string {
-        let name = self.text(0, 100);
-        if origin[262] == byte(32) {
-            name;
-        }
-        else {
-            let prefix = self.text(345, 155);
-            if prefix == "" {
-                name;
-            }
-            else {
-                prefix + "/" + name;
-            }
-        }
-    }
-}
-
-// Exact octal or GNU signed base-256 integer; conversions to int are separate
-// checked boundaries. No decimal accumulation in int can wrap on hostile input.
-hidden object TarNumericField {
-    has origin is @byte;
-
-    TarNumericField(origin is @byte) {
-        self.origin = origin;
-    }
-
-    integer() is int {
-        confirm origin.size() > 0 else throw InvalidTar.because("empty numeric field");
-        if (origin[0].int() & 128) != 0 {
-            let result = (1..origin.size()).reduce(((origin[0].int() & 127))) -> value, i {
-                ((value * 256) + (origin[i].int()));
-            };
-            if (origin[0].int() & 64) != 0 {
-                (result - BoundedPower(base: 2).int(origin.size() * 8 - 1, 1048576));
-            }
-            else {
-                result;
-            }
-        }
-        else {
-            let digits = (0..origin.size()).filter() -> i {
-                origin[i] != byte(0) && origin[i] != byte(32);
-            };
-            if digits.size() == 0 {
-                0;
-            }
-            else {
-                (digits[0]..digits[digits.size() - 1] + 1).reduce((0)) -> value, i {
-                    let code = origin[i].int();
-                    confirm code >= 48 && code <= 55
-                        else throw InvalidTar.because("invalid octal field");
-                    ((value * 8) + ((code - 48)));
-                };
-            }
-        }
-    }
-}
-
-// Immutable PAX keyword history: newest wins. Empty values are retained so a
-// local deletion can suppress a global value and fall back to the base header.
-hidden object TarAttribute {
-    has name, text is string;
-
-    TarAttribute(name is string, text is string) {
-        self.name = name;
-        self.text = text;
-    }
-
-    name() is string {
-        name;
-    }
-
-    text() is string {
-        text;
-    }
-}
-
-hidden object TarAttributes {
-    has records is List<TarAttribute>;
-
-    TarAttributes() {
-        let empty is List<TarAttribute> = EmptyList();
-        records = empty;
-    }
-
-    following(name is string, text is string) is ^TarAttributes {
-        ^records = records.prefix(TarAttribute(name: name, text: text));
-    }
-
-    // These attributes with the PAX records of payload applied (#984).
-    applied(payload is @byte) is ^TarAttributes {
-        ^records = TarPaxPayload(payload).applied(self).recorded();
-    }
-
-    recorded() is List<TarAttribute> {
-        records;
-    }
-
-    lookup(name is string, fallback is string) is string {
-        for records -> record {
-            if record.name() == name {
-                return record.text();
-            }
-        }
-        fallback;
-    }
-}
-
-hidden object TarReadOffset {
-    has position is int;
-
-    TarReadOffset(position is int) {
-        self.position = position;
-    }
-
-    at() is int {
-        position;
-    }
-
-    following(position is int) is ^TarReadOffset {
-        ^position = position;
-    }
-}
-
-// Byte-counted PAX records, never newline splitting. Unknown ordinary keywords
-// are retained under the metadata bound; sparse/binary-name directives fail.
-hidden object TarPaxPayload {
-    has origin is @byte;
-
-    TarPaxPayload(origin is @byte) {
-        self.origin = origin;
-    }
-
-    applied(previous is TarAttributes) is TarAttributes {
-        let attributes = previous;
-        let position = TarReadOffset(0);
-        loop {
-            if position.at() == origin.size() {
-                last;
-            }
-            let at = position.at();
-            let space = self.space(at);
-            confirm space - at <= origin.size().string().length()
-                else throw InvalidTar.because("PAX length overflow");
-            let digits = TarUtf8(origin.slice(at, space)).string();
-            confirm TarDecimalDigits(digits).valid()
-                else throw InvalidTar.because("invalid PAX length");
-            let length = Number(digits).int();
-            confirm length >= 5 && length <= origin.size() - at && space < at + length - 2
-                else throw InvalidTar.because("invalid PAX span");
-            confirm origin[at + length - 1] == byte(10)
-                else throw InvalidTar.because("PAX record lacks newline");
-            let record = TarUtf8(origin.slice(space + 1, at + length - 1)).string();
-            let parts = record.split("=");
-            confirm parts.size() >= 2 && parts[0] != ""
-                else throw InvalidTar.because("invalid PAX key");
-            let key = parts[0];
-            let text = record.slice(key.length() + 1, record.length());
-            let nul = Utf8Decoded([byte(0)]).string();
-            confirm !key.contains(nul)
-                && !key.contains("\n")
-                && !text.contains(nul)
-                else throw InvalidTar.because("NUL or newline in PAX key/value");
-            confirm !(key.starts_with("GNU.sparse"))
-                && key != "SCHILY.realsize"
-                && key != "SCHILY.filetype"
-                else throw InvalidTar.because(
-                    "sparse or alternate file representation is unsupported"
-                );
-            confirm key != "hdrcharset"
-                || text == ""
-                || text == "UTF-8"
-                || text == "ISO-IR 10646 2000 UTF-8"
-                else throw InvalidTar.because("non-UTF-8 PAX names are unsupported");
-            attributes = attributes.following(key, text);
-            position = position.following(at + length);
-        }
-        attributes;
-    }
-
-    hidden space(at is int) is int {
-        for (at..origin.size()) -> i {
-            if origin[i] == byte(32) {
-                return i;
-            }
-        }
-        throw InvalidTar.because("PAX length lacks space");
-    }
-}
-
-hidden object TarGnuName {
-    has origin is @byte;
-
-    TarGnuName(origin is @byte) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        confirm origin.size() > 0 && origin[origin.size() - 1] == byte(0)
-            else throw InvalidTar.because("GNU name lacks NUL");
-        let body = origin.slice(0, origin.size() - 1);
-        confirm body.reduce(true) -> valid, b {
-            valid && b != byte(0);
-        }
-            else throw InvalidTar.because("embedded NUL in GNU name");
-        TarUtf8(body).string();
-    }
-}
-
-hidden object TarUtf8 {
-    has origin is @byte;
-
-    TarUtf8(origin is @byte) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        try {
-            Utf8Decoded(origin).string();
-        }
-        catch error is InvalidUtf8 {
-            throw InvalidTar.because("invalid UTF-8");
-        }
-    }
-}
-
-hidden object TarDecimalDigits {
-    has origin is string;
-
-    TarDecimalDigits(origin is string) {
-        self.origin = origin;
-    }
-
-    valid() is bool {
-        let digits = Utf8Encoded(origin).bytes().reduce(true) -> valid, b {
-            valid && b.int() >= 48 && b.int() <= 57;
-        };
-        origin.length() > 0 && digits;
-    }
-}
-
-// Effective immutable member coordinates at the format boundary. Paths and
-// numeric bounds are checked before a payload is copied by the outer progress.
-hidden object TarInputMember {
-    has origin is ArchivePath;
-    has attributes is ArchiveMetadata;
-    has target is string;
-    has flag is string;
-    has size, major, minor is int;
-
-    TarInputMember(
-        header is TarInputHeader,
-        local is TarAttributes,
-        global is TarAttributes,
-        limits is ArchiveLimits
-    ) {
-        let kind = header.flag();
-        confirm kind == "0"
-            || kind == "1"
-            || kind == "2"
-            || kind == "3"
-            || kind == "4"
-            || kind == "5"
-            || kind == "6"
-            else throw InvalidTar.because("unsupported entry type");
-        flag = kind;
-        let path = local.lookup("path", global.lookup("path", ""));
-        let name = if path != "" {
-            path;
-        }
-        else {
-            header.name();
-        };
-        let normalized = if kind == "5"
-            && name.length() > 0
-            && name.ends_with("/") {
-            name.slice(0, name.length() - 1);
-        }
-        else {
-            name;
-        };
-        origin = limits.path(normalized);
-        let size_text = local.lookup("size", global.lookup("size", ""));
-        let length = if size_text == "" {
-            header.number(124, 12);
-        }
-        else {
-            TarDecimalNumber(size_text).integer();
-        };
-        confirm length.sign() >= 0 else throw InvalidTar.because("negative member size");
-        confirm length.order((limits::Limits::entry_size)) != Order.greater
-            else throw ArchiveLimitExceeded.detailed("entry_size", limits::Limits::entry_size);
-        let amount = length;
-        confirm kind == "0" || amount == 0
-            else throw InvalidTar.because("non-file member has data");
-        size = amount;
-        let link = local.lookup("linkpath", global.lookup("linkpath", ""));
-        let effective_link = if link != "" {
-            link;
-        }
-        else {
-            header.text(157, 100);
-        };
-        if kind == "1" || kind == "2" {
-            target = limits.path(effective_link).string();
-        }
-        else {
-            target = "";
-        }
-        let uid = local.lookup("uid", global.lookup("uid", ""));
-        let gid = local.lookup("gid", global.lookup("gid", ""));
-        let user_id = if uid != "" {
-            TarDecimalNumber(uid).integer();
-        }
-        else {
-            header.number(108, 8);
-        };
-        let group_id = if gid != "" {
-            TarDecimalNumber(gid).integer();
-        }
-        else {
-            header.number(116, 8);
-        };
-        confirm user_id.sign() >= 0 && group_id.sign() >= 0
-            else throw InvalidTar.because("negative ownership identity");
-        let user = local.lookup("uname", global.lookup("uname", ""));
-        let group = local.lookup("gname", global.lookup("gname", ""));
-        let owner = ArchiveOwnership(
-            user: if user != "" {
-                user;
-            }
-            else {
-                header.text(265, 32);
-            },
-            group: if group != "" {
-                group;
-            }
-            else {
-                header.text(297, 32);
-            },
-            user_identity: user_id,
-            group_identity: group_id
-        );
-        let mode = TarCheckedInt(origin: header.number(100, 8), maximum: 4095).int();
-        let time = local.lookup("mtime", global.lookup("mtime", ""));
-        let time_text = if time != "" {
-            time;
-        }
-        else {
-            header.number(136, 12).string();
-        };
-        let modified = try {
-            ArchiveModificationFromEpoch(TarPaxTime(time_text).seconds()).local_date_time();
-        }
-        catch error is Error {
-            throw InvalidTar.because("invalid modification time");
-        };
-        attributes = ArchiveMetadata(
-            mode: PermissionMode(mode),
-            modified: modified,
-            ownership: owner,
-            comment: local.lookup("comment", global.lookup("comment", ""))
-        );
-        if kind == "3" || kind == "4" {
-            major = TarCheckedInt(origin: header.number(329, 8), maximum: 9223372036854775807)
-                .int();
-            minor = TarCheckedInt(origin: header.number(337, 8), maximum: 9223372036854775807)
-                .int();
-        }
-        else {
-            major = 0;
-            minor = 0;
-        }
-    }
-
-    path() is ArchivePath {
-        origin;
-    }
-
-    size() is int {
-        size;
-    }
-
-    entry(data is @byte) is ArchiveEntry {
-        match flag {
-            case "0" {
-                ArchiveFile(path: origin, metadata: attributes, data: data);
-            }
-            case "1" {
-                ArchiveHardLink(path: origin, metadata: attributes, target: ArchivePath(target));
-            }
-            case "2" {
-                ArchiveSymbolicLink(
-                    path: origin,
-                    metadata: attributes,
-                    target: ArchivePath(target)
-                );
-            }
-            case "3" {
-                ArchiveDevice(
-                    path: origin,
-                    kind: ArchiveEntryKind.character_device,
-                    metadata: attributes,
-                    major: major,
-                    minor: minor
-                );
-            }
-            case "4" {
-                ArchiveDevice(
-                    path: origin,
-                    kind: ArchiveEntryKind.block_device,
-                    metadata: attributes,
-                    major: major,
-                    minor: minor
-                );
-            }
-            case "5" {
-                ArchiveDirectory(path: origin, metadata: attributes);
-            }
-            else {
-                ArchiveFifo(path: origin, metadata: attributes);
-            }
-        }
-    }
-}
-
-hidden object TarDecimalNumber {
-    has origin is string;
-
-    TarDecimalNumber(origin is string) {
-        self.origin = origin;
-    }
-
-    integer() is int {
-        confirm TarDecimalDigits(origin).valid()
-            else throw InvalidTar.because("invalid nonnegative decimal");
-        Number(origin).int();
-    }
-}
-
-hidden object TarCheckedInt {
-    has origin is int;
-    has maximum is int;
-
-    TarCheckedInt(origin is int, maximum is int) {
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    int() is int {
-        confirm origin.sign() >= 0 && origin.order((maximum)) != Order.greater
-            else throw InvalidTar.because("numeric field out of range");
-        origin;
-    }
-}
-
-hidden object TarPaxTime {
-    has origin is string;
-
-    TarPaxTime(origin is string) {
-        self.origin = origin;
-    }
-
-    seconds() is rat {
-        confirm origin.length() > 0 else throw InvalidTar.because("empty timestamp");
-        let negative = origin.starts_with("-");
-        let magnitude = if negative {
-            origin.slice(1, origin.length());
-        }
-        else {
-            origin;
-        };
-        let parts = magnitude.split(".");
-        confirm parts.size() <= 2 && TarDecimalDigits(parts[0]).valid()
-            else throw InvalidTar.because("invalid timestamp");
-        let whole = TarCheckedInt(origin: Number(parts[0]).int(), maximum: 253402300800).int();
-        let fraction = if parts.size() == 2 {
-            parts[1];
-        }
-        else {
-            "0";
-        };
-        confirm TarDecimalDigits(fraction).valid()
-            else throw InvalidTar.because("invalid timestamp fraction");
-        let width = if fraction.length() < 9 {
-            fraction.length();
-        }
-        else {
-            9;
-        };
-        for (width..fraction.length()) -> i {
-            confirm fraction.slice(i, i + 1) == "0"
-                else throw InvalidTar.because("sub-nanosecond timestamp");
-        }
-        let scale = (0..width).reduce(1) -> value, ignored {
-            value * 10;
-        };
-        let result = whole.rat() + rat(Number(fraction.slice(0, width)).int(), scale);
-        if negative {
-            -result;
-        }
-        else {
-            result;
-        }
-    }
-}
-
-// Indexed immutable snapshot and cursor. No input, parser state or resource is
-// retained. Index errors and empty/exhausted observations use collection errors.
-hidden object TarEntrySequence does Sequencing<ArchiveEntry>, Iterating<ArchiveEntry> {
-    has origin is @ArchiveEntry;
-
-    TarEntrySequence(origin is @ArchiveEntry) {
-        self.origin = origin;
-    }
-
-    size() is int {
-        origin.size();
-    }
-
-    item(index is int) is ArchiveEntry {
-        confirm index >= 0 && index < origin.size()
-            else throw OutOfRange.because("archive entry index");
-        origin[index];
-    }
-
-    first() is ArchiveEntry {
-        confirm origin.size() > 0 else throw EmptySequence.empty;
-        origin[0];
-    }
-
-    last() is ArchiveEntry {
-        confirm origin.size() > 0 else throw EmptySequence.empty;
-        origin[origin.size() - 1];
-    }
-
-    cursor() is Cursor<ArchiveEntry> {
-        TarEntryCursor(origin: self, position: 0);
-    }
-}
-
-hidden object TarEntryCursor does Cursor<ArchiveEntry> {
-    has origin is TarEntrySequence;
-    has position is int;
-
-    TarEntryCursor(origin is TarEntrySequence, position is int) {
-        self.origin = origin;
-        self.position = position;
-    }
-
-    available() is bool {
-        position < origin.size();
-    }
-
-    item() is ArchiveEntry {
-        confirm self.available() else throw IterationEnded.ended;
-        origin.item(position);
-    }
-
-    successor() is Cursor<ArchiveEntry> {
-        confirm self.available() else throw IterationEnded.ended;
-        TarEntryCursor(origin: origin, position: position + 1);
-    }
-}
-
-test "TAR input numeric fields reject malformed octal" {
-    test.is(TarNumericField([byte(32), byte(49), byte(55), byte(0)]).integer().string(), "15");
-    test.ok(try {
-        TarNumericField([byte(49), byte(32), byte(55)]).integer();
-        false;
-    }
-    catch e is InvalidTar {
-        true;
-    });
-    test.is(TarNumericField([byte(255), byte(255)]).integer().string(), "-1");
-}
-
-test "PAX timestamps require exact nanoseconds" {
-    test.is(TarPaxTime("-0.000000001").seconds(), rat(-1, 1000000000));
-    test.is(TarPaxTime("1.2500000000").seconds(), rat(5, 4));
-    test.ok(try {
-        TarPaxTime("1.0000000001").seconds();
-        false;
-    }
-    catch e is InvalidTar {
-        true;
-    });
-    test.ok(try {
-        TarPaxTime("1e3").seconds();
-        false;
-    }
-    catch e is InvalidTar {
-        true;
-    });
-}
-
-test "PAX attributes retain local deletion and newest value" {
-    let original = TarAttributes();
-    let first = original.following("uname", "one");
-    let second = first.following("uname", "");
-    test.is(first.lookup("uname", "default"), "one");
-    test.is(second.lookup("uname", "default"), "");
-    test.is(original.lookup("uname", "default"), "default");
-}
-
-// Consuming TAR resource over a borrowed Reading. Constructors perform no input
-// reads. entry() returns one independent member after validating its padding,
-// without reading the next header. finished() is passive; normal EndOfArchive
-// is remembered only after two zero blocks, optional zero blocks and source EOF.
-// A framing layer must bound Reading to this archive if further data follows.
-//
-// Limits match ParsedTar, including the optional metadata bytes/header limits
-// (defaults 1 MiB/4096). Headers are 512 bytes; other read requests are <=8192 and
-// never exceed an admitted span. Positive short reads are normal. Empty reads
-// inside a span or oversized source returns are InvalidTar. Admission, duplicate
-// and path checks happen before payload I/O; every header checksum is checked.
-//
-// Source Errors preserve identity and poison the resource, even EndOfArchive
-// thrown by Reading itself. Format/limit/path Errors do the same. No retries.
-// close/destroy release only private state, never read/drain/close the source.
-// After failure/close only close/closed work; close is idempotent. No cursor.
-// Previously returned entries are not cached and survive resource closure.
-//
-//     let archive = TarReading(source, ArchiveLimits(20,1024,8192,255));
-//     let entry = archive.entry(); // may throw EndOfArchive
-//     archive.close();             // caller still owns source
-object TarReading does ReadingArchive, Closing {
-    has input is TarStreamInput;
-    has status is ByteBuffer;
-
-    // Reads a TAR archive from a stream, member by member.
-    TarReading(origin is Reading, limits is ArchiveLimits) {
-        input = TarStreamInput(
-            origin: origin,
-            limits: limits,
-            maximum_metadata: 1048576,
-            maximum_extensions: 4096
-        );
-        status = ByteBuffer();
-    }
-
-    // Within limits and these bounds on PAX metadata.
-    TarReading(
-        origin is Reading,
-        limits is ArchiveLimits,
-        maximum_metadata is int,
-        maximum_extensions is int
-    ) {
-        input = TarStreamInput(
-            origin: origin,
-            limits: limits,
-            maximum_metadata: maximum_metadata,
-            maximum_extensions: maximum_extensions
-        );
-        status = ByteBuffer();
-    }
-
-    // The next member; EndOfArchive after the last.
-    entry() is ArchiveEntry {
-        confirm !self.finished() else throw EndOfArchive.reached;
-        // Empty internal result means validated EOF. Keeping it distinct from an
-        // exception prevents a byte-source EndOfArchive being treated as success.
-        let result = try {
-            input.next_entry();
-        }
-        catch error is Error {
-            status.writing() <- [byte(2)];
-            throw error;
-        };
-        if result.size() == 0 {
-            status.writing() <- [byte(1)];
-            throw EndOfArchive.reached;
-        }
-        result[0];
-    }
-
-    // Whether every member has been read.
-    finished() is bool {
-        confirm !self.closed() else throw InvalidState.because("TAR reading is closed");
-        let phase = status.content().bytes();
-        confirm phase.size() == 0 || phase[0] != byte(2)
-            else throw InvalidState.because("TAR reading has failed");
-        phase.size() > 0;
-    }
-
-    // Closes it; origin stays open.
-    close() is void {
-        input.close();
-        status.closing().close();
-    }
-
-    // Whether it is closed.
-    closed() is bool {
-        status.closing().closed();
-    }
-
-    destroy {
-        self.close();
-    }
-}
-
-// Internal resource owner. Stores only four counters, seen names and bounded
-// raw global PAX records, never returned payload. Globals are replayed per call;
-// local extensions live only until this call returns one real member. The wire
-// decoders and per-member validation are shared with ParsedTar. Counter state is
-// explicit byte storage because ordinary Okkama values have no mutable setters.
-hidden object TarStreamInput {
-    has source is TarExactReading;
-    has limits is ArchiveLimits;
-    has seed is TarStreamCounts;
-    has counters, names, globals is ByteBuffer;
-
-    TarStreamInput(
-        origin is Reading,
-        limits is ArchiveLimits,
-        maximum_metadata is int,
-        maximum_extensions is int
-    ) {
-        confirm maximum_metadata > 0 && maximum_extensions > 0
-            else throw InvalidArgument.because("TAR metadata limits must be positive");
-        source = TarExactReading(origin);
-        self.limits = limits;
-        let initial = TarStreamCounts(
-            entries: limits::Limits::entries,
-            entry_size: limits::Limits::entry_size,
-            total: limits::Limits::total_size,
-            metadata: maximum_metadata,
-            extensions: maximum_extensions
-        );
-        seed = initial;
-        counters = ByteBuffer(initial.bytes());
-        names = ByteBuffer();
-        globals = ByteBuffer();
-    }
-
-    next_entry() is @ArchiveEntry {
-        let counts = seed;
-        counts = counts.restored(counters.content().bytes());
-        let global = TarPaxPayload(globals.content().bytes()).applied(TarAttributes());
-        let local = TarStreamLocal();
-        loop {
-            let raw = source.bytes(512, false);
-            let zero = TarZeroes(512).zero(raw);
-            if zero {
-                confirm !local.present() else throw InvalidTar.because("orphan local extension");
-                let second = source.bytes(512, false);
-                confirm TarZeroes(512).zero(second)
-                    else throw InvalidTar.because("nonzero data after EOF");
-                loop {
-                    let trailer = source.bytes(512, true);
-                    if trailer.size() == 0 {
-                        return [];
-                    }
-                    confirm TarZeroes(trailer.size()).zero(trailer)
-                        else throw InvalidTar.because("nonzero data after EOF");
-                }
-            }
-            let header = TarInputHeader(raw);
-            let flag = header.flag();
-            if flag == "x" || flag == "g" || flag == "L" || flag == "K" {
-                let size = counts.extension_size(header.number(124, 12));
-                counts = counts.extended(size); // Before extension body I/O.
-                let payload = source.bytes(size, false);
-                self.padding(size);
-                if flag == "g" {
-                    global = global.applied(payload);
-                    globals.writing() <- payload;
-                }
-                else {
-                    local = local.extended(payload, flag);
-                }
-            }
-            else {
-                let member = TarInputMember(
-                    header: header,
-                    local: local.attributes(),
-                    global: global,
-                    limits: limits
-                );
-                counts = counts.admitted(member.size()); // Before payload I/O.
-                let nul = Utf8Decoded([byte(0)]).string();
-                let previous = Utf8Decoded(names.content().bytes()).string().split(nul);
-                for previous -> name {
-                    confirm name != member.path().string()
-                        else throw DuplicateArchivePath.path(member.path().string());
-                }
-                let payload = source.bytes(member.size(), false);
-                self.padding(member.size());
-                let entry = member.entry(payload);
-                names.writing() <- member.path().string() <- [byte(0)];
-                counters.reading().bytes(32);
-                counters.writing() <- counts.bytes();
-                return [entry];
-            }
-        }
-    }
-
-    close() is void {
-        counters.closing().close();
-        names.closing().close();
-        globals.closing().close();
-    }
-
-    destroy {
-        self.close();
-    }
-
-    hidden padding(size is int) is void {
-        let bytes = source.bytes((512 - size % 512) % 512, false);
-        confirm TarZeroes(bytes.size()).zero(bytes)
-            else throw InvalidTar.because("nonzero entry padding");
-    }
-}
-
-// One exact admitted span; does not read ahead or own the source. Its temporary
-// buffer is released on every exit. Empty-at-start is permitted only while
-// checking the trailer after both required EOF blocks have already been read.
-hidden object TarExactReading {
-    has origin is Reading;
-
-    TarExactReading(origin is Reading) {
-        self.origin = origin;
-    }
-
-    bytes(size is int, allow_end is bool) is @byte {
-        confirm size >= 0 else throw InvalidArgument.because("negative TAR read size");
-        let buffer = ByteBuffer();
+        let buffer = ByteBuffer(first);
         defer buffer.closing().close();
+        let output = buffer.writing();
         loop {
-            let remaining = size - buffer.content().size();
-            if remaining == 0 {
-                return buffer.content().bytes();
-            }
-            let request = if remaining < 8192 {
-                remaining;
-            }
-            else {
-                8192;
-            };
-            let chunk = origin.bytes(request);
-            confirm chunk.size() <= request
-                else throw InvalidTar.because("byte source exceeded read limit");
-            if chunk.size() == 0 {
-                if allow_end && buffer.content().size() == 0 {
-                    return [];
-                }
-                throw InvalidTar.because("truncated TAR input");
-            }
-            buffer.writing() <- chunk;
-        }
-    }
-}
-
-// Internal per-call local extension value. An empty x header still needs a
-// subsequent real member; present is independent of the number of attributes.
-hidden object TarStreamLocal {
-    has values is TarAttributes;
-    has pending is bool;
-
-    TarStreamLocal() {
-        values = TarAttributes();
-        pending = false;
-    }
-
-    attributes() is TarAttributes {
-        values;
-    }
-
-    present() is bool {
-        pending;
-    }
-
-    extended(payload is @byte, flag is string) is ^TarStreamLocal {
-        if flag == "x" {
-            ^values = TarPaxPayload(payload).applied(values);
-        }
-        else {
-            confirm flag == "L" || flag == "K"
-                else throw InvalidTar.because("invalid local extension kind");
-            let key = if flag == "L" {
-                "path";
-            }
-            else {
-                "linkpath";
-            };
-            let changed = values.following(key, TarGnuName(payload).string());
-            ^values = changed;
-        }
-        ^pending = true;
-    }
-}
-
-// Internal cumulative admission snapshot. Per-entry path/field checks live in
-// TarInputMember; these remaining counters persist across consuming entry calls.
-// State is four unsigned 8-byte big-endian integers with no host endian choice.
-// Compare BEFORE subtracting; configured maxima remain available for diagnostics.
-hidden object TarStreamCounts {
-    has maximum_entries, maximum_entry, maximum_total, maximum_metadata, maximum_extensions is int;
-    has entries_left, total_left, metadata_left, extensions_left is int;
-
-    TarStreamCounts(
-        entries is int,
-        entry_size is int,
-        total is int,
-        metadata is int,
-        extensions is int
-    ) {
-        confirm entries > 0 && entry_size > 0 && total > 0 && metadata > 0 && extensions > 0
-            else throw InvalidArgument.because("TAR counts must be positive");
-        maximum_entries = entries;
-        maximum_entry = entry_size;
-        maximum_total = total;
-        maximum_metadata = metadata;
-        maximum_extensions = extensions;
-        entries_left = entries;
-        total_left = total;
-        metadata_left = metadata;
-        extensions_left = extensions;
-    }
-
-    admitted(size is int) is ^TarStreamCounts {
-        confirm size >= 0 else throw InvalidArgument.because("negative TAR member size");
-        confirm entries_left > 0
-            else throw ArchiveLimitExceeded.detailed("entries", maximum_entries);
-        confirm size <= maximum_entry
-            else throw ArchiveLimitExceeded.detailed("entry_size", maximum_entry);
-        confirm size <= total_left
-            else throw ArchiveLimitExceeded.detailed("total_size", maximum_total);
-        ^entries_left = entries_left - 1;
-        ^total_left = total_left - size;
-    }
-
-    extension_size(length is int) is int {
-        confirm extensions_left > 0
-            else throw ArchiveLimitExceeded.detailed("tar_extensions", maximum_extensions);
-        confirm length.sign() >= 0 else throw InvalidTar.because("negative extension size");
-        confirm length.order((metadata_left)) != Order.greater
-            else throw ArchiveLimitExceeded.detailed("tar_metadata", maximum_metadata);
-        length;
-    }
-
-    extended(size is int) is ^TarStreamCounts {
-        confirm size >= 0 else throw InvalidArgument.because("negative TAR extension size");
-        confirm extensions_left > 0
-            else throw ArchiveLimitExceeded.detailed("tar_extensions", maximum_extensions);
-        confirm size <= metadata_left
-            else throw ArchiveLimitExceeded.detailed("tar_metadata", maximum_metadata);
-        ^metadata_left = metadata_left - size;
-        ^extensions_left = extensions_left - 1;
-    }
-
-    bytes() is @byte {
-        let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        for [entries_left, total_left, metadata_left, extensions_left] -> value {
-            buffer.writing() <- IntegerBytes(
-                value: value,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes();
+            let left = size - buffer.content().size();
+            last if left == 0;
+            output.write(self.piece(left));
         }
         buffer.content().bytes();
     }
 
-    restored(origin is @byte) is ^TarStreamCounts {
-        confirm origin.size() == 32 else throw InvalidTar.because("invalid internal counter width");
-        let values = (0..4).map() -> index {
-            Binary(bytes: origin.slice(index * 8, index * 8 + 8), order: ByteOrder.big).int(
-                Signedness.unsigned
-            );
+    hidden piece(left is int) is @byte {
+        let limit = if left < 65536 {
+            left;
+        }
+        else {
+            65536;
         };
-        confirm values[0] <= maximum_entries
-            && values[1] <= maximum_total
-            && values[2] <= maximum_metadata
-            && values[3] <= maximum_extensions
-            else throw InvalidTar.because("invalid internal counter bounds");
-        ^entries_left = values[0];
-        ^total_left = values[1];
-        ^metadata_left = values[2];
-        ^extensions_left = values[3];
+        let bytes = source.bytes(limit);
+        confirm bytes.size() > 0 else throw ArchiveError.malformed("truncated archive");
+        confirm bytes.size() <= limit
+            else throw ArchiveError.malformed("the source gave more bytes than were asked for");
+        bytes;
+    }
+
+    // The second of the two empty blocks, and nothing but zeros after it.
+    hidden ending() is void {
+        self.nothing(self.exact(512));
+        loop {
+            let rest = source.bytes(8192);
+            last if rest.size() == 0;
+            self.nothing(rest);
+        }
+    }
+
+    hidden nothing(rest is @byte) is void {
+        confirm rest == Utf8Encoded("\u{0}".repeat(rest.size())).bytes()
+            else throw ArchiveError.malformed("nonzero data after the end");
     }
 }
 
-test "TAR stream counter snapshots preserve cumulative independent budgets" {
-    let initial = TarStreamCounts(entries: 2, entry_size: 4, total: 6, metadata: 8, extensions: 3);
-    let first = initial.admitted(4).extended(5);
-    let recovered = initial.restored(first.bytes());
-    test.is(recovered.bytes(), first.bytes());
-    test.ok(initial.bytes() != first.bytes());
-    let second = recovered.admitted(2).extended(3);
-    test.is(second.bytes().size(), 32);
-    test.ok(try {
-        let rejected = second.admitted(0);
-        [rejected];
-        false;
+// How far an archive has been read: a header block, then the content it announces, over and over until the block that
+// ends it. Whoever has the bytes brings them, from memory or from a stream.
+hidden object TarWalk {
+    has limits is ArchiveLimits;
+    has zeros is @byte;
+    has budget is ArchiveBudget;
+    has shared, own is TarAttributes;
+    has entries is @ArchiveEntry;
+    has fields is Maybe<TarFields>;
+    has path is string;
+    has at, size is int;
+    has over is bool;
+
+    TarWalk(limits is ArchiveLimits) {
+        self.limits = limits;
+        zeros = Utf8Encoded("\u{0}".repeat(512)).bytes();
+        budget = ArchiveBudget(limits);
+        shared = TarAttributes();
+        own = TarAttributes();
+        entries = [];
+        fields = Maybe<TarFields>.none;
+        path = "";
+        at = 0;
+        size = 0;
+        over = false;
     }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        let rejected = second.extended(1);
-        [rejected];
-        false;
+
+    // How many bytes it has been given.
+    at() is int {
+        at;
     }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        let rejected = initial.restored([]);
-        [rejected];
-        false;
+
+    // Whether the last block was the end.
+    ended() is bool {
+        over;
     }
-    catch e is InvalidTar {
-        true;
-    });
+
+    // How many bytes of content come next, with the zeros that fill their last block.
+    awaited() is int {
+        (size + 511 >> 9) * 512;
+    }
+
+    // The entries read since the last taken().
+    entries() is @ArchiveEntry {
+        entries;
+    }
+
+    // Without the entries, which the caller has.
+    taken() is ^TarWalk {
+        ^entries = [];
+    }
+
+    // After a header. An entry has to be within the limits before a byte of its content is read.
+    header(block is @byte) is ^TarWalk {
+        ^at = at + 512;
+        if block[0] == byte(0) && block == zeros {
+            confirm !own.present()
+                else throw ArchiveError.malformed("an extended header with no entry after it");
+            ^over = true;
+        }
+        else {
+            let header = TarFields(block);
+            ^fields = Maybe.some(header);
+            if header.extends() {
+                let size = header.number(124, 12);
+                ^budget = budget.extended(size);
+                ^size = size;
+            }
+            else {
+                let member = TarMember(header: header, own: own, shared: shared, limits: limits);
+                let path = member.path();
+                let size = member.size();
+                ^path = path;
+                ^size = size;
+                // "" is the directory the archive was made from, which is no entry.
+                if path != "" {
+                    ^budget = budget.admitted(path, size);
+                }
+            }
+        }
+    }
+
+    // After the content of the last header.
+    content(bytes is @byte) is ^TarWalk {
+        ^at = at + bytes.size();
+        let padding = bytes.size() - size;
+        confirm ByteRange(source: bytes, start: size, end: bytes.size()).equals(
+            zeros.slice(0, padding)
+        )
+            else throw ArchiveError.malformed("nonzero entry padding");
+        let content = bytes.slice(0, size);
+        let header = fields else throw InvalidState.because("no header before the content");
+        match header.flag() {
+            case 103 {
+                ^shared = shared.applied(content);
+            }
+            case 120 {
+                ^own = own.applied(content);
+            }
+            case 76 {
+                ^own = own.named(content, "path");
+            }
+            case 75 {
+                ^own = own.named(content, "linkpath");
+            }
+            else {
+                if path != "" {
+                    let member = TarMember(
+                        header: header,
+                        own: own,
+                        shared: shared,
+                        limits: limits
+                    );
+                    ^entries = entries + [member.entry(path, content)];
+                }
+                ^own = TarAttributes();
+            }
+        }
+    }
 }
 
-test "TAR stream local extension presence is not the attribute count" {
-    let empty = TarStreamLocal();
-    let local = empty.extended([], "x");
-    test.ok(!empty.present());
-    test.ok(local.present());
-    test.is(local.attributes().lookup("path", "default"), "default");
-    test.ok(try {
-        let rejected = empty.extended([], "g");
-        [rejected];
-        false;
+// The fields of a header block, whose sum and format are checked first.
+hidden object TarFields {
+    has block is @byte;
+
+    TarFields(block is @byte) {
+        self.block = block;
+        let sum = block.reduce(0) -> sum, value {
+            sum + value.int();
+        };
+        let own = (148..156).reduce(0) -> sum, index {
+            sum + block[index].int();
+        };
+        confirm TarNumber(block: block, at: 148, width: 8).int() == sum - own + 256
+            else throw ArchiveError.malformed("header checksum mismatch");
+        // "ustar", then NUL "00" in POSIX and two spaces and NUL in GNU.
+        confirm block[257] == byte(117)
+            && block[258] == byte(115)
+            && block[259] == byte(116)
+            && block[260] == byte(97)
+            && block[261] == byte(114)
+            && (block[262] == byte(0) || block[262] == byte(32))
+            else throw ArchiveError.unsupported("a header that is neither USTAR nor GNU");
     }
-    catch e is InvalidTar {
-        true;
-    });
+
+    // The type of the entry: the character code of its flag.
+    flag() is int {
+        block[156].int();
+    }
+
+    // Whether it is no entry but an extended header: x and g are PAX ones, for the next entry and for all that follow, L
+    // and K a GNU name and the target of a link.
+    extends() is bool {
+        let flag = self.flag();
+        flag == 120 || flag == 103 || flag == 76 || flag == 75;
+    }
+
+    number(at is int, width is int) is int {
+        TarNumber(block: block, at: at, width: width).int();
+    }
+
+    // The text up to the first NUL.
+    text(at is int, width is int) is string {
+        if block[at] == byte(0) {
+            return "";
+        }
+        let nul = ByteSearch(source: block, pattern: [byte(0)]).from(at);
+        TarText(bytes: block, start: at, end: if nul < 0 || nul > at + width {
+            at + width;
+        }
+        else {
+            nul;
+        }).string();
+    }
+
+    // The name, with the prefix that only the POSIX header has.
+    name() is string {
+        let prefix = if block[262] == byte(0) {
+            self.text(345, 155);
+        }
+        else {
+            "";
+        };
+        if prefix == "" {
+            self.text(0, 100);
+        }
+        else {
+            prefix + "/" + self.text(0, 100);
+        }
+    }
 }
 
-test "TAR pads fields and blocks with zeros and refuses nonzero padding and trailers" {
-    let metadata = ArchiveMetadata(
-        mode: PermissionMode(420),
-        modified: ArchiveModificationFromEpoch(1700000000.rat()).local_date_time(),
-        comment: ""
+// Bytes of an archive that have to be UTF-8.
+hidden object TarText {
+    has bytes is @byte;
+    has start, end is int;
+
+    TarText(:bytes, :start, :end);
+
+    string() is string {
+        try {
+            ByteRange(source: bytes, start: start, end: end).text();
+        }
+        catch failure is InvalidUtf8 {
+            throw ArchiveError.unsupported("a name that is not UTF-8");
+        }
+    }
+}
+
+// A number of a header: octal digits with spaces and NULs around them, or, as GNU writes what those cannot hold, a
+// signed binary one with the highest bit set.
+hidden object TarNumber {
+    has block is @byte;
+    has at, width is int;
+
+    TarNumber(:block, :at, :width);
+
+    int() is int {
+        let first = block[at].int();
+        if first >= 128 {
+            let magnitude = (at + 1..at + width).reduce(first & 127) -> value, index {
+                value * 256 + block[index].int();
+            };
+            return if (first & 64) != 0 {
+                magnitude - 2.pow(width * 8 - 1);
+            }
+            else {
+                magnitude;
+            };
+        }
+        // Four times the value, plus where it is: 0 before the digits, 1 in them, 2 after them.
+        let state = (at..at + width).reduce(0) -> state, index {
+            let code = block[index].int();
+            if code == 0 || code == 32 {
+                if state % 4 == 1 {
+                    state + 1;
+                }
+                else {
+                    state;
+                }
+            }
+            else {
+                confirm code >= 48 && code <= 55 && state % 4 != 2
+                    else throw ArchiveError.malformed("invalid octal field");
+                (state >> 2) * 32 + (code - 48) * 4 + 1;
+            }
+        };
+        state >> 2;
+    }
+}
+
+// What the PAX and GNU headers say about an entry. A keyword with an empty value takes back what a shared header said.
+hidden object TarAttributes {
+    has values is %string:string;
+    has given is bool;
+
+    TarAttributes() {
+        values = [:];
+        given = false;
+    }
+
+    // Whether there was any header, be it an empty one.
+    present() is bool {
+        given;
+    }
+
+    has(key is string) is bool {
+        given && values.has(key);
+    }
+
+    get(key is string) is string {
+        values[key];
+    }
+
+    // With the records of a PAX header.
+    applied(payload is @byte) is ^TarAttributes {
+        let records = TarRecords(bytes: payload, values: values);
+        loop {
+            last if records.over();
+            records = records.following();
+        }
+        ^values = records.values();
+        ^given = true;
+    }
+
+    // With a GNU name, or the target of a link.
+    named(payload is @byte, key is string) is ^TarAttributes {
+        let size = payload.size();
+        confirm size > 0 && ByteSearch(source: payload, pattern: [byte(0)]).from(0) == size - 1
+            else throw ArchiveError.malformed("a GNU name that is not one NUL-terminated string");
+        ^values = values + [key: TarText(bytes: payload, start: 0, end: size - 1).string()];
+        ^given = true;
+    }
+}
+
+// The records of a PAX header by keyword, the last of each. Only the keywords an entry is made from are decoded: others,
+// such as the binary attributes macOS writes, need not be text.
+hidden object TarRecords {
+    has bytes is @byte;
+    has values is %string:string;
+    has at is int;
+
+    // The records of bytes on top of values.
+    TarRecords(bytes is @byte, values is %string:string) {
+        self.bytes = bytes;
+        self.values = values;
+        at = 0;
+    }
+
+    over() is bool {
+        at == bytes.size();
+    }
+
+    values() is %string:string {
+        values;
+    }
+
+    // After the next record: a length that counts the whole record, a space, a keyword, "=", a value and a newline.
+    following() is ^TarRecords {
+        let space = ByteSearch(source: bytes, pattern: [byte(32)]).from(at);
+        confirm space > at && space - at < 20
+            else throw ArchiveError.malformed("a PAX record without a length");
+        let length = try {
+            ByteRange(source: bytes, start: at, end: space).decimal();
+        }
+        catch failure is InvalidByteDecimal {
+            throw ArchiveError.malformed("a PAX record without a length");
+        };
+        let end = at + length - 1;
+        confirm length > 0
+            && length <= bytes.size() - at
+            && end > space
+            && bytes[end] == byte(10)
+            else throw ArchiveError.malformed("a PAX record of the wrong length");
+        let equals = ByteSearch(source: bytes, pattern: [byte(61)]).from(space + 1);
+        confirm equals > space + 1 && equals < end
+            else throw ArchiveError.malformed("a PAX record without a keyword");
+        let key = TarText(bytes: bytes, start: space + 1, end: equals).string();
+        confirm !key.starts_with("GNU.sparse")
+            && key != "SCHILY.realsize"
+            && key != "SCHILY.filetype"
+            else throw ArchiveError.unsupported("sparse files");
+        match key {
+            case "path", "linkpath", "size", "uid", "gid", "uname", "gname", "mtime", "comment",
+                "hdrcharset" {
+                let text = TarText(bytes: bytes, start: equals + 1, end: end).string();
+                confirm !text.contains("\u{0}")
+                    else throw ArchiveError.malformed("NUL in a PAX record");
+                confirm key != "hdrcharset"
+                    || text == ""
+                    || text == "UTF-8"
+                    || text == "ISO-IR 10646 2000 UTF-8"
+                    else throw ArchiveError.unsupported("a name that is not UTF-8");
+                ^values = values + [key: text];
+            }
+            else {}
+        }
+        ^at = end + 1;
+    }
+}
+
+// An entry as its headers describe it, before its content is read.
+hidden object TarMember {
+    has header is TarFields;
+    has own, shared is TarAttributes;
+    has limits is ArchiveLimits;
+
+    TarMember(:header, :own, :shared, :limits);
+
+    // Its path, or "" for the directory the archive was made from.
+    path() is string {
+        let given = self.given("path");
+        let recorded = if given == "" {
+            header.name();
+        }
+        else {
+            given;
+        };
+        let path = limits.path(recorded);
+        confirm path != "" || header.flag() == 53
+            else throw ArchiveError.unsafe_path(recorded, "dot segment");
+        path;
+    }
+
+    size() is int {
+        let size = self.number("size", 124, 12);
+        let flag = header.flag();
+        // A regular file is "0", NUL in the oldest archives, and "7" where files were once kept contiguous.
+        confirm size == 0 || flag == 48 || flag == 0 || flag == 55
+            else throw ArchiveError.malformed("an entry with content that is not a file");
+        size;
+    }
+
+    entry(path is string, content is @byte) is ArchiveEntry {
+        let metadata = ArchiveMetadata(
+            mode: PermissionMode(header.number(100, 8) & 4095),
+            owner: self.owner(),
+            modified: self.modified(),
+            comment: self.given("comment")
+        );
+        match header.flag() {
+            case 0, 48, 55 {
+                ArchiveFile(path: path, bytes: content, metadata: metadata);
+            }
+            case 53 {
+                ArchiveDirectory(path: path, metadata: metadata);
+            }
+            case 49 {
+                ArchiveLink(
+                    path: path,
+                    target: self.target(),
+                    kind: ArchiveKind.hard_link,
+                    metadata: metadata
+                );
+            }
+            case 50 {
+                ArchiveLink(path: path, target: self.target(), metadata: metadata);
+            }
+            case 51 {
+                self.device(path, ArchiveKind.character_device, metadata);
+            }
+            case 52 {
+                self.device(path, ArchiveKind.block_device, metadata);
+            }
+            case 54 {
+                ArchiveFifo(path: path, metadata: metadata);
+            }
+            else {
+                throw ArchiveError.unsupported("an entry of type " + header.text(156, 1));
+            }
+        }
+    }
+
+    // What the headers before the entry say of key, "" when they are silent.
+    hidden given(key is string) is string {
+        if own.has(key) {
+            own.get(key);
+        }
+        else if shared.has(key) {
+            shared.get(key);
+        }
+        else {
+            "";
+        }
+    }
+
+    hidden text(key is string, at is int, width is int) is string {
+        let given = self.given(key);
+        if given == "" {
+            header.text(at, width);
+        }
+        else {
+            given;
+        }
+    }
+
+    hidden number(key is string, at is int, width is int) is int {
+        let given = self.given(key);
+        let number = if given == "" {
+            header.number(at, width);
+        }
+        else {
+            TarDecimal(given).int();
+        };
+        confirm number >= 0 else throw ArchiveError.malformed("negative " + key);
+        number;
+    }
+
+    hidden target() is string {
+        let target = self.text("linkpath", 157, 100);
+        confirm target.length() <= limits::Limits::path_length
+            else throw ArchiveError.over_limit("path_length", limits::Limits::path_length);
+        target;
+    }
+
+    hidden owner() is ArchiveOwner {
+        ArchiveOwner(
+            user: self.text("uname", 265, 32),
+            group: self.text("gname", 297, 32),
+            user_id: self.number("uid", 108, 8),
+            group_id: self.number("gid", 116, 8)
+        );
+    }
+
+    hidden modified() is Instant {
+        let given = self.given("mtime");
+        Instant(Duration(seconds: if given == "" {
+            header.number(136, 12).rat();
+        }
+        else {
+            TarDecimal(given).rat();
+        }));
+    }
+
+    hidden device(
+        path is string,
+        kind is ArchiveKind,
+        metadata is ArchiveMetadata
+    ) is ArchiveEntry {
+        let major = header.number(329, 8);
+        let minor = header.number(337, 8);
+        confirm major >= 0 && minor >= 0
+            else throw ArchiveError.malformed("negative device number");
+        ArchiveDevice(path: path, kind: kind, major: major, minor: minor, metadata: metadata);
+    }
+}
+
+// A decimal number of a PAX record.
+hidden object TarDecimal {
+    has text is string;
+
+    TarDecimal(text is string) {
+        self.text = text;
+    }
+
+    // A whole one, without a sign.
+    int() is int {
+        confirm text =~ m/^[0-9]{1,40}$/
+            else throw ArchiveError.malformed("invalid number in a PAX record");
+        Number(text).int();
+    }
+
+    // Seconds with a fraction; what is finer than a nanosecond is dropped.
+    rat() is rat {
+        confirm text =~ m/^-?[0-9]{1,18}(?:\.[0-9]*)?$/
+            else throw ArchiveError.malformed("invalid time in a PAX record");
+        let negative = text.starts_with("-");
+        let parts = text.replace("-", "").split(".");
+        let fraction = if parts.size() == 2 {
+            (parts[1] + "000000000").slice(0, 9);
+        }
+        else {
+            "000000000";
+        };
+        let nanoseconds = Number(parts[0] + fraction).int();
+        rat(
+            if negative {
+                -nanoseconds;
+            }
+            else {
+                nanoseconds;
+            },
+            1000000000
+        );
+    }
+}
+
+hidden const TAR_PAX = "H4sIAAAAAAAC/+2Y3UrDMBSAc92nyAuYNml+vCn+IWzghXjhfVwDK65d6TLtG3jpq3ip4EN0T6TZxsSJ+HOR0q3na+kpJVDKl3NyGhIi70QOJcQqOr7G1T3lgnGlIr56LinnCAvUAvOZ1ZV7JeonJEyno1nYMf8qUuC/Tf+a2Nr69C/5yjdVYhPpJ/9i2z+lTDGEozb966L4cdy9udlH/2MzmUwRgHqb/5OsuPW//ku3oP+5/tNIsRhh5r80Qf0P52Ub/d+//EdKMuH8ExK609gRrP/+/I91lXYt/6mLCNM2mpPe+y+z0nQu/yPm/Evo/9vo/81d1+o/dYfr/+Nd8r/+js1PTbw7/kl4fKnrgdGpqfz5/8b7h38Rqa25sLRPFcI15L936CEeTfPcFDZZPDRPzUvAOL4Ynp5cnQ2G1+ek1tZWpE7eAiYkLrUdJyRsnpvXxWN/rsv+I6ACz7M0EetJGlCOc5vlJjmgRAQ7XP+PvPN7/Zfb+c8YjWXL+z89zf910sM+CAAAAAAAAAAAAADsM++FbTeoACgAAA==";
+
+hidden const TAR_GNU = "H4sIAAAAAAAC/+2YTU6DQBiG5yhzgvlh/rbdyyWwJbaRAGmpunTn0qu41MRD0AupAwa1NhpdzISW9wlhyISEkIfvm3dgnARHeJwx/ej5PvbXUptEOyd0P2+l0IQaEoHtpsnWlJKJwviimm/4yPw7oeA/pv+MNTdNSP9W976lM8Mov/g3+/6lTFRCqIjpPyvLX++7zs9P0f8yL4qKgOnWf7EqL8Ov/1brv/d/KaxVhCbhWxP6P9/WMfLfv/z7tGCN988Y90fezLH+h/O/zNaLsdW/7KaojBFOJu+/XtX52OrfOuv9W+T/GPk/vxpb//flr33+V8fk//09hk2NOh7/jM/SqrxIw8XAH7x/+FfW7X0Lfv13Xf5LUf8R/LeP7fPufjrnsNsJ+D88D/3/tntgejY77P+WvH7yIoxTSez/PxNld9c+tE+oAwAAAAAAAAAA4JR5A9cYoDkAKAAA";
+
+// How an action is refused: the name of the ArchiveError, or "nothing" when it is not.
+hidden object TarRefusal {
+    has action is () is void;
+
+    TarRefusal(action is () is void) {
+        self.action = action;
+    }
+
+    string() is string {
+        try {
+            action();
+            "nothing";
+        }
+        catch failure is ArchiveError {
+            failure.text().split("(")[0].replace("ArchiveError.", "");
+        }
+    }
+}
+
+// Headers and contents put together as a hostile archiver might, `sealed` with the end of an archive.
+hidden object ForgedTar {
+    has made is @byte;
+
+    ForgedTar() {
+        made = [];
+    }
+
+    member(block is TarBlock, content is string = "") is ^ForgedTar {
+        let bytes = Utf8Encoded(content).bytes();
+        let padding = "\u{0}".repeat((512 - bytes.size() % 512) % 512);
+        ^made = made + block.bytes() + bytes + Utf8Encoded(padding).bytes();
+    }
+
+    // With a header of this type before the next entry.
+    extended(flag is int, content is string) is ^ForgedTar {
+        let size = Utf8Encoded(content).bytes().size();
+        let forged = self.member(TarBlock(name: "x", flag: flag, size: size), content);
+        ^made = forged.bytes();
+    }
+
+    bytes() is @byte {
+        made;
+    }
+
+    sealed() is @byte {
+        made + Utf8Encoded("\u{0}".repeat(1024)).bytes();
+    }
+}
+
+// What reading an archive whole and as a stream gives: its paths and sizes, or the failure, the same both ways.
+hidden object ReadTar {
+    has bytes is @byte;
+    has limits is ArchiveLimits;
+
+    ReadTar(bytes is @byte, limits is ArchiveLimits = ArchiveLimits()) {
+        self.bytes = bytes;
+        self.limits = limits;
+    }
+
+    string() is string {
+        let whole = try {
+            self.shown(ParsedTar(bytes: bytes, limits: limits).entries());
+        }
+        catch failure is ArchiveError {
+            failure.text();
+        };
+        let streamed = try {
+            let reading = TarReading(source: ByteBuffer(bytes).reading(), limits: limits);
+            self.shown(reading.map() -> entry {
+                entry;
+            });
+        }
+        catch failure is ArchiveError {
+            failure.text();
+        };
+        test.is(streamed, whole);
+        whole;
+    }
+
+    hidden shown(entries is @ArchiveEntry) is string {
+        let parts = entries.map() -> entry {
+            entry.path() + " " + entry.size().string();
+        };
+        parts.join(", ");
+    }
+}
+
+test "what Python writes is read with everything in it" {
+    for [TAR_PAX, TAR_GNU] -> fixture {
+        let bytes = GzipDecompressed(origin: Base64Decoded(origin: fixture).bytes(), limit: 65536)
+            .bytes();
+        let tar = ParsedTar(bytes);
+        let long = "имя".repeat(40) + ".txt";
+        test.is(
+            ReadTar(bytes).string(),
+            "docs 0, docs/a.txt 5, link 0, up 0, hard 0, pipe 0, dev 0, " + long + " 6"
+        );
+        let file = tar.get("docs/a.txt");
+        let owner = file.metadata().owner() else ArchiveOwner();
+        test.is(file.text(), "hello");
+        test.is((file.metadata().mode() else PermissionMode(0)).bits(), 416);
+        test.is([owner.user_id(), owner.group_id()], [1000, 1001]);
+        test.is(owner.user() + ":" + owner.group(), "ann:web");
+        test.is(tar.get("docs").kind(), ArchiveKind.directory);
+        test.is(tar.get("link").kind(), ArchiveKind.symbolic_link);
+        test.is(tar.get("link").target(), "docs/a.txt");
+        test.is(tar.get("hard").kind(), ArchiveKind.hard_link);
+        test.is(tar.get("hard").target(), "docs/a.txt");
+        test.is(tar.get("pipe").kind(), ArchiveKind.fifo);
+        test.is(tar.get("dev").kind(), ArchiveKind.character_device);
+        test.is([tar.get("dev").device().major(), tar.get("dev").device().minor()], [1, 3]);
+        test.is(
+            TarRefusal(() is void {
+                tar.get("up").target();
+            }).string(),
+            "unsafe_path"
+        );
+        test.is(tar.get(long).text(), "чай");
+        test.is((tar.get(long).metadata().owner() else ArchiveOwner()).user_id(), 5000000);
+        test.ok(tar.has("pipe") && !tar.has("./pipe"));
+        test.is(
+            TarRefusal(() is void {
+                tar.get("pipes");
+            }).string(),
+            "missing"
+        );
+    }
+    let long = "имя".repeat(40) + ".txt";
+    let pax = ParsedTar(
+        GzipDecompressed(origin: Base64Decoded(origin: TAR_PAX).bytes(), limit: 65536).bytes()
+    ).get(long);
+    let gnu = ParsedTar(
+        GzipDecompressed(origin: Base64Decoded(origin: TAR_GNU).bytes(), limit: 65536).bytes()
+    ).get(long);
+    test.is(pax.metadata().modified().unix_duration()::Span::seconds, rat(-3, 2));
+    test.is(pax.metadata().comment(), "чай");
+    test.is(gnu.metadata().modified().unix_duration()::Span::seconds, (-2).rat());
+}
+
+test "a written TAR archive reads back with everything in it" {
+    let owner = ArchiveOwner(user: "веб", group: "g".repeat(33), user_id: 3000000, group_id: 7);
+    let full = ArchiveMetadata(
+        mode: PermissionMode(3072),
+        owner: owner,
+        modified: Instant(Duration(seconds: rat(-1, 1000000000))),
+        comment: "заметка\nв две строки"
     );
+    let deep = "d".repeat(90) + "/" + "f".repeat(90);
     let entries is @ArchiveEntry = [
-        ArchiveFile(path: ArchivePath("a"), metadata: metadata, data: [byte(7)])
+        ArchiveDirectory("docs"),
+        ArchiveFile("docs/a.txt", "hello"),
+        ArchiveFile("empty", ""),
+        ArchiveFile(path: "block", text: "b".repeat(512)),
+        ArchiveFile(path: "big", text: "b".repeat(70000)),
+        ArchiveFile(deep, "deep"),
+        ArchiveFile("l".repeat(101), "long"),
+        ArchiveFile(path: "чай", text: "чай", metadata: full),
+        ArchiveLink("link", "docs/a.txt"),
+        ArchiveLink(path: "far", target: "t".repeat(200), metadata: full),
+        ArchiveLink(path: "hard", target: "docs/a.txt", kind: ArchiveKind.hard_link),
+        ArchiveFifo("pipe"),
+        ArchiveDevice(path: "null", kind: ArchiveKind.character_device, major: 1, minor: 3),
+        ArchiveDevice(path: "disk", kind: ArchiveKind.block_device, major: 8, minor: 2097151)
     ];
-    let bytes = TarArchive(entries, TarFormat.ustar).bytes();
-    let zeros = (size is int) is @byte {
-        (0..size).map() -> index {
-            byte(0);
+    let bytes = TarArchive(entries).bytes();
+    let tar = ParsedTar(bytes);
+    ReadTar(bytes).string();
+    let same = tar.entries().map() -> entry {
+        entry.path();
+    };
+    let given = entries.map() -> entry {
+        entry.path();
+    };
+    test.is(same, given);
+    for entries -> entry {
+        let read = tar.get(entry.path());
+        test.is(read.kind(), entry.kind());
+        test.is(read.size(), entry.size());
+        if entry.kind() == ArchiveKind.file {
+            test.is(read.bytes(), entry.bytes());
+        }
+        test.is(read.metadata().comment(), entry.metadata().comment());
+        test.is(read.metadata().modified().string(), entry.metadata().modified().string());
+    }
+    test.is(tar.get("far").target(), "t".repeat(200));
+    test.is(tar.get("disk").device().minor(), 2097151);
+    let kept = tar.get("чай").metadata();
+    let holder = kept.owner() else ArchiveOwner();
+    test.is((kept.mode() else PermissionMode(0)).bits(), 3072);
+    test.is(holder.user() + holder.group(), "веб" + "g".repeat(33));
+    test.is([holder.user_id(), holder.group_id()], [3000000, 7]);
+    test.is((tar.get("docs").metadata().mode() else PermissionMode(0)).bits(), 493);
+    test.is((tar.get("empty").metadata().mode() else PermissionMode(0)).bits(), 420);
+    // An archive that was read is written again as it was.
+    test.is(TarArchive(tar.entries()).bytes(), bytes);
+}
+
+test "an entry that fits has a plain header, and USTAR allows no other" {
+    let plain is @ArchiveEntry = [ArchiveFile("d".repeat(90) + "/" + "f".repeat(90), "x")];
+    test.is(TarArchive(plain).bytes().size(), 2048);
+    test.is(TarArchive(plain, TarFormat.ustar).bytes(), TarArchive(plain).bytes());
+    let half = Instant(Duration(seconds: rat(1, 2)));
+    let others is @ArchiveEntry = [
+        ArchiveFile("чай", ""),
+        ArchiveFile("l".repeat(101), ""),
+        ArchiveLink("a", "t".repeat(101)),
+        ArchiveFile(path: "a", text: "", metadata: ArchiveMetadata(modified: half)),
+        ArchiveFile(path: "a", text: "", metadata: ArchiveMetadata(comment: "c")),
+        ArchiveFile(
+            path: "a",
+            text: "",
+            metadata: ArchiveMetadata(owner: ArchiveOwner(user_id: 2097152))
+        )
+    ];
+    for others -> entry {
+        test.is(
+            TarRefusal(() is void {
+                TarArchive([entry], TarFormat.ustar).bytes();
+            }).string(),
+            "unrepresentable"
+        );
+        test.is(ReadTar(TarArchive(entry).bytes()).string(), entry.path() + " 0");
+    }
+}
+
+test "a TAR archive that lies is refused" {
+    let empty = ForgedTar();
+    let file = (name is string) is TarBlock {
+        TarBlock(name: name, flag: 48, size: 1);
+    };
+    let one = empty.member(file("a"), "x");
+    let malformed = (reason is string) is string {
+        "ArchiveError.malformed(\"" + reason + "\")";
+    };
+    test.is(ReadTar(one.sealed()).string(), "a 1");
+    test.is(ReadTar(empty.sealed()).string(), "");
+    test.is(ReadTar([]).string(), malformed("truncated archive"));
+    // Cut anywhere, it is refused.
+    let sealed = one.sealed();
+    for [1, 511, 512, 513, 1023, 1024, 1536, 1537, 2047] -> size {
+        test.is(ReadTar(sealed.slice(0, size)).string(), malformed("truncated archive"));
+    }
+    test.is(
+        ReadTar(sealed + [byte(0), byte(1)]).string(),
+        malformed("nonzero data after the end")
+    );
+    test.is(ReadTar(sealed + [byte(0)]).string(), "a 1");
+    let changed = (at is int, value is int) is string {
+        ReadTar(
+            sealed.slice(0, at) + [byte(value)] + sealed.slice(at + 1, sealed.size())
+        ).string();
+    };
+    test.is(changed(0, 98), malformed("header checksum mismatch"));
+    test.is(changed(148, 57), malformed("invalid octal field"));
+    test.is(changed(514, 1), malformed("nonzero entry padding"));
+    test.is(changed(1536, 1), malformed("nonzero data after the end"));
+    test.is(
+        ReadTar(one.member(file("a"), "y").sealed()).string(),
+        "ArchiveError.duplicate_path(\"a\")"
+    );
+    test.is(
+        ReadTar(one.member(file("./a"), "y").sealed()).string(),
+        "ArchiveError.duplicate_path(\"a\")"
+    );
+    test.is(
+        ReadTar(empty.member(file("../a"), "x").sealed()).string(),
+        "ArchiveError.unsafe_path(\"../a\", \"parent segment\")"
+    );
+    test.is(
+        ReadTar(empty.member(file("/a"), "x").sealed()).string(),
+        "ArchiveError.unsafe_path(\"/a\", \"absolute path\")"
+    );
+    test.is(
+        ReadTar(empty.member(file("."), "x").sealed()).string(),
+        "ArchiveError.unsafe_path(\".\", \"dot segment\")"
+    );
+    test.is(
+        ReadTar(empty.member(TarBlock(name: "d", flag: 53, size: 1), "x").sealed()).string(),
+        malformed("an entry with content that is not a file")
+    );
+    test.is(
+        ReadTar(empty.member(TarBlock(name: "v", flag: 86, size: 0)).sealed()).string(),
+        "ArchiveError.unsupported(\"an entry of type V\")"
+    );
+    let old = TarBlock(name: "old", flag: 0, size: 1);
+    test.is(ReadTar(empty.member(old, "x").sealed()).string(), "old 1");
+}
+
+test "the extended headers of a TAR archive are held to their form" {
+    let empty = ForgedTar();
+    let block = TarBlock(name: "a", flag: 48, size: 1);
+    let read = (flag is int, records is string) is string {
+        ReadTar(empty.extended(flag, records).member(block, "x").sealed()).string();
+    };
+    test.is(read(120, "10 path=b\n"), "b 1");
+    test.is(read(120, "10 path=b\n10 path=c\n"), "c 1");
+    test.is(read(120, "11 other=x\n"), "a 1");
+    test.is(read(103, "10 path=b\n"), "b 1");
+    test.is(
+        read(120, "8 size=1\n"),
+        "ArchiveError.malformed(\"a PAX record of the wrong length\")"
+    );
+    test.is(read(120, "9 size=1\n"), "a 1");
+    // An empty value takes back what a shared header said.
+    test.is(
+        ReadTar(
+            empty.extended(103, "10 path=b\n")
+                .extended(120, "8 path=\n")
+                .member(block, "x")
+                .sealed()
+        ).string(),
+        "a 1"
+    );
+    test.is(read(76, "b/c\u{0}"), "b/c 1");
+    let malformed is @string = [
+        "path=b\n",
+        " path=b\n",
+        "x path=b\n",
+        "0 path=b\n",
+        "11 path=b\n",
+        "99999999999999999999 path=b\n",
+        "10 path=bx",
+        "7 path\n",
+        "5 =b\n",
+        "11 path=b\u{0}\n",
+        "10 size=x\n",
+        "11 size=-1\n",
+        "11 mtime=x\n",
+        "10 uid=-1\n"
+    ];
+    for malformed -> records {
+        test.ok(read(120, records).starts_with("ArchiveError.malformed("));
+    }
+    for ["", "b", "b\u{0}c\u{0}"] -> name {
+        test.ok(read(76, name).starts_with("ArchiveError.malformed("));
+    }
+    test.is(
+        read(120, "22 GNU.sparse.major=1\n"),
+        "ArchiveError.unsupported(\"sparse files\")"
+    );
+    test.is(
+        read(120, "21 hdrcharset=BINARY\n"),
+        "ArchiveError.unsupported(\"a name that is not UTF-8\")"
+    );
+    test.is(
+        ReadTar(empty.extended(120, "10 path=b\n").sealed()).string(),
+        "ArchiveError.malformed(\"an extended header with no entry after it\")"
+    );
+}
+
+test "a TAR archive is read within its limits" {
+    let bytes = TarArchive(
+        ArchiveFile("a", "123"),
+        ArchiveFile("чай", "1234"),
+        ArchiveFile("вода", "")
+    ).bytes();
+    let over = (limits is ArchiveLimits, limit is string, maximum is int) is void {
+        test.is(
+            ReadTar(bytes, limits).string(),
+            "ArchiveError.over_limit(\"" + limit + "\", " + maximum.string() + ")"
+        );
+    };
+    test.is(
+        ReadTar(bytes, ArchiveLimits(entries: 3, total_size: 7)).string(),
+        "a 3, чай 4, вода 0"
+    );
+    over(ArchiveLimits(entries: 2), "entries", 2);
+    over(ArchiveLimits(entry_size: 3), "entry_size", 3);
+    over(ArchiveLimits(total_size: 6), "total_size", 6);
+    over(ArchiveLimits(path_length: 3), "path_length", 3);
+    over(ArchiveLimits(extensions: 1), "extensions", 1);
+    over(ArchiveLimits(extensions_size: 20), "extensions_size", 20);
+    // A header that promises a terabyte is refused before a byte of it is asked for.
+    let huge = ForgedTar().member(TarBlock(name: "a", flag: 48, size: 8589934591)).bytes();
+    test.is(ReadTar(huge).string(), "ArchiveError.over_limit(\"entry_size\", 1073741824)");
+}
+
+// A source that gives a byte at a time.
+hidden object SlowReading does Reading {
+    has origin is Reading;
+
+    SlowReading(origin is Reading) {
+        self.origin = origin;
+    }
+
+    bytes(limit is int) is @byte {
+        origin.bytes(if limit > 1 {
+            1;
+        }
+        else {
+            limit;
+        });
+    }
+}
+
+test "a stream may come in pieces and ends once" {
+    let bytes = TarArchive(ArchiveFile("a", "123"), ArchiveFile("b", "x".repeat(600))).bytes();
+    let reading = TarReading(SlowReading(ByteBuffer(bytes).reading()));
+    let sizes = reading.map() -> entry {
+        entry.size();
+    };
+    test.is(sizes, [3, 600]);
+    test.is(reading.batch().size(), 0);
+    let cut = TarReading(ByteBuffer(bytes.slice(0, 1500)).reading());
+    test.is(cut.batch().size(), 1);
+    test.is(
+        TarRefusal(() is void {
+            cut.batch();
+        }).string(),
+        "malformed"
+    );
+    test.throws(InvalidState) {
+        cut.batch();
+    };
+}
+
+// A sink that breaks after some writes.
+hidden object BreakingWriting does Writing {
+    has target is Writing;
+    has left is Atomic<int>;
+
+    BreakingWriting(target is Writing, writes is int) {
+        self.target = target;
+        left = Atomic(writes);
+    }
+
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    write(bytes is @byte) is void {
+        let before = left.value();
+        confirm before > 0 else throw InvalidState.because("the disk is full");
+        left.replace(before - 1);
+        target.write(bytes);
+    }
+
+    flush() is void {
+        target.flush();
+    }
+}
+
+test "an entry a TAR archive refuses leaves it whole" {
+    let buffer = ByteBuffer();
+    let tar = TarWriting(buffer.writing());
+    tar.add(ArchiveFile("a.txt", "hello"));
+    test.is(
+        TarRefusal(() is void {
+            tar.add(ArchiveDirectory("a.txt"));
+        }).string(),
+        "duplicate_path"
+    );
+    test.is(
+        TarRefusal(() is void {
+            tar.add(ArchiveLink("up", "../../etc"));
+        }).string(),
+        "unsafe_path"
+    );
+    test.is(
+        TarRefusal(() is void {
+            tar.add(ArchiveFile(path: "b", text: "", metadata: ArchiveMetadata(comment: "\u{0}")));
+        }).string(),
+        "unrepresentable"
+    );
+    test.is(
+        TarRefusal(() is void {
+            tar.add(
+                ArchiveDevice(path: "b", kind: ArchiveKind.block_device, major: 2097152, minor: 0)
+            );
+        }).string(),
+        "unrepresentable"
+    );
+    tar.add(ArchiveFile("b", ""));
+    test.ok(!tar.closed());
+    tar.close();
+    tar.close();
+    test.ok(tar.closed());
+    test.throws(InvalidState) {
+        tar.add(ArchiveFile("c", ""));
+    };
+    test.is(ReadTar(buffer.content().bytes()).string(), "a.txt 5, b 0");
+}
+
+test "a TAR archive whose sink failed does not pass for a whole one" {
+    let buffer = ByteBuffer();
+    let tar = TarWriting(BreakingWriting(buffer.writing(), 1));
+    tar.add(ArchiveFile("a", "1"));
+    for ["b", "c"] -> path {
+        test.throws(InvalidState) {
+            tar.add(ArchiveFile(path, "2"));
         };
-    };
-    test.is(bytes.size(), 2048);
-    test.is(bytes.slice(0, 2), [byte(97), byte(0)]);
-    test.is(bytes.slice(1, 100), zeros(99));
-    test.is(bytes[512], byte(7));
-    test.is(bytes.slice(513, 2048), zeros(1535));
-    let limits = ArchiveLimits(entries: 8, entry_size: 4096, total_size: 65536, path_length: 256);
-    let reason = (origin is @byte) is string {
-        try {
-            ParsedTar(origin: origin, limits: limits).entries();
-            "";
-        }
-        catch failure is InvalidTar {
-            failure.text();
-        }
-    };
-    let streamed = (origin is @byte) is string {
-        try {
-            let reading = TarReading(origin: ByteBuffer(origin).reading(), limits: limits);
-            reading.entry();
-            reading.entry();
-            "";
-        }
-        catch failure is InvalidTar {
-            failure.text();
-        }
-        catch ended is EndOfArchive {
-            "end";
-        }
-    };
-    let padded = bytes.slice(0, 1023) + [byte(1)] + bytes.slice(1024, 2048);
-    let trailed = bytes.slice(0, 2047) + [byte(1)];
-    let extended = bytes + zeros(511) + [byte(1)];
-    test.is(reason(bytes), "");
-    test.is(reason(padded), "InvalidTar.because(\"nonzero entry padding\")");
-    test.is(reason(trailed), "InvalidTar.because(\"nonzero data after EOF\")");
-    test.is(reason(extended), "InvalidTar.because(\"nonzero data after EOF\")");
-    test.is(reason(bytes + zeros(512)), "");
-    test.is(streamed(bytes), "end");
-    test.is(streamed(padded), "InvalidTar.because(\"nonzero entry padding\")");
-    test.is(streamed(trailed), "InvalidTar.because(\"nonzero data after EOF\")");
-    test.is(streamed(extended), "InvalidTar.because(\"nonzero data after EOF\")");
+    }
+    tar.close();
+    test.ok(tar.closed());
+    test.is(buffer.content().size(), 1024);
+    test.is(
+        TarRefusal(() is void {
+            ParsedTar(buffer.content().bytes()).entries();
+        }).string(),
+        "malformed"
+    );
 }

@@ -1,816 +1,1134 @@
 module archive/zip v1.0.0;
 
-// ZIP archives (#185): ZipArchive reads one from bytes, ZipWriting writes one
-// to a Writing; members are stored or deflated, and ZIP64 is read and written.
+// ZIP archives; what is in them comes from `archive`.
 //
-//     for ZipArchive(bytes).entries() -> entry {
-//         entry.name();
-//         await entry.bytes(limit: 10485760);
-//     }
+// ```okkama,run
+// import "archive" take ArchiveDirectory, ArchiveFile;
+// import "io/stdout" take Stdout;
+// let bytes = ZipArchive(
+//     ArchiveDirectory("docs"),
+//     ArchiveFile("docs/readme.txt", "Read me first."),
+// ).bytes();
+// Stdout().writeln(ParsedZip(bytes).get("docs/readme.txt").text());
+// ```
+// ```output
+// Read me first.
+// ```
 //
-//     let zip = ZipWriting(destination: output);
-//     zip.add(name: "a.txt", bytes: data);
-//     zip.close(); // the central directory goes out here
+// An archive that should not be held in memory whole is written to any Writing, one entry at a time. Reading needs all
+// of it: the list of the entries is at the end.
 //
-// Reading trusts nothing in the archive:
-// - every name goes through ArchivePath, so an absolute name, "..", a
-//   backslash or a drive prefix is UnsafeArchivePath, and a name given twice
-//   is DuplicateArchivePath;
-// - ArchiveLimits bound the entries, their declared sizes and the names:
-//   65 536 entries, 1 GiB a member, 4 GiB in all and names of 4 096
-//   characters, unless given;
-// - members may not overlap one another or the central directory;
-// - bytes(limit) never makes more than the declared size or the limit and
-//   checks the CRC-32, so a member that expands beyond what it declares is
-//   InvalidZip instead of a bomb;
-// - encrypted members, multi-disk archives and methods other than stored and
-//   deflated are UnsupportedZip.
+//     let zip = ZipWriting(output);
+//     zip.add(ArchiveFile("docs/readme.txt", "Read me first.\n"));
+//     zip.close();    // the list of the entries goes out here
 //
-// A ZIP method name, not a wire identifier or a promise of an installed codec.
-// Reading and writing support stored and deflated; the other names are
-// writing choices for which no codec is installed.
+// Files, directories and symbolic links go in, each with its permissions, its time in whole seconds and its comment;
+// ZIP has no owners, hard links, pipes or devices. A file is deflated when that makes it smaller, unless ZipCompression
+// says otherwise. ZIP64 is written where it is needed.
+//
+// Reading trusts nothing in the archive. Every entry is checked against the ArchiveLimits before anything is unpacked,
+// entries may not overlap, and a file is unpacked when it is asked for: never beyond the size it declares, which is
+// what stops a bomb, and only as whole as its CRC-32 says. An encrypted file, or one of a method other than stored and
+// deflated, is listed like the others and is ArchiveError.unsupported when its content is asked for.
 
-import "error" take InvalidArgument;
-import "archive/entry" take ArchiveEntry;
-import "archive/limits" take ArchiveLimits, ArchiveLimitExceeded;
-import "archive/path" take ArchivePath;
-import "archive/tar" take DuplicateArchivePath;
-import "encoding/bytes" take ByteRange, ByteSearch;
-import "encoding/binary" take Signedness, IntegerBytes;
-import "encoding/utf" take ByteOrder, Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "archive" take ArchiveBudget, ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveError,
+    ArchiveFifo, ArchiveFile, ArchiveKind, ArchiveLimits, ArchiveLink, ArchiveMetadata,
+    ArchiveOwner, ArchiveText, ArchiveWriting;
+import "async/atomic" take Atomic;
 import "checksum/crc" take Crc32;
 import "compression/deflate" take DeflateCompressed, DeflateDecompressed;
 import "compression/state" take CompressionLimitExceeded, InvalidCompressedData;
-import "io/stream" take Writing, Closing;
-import "async/atomic" take Atomic;
-import "io/buffer" take ByteBuffer;
 import "encoding/base64" take Base64Decoded;
+import "encoding/bytes" take ByteSearch;
+import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "fs/stat" take PermissionMode;
+import "io/buffer" take ByteBuffer;
+import "io/stream" take Closing, Writing;
+import "time/clock" take Instant;
+import "time/date" take Date, InvalidDate;
+import "time/duration" take Duration;
 
-// How a ZIP member is compressed; std reads and writes stored and deflated.
-enum ZipMethod = (stored, deflated, bzip2, lzma, zstandard);
-
-// Immutable choice of ZIP method and effective compression level. Construction
-// validates local invariants; observations have no I/O or provider discovery.
-// Defaults are stored=0, deflated=6, bzip2=9, lzma=0, zstandard=3.
-// Explicit levels: deflated 0..9, bzip2 1..9, zstandard -131072..22 inclusive.
-// Zstandard 0 resolves to 3. DEFLATE 0 remains a distinct real level.
-// Stored/LZMA reject every explicit level, even 0; their observed zero means
-// no configurable ZIP level, not an LZMA preset. InvalidArgument is immediate.
-// The fixed Zstandard range does not depend on an installed host version.
-// No clamping, implicit method, ambient defaults, resources or compression.
+// How files are written.
 //
-//     let stored = ZipCompression(ZipMethod.stored);
-//     let chosen = ZipCompression(ZipMethod.deflated, 9);
-//     chosen.method(); // ZipMethod.deflated
-//     chosen.level();  // 9; this value itself does not compress anything
-object ZipCompression {
-    has selected is ZipMethod;
-    has effective is int;
+// - `smallest`: The default: deflated when that makes the file smaller, stored otherwise.
+// - `stored`: As they are.
+// - `deflated`: Always deflated, at a level from 0 to 9.
+enum ZipCompression = (smallest, stored, deflated(level is int));
 
-    // method at its default level.
-    ZipCompression(method is ZipMethod) {
-        selected = method;
-        effective = if method == ZipMethod.deflated {
-            6;
-        }
-        else {
-            if method == ZipMethod.bzip2 {
-                9;
-            }
-            else {
-                if method == ZipMethod.zstandard {
-                    3;
-                }
-                else {
-                    0;
-                }
-            }
-        };
-    }
-
-    // method at level.
-    ZipCompression(method is ZipMethod, level is int) {
-        confirm method != ZipMethod.stored && method != ZipMethod.lzma
-            else throw InvalidArgument.because("this ZIP method has no configurable level");
-        let valid = if method == ZipMethod.deflated {
-            level >= 0 && level <= 9;
-        }
-        else {
-            if method == ZipMethod.bzip2 {
-                level >= 1 && level <= 9;
-            }
-            else {
-                level >= -131072 && level <= 22;
-            }
-        };
-        confirm valid
-            else throw InvalidArgument.because("compression level is outside the ZIP method range");
-        selected = method;
-        effective = if method == ZipMethod.zstandard && level == 0 {
-            3;
-        }
-        else {
-            level;
-        };
-    }
-
-    // The method.
-    method() is ZipMethod {
-        selected;
-    }
-
-    // The level.
-    level() is int {
-        effective;
-    }
-}
-
-// One member's explicit ZIP writing request: an archive value paired with a
-// validated compression choice. Both coordinates are retained unchanged. Binding
-// and observing them never calls entry methods, visits payload, reads metadata,
-// compresses bytes or owns/closes a resource. No format capability is implied:
-// a writer must check entry kind, metadata and codec support before output.
+// How a file in an archive is compressed.
 //
-// The wrapper is not itself an ArchiveEntry. Unwrap deliberately to use ordinary
-// archive visitors or writers. A second compression choice creates a separate
-// request for the same immutable entry; neither request changes the other.
-//
-//     let request = ZipArchiveEntry(file, ZipCompression(ZipMethod.stored));
-//     request.entry().accept(visitor); // only this explicit call visits file
-object ZipArchiveEntry {
-    has origin is ArchiveEntry;
-    has choice is ZipCompression;
+// - `stored`: Not at all.
+// - `deflated`: Deflate.
+// - `other`: A method std has no codec for, by its code.
+enum ZipMethod = (stored, deflated, other(code is int));
 
-    // entry to be written with compression.
-    ZipArchiveEntry(entry is ArchiveEntry, compression is ZipCompression) {
-        origin = entry;
-        choice = compression;
-    }
-
-    // The member.
-    entry() is ArchiveEntry {
-        origin;
-    }
-
-    // How it is compressed.
-    compression() is ZipCompression {
-        choice;
-    }
-}
-
-test "ZIP choices resolve defaults and preserve the method" {
-    test.is(ZipCompression(ZipMethod.stored).level(), 0);
-    test.is(ZipCompression(ZipMethod.deflated).level(), 6);
-    test.is(ZipCompression(ZipMethod.bzip2).level(), 9);
-    test.is(ZipCompression(ZipMethod.lzma).level(), 0);
-    test.is(ZipCompression(ZipMethod.zstandard).level(), 3);
-    test.is(ZipCompression(method: ZipMethod.deflated, level: 0).method(), ZipMethod.deflated);
-}
-
-test "ZIP level ranges are exact and zero has method-specific meaning" {
-    test.is(ZipCompression(method: ZipMethod.deflated, level: 0).level(), 0);
-    test.is(
-        ZipCompression(method: ZipMethod.zstandard, level: 0),
-        ZipCompression(method: ZipMethod.zstandard, level: 3)
-    );
-    test.is(ZipCompression(method: ZipMethod.zstandard, level: -131072).level(), -131072);
-    test.is(ZipCompression(method: ZipMethod.zstandard, level: 22).level(), 22);
-    // Imported InvalidArgument identity is checked by the ordinary-import suite.
-    test.ok(try {
-        ZipCompression(method: ZipMethod.deflated, level: 10);
-        false;
-    }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        ZipCompression(method: ZipMethod.bzip2, level: 0);
-        false;
-    }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        ZipCompression(method: ZipMethod.zstandard, level: 23);
-        false;
-    }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        ZipCompression(method: ZipMethod.stored, level: 0);
-        false;
-    }
-    catch e is Error {
-        true;
-    });
-    test.ok(try {
-        ZipCompression(method: ZipMethod.lzma, level: 0);
-        false;
-    }
-    catch e is Error {
-        true;
-    });
-}
-
-// ZipArchiveEntry is covered by ordinary-import consumer suite 319. The root
-// inline runner cannot resolve imported ArchiveEntry.fake(); keeping its tests
-// external avoids adding test-only roles/factories to the library's public scope.
-
-// The members of a ZIP archive in memory, read through its central directory.
+// Entries made into one ZIP archive in memory.
 object ZipArchive {
+    has entries is @ArchiveEntry;
+    has compression is ZipCompression;
+
+    // The entries written out one by one: ZipArchive(ArchiveFile("a.txt", "a"), ArchiveFile("b.txt", "b")).
+    ZipArchive(entries is ...ArchiveEntry) {
+        self.entries = entries...;
+        compression = ZipCompression.smallest;
+    }
+
+    // An array of entries, all of them written with compression.
+    ZipArchive(
+        entries is @ArchiveEntry,
+        compression is ZipCompression = ZipCompression.smallest
+    ) {
+        self.entries = entries;
+        self.compression = compression;
+    }
+
+    // The archive. The same entries always make the same bytes.
+    bytes() is @byte {
+        let buffer = ByteBuffer();
+        defer buffer.closing().close();
+        let writing = ZipWriting(buffer.writing());
+        for entries -> entry {
+            writing.add(entry, compression);
+        }
+        writing.close();
+        buffer.content().bytes();
+    }
+}
+
+// A ZIP archive in memory, read. Its list of entries is read whole on the first question and kept; what is in a file is
+// unpacked every time it is asked for.
+object ParsedZip {
     has origin is @byte;
     has limits is ArchiveLimits;
 
-    // Reads a ZIP archive in memory with the default limits.
-    ZipArchive(origin is @byte) {
-        self.origin = origin;
-        limits = ArchiveLimits(65536, 1073741824, 4294967296, 4096);
-    }
-
-    // Reads a ZIP archive within limits.
-    ZipArchive(origin is @byte, limits is ArchiveLimits) {
-        self.origin = origin;
+    // Reads bytes within limits.
+    ParsedZip(bytes is @byte, limits is ArchiveLimits = ArchiveLimits()) {
+        origin = bytes;
         self.limits = limits;
     }
 
-    // The members in the order of the central directory, every one checked.
-    entries() is @ZipEntry {
-        ZipDirectory(origin: origin, limits: limits).entries();
+    // Everything in it, in the order of its list.
+    entries() is @ArchiveEntry {
+        self.members().map() -> member {
+            member;
+        };
+    }
+
+    // Whether it has an entry at path.
+    has(path is string) is bool {
+        self.places().has(path);
+    }
+
+    // The entry at path; ArchiveError.missing when there is none.
+    get(path is string) is ArchiveEntry {
+        self.member(path);
+    }
+
+    // How the entry at path is compressed.
+    method(path is string) is ZipMethod {
+        self.member(path).method();
+    }
+
+    // How many bytes the content of the entry at path takes in the archive.
+    compressed_size(path is string) is int {
+        self.member(path).compressed_size();
+    }
+
+    hidden member(path is string) is ZipMember {
+        let places = self.places();
+        confirm places.has(path) else throw ArchiveError.missing(path);
+        self.members()[places[path]];
+    }
+
+    hidden members() is @ZipMember {
+        once let members = ZipList(origin: ZipBytes(origin), limits: limits).members();
+        members;
+    }
+
+    hidden places() is %string:int {
+        once let places = self.placed();
+        places;
+    }
+
+    hidden placed() is %string:int {
+        let members = self.members();
+        let empty is %string:int = [:];
+        (0..members.size()).reduce(empty) -> places, index {
+            places + [members[index].path(): index];
+        };
     }
 }
 
-// One member of a ZipArchive.
-object ZipEntry {
-    has source is @byte;
-    has label is string;
-    has kind is ZipMethod;
-    has checksum is int;
-    has packed, expanded, start is int;
+// An entry of a ParsedZip: what the list says of it, and where its content is.
+hidden object ZipMember does ArchiveEntry {
+    has origin is ZipBytes;
+    has place is string;
+    has form is ArchiveKind;
+    has record, local, start, packed, expanded is int;
 
-    // Made by ZipArchive.entries(); not constructed directly.
-    ZipEntry(
-        source is @byte,
-        name is string,
-        method is ZipMethod,
-        crc is int,
-        compressed_size is int,
-        size is int,
-        start is int
+    ZipMember(
+        origin is ZipBytes,
+        path is string,
+        kind is ArchiveKind,
+        record is int,
+        local is int,
+        start is int,
+        packed is int,
+        size is int
     ) {
-        self.source = source;
-        label = name;
-        kind = method;
-        checksum = crc;
-        packed = compressed_size;
-        expanded = size;
+        self.origin = origin;
+        place = path;
+        form = kind;
+        self.record = record;
+        self.local = local;
         self.start = start;
+        self.packed = packed;
+        expanded = size;
     }
 
-    // The name as stored; a directory's ends with "/".
-    name() is string {
-        label;
+    path() is string {
+        place;
     }
 
-    // Whether it is a directory.
-    directory() is bool {
-        label.ends_with("/");
+    kind() is ArchiveKind {
+        form;
     }
 
-    // How it is compressed.
-    method() is ZipMethod {
-        kind;
+    metadata() is ArchiveMetadata {
+        let modified = ZipTime(origin: origin, record: record).instant();
+        let comment = self.comment();
+        // The upper half of the attributes is a Unix mode when Unix (3) or macOS (19) wrote the entry.
+        let system = origin.number(record + 5, 1);
+        let mode = origin.number(record + 40, 2);
+        if (system == 3 || system == 19) && mode != 0 {
+            ArchiveMetadata(
+                mode: PermissionMode(mode & 4095),
+                modified: modified,
+                comment: comment
+            );
+        }
+        else {
+            ArchiveMetadata(modified: modified, comment: comment);
+        }
     }
 
-    // The size the archive declares; bytes() holds it to that.
     size() is int {
-        expanded;
+        if form == ArchiveKind.file {
+            expanded;
+        }
+        else {
+            0;
+        }
     }
 
-    // Its size in the archive.
+    bytes() is @byte {
+        confirm form == ArchiveKind.file
+            else throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
+        self.content();
+    }
+
+    text() is string {
+        ArchiveText(path: place, bytes: self.bytes()).string();
+    }
+
+    target() is string {
+        confirm form == ArchiveKind.symbolic_link
+            else throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, form);
+        ArchiveLink(place, ArchiveText(path: place, bytes: self.content()).string()).target();
+    }
+
+    device() is ArchiveDevice {
+        throw ArchiveError.wrong_kind(place, ArchiveKind.character_device, form);
+    }
+
+    method() is ZipMethod {
+        let code = origin.number(record + 10, 2);
+        match code {
+            case 0 {
+                ZipMethod.stored;
+            }
+            case 8 {
+                ZipMethod.deflated;
+            }
+            else {
+                ZipMethod.other(code);
+            }
+        }
+    }
+
     compressed_size() is int {
         packed;
     }
 
-    // The member's bytes, at most limit of them: ArchiveLimitExceeded when it
-    // declares more. Bytes beyond the declared size, a size that differs from
-    // it or a CRC-32 that does not match are InvalidZip.
-    async bytes(limit is int) is @byte {
-        confirm limit >= 0 else throw InvalidArgument.because("limit must not be negative");
-        confirm expanded <= limit else throw ArchiveLimitExceeded.detailed("entry_size", limit);
-        let stored = source.slice(start, start + packed);
-        let content = if kind == ZipMethod.stored {
-            stored;
-        }
-        else {
-            try {
-                DeflateDecompressed(origin: stored, limit: expanded).bytes();
+    // Where its header begins.
+    local() is int {
+        local;
+    }
+
+    // Where its content ends.
+    end() is int {
+        start + packed;
+    }
+
+    // The content, held to its declared size and its CRC-32.
+    hidden content() is @byte {
+        confirm origin.number(record + 8, 2) % 2 == 0
+            else throw ArchiveError.unsupported("an encrypted entry: " + place);
+        let stored = origin.range(start, packed);
+        let content = match self.method() {
+            case ZipMethod.stored {
+                stored;
             }
-            catch failure is CompressionLimitExceeded {
-                throw InvalidZip.because(label + " expands beyond its declared size");
+            case ZipMethod.deflated {
+                try {
+                    DeflateDecompressed(origin: stored, limit: if expanded > 0 {
+                        expanded;
+                    }
+                    else {
+                        1;
+                    }).bytes();
+                }
+                catch failure is CompressionLimitExceeded {
+                    throw ArchiveError.damaged(place, "it expands beyond its declared size");
+                }
+                catch failure is InvalidCompressedData {
+                    throw ArchiveError.damaged(place, "invalid deflate data");
+                }
             }
-            catch failure is InvalidCompressedData {
-                throw InvalidZip.because(label + " holds damaged deflate data");
+            case ZipMethod.other(code) {
+                throw ArchiveError.unsupported(
+                    "compression method " + code.string() + ": " + place
+                );
             }
         };
         confirm content.size() == expanded
-            else throw InvalidZip.because(label + " differs in size from the central directory");
-        confirm Crc32(content).checksum() == checksum
-            else throw InvalidZip.because(label + " fails its CRC-32");
+            else throw ArchiveError.damaged(place, "its size is not the declared one");
+        confirm Crc32(content).checksum() == origin.number(record + 16, 4)
+            else throw ArchiveError.damaged(place, "its CRC-32 does not match");
         content;
+    }
+
+    // The comment, "" when it is not UTF-8.
+    hidden comment() is string {
+        let size = origin.number(record + 32, 2);
+        if size == 0 {
+            return "";
+        }
+        let at = record + 46 + origin.number(record + 28, 2) + origin.number(record + 30, 2);
+        try {
+            Utf8Decoded(origin.range(at, size)).string();
+        }
+        catch failure is InvalidUtf8 {
+            "";
+        }
     }
 }
 
-// Little-endian fields of an archive, refused when they run past its end.
-hidden object ZipFields {
+// The bytes of an archive, read as little-endian numbers and as ranges, neither of them past the end.
+hidden object ZipBytes {
     has origin is @byte;
 
-    ZipFields(origin is @byte) {
+    ZipBytes(origin is @byte) {
         self.origin = origin;
+    }
+
+    size() is int {
+        origin.size();
     }
 
     number(at is int, width is int) is int {
         confirm at >= 0 && at + width <= origin.size()
-            else throw InvalidZip.because("truncated archive");
-        ByteRange(source: origin, start: at, end: at + width).integer(
-            Signedness.unsigned,
-            ByteOrder.little
-        );
+            else throw ArchiveError.malformed("truncated archive");
+        if width == 2 {
+            return origin[at].int() + origin[at + 1].int() * 256;
+        }
+        if width == 4 {
+            return origin[at].int() + origin[at + 1].int() * 256 + origin[at + 2].int() * 65536 +
+                origin[at + 3].int() * 16777216;
+        }
+        (0..width).reduce(0) -> value, index {
+            value + (origin[at + index].int() << 8 * index);
+        };
     }
 
-    bytes(at is int, width is int) is @byte {
-        confirm at >= 0 && at + width <= origin.size()
-            else throw InvalidZip.because("truncated archive");
+    range(at is int, width is int) is @byte {
+        confirm at >= 0 && width >= 0 && at + width <= origin.size()
+            else throw ArchiveError.malformed("truncated archive");
         origin.slice(at, at + width);
     }
-}
 
-// Where the central directory is and how many members it holds.
-hidden object ZipEnd {
-    has count, size, offset is int;
-
-    ZipEnd(count is int, size is int, offset is int) {
-        self.count = count;
-        self.size = size;
-        self.offset = offset;
-    }
-
-    count() is int {
-        count;
-    }
-
-    size() is int {
-        size;
-    }
-
-    offset() is int {
-        offset;
-    }
-}
-
-hidden object ZipDirectory {
-    has origin is @byte;
-    has limits is ArchiveLimits;
-    has fields is ZipFields;
-
-    ZipDirectory(origin is @byte, limits is ArchiveLimits) {
-        self.origin = origin;
-        self.limits = limits;
-        fields = ZipFields(origin);
-    }
-
-    entries() is @ZipEntry {
-        let end = self.end();
-        confirm end.count() <= limits::Limits::entries
-            else throw ArchiveLimitExceeded.detailed("entries", limits::Limits::entries);
-        confirm end.offset() + end.size() <= origin.size()
-            else throw InvalidZip.because("central directory runs past the archive");
-        let position = Atomic(end.offset());
-        let total = Atomic(0);
-        let seen is %string:bool = [:];
-        let names = Atomic(seen);
-        let spans is %int:int = [:];
-        let used = Atomic(spans);
-        let found is @ZipEntry = (0..end.count()).map() -> index {
-            let at = position.value();
-            confirm fields.number(at, 4) == 33639248
-                else throw InvalidZip.because("bad central directory header");
-            let flags = fields.number(at + 8, 2);
-            confirm flags % 2 == 0 else throw UnsupportedZip.because("encrypted members");
-            let method = match fields.number(at + 10, 2) {
-                case 0 {
-                    ZipMethod.stored;
-                }
-                case 8 {
-                    ZipMethod.deflated;
-                }
-                else {
-                    throw UnsupportedZip.because(
-                        "compression method " + fields.number(at + 10, 2).string()
-                    );
-                }
-            };
-            let name_size = fields.number(at + 28, 2);
-            let extra_size = fields.number(at + 30, 2);
-            let comment_size = fields.number(at + 32, 2);
-            let name = self.name(fields.bytes(at + 46, name_size));
-            let extra = ZipExtra(fields.bytes(at + 46 + name_size, extra_size));
-            let size = extra.wide(fields.number(at + 24, 4), 0);
-            let packed = extra.wide(
-                fields.number(at + 20, 4),
-                if fields.number(at + 24, 4) == 4294967295 {
-                    8;
-                }
-                else {
-                    0;
-                }
-            );
-            let local = extra.wide(
-                fields.number(at + 42, 4),
-                (if fields.number(at + 24, 4) == 4294967295 {
-                    8;
-                }
-                else {
-                    0;
-                }) + (if fields.number(at + 20, 4) == 4294967295 {
-                    8;
-                }
-                else {
-                    0;
-                })
-            );
-            limits.path(if name.ends_with("/") {
-                name.slice(0, name.length() - 1);
-            }
-            else {
-                name;
-            });
-            confirm !names.value().has(name) else throw DuplicateArchivePath.path(name);
-            names.replace(names.value() + [name: true]);
-            confirm size <= limits::Limits::entry_size
-                else throw ArchiveLimitExceeded.detailed("entry_size", limits::Limits::entry_size);
-            total.replace(total.value() + size);
-            confirm total.value() <= limits::Limits::total_size
-                else throw ArchiveLimitExceeded.detailed("total_size", limits::Limits::total_size);
-            confirm fields.number(local, 4) == 67324752
-                else throw InvalidZip.because(name + ": bad local header");
-            let start = local + 30 + fields.number(local + 26, 2) + fields.number(local + 28, 2);
-            confirm start + packed <= end.offset()
-                else throw InvalidZip.because(name + " runs into the central directory");
-            confirm !used.value().has(local)
-                else throw InvalidZip.because(name + " overlaps another member");
-            used.replace(used.value() + [local: start + packed]);
-            position.replace(at + 46 + name_size + extra_size + comment_size);
-            ZipEntry(
-                source: origin,
-                name: name,
-                method: method,
-                crc: fields.number(at + 16, 4),
-                compressed_size: packed,
-                size: size,
-                start: start
-            );
-        };
-        // Members sorted by where they start may not reach into the next one.
-        let starts = used.value().keys();
-        for (1..starts.size()) -> index {
-            let reach = used.value()[starts[index - 1]];
-            let begins = starts[index];
-            confirm reach <= begins else throw InvalidZip.because("members overlap");
+    // Where the end record is: the last one whose comment reaches exactly to the end of the archive.
+    ending() is int {
+        confirm origin.size() >= 22 else throw ArchiveError.malformed("not a ZIP archive");
+        let last_place = origin.size() - 22;
+        if self.number(last_place, 4) == 101010256 && self.number(last_place + 20, 2) == 0 {
+            return last_place;
         }
-        found;
-    }
-
-    // The end of central directory record, or the ZIP64 one it points to.
-    hidden end() is ZipEnd {
-        let record = self.record();
-        confirm fields.number(record + 4, 2) == 0 && fields.number(record + 6, 2) == 0
-            else throw UnsupportedZip.because("multi-disk archives");
-        let count = fields.number(record + 10, 2);
-        let size = fields.number(record + 12, 4);
-        let offset = fields.number(record + 16, 4);
-        if count != 65535 && size != 4294967295 && offset != 4294967295 {
-            return ZipEnd(count: count, size: size, offset: offset);
-        }
-        let locator = record - 20;
-        confirm locator >= 0 && fields.number(locator, 4) == 117853008
-            else throw InvalidZip.because("missing ZIP64 end of central directory locator");
-        let wide = fields.number(locator + 8, 8);
-        confirm fields.number(wide, 4) == 101075792
-            else throw InvalidZip.because("bad ZIP64 end of central directory record");
-        ZipEnd(
-            count: fields.number(wide + 32, 8),
-            size: fields.number(wide + 40, 8),
-            offset: fields.number(wide + 48, 8)
-        );
-    }
-
-    // The last end record whose comment reaches exactly to the end.
-    hidden record() is int {
-        confirm origin.size() >= 22 else throw InvalidZip.because("not a ZIP archive");
-        let earliest = if origin.size() - 22 - 65535 > 0 {
-            origin.size() - 22 - 65535;
+        let first_place = if last_place > 65535 {
+            last_place - 65535;
         }
         else {
             0;
         };
-        let signature is @byte = [byte(80), byte(75), byte(5), byte(6)];
-        let search = ByteSearch(source: origin, pattern: signature);
-        let found = Atomic(-1);
-        let upcoming = Atomic(search.from(earliest));
-        loop {
-            let at = upcoming.value();
-            last if at < 0 || at > origin.size() - 22;
-            if at + 22 + fields.number(at + 20, 2) == origin.size() {
-                found.replace(at);
-            }
-            upcoming.replace(search.from(at + 1));
+        let search = ByteSearch(
+            source: origin.slice(first_place, origin.size()),
+            pattern: [byte(80), byte(75), byte(5), byte(6)]
+        );
+        let found = self.ending(search, first_place, 0, -1);
+        confirm found >= 0 else throw ArchiveError.malformed("not a ZIP archive");
+        found;
+    }
+
+    // The same in what search looks through, which begins at base: from there on, or else known.
+    hidden ending(search is ByteSearch, base is int, from is int, known is int) is int {
+        let at = search.from(from);
+        if at < 0 || base + at > origin.size() - 22 {
+            return known;
         }
-        confirm found.value() >= 0
-            else throw InvalidZip.because("no end of central directory record");
-        found.value();
+        let whole = base + at + 22 + self.number(base + at + 20, 2) == origin.size();
+        self.ending(search, base, at + 1, if whole {
+            base + at;
+        }
+        else {
+            known;
+        });
+    }
+}
+
+// The list of entries at the end of an archive, read and checked.
+hidden object ZipList {
+    has origin is ZipBytes;
+    has limits is ArchiveLimits;
+
+    ZipList(:origin, :limits);
+
+    members() is @ZipMember {
+        let ending = origin.ending();
+        confirm origin.number(ending + 4, 2) == 0 && origin.number(ending + 6, 2) == 0
+            else throw ArchiveError.unsupported("an archive in several volumes");
+        let count = origin.number(ending + 10, 2);
+        let size = origin.number(ending + 12, 4);
+        let start = origin.number(ending + 16, 4);
+        if count != 65535 && size != 4294967295 && start != 4294967295 {
+            return self.members(count, start, start + size);
+        }
+        // 65 535 entries exactly need no ZIP64 record, and then there is none.
+        let locator = ending - 20;
+        if locator < 0 || origin.number(locator, 4) != 117853008 {
+            confirm size != 4294967295 && start != 4294967295
+                else throw ArchiveError.malformed("no ZIP64 end record");
+            return self.members(count, start, start + size);
+        }
+        let wide = origin.number(locator + 8, 8);
+        confirm origin.number(wide, 4) == 101075792
+            else throw ArchiveError.malformed("no ZIP64 end record");
+        let first = origin.number(wide + 48, 8);
+        self.members(origin.number(wide + 32, 8), first, first + origin.number(wide + 40, 8));
+    }
+
+    hidden members(count is int, start is int, end is int) is @ZipMember {
+        confirm count <= limits::Limits::entries
+            else throw ArchiveError.over_limit("entries", limits::Limits::entries);
+        confirm end <= origin.size()
+            else throw ArchiveError.malformed("the list of entries runs past the end");
+        let walk = ZipWalk(origin: origin, limits: limits, start: start);
+        for 0..count -> index {
+            walk = walk.following();
+        }
+        walk.apart();
+        walk.members();
+    }
+}
+
+// How far the list has been read.
+hidden object ZipWalk {
+    has origin is ZipBytes;
+    has limits is ArchiveLimits;
+    has budget is ArchiveBudget;
+    has start, at, reach is int;
+    has members is @ZipMember;
+    has ordered is bool;
+
+    ZipWalk(origin is ZipBytes, limits is ArchiveLimits, start is int) {
+        self.origin = origin;
+        self.limits = limits;
+        self.start = start;
+        at = start;
+        budget = ArchiveBudget(limits);
+        members = [];
+        reach = 0;
+        ordered = true;
+    }
+
+    members() is @ZipMember {
+        members;
+    }
+
+    // After one more entry of the list.
+    following() is ^ZipWalk {
+        confirm origin.number(at, 4) == 33639248
+            else throw ArchiveError.malformed("a bad record in the list of entries");
+        let name_size = origin.number(at + 28, 2);
+        let extra_size = origin.number(at + 30, 2);
+        let name = self.name(at + 46, name_size);
+        let mode = origin.number(at + 40, 2);
+        let system = origin.number(at + 5, 1);
+        let kind = if name.ends_with("/") {
+            ArchiveKind.directory;
+        }
+        else if (system == 3 || system == 19) && (mode & 61440) == 40960 {
+            ArchiveKind.symbolic_link;
+        }
+        else {
+            ArchiveKind.file;
+        };
+        let short_size = origin.number(at + 24, 4);
+        let short_packed = origin.number(at + 20, 4);
+        let short_local = origin.number(at + 42, 4);
+        // Whatever is 0xFFFFFFFF here is a 64-bit number in the ZIP64 field, one after another in this order.
+        let wide = short_size == 4294967295
+            || short_packed == 4294967295
+            || short_local == 4294967295;
+        let field = if wide {
+            self.wide(at + 46 + name_size, at + 46 + name_size + extra_size);
+        }
+        else {
+            0;
+        };
+        let after_size = if short_size == 4294967295 {
+            field + 8;
+        }
+        else {
+            field;
+        };
+        let after_packed = if short_packed == 4294967295 {
+            after_size + 8;
+        }
+        else {
+            after_size;
+        };
+        let size = if short_size == 4294967295 {
+            origin.number(field, 8);
+        }
+        else {
+            short_size;
+        };
+        let packed = if short_packed == 4294967295 {
+            origin.number(after_size, 8);
+        }
+        else {
+            short_packed;
+        };
+        let local = if short_local == 4294967295 {
+            origin.number(after_packed, 8);
+        }
+        else {
+            short_local;
+        };
+        let path = limits.path(name);
+        confirm path != "" || kind == ArchiveKind.directory
+            else throw ArchiveError.unsafe_path(name, "dot segment");
+        confirm kind != ArchiveKind.directory || size == 0
+            else throw ArchiveError.malformed("a directory with content: " + path);
+        confirm kind != ArchiveKind.symbolic_link || size <= limits::Limits::path_length * 4
+            else throw ArchiveError.over_limit("path_length", limits::Limits::path_length);
+        confirm origin.number(local, 4) == 67324752
+            else throw ArchiveError.malformed("no entry where the list says: " + path);
+        let content = local + 30 + origin.number(local + 26, 2) + origin.number(local + 28, 2);
+        confirm content + packed <= start
+            else throw ArchiveError.malformed("an entry that runs into the list: " + path);
+        ^ordered = ordered && local >= reach;
+        ^reach = content + packed;
+        // "" is the directory the archive was made from, which is no entry.
+        if path != "" {
+            ^budget = budget.admitted(path, size);
+            ^members = members + [ZipMember(
+                origin: origin,
+                path: path,
+                kind: kind,
+                record: at,
+                local: local,
+                start: content,
+                packed: packed,
+                size: size
+            )];
+        }
+        ^at = at + 46 + name_size + extra_size + origin.number(at + 32, 2);
+    }
+
+    // Checks that no entry reaches into the one after it. Nearly every archive lists its entries in the order they are
+    // in, and then that is known already.
+    apart() is void {
+        if ordered {
+            return;
+        }
+        let empty is %int:int = [:];
+        let spans = members.reduce(empty) -> spans, member {
+            spans + [member.local(): member.end()];
+        };
+        let starts = spans.keys();
+        confirm starts.size() == members.size()
+            else throw ArchiveError.malformed("entries that overlap");
+        for 1..starts.size() -> index {
+            confirm spans[starts[index - 1]] <= starts[index]
+                else throw ArchiveError.malformed("entries that overlap");
+        }
     }
 
     // UTF-8, flagged or not; names in other code pages are refused.
-    hidden name(bytes is @byte) is string {
+    hidden name(from is int, size is int) is string {
         try {
-            Utf8Decoded(bytes).string();
+            Utf8Decoded(origin.range(from, size)).string();
         }
         catch failure is InvalidUtf8 {
-            throw UnsupportedZip.because("a name that is not UTF-8");
+            throw ArchiveError.unsupported("a name that is not UTF-8");
         }
+    }
+
+    hidden wide(from is int, end is int) is int {
+        let field = ZipField(origin: origin, id: 1, from: from, end: end).at();
+        confirm field >= 0 else throw ArchiveError.malformed("no ZIP64 field");
+        field;
     }
 }
 
-// The ZIP64 extended information field (0x0001) of a central record: its
-// 64-bit values replace the 32-bit fields that hold 0xFFFFFFFF, in order.
-hidden object ZipExtra {
-    has origin is @byte;
+// An extra field of an entry: where the content of the one with id begins between from and end, -1 when it is not there.
+hidden object ZipField {
+    has origin is ZipBytes;
+    has id, from, end is int;
 
-    ZipExtra(origin is @byte) {
-        self.origin = origin;
-    }
+    ZipField(:origin, :id, :from, :end);
 
-    // value, or the 64-bit one at skip bytes into the ZIP64 field when value
-    // is 0xFFFFFFFF.
-    wide(value is int, skip is int) is int {
-        if value != 4294967295 {
-            return value;
+    at() is int {
+        if from + 4 > end {
+            return -1;
         }
-        let fields = ZipFields(origin);
-        let at = Atomic(0);
-        loop {
-            confirm at.value() + 4 <= origin.size()
-                else throw InvalidZip.because("missing ZIP64 extended information");
-            let id = fields.number(at.value(), 2);
-            let size = fields.number(at.value() + 2, 2);
-            if id == 1 {
-                return fields.number(at.value() + 4 + skip, 8);
-            }
-            at.replace(at.value() + 4 + size);
+        if origin.number(from, 2) == id {
+            return from + 4;
         }
+        ZipField(
+            origin: origin,
+            id: id,
+            from: from + 4 + origin.number(from + 2, 2),
+            end: end
+        ).at();
     }
 }
 
-// A ZIP archive written member by member to a Writing; close() writes the
-// central directory. A member is deflated when that makes it smaller, and
-// stored otherwise; a name ending in "/" is a directory with no bytes.
-// Names go through ArchivePath; one given twice is DuplicateArchivePath.
-// Times are 1980-01-01 00:00, so the same members make the same archive.
-object ZipWriting does Closing {
-    has destination is Writing;
-    has records is Atomic<@byte>;
-    has count, offset is Atomic<int>;
-    has names is Atomic<%string:bool>;
-    has finished is Atomic<bool>;
+// When an entry was changed: seconds since 1970 when the archive has them (extra field 0x5455), or else the clock of
+// whoever made the archive, which names no time zone and is taken for UTC.
+hidden object ZipTime {
+    has origin is ZipBytes;
+    has record is int;
 
-    // Writes a ZIP archive to destination.
-    ZipWriting(destination is Writing) {
-        self.destination = destination;
-        let none_yet is @byte = [];
-        records = Atomic(none_yet);
-        count = Atomic(0);
-        offset = Atomic(0);
-        let seen is %string:bool = [:];
-        names = Atomic(seen);
-        finished = Atomic(false);
-    }
+    ZipTime(:origin, :record);
 
-    // Adds a file called name holding bytes: deflated when that is smaller,
-    // stored otherwise.
-    add(name is string, bytes is @byte) is void {
-        let packed = DeflateCompressed(bytes).bytes();
-        if !name.ends_with("/") && packed.size() < bytes.size() {
-            self.member(name, bytes, packed, 8);
-        }
-        else {
-            self.member(name, bytes, bytes, 0);
-        }
-    }
-
-    // With the method and level chosen: stored or deflated.
-    add(name is string, bytes is @byte, compression is ZipCompression) is void {
-        match compression.method() {
-            case ZipMethod.stored {
-                self.member(name, bytes, bytes, 0);
-            }
-            case ZipMethod.deflated {
-                self.member(
-                    name,
-                    bytes,
-                    DeflateCompressed(origin: bytes, level: compression.level()).bytes(),
-                    8
-                );
+    instant() is Instant {
+        let extra = record + 46 + origin.number(record + 28, 2);
+        let field = ZipField(
+            origin: origin,
+            id: 21589,
+            from: extra,
+            end: extra + origin.number(record + 30, 2)
+        ).at();
+        let seconds = if field >= 0
+            && origin.number(field - 2, 2) >= 5
+            && origin.number(field, 1) % 2 == 1 {
+            let seconds = origin.number(field + 1, 4);
+            if seconds >= 2147483648 {
+                seconds - 4294967296;
             }
             else {
-                throw UnsupportedZip.because("writing a method other than stored or deflated");
+                seconds;
             }
         }
+        else {
+            self.clock();
+        };
+        Instant(Duration(seconds: seconds.rat()));
+    }
+
+    // The two seconds the clock counts in; a date that is none, such as the zeros some archivers write, is 1980-01-01.
+    hidden clock() is int {
+        let time = origin.number(record + 12, 2);
+        let date = origin.number(record + 14, 2);
+        let days = try {
+            Date(year: 1980 + (date >> 9), month: (date >> 5) & 15, day: date & 31).day_number();
+        }
+        catch failure is InvalidDate {
+            722815;
+        };
+        (days - 719163) * 86400 + (time >> 11) * 3600 + ((time >> 5) & 63) * 60 + (time & 31) * 2;
+    }
+}
+
+// A ZIP archive written entry by entry to a Writing, which stays open.
+//
+// An entry the archive cannot take, such as a second one at the same path, is refused before anything is written, and
+// the archive goes on without it. After a write that failed there is no going on: the archive takes no more entries, and
+// close() does not write the list of them, so what is there does not pass for a whole one.
+object ZipWriting does ArchiveWriting, Closing {
+    has sink is Writing;
+    has list is ByteBuffer;
+    has count, offset is Atomic<int>;
+    has paths is Atomic<%string:bool>;
+    has stage is Atomic<ZipStage>;
+
+    // Writes to sink.
+    ZipWriting(sink is Writing) {
+        self.sink = sink;
+        list = ByteBuffer();
+        count = Atomic(0);
+        offset = Atomic(0);
+        let empty is %string:bool = [:];
+        paths = Atomic(empty);
+        stage = Atomic(ZipStage.open);
+    }
+
+    // Writes one entry; ArchiveError.duplicate_path when its path is taken and ArchiveError.unrepresentable when ZIP
+    // cannot hold it.
+    add(entry is ArchiveEntry) is void {
+        self.add(entry, ZipCompression.smallest);
+    }
+
+    // Writes one entry with this compression.
+    add(entry is ArchiveEntry, compression is ZipCompression) is void {
+        confirm stage.value() == ZipStage.open
+            else throw InvalidState.because("the ZIP archive takes no more entries");
+        let path = entry.path();
+        let taken = paths.value();
+        confirm !taken.has(path) else throw ArchiveError.duplicate_path(path);
+        let at = offset.value();
+        let record = ZipRecord(entry: entry, compression: compression, offset: at);
+        let content = record.content();
+        let packed = record.packed(content);
+        let header = record.header(content, packed);
+        let listed = record.listed(content, packed);
+        paths.replace(taken + [path: true]);
+        try {
+            if packed.size() <= 65536 {
+                sink.write(header + packed);
+            }
+            else {
+                sink.write(header);
+                sink.write(packed);
+            }
+        }
+        catch failure is Error {
+            stage.replace(ZipStage.broken);
+            throw failure;
+        }
+        list.writing().write(listed);
+        offset.replace(at + header.size() + packed.size());
+        count.replace(count.value() + 1);
+    }
+
+    // Writes the list of the entries, which ends a ZIP archive, and flushes.
+    close() is void {
+        let before = stage.value();
+        stage.replace(ZipStage.closed);
+        if before == ZipStage.open {
+            let listed = list.content().bytes();
+            sink.write(
+                listed + ZipEnding(count: count.value(), size: listed.size(), start: offset.value())
+                    .bytes()
+            );
+            sink.flush();
+        }
+        list.closing().close();
     }
 
     // Whether it is closed.
     closed() is bool {
-        finished.value();
+        stage.value() == ZipStage.closed;
+    }
+}
+
+// Where a ZipWriting is.
+hidden enum ZipStage = (open, broken, closed);
+
+// One entry on its way into an archive, whose header begins at offset.
+hidden object ZipRecord {
+    has entry is ArchiveEntry;
+    has compression is ZipCompression;
+    has offset is int;
+
+    ZipRecord(:entry, :compression, :offset);
+
+    // What is stored for the entry: the bytes of a file, the target of a link.
+    content() is @byte {
+        match entry.kind() {
+            case ArchiveKind.file {
+                entry.bytes();
+            }
+            case ArchiveKind.directory {
+                [];
+            }
+            case ArchiveKind.symbolic_link {
+                Utf8Encoded(entry.target()).bytes();
+            }
+            else {
+                throw ArchiveError.unrepresentable(
+                    entry.path(),
+                    "ZIP holds files, directories and symbolic links"
+                );
+            }
+        }
     }
 
-    // The central directory and its end record; ZIP64 ones when there are
-    // more than 65 535 members or the directory starts past 4 GiB.
-    close() is void {
-        if finished.value() {
-            return;
+    // The content as it goes into the archive.
+    packed(content is @byte) is @byte {
+        if entry.kind() != ArchiveKind.file {
+            return content;
         }
-        finished.replace(true);
-        let start = offset.value();
-        let directory = records.value();
-        let members = count.value();
-        destination.write(directory);
-        let wide = members > 65535 || start >= 4294967295 || directory.size() >= 4294967295;
-        if wide {
-            let at = start + directory.size();
-            destination.write(
-                ZipLittle(101075792, 4).bytes() + ZipLittle(44, 8).bytes() +
-                    ZipLittle(45, 2).bytes() + ZipLittle(45, 2).bytes() + ZipLittle(0, 4).bytes() +
-                    ZipLittle(0, 4).bytes() + ZipLittle(members, 8).bytes() +
-                    ZipLittle(members, 8).bytes() + ZipLittle(directory.size(), 8).bytes() +
-                    ZipLittle(start, 8).bytes()
-            );
-            destination.write(
-                ZipLittle(117853008, 4).bytes() + ZipLittle(0, 4).bytes() +
-                    ZipLittle(at, 8).bytes() + ZipLittle(1, 4).bytes()
-            );
+        match compression {
+            case ZipCompression.stored {
+                content;
+            }
+            case ZipCompression.deflated(level) {
+                confirm level >= 0 && level <= 9
+                    else throw InvalidArgument.because("a deflate level is from 0 to 9");
+                DeflateCompressed(origin: content, level: level).bytes();
+            }
+            case ZipCompression.smallest {
+                let packed = DeflateCompressed(content).bytes();
+                if packed.size() < content.size() {
+                    packed;
+                }
+                else {
+                    content;
+                }
+            }
         }
-        destination.write(
-            ZipLittle(101010256, 4).bytes() + ZipLittle(0, 2).bytes() + ZipLittle(0, 2).bytes() +
-                ZipLittle(ZipClamped(members, 65535).value(), 2).bytes() +
-                ZipLittle(ZipClamped(members, 65535).value(), 2).bytes() +
-                ZipLittle(ZipClamped(directory.size(), 4294967295).value(), 4).bytes() +
-                ZipLittle(ZipClamped(start, 4294967295).value(), 4)
-                .bytes() + ZipLittle(0, 2).bytes()
-        );
-        destination.flush();
     }
 
-    hidden member(name is string, bytes is @byte, packed is @byte, method is int) is void {
-        confirm !finished.value() else throw InvalidArgument.because("the ZIP archive is closed");
-        let directory = name.ends_with("/");
-        confirm !directory || bytes.size() == 0
-            else throw InvalidArgument.because("a directory has no bytes");
-        ArchivePath(if directory {
-            name.slice(0, name.length() - 1);
+    // The header before the content.
+    header(content is @byte, packed is @byte) is @byte {
+        let name = self.name();
+        let large = content.size() >= 4294967295 || packed.size() >= 4294967295;
+        let extra = (if large {
+            [byte(1), byte(0), byte(16), byte(0)] + self.wide(content.size()) +
+                self.wide(packed.size());
         }
         else {
-            name;
+            [];
+        }) + self.time_field();
+        [byte(80), byte(75), byte(3), byte(4)] + self.common(content, packed, name, extra) + name +
+            extra;
+    }
+
+    // The record in the list.
+    listed(content is @byte, packed is @byte) is @byte {
+        let name = self.name();
+        let comment = Utf8Encoded(entry.metadata().comment()).bytes();
+        confirm comment.size() <= 65535
+            else throw ArchiveError.unrepresentable(entry.path(), "a comment over 65535 bytes");
+        let numbers = (if content.size() >= 4294967295 {
+            self.wide(content.size());
+        }
+        else {
+            [];
+        }) + (if packed.size() >= 4294967295 {
+            self.wide(packed.size());
+        }
+        else {
+            [];
+        }) + (if offset >= 4294967295 {
+            self.wide(offset);
+        }
+        else {
+            [];
         });
-        confirm !names.value().has(name) else throw DuplicateArchivePath.path(name);
-        names.replace(names.value() + [name: true]);
-        let encoded = Utf8Encoded(name).bytes();
-        let flags = if encoded.size() != name.length() {
-            2048;
+        let extra = (if numbers.size() > 0 {
+            [byte(1), byte(0), byte(numbers.size()), byte(0)] + numbers;
         }
         else {
-            0;
+            [];
+        }) + self.time_field();
+        let kind = entry.kind();
+        // The Unix mode with the type of the entry; the low half is MS-DOS, where 16 is a directory.
+        let mode = (match kind {
+            case ArchiveKind.directory: 16384;
+            case ArchiveKind.symbolic_link: 40960;
+            else {
+                32768;
+            }
+        }) + (match entry.metadata().mode() {
+            case Maybe.some(mode): mode.bits();
+            case Maybe.none {
+                if kind == ArchiveKind.directory {
+                    493;
+                }
+                else {
+                    420;
+                }
+            }
+        });
+        let place = if offset >= 4294967295 {
+            4294967295;
+        }
+        else {
+            offset;
         };
-        let crc = Crc32(bytes).checksum();
-        let at = offset.value();
-        let large = bytes.size() >= 4294967295 || packed.size() >= 4294967295;
-        let version = if large || at >= 4294967295 {
+        [byte(80), byte(75), byte(1), byte(2), byte(45), byte(3)] +
+            self.common(content, packed, name, extra) +
+            [
+                byte(comment.size() & 255),
+                byte(comment.size() >> 8),
+                byte(0),
+                byte(0),
+                byte(0),
+                byte(0),
+                byte(if kind == ArchiveKind.directory {
+                    16;
+                }
+                else {
+                    0;
+                }),
+                byte(0),
+                byte(mode & 255),
+                byte(mode >> 8),
+                byte(place & 255),
+                byte((place >> 8) & 255),
+                byte((place >> 16) & 255),
+                byte(place >> 24)
+            ] + name + extra + comment;
+    }
+
+    // The 26 bytes both records have.
+    hidden common(
+        content is @byte,
+        packed is @byte,
+        name is @byte,
+        extra is @byte
+    ) is @byte {
+        let large = content.size() >= 4294967295 || packed.size() >= 4294967295;
+        let version = if large || offset >= 4294967295 {
             45;
         }
         else {
             20;
         };
-        let local_extra is @byte = if large {
-            ZipLittle(1, 2).bytes() + ZipLittle(16, 2).bytes() +
-                ZipLittle(bytes.size(), 8).bytes() + ZipLittle(packed.size(), 8).bytes();
+        // Bit 11: the name and the comment are UTF-8.
+        let flags = if name.size() != entry.path().length() + self.slash().length()
+            || Utf8Encoded(entry.metadata().comment()).bytes().size() !=
+            entry.metadata().comment().length() {
+            8;
         }
         else {
-            [];
+            0;
         };
-        let header = ZipLittle(67324752, 4).bytes() + ZipLittle(version, 2).bytes() + ZipLittle(
-            flags,
-            2
-        ).bytes() +
-            ZipLittle(method, 2).bytes() + ZipLittle(0, 2).bytes() + ZipLittle(33, 2).bytes() +
-            ZipLittle(crc, 4).bytes() + ZipLittle(ZipClamped(packed.size(), 4294967295).value(), 4)
-            .bytes() +
-            ZipLittle(ZipClamped(bytes.size(), 4294967295).value(), 4).bytes() +
-            ZipLittle(encoded.size(), 2).bytes() + ZipLittle(local_extra.size(), 2)
-            .bytes() + encoded +
-            local_extra;
-        destination.write(header);
-        destination.write(packed);
-        offset.replace(at + header.size() + packed.size());
-        // The central record's ZIP64 field holds the values that overflow, in order.
-        let central_extra_values is @byte = (if bytes.size() >= 4294967295 {
-            ZipLittle(bytes.size(), 8).bytes();
+        let method = if entry.kind() != ArchiveKind.file {
+            0;
         }
         else {
-            [];
-        }) + (if packed.size() >= 4294967295 {
-            ZipLittle(packed.size(), 8).bytes();
-        }
-        else {
-            [];
-        }) + (if at >= 4294967295 {
-            ZipLittle(at, 8).bytes();
-        }
-        else {
-            [];
-        });
-        let central_extra is @byte = if central_extra_values.size() > 0 {
-            ZipLittle(1, 2).bytes() + ZipLittle(central_extra_values.size(), 2).bytes() +
-                central_extra_values;
-        }
-        else {
-            [];
+            match compression {
+                case ZipCompression.stored: 0;
+                case ZipCompression.deflated(_level): 8;
+                case ZipCompression.smallest {
+                    if packed.size() < content.size() {
+                        8;
+                    }
+                    else {
+                        0;
+                    }
+                }
+            }
         };
-        let attributes = if directory {
-            1106051088;
+        let clock = self.clock();
+        let crc = Crc32(content).checksum();
+        let packed_size = if packed.size() >= 4294967295 {
+            4294967295;
         }
         else {
-            2175008768;
+            packed.size();
         };
-        let record = ZipLittle(33639248, 4).bytes() + ZipLittle(813, 2).bytes() + ZipLittle(
-            version,
-            2
-        ).bytes() +
-            ZipLittle(flags, 2).bytes() + ZipLittle(method, 2).bytes() + ZipLittle(0, 2).bytes() +
-            ZipLittle(33, 2).bytes() + ZipLittle(crc, 4).bytes() +
-            ZipLittle(ZipClamped(packed.size(), 4294967295).value(), 4).bytes() +
-            ZipLittle(ZipClamped(bytes.size(), 4294967295).value(), 4).bytes() +
-            ZipLittle(encoded.size(), 2).bytes() + ZipLittle(central_extra.size(), 2).bytes() +
-            ZipLittle(0, 2).bytes() + ZipLittle(0, 2).bytes() + ZipLittle(0, 2).bytes() +
-            ZipLittle(attributes, 4).bytes() + ZipLittle(ZipClamped(at, 4294967295).value(), 4)
-            .bytes() +
-            encoded + central_extra;
-        records.replace(records.value() + record);
-        count.replace(count.value() + 1);
+        let size = if content.size() >= 4294967295 {
+            4294967295;
+        }
+        else {
+            content.size();
+        };
+        [
+            byte(version),
+            byte(0),
+            byte(0),
+            byte(flags),
+            byte(method),
+            byte(0),
+            byte(clock & 255),
+            byte((clock >> 8) & 255),
+            byte((clock >> 16) & 255),
+            byte(clock >> 24),
+            byte(crc & 255),
+            byte((crc >> 8) & 255),
+            byte((crc >> 16) & 255),
+            byte(crc >> 24),
+            byte(packed_size & 255),
+            byte((packed_size >> 8) & 255),
+            byte((packed_size >> 16) & 255),
+            byte(packed_size >> 24),
+            byte(size & 255),
+            byte((size >> 8) & 255),
+            byte((size >> 16) & 255),
+            byte(size >> 24),
+            byte(name.size() & 255),
+            byte(name.size() >> 8),
+            byte(extra.size() & 255),
+            byte(extra.size() >> 8)
+        ];
+    }
+
+    hidden slash() is string {
+        if entry.kind() == ArchiveKind.directory {
+            "/";
+        }
+        else {
+            "";
+        }
+    }
+
+    hidden name() is @byte {
+        let name = Utf8Encoded(entry.path() + self.slash()).bytes();
+        confirm name.size() <= 65535
+            else throw ArchiveError.unrepresentable(entry.path(), "a path over 65535 bytes");
+        name;
+    }
+
+    // Whole seconds since 1970, rounded down.
+    hidden seconds() is int {
+        let exact = entry.metadata().modified().unix_duration()::Span::seconds;
+        let whole = exact.int();
+        if whole.rat() > exact {
+            whole - 1;
+        }
+        else {
+            whole;
+        }
+    }
+
+    // The date and the time as MS-DOS packs them, from 1980 to 2107; outside of that 1980-01-01, and the exact time is
+    // in the extra field.
+    hidden clock() is int {
+        let seconds = self.seconds();
+        if seconds == 315532800 || seconds < 315532800 || seconds >= 4354819200 {
+            return 2162688;
+        }
+        let days = (seconds / 86400).int();
+        let date = Date(day_number: 719163 + days);
+        let rest = seconds - days * 86400;
+        let hour = (rest / 3600).int();
+        let minute = ((rest - hour * 3600) / 60).int();
+        ((date::Calendar::year - 1980) * 512 + date::Calendar::month * 32 + date::Calendar::day) *
+            65536 +
+            hour * 2048 +
+            minute * 32 +
+            (rest - hour * 3600 - minute * 60 >> 1);
+    }
+
+    // Seconds since 1970 in extra field 0x5455, which holds 32 bits; none for 1980-01-01, the time of an entry that was
+    // given none.
+    hidden time_field() is @byte {
+        let seconds = self.seconds();
+        if seconds == 315532800 {
+            return [];
+        }
+        if seconds >= -2147483648 && seconds < 2147483648 {
+            return [byte(85), byte(84), byte(5), byte(0), byte(1)] + [
+                byte(seconds & 255),
+                byte((seconds >> 8) & 255),
+                byte((seconds >> 16) & 255),
+                byte((seconds >> 24) & 255)
+            ];
+        }
+        confirm seconds >= 315532800 && seconds < 4354819200
+            else throw ArchiveError.unrepresentable(entry.path(), "a time ZIP cannot write");
+        [];
+    }
+
+    hidden wide(number is int) is @byte {
+        ZipWide(number).bytes();
     }
 }
 
-// value as width little-endian unsigned bytes.
-hidden object ZipLittle {
-    has value, width is int;
+// A number as eight little-endian bytes.
+hidden object ZipWide {
+    has number is int;
 
-    ZipLittle(value is int, width is int) {
-        self.value = value;
-        self.width = width;
+    ZipWide(number is int) {
+        self.number = number;
     }
 
     bytes() is @byte {
-        IntegerBytes(
-            value: value,
-            size: width,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.little
-        ).bytes();
+        (0..8).map() -> index {
+            byte((number >> 8 * index) & 255);
+        };
     }
 }
 
-// value, or the marker that sends a reader to the ZIP64 field.
-hidden object ZipClamped {
-    has origin, marker is int;
+// What comes after the list of entries, which has size bytes from start on; with the ZIP64 records before it when there
+// are more entries or bytes than it can count.
+hidden object ZipEnding {
+    has count, size, start is int;
 
-    ZipClamped(origin is int, marker is int) {
-        self.origin = origin;
-        self.marker = marker;
-    }
+    ZipEnding(:count, :size, :start);
 
-    value() is int {
-        if origin >= marker {
-            marker;
+    bytes() is @byte {
+        let large = count >= 65535 || start >= 4294967295 || size >= 4294967295;
+        let shown = if count >= 65535 {
+            65535;
         }
         else {
-            origin;
+            count;
+        };
+        let counted = [byte(shown & 255), byte(shown >> 8)];
+        let wide is @byte = if large {
+            [byte(80), byte(75), byte(6), byte(6)] + ZipWide(44).bytes() +
+                [
+                    byte(45),
+                    byte(3),
+                    byte(45),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0),
+                    byte(0)
+                ] +
+                ZipWide(count).bytes() +
+                ZipWide(count).bytes() +
+                ZipWide(size).bytes() +
+                ZipWide(start).bytes() +
+                [byte(80), byte(75), byte(6), byte(7), byte(0), byte(0), byte(0), byte(0)] +
+                ZipWide(start + size).bytes() +
+                [byte(1), byte(0), byte(0), byte(0)];
         }
+        else {
+            [];
+        };
+        wide +
+            [byte(80), byte(75), byte(5), byte(6), byte(0), byte(0), byte(0), byte(0)] +
+            counted +
+            counted +
+            self.short(size) +
+            self.short(start) +
+            [byte(0), byte(0)];
+    }
+
+    // Four bytes, all of them 255 when the number needs more.
+    hidden short(number is int) is @byte {
+        ZipWide(if number >= 4294967295 {
+            4294967295;
+        }
+        else {
+            number;
+        }).bytes().slice(0, 4);
     }
 }
-
-// Bytes that are not a ZIP archive; reason says why.
-enum InvalidZip is Error = (because(reason is string));
-
-// A ZIP feature std does not read, such as encryption or another method.
-enum UnsupportedZip is Error = (because(reason is string));
 
 hidden const ZIP_MIXED = "UEsDBBQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAYS50eHRoZWxsb1BLAwQUAAAAAAAAACEAAAAAAAAAAAAAAAAABQAAAGRvY3MvUEsDBBQAAAAIAAAAIQCRa0zXCQAAAMgAAAAKAAAAZG9jcy9iLnR4dCtJTVQoGQYYAFBLAwQUAAAICAAAACEAFYvpuwgAAAAGAAAAEAAAANC40LrQvtC90LrQsC50eHS72H5hw4WdAFBLAQIUAxQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAAAAAAAAAAACAAQAAAABhLnR4dFBLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAACAASgAAABkb2NzL1BLAQIUAxQAAAAIAAAAIQCRa0zXCQAAAMgAAAAKAAAAAAAAAAAAAACAAUsAAABkb2NzL2IudHh0UEsBAhQDFAAACAgAAAAhABWL6bsIAAAABgAAABAAAAAAAAAAAAAAAIABfAAAANC40LrQvtC90LrQsC50eHRQSwUGAAAAAAQABADcAAAAsgAAAAAA";
 
@@ -826,153 +1144,239 @@ hidden const ZIP_ENCRYPTED = "UEsDBBQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAYS50eHRoZW
 
 hidden const ZIP_OVERLAP = "UEsDBBQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAYS50eHRoZWxsb1BLAwQUAAAAAAAAACEAAAAAAAAAAAAAAAAABQAAAGRvY3MvUEsDBBQAAAAIAAAAIQCRa0zXCQAAAMgAAAAKAAAAZG9jcy9iLnR4dCtJTVQoGQYYAFBLAwQUAAAICAAAACEAFYvpuwgAAAAGAAAAEAAAANC40LrQvtC90LrQsC50eHS72H5hw4WdAFBLAQIUAxQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAAAAAAAAAAACAAQAAAABhLnR4dFBLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAACAAQAAAABkb2NzL1BLAQIUAxQAAAAIAAAAIQCRa0zXCQAAAMgAAAAKAAAAAAAAAAAAAACAAUsAAABkb2NzL2IudHh0UEsBAhQDFAAACAgAAAAhABWL6bsIAAAABgAAABAAAAAAAAAAAAAAAIABfAAAANC40LrQvtC90LrQsC50eHRQSwUGAAAAAAQABADcAAAAsgAAAAAA";
 
-async test "a ZIP archive is read through its central directory" {
+hidden const ZIP_PYTHON = "UEsDBBQAAAAAAKqxblcAAAAAAAAAAAAAAAAFAAAAZG9jcy9QSwMEFAAAAAgAqrFuV5FrTNcJAAAAyAAAAAoAAABkb2NzL2EudHh0K0lNVCgZBhgAUEsDBBQAAAAAAKqxblejWIvKCgAAAAoAAAAEAAAAbGlua2RvY3MvYS50eHRQSwMEFAAAAAAAqrFuVx67wRMJAAAACQAAAAMAAABiYWQuLi8uLi9ldGNQSwMEFAAACAAAqrFuVxWL6bsGAAAABgAAAAoAAADRh9Cw0LkudHh00YfQsNC5UEsDBBQAAAAIAKqxblcSC2McAwAAAAEAAAAHAAAAd2luLnR4dCsHAFBLAwQuAAAADACqsW5X9gvaYScAAABjAAAAAgAAAGJ6QlpoOTFBWSZTWekXjkAAAAIDAAAAkAAgACEAggsXckU4UJDpF45AUEsBAhQDFAAAAAAAqrFuVwAAAAAAAAAAAAAAAAUAAAAAAAAAAAAAAO1BAAAAAGRvY3MvUEsBAhQDFAAAAAgAqrFuV5FrTNcJAAAAyAAAAAoAAAAGAAAAAAAAAKCBIwAAAGRvY3MvYS50eHTRh9Cw0LlQSwECFAMUAAAAAACqsW5Xo1iLygoAAAAKAAAABAAAAAAAAAAAAAAA/6FUAAAAbGlua1BLAQIUAxQAAAAAAKqxblceu8ETCQAAAAkAAAADAAAAAAAAAAAAAAD/oYAAAABiYWRQSwECFAMUAAAIAACqsW5XFYvpuwYAAAAGAAAACgAAAAAAAAAAAAAApIGqAAAA0YfQsNC5LnR4dFBLAQIUABQAAAAIAKqxblcSC2McAwAAAAEAAAAHAAAAAAAAAAAAAACAAdgAAAB3aW4udHh0UEsBAi4DLgAAAAwAqrFuV/YL2mEnAAAAYwAAAAIAAAAAAAAAAAAAAKSBAAEAAGJ6UEsFBgAAAAAHAAcAcQEAAEcBAAAAAA==";
+
+test "a ZIP archive is read through its list" {
     for [ZIP_MIXED, ZIP_ZIP64] -> fixture {
-        let entries = ZipArchive(Base64Decoded(origin: fixture).bytes()).entries();
-        let names is @string = entries.map() -> entry {
-            entry.name();
+        let zip = ParsedZip(Base64Decoded(origin: fixture).bytes());
+        let paths = zip.entries().map() -> entry {
+            entry.path();
         };
-        test.is(names, ["a.txt", "docs/", "docs/b.txt", "иконка.txt"]);
-        test.is(entries[0].method(), ZipMethod.stored);
-        test.is(entries[2].method(), ZipMethod.deflated);
-        test.ok(entries[1].directory());
-        test.ok(!entries[2].directory());
-        test.is(entries[2].size(), 200);
-        test.ok(entries[2].compressed_size() < 200);
-        test.is(Utf8Decoded(await entries[0].bytes(limit: 1024)).string(), "hello");
-        test.is((await entries[1].bytes(limit: 0)).size(), 0);
+        test.is(paths, ["a.txt", "docs", "docs/b.txt", "иконка.txt"]);
+        test.is(zip.get("docs").kind(), ArchiveKind.directory);
+        test.is(zip.get("docs").size(), 0);
+        test.is(zip.method("a.txt"), ZipMethod.stored);
+        test.is(zip.method("docs/b.txt"), ZipMethod.deflated);
+        test.is(zip.get("docs/b.txt").size(), 200);
+        test.ok(zip.compressed_size("docs/b.txt") < 200);
+        test.is(zip.get("a.txt").text(), "hello");
+        test.is(zip.get("docs/b.txt").text(), "tea ".repeat(50));
+        test.is(zip.get("иконка.txt").text(), "чай");
+        test.ok(zip.has("a.txt") && !zip.has("b.txt"));
         test.is(
-            Utf8Decoded(await entries[2].bytes(limit: 1024)).string(),
-            "tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea tea "
+            try {
+                zip.get("b.txt").path();
+            }
+            catch ArchiveError.missing(path) {
+                "no " + path;
+            },
+            "no b.txt"
         );
-        test.is(Utf8Decoded(await entries[3].bytes(limit: 1024)).string(), "чай");
     }
 }
 
-async test "a ZIP archive that lies is refused" {
-    let refused = (fixture is string) is string {
+test "what Python writes keeps its modes, times, comments and links" {
+    let zip = ParsedZip(Base64Decoded(origin: ZIP_PYTHON).bytes());
+    let file = zip.get("docs/a.txt");
+    let bits = (path is string) is int {
+        (zip.get(path).metadata().mode() else PermissionMode(0)).bits();
+    };
+    test.is(file.text(), "tea ".repeat(50));
+    test.is(bits("docs/a.txt"), 416);
+    test.is(bits("docs"), 493);
+    test.is(file.metadata().modified().string(), "2023-11-14T22:13:20Z");
+    test.is(file.metadata().comment(), "чай");
+    test.is(file.metadata().owner(), Maybe<ArchiveOwner>.none);
+    test.is(zip.get("win.txt").metadata().mode(), Maybe<PermissionMode>.none);
+    test.is(zip.get("link").kind(), ArchiveKind.symbolic_link);
+    test.is(zip.get("link").target(), "docs/a.txt");
+    let refused = (action is () is string) is string {
         try {
-            ZipArchive(Base64Decoded(origin: fixture).bytes()).entries().size().string();
+            action();
         }
-        catch failure is Error {
+        catch failure is ArchiveError {
             failure.text();
         }
     };
-    test.ok(refused(ZIP_EVIL).starts_with("UnsafeArchivePath"));
-    test.ok(refused(ZIP_ENCRYPTED).starts_with("UnsupportedZip"));
-    test.ok(refused(ZIP_OVERLAP).starts_with("InvalidZip"));
     test.is(
-        try {
-            ZipArchive(Base64Decoded(origin: ZIP_MIXED).bytes().slice(0, 100)).entries().size();
-        }
-        catch InvalidZip.because(_reason) {
-            -1;
-        },
-        -1
+        refused(() is string {
+            zip.get("bad").target();
+        }),
+        "ArchiveError.unsafe_path(\"../../etc\", \"parent segment\")"
     );
     test.is(
-        try {
-            ZipArchive(
-                origin: Base64Decoded(origin: ZIP_MIXED).bytes(),
-                limits: ArchiveLimits(2, 1024, 4096, 255)
-            )
-                .entries()
-                .size();
-        }
-        catch ArchiveLimitExceeded.detailed(_limit, maximum) {
-            -maximum;
-        },
-        -2
+        refused(() is string {
+            zip.get("link").text();
+        }),
+        "ArchiveError.wrong_kind(\"link\", ArchiveKind.file, ArchiveKind.symbolic_link)"
     );
-    let crc = ZipArchive(Base64Decoded(origin: ZIP_BADCRC).bytes()).entries()[0];
+    test.is(zip.method("bz"), ZipMethod.other(12));
     test.is(
-        try {
-            await crc.bytes(limit: 1024);
-            "read";
-        }
-        catch InvalidZip.because(reason) {
-            reason;
-        },
-        "a.txt fails its CRC-32"
-    );
-    let bomb = ZipArchive(Base64Decoded(origin: ZIP_BOMB).bytes()).entries()[0];
-    test.is(bomb.size(), 10);
-    test.is(
-        try {
-            await bomb.bytes(limit: 1048576);
-            "read";
-        }
-        catch InvalidZip.because(reason) {
-            reason;
-        },
-        "zeros expands beyond its declared size"
-    );
-    let small = ZipArchive(Base64Decoded(origin: ZIP_MIXED).bytes()).entries()[2];
-    test.is(
-        try {
-            await small.bytes(limit: 199);
-            "read";
-        }
-        catch ArchiveLimitExceeded.detailed(limit, _maximum) {
-            limit;
-        },
-        "entry_size"
+        refused(() is string {
+            zip.get("bz").text();
+        }),
+        "ArchiveError.unsupported(\"compression method 12: bz\")"
     );
 }
 
-async test "a written ZIP archive reads back" {
-    let buffer = ByteBuffer();
-    let zip = ZipWriting(destination: buffer.writing());
-    zip.add(name: "a.txt", bytes: Utf8Encoded("hello").bytes());
-    zip.add(name: "docs/", bytes: []);
-    zip.add(name: "docs/b.txt", bytes: Utf8Encoded("tea tea tea tea tea tea tea tea").bytes());
-    zip.add(
-        name: "иконка.txt",
-        bytes: Utf8Encoded("чай").bytes(),
-        compression: ZipCompression(ZipMethod.deflated)
+test "a ZIP archive that lies is refused" {
+    let refused = (bytes is @byte, limits is ArchiveLimits) is string {
+        try {
+            ParsedZip(bytes: bytes, limits: limits).entries().map() -> entry {
+                if entry.kind() == ArchiveKind.file {
+                    entry.bytes().size().string();
+                }
+                else {
+                    "";
+                }
+            }.join(" ");
+        }
+        catch failure is ArchiveError {
+            failure.text();
+        }
+    };
+    let whole = Base64Decoded(origin: ZIP_MIXED).bytes();
+    let usual = ArchiveLimits();
+    let cases is %string:string = [
+        ZIP_EVIL: "ArchiveError.unsafe_path(\"../evil.txt\", \"parent segment\")",
+        ZIP_ENCRYPTED: "ArchiveError.unsupported(\"an encrypted entry: a.txt\")",
+        ZIP_BADCRC: "ArchiveError.damaged(\"a.txt\", \"its CRC-32 does not match\")",
+        ZIP_BOMB: "ArchiveError.damaged(\"zeros\", \"it expands beyond its declared size\")",
+        ZIP_OVERLAP: "ArchiveError.malformed(\"entries that overlap\")",
+        ZIP_MIXED: "5  200 6"
+    ];
+    for cases.keys() -> fixture {
+        test.is(refused(Base64Decoded(origin: fixture).bytes(), usual), cases[fixture]);
+    }
+    test.is(refused([], usual), "ArchiveError.malformed(\"not a ZIP archive\")");
+    // Cut anywhere, it is refused and nothing else happens.
+    for 0..whole.size() -> size {
+        test.ok(refused(whole.slice(0, size), usual).starts_with("ArchiveError."));
+    }
+    test.is(refused(whole, ArchiveLimits(entries: 3)), "ArchiveError.over_limit(\"entries\", 3)");
+    test.is(
+        refused(whole, ArchiveLimits(entry_size: 199)),
+        "ArchiveError.over_limit(\"entry_size\", 199)"
     );
     test.is(
+        refused(whole, ArchiveLimits(total_size: 210)),
+        "ArchiveError.over_limit(\"total_size\", 210)"
+    );
+    test.is(
+        refused(whole, ArchiveLimits(path_length: 9)),
+        "ArchiveError.over_limit(\"path_length\", 9)"
+    );
+}
+
+test "a comment and a byte of an end record in it do not hide the end of the archive" {
+    let whole = Base64Decoded(origin: ZIP_MIXED).bytes();
+    let comment = Utf8Encoded("PK\u{5}\u{6} is not the end").bytes();
+    let commented = whole.slice(0, whole.size() - 2) + [byte(comment.size()), byte(0)] + comment;
+    test.is(ParsedZip(commented).get("a.txt").text(), "hello");
+}
+
+test "a written ZIP archive reads back with everything ZIP holds" {
+    let at = Instant(Duration(seconds: rat(3400000001, 2)));
+    let old = Instant(Duration(seconds: (-5).rat()));
+    let far = Instant(Duration(seconds: 4000000000.rat()));
+    let bytes = ZipArchive(
+        ArchiveDirectory("docs"),
+        ArchiveFile("docs/a.txt", "hello"),
+        ArchiveFile("docs/b.txt", "tea ".repeat(50)),
+        ArchiveFile("empty", ""),
+        ArchiveFile(
+            path: "чай.txt",
+            text: "чай",
+            metadata: ArchiveMetadata(mode: PermissionMode(384), modified: at, comment: "заметка")
+        ),
+        ArchiveFile(path: "old", text: "o", metadata: ArchiveMetadata(modified: old)),
+        ArchiveFile(path: "far", text: "f", metadata: ArchiveMetadata(modified: far)),
+        ArchiveLink("link", "docs/a.txt")
+    ).bytes();
+    let zip = ParsedZip(bytes);
+    let shown = zip.entries().map() -> entry {
+        let bits = (entry.metadata().mode() else PermissionMode(0)).bits();
+        entry.path() + " " + bits.string() + " " + entry.metadata().modified().string();
+    };
+    test.is(
+        shown,
+        [
+            "docs 493 1980-01-01T00:00:00Z",
+            "docs/a.txt 420 1980-01-01T00:00:00Z",
+            "docs/b.txt 420 1980-01-01T00:00:00Z",
+            "empty 420 1980-01-01T00:00:00Z",
+            "чай.txt 384 2023-11-14T22:13:20Z",
+            "old 420 1969-12-31T23:59:55Z",
+            "far 420 2096-10-02T07:06:40Z",
+            "link 420 1980-01-01T00:00:00Z"
+        ]
+    );
+    test.is(zip.get("docs/b.txt").text(), "tea ".repeat(50));
+    test.is(zip.get("empty").text(), "");
+    test.is(zip.get("чай.txt").text(), "чай");
+    test.is(zip.get("чай.txt").metadata().comment(), "заметка");
+    test.is(zip.get("link").target(), "docs/a.txt");
+    test.is(zip.method("docs/a.txt"), ZipMethod.stored);
+    test.is(zip.method("docs/b.txt"), ZipMethod.deflated);
+    // An archive that was read is written again as it was.
+    test.is(ZipArchive(zip.entries()).bytes(), bytes);
+}
+
+test "compression is the caller's choice" {
+    let tea is @ArchiveEntry = [ArchiveFile("tea", "tea ".repeat(50))];
+    let hello is @ArchiveEntry = [ArchiveFile("hello", "hello")];
+    let stored = ParsedZip(ZipArchive(tea, ZipCompression.stored).bytes());
+    test.is(stored.method("tea"), ZipMethod.stored);
+    test.is(stored.compressed_size("tea"), 200);
+    let deflated = ParsedZip(ZipArchive(hello, ZipCompression.deflated(9)).bytes());
+    test.is(deflated.method("hello"), ZipMethod.deflated);
+    test.is(deflated.get("hello").text(), "hello");
+    test.throws(InvalidArgument) {
+        ZipArchive(tea, ZipCompression.deflated(10)).bytes();
+    };
+}
+
+test "an entry a ZIP archive refuses leaves it whole" {
+    let buffer = ByteBuffer();
+    let zip = ZipWriting(buffer.writing());
+    let refused = (entry is ArchiveEntry) is string {
         try {
-            zip.add(name: "a.txt", bytes: []);
+            zip.add(entry);
             "added";
         }
-        catch DuplicateArchivePath.path(path) {
-            path;
-        },
-        "a.txt"
+        catch failure is ArchiveError {
+            failure.text();
+        }
+    };
+    zip.add(ArchiveFile("a.txt", "hello"));
+    test.is(refused(ArchiveFile("a.txt", "")), "ArchiveError.duplicate_path(\"a.txt\")");
+    test.is(
+        refused(ArchiveLink("up", "../../etc")),
+        "ArchiveError.unsafe_path(\"../../etc\", \"parent segment\")"
     );
+    test.ok(refused(ArchiveFifo("pipe")).starts_with("ArchiveError.unrepresentable(\"pipe\""));
+    let late = Instant(Duration(seconds: 5000000000.rat()));
     test.ok(
-        try {
-            zip.add(name: "../x", bytes: []);
-            false;
-        }
-        catch failure is Error {
-            failure.text().starts_with("UnsafeArchivePath");
-        }
+        refused(ArchiveFile(path: "late", text: "", metadata: ArchiveMetadata(modified: late)))
+            .starts_with("ArchiveError.unrepresentable(\"late\"")
     );
+    test.ok(!zip.closed());
+    zip.close();
     zip.close();
     test.ok(zip.closed());
-    zip.close();
-    let entries = ZipArchive(buffer.content().bytes()).entries();
-    let names is @string = entries.map() -> entry {
-        entry.name();
+    test.throws(InvalidState) {
+        zip.add(ArchiveFile("b.txt", ""));
     };
-    test.is(names, ["a.txt", "docs/", "docs/b.txt", "иконка.txt"]);
-    test.is(entries[0].method(), ZipMethod.stored);
-    test.is(entries[2].method(), ZipMethod.deflated);
-    test.ok(entries[1].directory());
-    test.is(
-        Utf8Decoded(await entries[2].bytes(limit: 100)).string(),
-        "tea tea tea tea tea tea tea tea"
-    );
-    test.is(Utf8Decoded(await entries[3].bytes(limit: 100)).string(), "чай");
-    test.ok(
-        try {
-            zip.add(name: "late.txt", bytes: []);
-            false;
-        }
-        catch failure is InvalidArgument {
-            true;
-        }
-    );
+    let entries = ParsedZip(buffer.content().bytes()).entries();
+    test.is(entries.size(), 1);
+    test.is(entries[0].text(), "hello");
+}
+
+test "more entries than ZIP counts go into a ZIP64 archive" {
+    let entries is @ArchiveEntry = (0..65536).map() -> index {
+        ArchiveDirectory(index.string());
+    };
+    let zip = ParsedZip(ZipArchive(entries).bytes());
+    test.is(zip.entries().size(), 65536);
+    test.ok(zip.has("65535"));
 }

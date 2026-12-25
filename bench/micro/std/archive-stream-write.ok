@@ -2,11 +2,9 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "archive/entry" take ArchiveFile, ArchiveEntry;
-import "archive/metadata" take ArchiveMetadata, ArchiveModificationFromEpoch;
-import "archive/path" take ArchivePath;
-import "archive/stream" take ArchiveWriting;
-import "async/atomic" take Atomic;
+import "archive" take ArchiveFile;
+import "archive/tar" take TarWriting;
+import "io/buffer" take ByteBuffer;
 
 object Bench {
     Bench();
@@ -17,31 +15,12 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let count = Atomic(0);
-        let metadata = ArchiveMetadata(ArchiveModificationFromEpoch(0.rat()).local_date_time(), "");
-        let writer = ArchiveWriting(
-            (entry is ArchiveEntry) is void {
-                count.replace(count.value() + entry.path().string().length());
-            },
-            () is void {
-                count.replace(count.value() + 1);
-            }
-        );
-        writer.write(ArchiveFile(path: ArchivePath(x), metadata: metadata, text: x));
-        writer.finish();
-        let finished = if writer.finished() {
-            1;
-        }
-        else {
-            0;
-        };
-        writer.close();
-        let result = count.value() + finished + (if writer.closed() {
-            1;
-        }
-        else {
-            0;
-        });
+        let buffer = ByteBuffer();
+        let tar = TarWriting(buffer.writing());
+        tar.add(ArchiveFile("a", "hello"));
+        tar.add(ArchiveFile("b", x));
+        tar.close();
+        let result = buffer.content().size() + v;
         self.run(i + 1, n, acc + result);
     }
 }

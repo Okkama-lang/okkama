@@ -24093,13 +24093,13 @@ module bible/packing v1.0.0;
 // into memory and read again; an entry's path cannot climb out of the archive.
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression/state" take CompressionLimitExceeded;
-import "archive/zip" take ZipWriting, ZipArchive;
-import "archive/path" take UnsafeArchivePath;
+import "archive" take ArchiveError, ArchiveFile;
+import "archive/zip" take ParsedZip, ZipWriting;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/utf" take Utf8Encoded;
 import "io/stdout" take Stdout;
 
-async main() is int {
+main() is int {
     let out = Stdout();
     let text = Utf8Encoded("tea ".repeat(250)).bytes();
     let packed = GzipCompressed(text).bytes();
@@ -24108,14 +24108,14 @@ async main() is int {
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
         catch e is CompressionLimitExceeded { "over the limit: refused"; });
     let buffer = ByteBuffer();
-    let zip = ZipWriting(destination: buffer.writing());
-    zip.add(name: "notes/a.txt", bytes: Utf8Encoded("first").bytes());
-    zip.add(name: "notes/b.txt", bytes: text);
-    out.writeln(try { zip.add(name: "../escape.txt", bytes: []); "added"; }
-        catch e is UnsafeArchivePath { "../escape.txt: refused"; });
+    let zip = ZipWriting(buffer.writing());
+    zip.add(ArchiveFile("notes/a.txt", "first"));
+    zip.add(ArchiveFile("notes/b.txt", text));
+    out.writeln(try { zip.add(ArchiveFile("../escape.txt", "")); "added"; }
+        catch ArchiveError.unsafe_path(path, reason) { path + ": " + reason; });
     zip.close();
-    for ZipArchive(buffer.content().bytes()).entries() -> entry {
-        out.writeln(entry.name() + ": " + (await entry.bytes(limit: 4096)).size().string() + " bytes");
+    for ParsedZip(buffer.content().bytes()).entries() -> entry {
+        out.writeln(entry.path() + ": " + entry.bytes().size().string() + " bytes");
     }
     0;
 }
@@ -24127,7 +24127,7 @@ async main() is int {
 1000 bytes packed into 42
 back: true
 over the limit: refused
-../escape.txt: refused
+../escape.txt: parent segment
 notes/a.txt: 5 bytes
 notes/b.txt: 1000 bytes
 ```
@@ -24135,12 +24135,16 @@ notes/b.txt: 1000 bytes
 Каждый распаковщик получает `limit` на то, что он может выдать, поэтому
 маленький вход не развернётся в гигабайты (decompression bomb): выход за
 предел — это `CompressionLimitExceeded`, без возврата вывода сверх предела.
-Это ограничение размера вывода, а не всей рабочей памяти кодека. ZIP-архив
-из примера пишется в любой `Writing`, здесь в буфер в памяти, а его
-центральный каталог уходит при закрытии писателя. Чтение записи асинхронно
-и тоже получает предел. Имя записи — путь внутри архива, и он проверяется и
-при добавлении, и при чтении: `../escape.txt` — это `UnsafeArchivePath`,
-что блокирует текстовый переход к родительскому каталогу. Это лексическая
+Это ограничение размера вывода, а не всей рабочей памяти кодека. В архив
+кладут записи — `ArchiveFile`, `ArchiveDirectory` или `ArchiveLink`, одни и те же
+для ZIP и TAR: `ZipArchive(entries).bytes()` делает архив сразу целиком, а пример
+пишет его запись за записью в любой `Writing`, здесь в буфер в памяти; список
+записей уходит при закрытии писателя. `ParsedZip` читает список сразу, а файл
+распаковывает, когда у него спрашивают `bytes()` или `text()`, — и всё это в
+пределах `ArchiveLimits`: у них есть значения по умолчанию, а программа, которой
+нужно меньше, называет свой предел именованным аргументом. Всё, что может пойти не так, — это
+`ArchiveError`. Путь записи проверяется и при её создании, и при чтении:
+`../escape.txt` — это `ArchiveError.unsafe_path`, что блокирует текстовый переход к родительскому каталогу. Это лексическая
 проверка пути; безопасная распаковка должна также контролировать нахождение
 в целевом каталоге и исключать переходы по символическим ссылкам и гонки.
 
@@ -29953,13 +29957,8 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `archive/entry` | Immutable archive member values, with already-bound paths and metadata. |
-| `archive/limits` | Immutable archive admission policy. |
-| `archive/metadata` | What an archive records about a member besides its bytes: permissions, the time it was changed, its owner and a comment. |
-| `archive/path` | Immutable relative archive member name, independent of fs/Path and the host. |
-| `archive/stream` | Archives read or written one member at a time. |
-| `archive/tar` | Complete uncompressed TAR writing: default PAX, or explicitly strict USTAR. |
-| `archive/zip` | ZIP archives (#185): ZipArchive reads one from bytes, ZipWriting writes one to a Writing; members are stored or deflated, and ZIP64 is read and written. |
+| `archive/tar` | TAR archives, whole or as a stream; what is in them comes from `archive`. |
+| `archive/zip` | ZIP archives; what is in them comes from `archive`. |
 
 ### `async`
 
@@ -30630,6 +30629,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
+| `archive` | What an archive holds, the same for TAR and ZIP: entries with a path, a kind, content and metadata. |
 | `calendar` | Immutable Gregorian calendar views. |
 | `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |

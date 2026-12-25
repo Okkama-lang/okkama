@@ -1,6 +1,7 @@
 # Protocol of the std revision
 
-The owner's assignment of 2026-12-25. **Read this before every module of the revision**, and update the progress table
+The owner's assignment of 2026-12-25. **Read this and the [log](std-revision-log.md) of what is already done before every
+module of the revision**, and update the progress table
 when a module is done. What a good API looks like is in [std-principles.md](std-principles.md); this document says how the
 work goes. Where the two differ, this one is newer.
 
@@ -38,7 +39,10 @@ native is reviewed with the public module that uses it. The generated `locale/in
 6. **Measure again** and write the numbers into the ticket. A module does not get slower.
 7. **Everything that belongs to it** in the same change: users in std, examples and packages; Book, Bible and `/man/`
    comments; CHANGELOG with before/after; the std inventory; the maps.
-8. **Fill in the progress table**, then the next module.
+8. **Write the entry in the [log](std-revision-log.md)**: what was wrong, the old and the new API name by name, the numbers,
+   the decisions (the owner, 2026-12-25: so that nothing is redone twice). Start it with the work, not after it. A module is
+   not done without it.
+9. **Fill in the progress table**, then the next module.
 
 A bug in the compiler or the runtime that the review finds gets its own ticket. The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
@@ -47,7 +51,7 @@ contradicts an earlier decision or where two forms are equally good.
 
 | Module | Files | Lines | Ticket | State |
 |---|---|---|---|---|
-| `archive` | 7 | 4451 |  |  |
+| `archive` | 7 | 4451 | #1675, #1674 | done 2026-12-25 |
 | `async` | 11 | 2581 |  |  |
 | `calendar` | 1 | 537 |  |  |
 | `cbor` | 1 | 1449 |  |  |

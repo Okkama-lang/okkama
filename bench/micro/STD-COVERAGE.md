@@ -1,29 +1,27 @@
 # std micro-benchmark targets
 
-401 of 436 non-runtime module files have an explicitly declared measured action.
+388 of 436 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
 | module | measured by |
 |---|---|
-| `archive/entry` | tar-round-trip, archive-metadata-work, archive-stream-read, archive-stream-write, archive-tar-stream |
-| `archive/limits` | tar-round-trip, archive-budget-work, archive-tar-stream |
-| `archive/metadata` | tar-round-trip, archive-metadata-work, archive-stream-read, archive-stream-write, archive-tar-stream |
-| `archive/path` | archive-path, tar-round-trip, archive-metadata-work, archive-stream-read, archive-stream-write, archive-tar-stream |
-| `archive/stream` | archive-stream-read, archive-stream-write, archive-tar-stream |
-| `archive/tar` | tar-round-trip, archive-tar-stream |
+| `archive` | archive-path, tar-round-trip, zip-round-trip, archive-metadata-work, archive-budget-work, archive-stream-write, archive-tar-stream, archive-zip-compression |
+| `archive/tar` | tar-round-trip, archive-stream-read, archive-stream-write, archive-tar-stream |
 | `archive/zip` | zip-round-trip, archive-zip-compression |
-| `async/atomic` | defer-observed, destroy-observed, http1-body-writing-output, http1-message-writing-output, http2-output-submit, websocket-output-message, http2-preface-settings, http-proxy-tunnel-ready, imap-exchange-perform, http2-input-run, archive-stream-read, archive-stream-write |
+| `async/atomic` | defer-observed, destroy-observed, http1-body-writing-output, http1-message-writing-output, http2-output-submit, websocket-output-message, http2-preface-settings, http-proxy-tunnel-ready, imap-exchange-perform, http2-input-run |
 | `async/barrier` | async-barrier |
 | `async/cancellation` | http-request-context-parameters, async-cancellation |
 | `async/channel` | async-channel-items, channel-next |
 | `async/collect` | async-all-futures |
 | `async/event` | async-event |
+| `async/internal/discarding` | — |
 | `async/lock` | async-lock-guard |
 | `async/scope` | async-future-group, queued-logs |
 | `async/semaphore` | async-semaphore |
 | `async/timeout` | async-within |
 | `calendar` | calendar-month, calendar-month-items, calendar-iso-week |
+| `cbor` | — |
 | `cell` | cell-replace |
 | `checksum/adler32` | adler32, checksum-state-work |
 | `checksum/crc` | crc32, checksum-state-work |
@@ -183,6 +181,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/http2_session` | http2-session-response, http2-session-exchange |
 | `http/http2_settings` | http2-settings-bytes, http2-preface-settings, http2-input-run |
 | `http/http2_tls` | http2-tls-version |
+| `http/internal/failure_response` | — |
 | `http/internal/hpack` | hpack-decoded, http2-headers-frames, http2-header-blocks |
 | `http/internal/hpack_primitives` | hpack-primitives-bytes, hpack-primitives-parse |
 | `http/internal/hpack_static` | hpack-static-names |
@@ -244,15 +243,15 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `i18n/gettext` | gettext-catalog, i18n-gettext-charset, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
 | `i18n/operands` | — |
 | `i18n/plural` | plural-ru, i18n-catalog-entries, i18n-fallback-plural, i18n-plural-operands |
-| `io/buffer` | template-stream, read-until-end, csv-input, read-digest, zip-round-trip, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-tar-stream, template-write-work, template-sections-work |
+| `io/buffer` | read-until-end, csv-input, read-digest, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-stream-read, archive-stream-write, archive-tar-stream |
 | `io/decorators` | mime-transfer, io-reading-work, io-buffer-writing, io-async-reading, io-async-writing, io-timed-reading |
 | `io/input` | byte-input-lines, io-input-work |
 | `io/stdin` | — |
 | `io/stdout` | — |
 | `io/stream` | http1-body-writing-output, http1-message-writing-output, http2-output-submit, websocket-output-message, http2-preface-settings, http-proxy-tunnel-ready, imap-exchange-perform, io-reading-work, io-buffer-writing |
-| `io/text` | template-stream, io-buffer-writing, template-write-work, template-sections-work |
+| `io/text` | io-buffer-writing |
 | `io/transfer` | read-until-end, io-transfer-work |
-| `json` | json-parse, json-round-trip, json-render, template-render, html-template, template-json-value, template-sections, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, config-document-work, template-write-work, template-sections-work |
+| `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, config-document-work |
 | `locale/case` | locale-case, locale-case-currency |
 | `locale/collation` | — |
 | `locale/currency` | currency-digits, locale-case-currency |
@@ -275,6 +274,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/number` | locale-decimal, locale-number-print, locale-number-data, locale-number-magnitude, locale-number-printing, locale-number-zeroes |
 | `locale/system` | language-preferences, locale-preferred |
 | `locale/tag` | locale-case, plural-ru, locale-decimal, locale-list, locale-subtag-shapes, locale-subtag-keys, locale-extensions, locale-fields |
+| `logging` | — |
 | `logging/enrichment` | log-pipeline |
 | `logging/field` | json-log-line, logging-names-fields |
 | `logging/file` | log-file, logging-files |
@@ -354,6 +354,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `os/environment` | http-environment-proxy, environment-values, fs-temporary-tree, os-environment-read, os-search-path |
 | `os/pipeline_capture` | process-capture |
 | `os/platform` | host-facts, os-environment-read, os-search-path |
+| `os/port` | — |
 | `os/process` | process-exit, os-process-pipe, os-process-readers, os-process-streams, os-process-misc |
 | `os/run` | process-capture, os-process-misc |
 | `os/signal` | — |
@@ -371,23 +372,21 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `regex/replace` | regex-replace, regex-replace-forms |
 | `regex/search` | regex-capture, regex-first-match, regex-prefix-match, regex-entire-match, regex-replace-forms, regex-first-text |
 | `regex/split` | regex-parts |
+| `representation` | — |
+| `representation/checked` | — |
+| `representation/json` | — |
 | `size` | sizing-role |
 | `statistics` | statistics-median, statistics-sample-work, statistics-spread-work, statistics-pairs-work, statistics-modes-work |
 | `strings/buffer` | text-buffer |
 | `strings/format` | formatted |
 | `strings/join` | joined, strings-parts-work |
 | `strings/parse` | int-parse, hex-number-parse, strings-number-work |
-| `template/compile` | text-template, text-template-library, template-write-work, template-program-parts |
-| `template/engine` | template-render, template-write-work, template-program-parts |
-| `template/html` | html-template, html-template-library, template-write-work |
-| `template/html_library` | html-template-library, template-library-names |
-| `template/json` | template-json-value |
-| `template/library` | text-template-library, template-library-names |
-| `template/model` | template-binding, template-stream, template-write-work |
-| `template/path` | template-path, template-program-parts |
-| `template/render` | template-stream |
-| `template/sections` | template-sections, template-sections-work |
-| `template/tree` | template-tree, template-program-parts |
+| `strings/split` | — |
+| `template` | template-epl-values, template-epl-filters, template-epl-includes |
+| `template/filter` | template-epl-values, template-epl-filters, template-epl-includes |
+| `template/internal/syntax` | — |
+| `template2/generate` | — |
+| `template2/html` | — |
 | `terminal/capability` | terminal-size |
 | `terminal/error` | terminal-failure |
 | `terminal/mode` | — |
@@ -432,6 +431,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `web/around` | web-around-routes, web-around-auth, web-routing-dispatch |
 | `web/exception` | web-exception-response, web-routing-dispatch |
 | `web/internal/reply` | web-internal-reply-response, web-reply-fields |
+| `web/internal/request_log` | — |
 | `web/reply` | web-reply-response, web-testing-get, web-reply-html, web-reply-json, web-reply-created, web-reply-bytes, web-reply-stream, web-reply-empty, http-sse-body |
 | `web/request` | web-request-link, web-json-readers, web-json-optionals, web-request-values, web-request-bodies |
 | `web/routing` | web-routing-routes, web-testing-get, web-routing-methods, http-static-files, web-routing-dispatch |

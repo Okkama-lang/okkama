@@ -2,10 +2,10 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "archive/entry" take ArchiveDevice, ArchiveEntryKind;
-import "archive/metadata" take ArchiveMetadata, ArchiveOwnership, ArchiveModificationFromEpoch;
-import "archive/path" take ArchivePath;
+import "archive" take ArchiveDevice, ArchiveKind, ArchiveMetadata, ArchiveOwner;
 import "fs/stat" take PermissionMode;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
 
 object Bench {
     has mode is PermissionMode;
@@ -22,18 +22,18 @@ object Bench {
         let x = v.string();
         let metadata = ArchiveMetadata(
             mode: mode,
-            modified: ArchiveModificationFromEpoch(0.rat()).local_date_time(),
-            ownership: ArchiveOwnership("u", "g", v, 2),
-            comment: ""
+            owner: ArchiveOwner(user: "u", group: "g", user_id: v, group_id: 2),
+            modified: Instant(Duration(seconds: 0.rat()))
         );
         let device = ArchiveDevice(
-            ArchivePath("dev" + x),
-            ArchiveEntryKind.character_device,
-            metadata,
-            v,
-            2
+            path: "dev" + x,
+            kind: ArchiveKind.character_device,
+            major: v,
+            minor: 2,
+            metadata: metadata
         );
-        let result = metadata.mode().special() + metadata.ownership().user_identity() + device.major() + device.minor();
+        let owner = device.metadata().owner() else ArchiveOwner();
+        let result = owner.user_id() + device.major() + device.minor();
         self.run(i + 1, n, acc + result);
     }
 }

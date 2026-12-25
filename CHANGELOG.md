@@ -24,6 +24,34 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`archive` is one module with one way to use it (#1675).** Making and reading an archive takes what it says and
+  nothing more, and TAR and ZIP have the same actions:
+
+  ```okkama
+  let bytes = ZipArchive(ArchiveDirectory("docs"), ArchiveFile("docs/a.txt", "hello")).bytes();
+  ParsedZip(bytes).get("docs/a.txt").text();
+  for TarReading(input) -> entry { … }
+  ```
+
+  Before, one file was `ArchiveFile(path: ArchivePath("docs/a.txt"), metadata: ArchiveMetadata(modified: …, comment: ""),
+  text: "hello")`, and what was read from a TAR archive gave its bytes only to a visitor of six actions. Breaking:
+  - `archive/entry`, `/limits`, `/metadata`, `/path` and `/stream` are `archive`;
+  - an entry has a `string` path and `kind()`, `size()`, `bytes()`, `text()`, `target()`, `device()` instead of
+    `accept(visitor)`; `ArchiveSymbolicLink` and `ArchiveHardLink` are `ArchiveLink`, `ArchiveEntryKind` is `ArchiveKind`;
+  - metadata and limits have defaults; times are `Instant`; `mode()` and `owner()` are `Maybe`; `ArchiveOwnership` is
+    `ArchiveOwner(user:, group:, user_id:, group_id:)`;
+  - `ParsedTar(bytes)` and the new `ParsedZip(bytes)` have `entries()`, `get(path)` and `has(path)`; `ZipArchive(entries)`
+    now makes an archive, as `TarArchive` does; reading a ZIP entry needs no `await`;
+  - `TarWriting` and `ZipWriting` have `add(entry)` and `close()`; `TarReading` is walked by `for`;
+  - `ZipCompression` is `smallest`, `stored` or `deflated(level)`;
+  - thirteen error enums are one, `ArchiveError`.
+
+  New: ZIP entries keep permissions, times, comments and symbolic links; archives made by `tar` on macOS and by
+  `tar -C dir -c .` are read, they were refused. A TAR archive of 4000 small files is written in 24 ms instead of 415
+  and read in 15 instead of 318. Every changed name: `docs/std-revision-log.md`.
+- `fs/stat`: `PermissionMode.bits()` gives the number back (#1675).
+- Bytes go to and from the natives of compression, checksums, digests, HPACK and JSON lines as one copy of memory, not one
+  value at a time (#1674). For 9 MB: CRC-32 67 → 0.35 ms, deflate 56 → 8, inflate 39 → 7.
 - `template` is now a Mojolicious-style runtime template engine instead of the Mustache one (#1647). `TextTemplate`
   and `HtmlTemplate` take a source, `includes` (name → source) and custom `filters`, and render `%string:string`
   values: `<%= key %>` (HTML-escaped in `HtmlTemplate`), `<%== key %>` (raw), filters left to right

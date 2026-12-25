@@ -12697,159 +12697,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.ARCHIVE.ENTRY",
+   "contract": "STD.ARCHIVE",
    "discrepancies": [],
    "family": "Standard library: archive",
    "scope": "stdlib",
    "spec_refs": [
-    "std/archive/entry.ok"
+    "std/archive.ok"
    ],
    "status": "mandatory",
-   "title": "std archive/entry public contract (ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveEntryKind, ArchiveEntryVisitor, ArchiveFifo, ArchiveFile, ArchiveHardLink, ArchiveSymbolicLink, InvalidArchiveDevice)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.ARCHIVE.LIMITS",
-   "discrepancies": [],
-   "family": "Standard library: archive",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/archive/limits.ok"
-   ],
-   "status": "mandatory",
-   "title": "std archive/limits public contract (ArchiveBudget, ArchiveLimitExceeded, ArchiveLimits, InvalidArchiveLimit)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.ARCHIVE.METADATA",
-   "discrepancies": [],
-   "family": "Standard library: archive",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/archive/metadata.ok"
-   ],
-   "status": "mandatory",
-   "title": "std archive/metadata public contract (ArchiveMetadata, ArchiveModificationFromEpoch, ArchiveOwnership, InvalidArchiveOwnership, MissingArchiveMode, MissingArchiveOwnership)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.ARCHIVE.PATH",
-   "discrepancies": [],
-   "family": "Standard library: archive",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/archive/path.ok"
-   ],
-   "status": "mandatory",
-   "title": "std archive/path public contract (ArchivePath, MissingArchiveParent, UnsafeArchivePath)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.ARCHIVE.STREAM",
-   "discrepancies": [],
-   "family": "Standard library: archive",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/archive/stream.ok"
-   ],
-   "status": "mandatory",
-   "title": "std archive/stream public contract (ArchiveReading, ArchiveWriting, EndOfArchive, ReadingArchive, WritingArchive)"
+   "title": "std archive public contract (ArchiveBudget, ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveError, ArchiveFifo, ArchiveFile, ArchiveKind, ArchiveLimits, ArchiveLink, ArchiveMetadata, ArchiveOwner, ArchivePath, ArchiveText, ArchiveWriting)"
   },
   {
    "aspects": {
@@ -12885,7 +12741,7 @@
     "std/archive/tar.ok"
    ],
    "status": "mandatory",
-   "title": "std archive/tar public contract (DuplicateArchivePath, InvalidTar, ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)"
+   "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)"
   },
   {
    "aspects": {
@@ -12921,7 +12777,7 @@
     "std/archive/zip.ok"
    ],
    "status": "mandatory",
-   "title": "std archive/zip public contract (InvalidZip, UnsupportedZip, ZipArchive, ZipArchiveEntry, ZipCompression, ZipEntry, ZipMethod, ZipWriting)"
+   "title": "std archive/zip public contract (ParsedZip, ZipArchive, ZipCompression, ZipMethod, ZipWriting)"
   },
   {
    "aspects": {
@@ -35627,21 +35483,9 @@
   ],
   "duplicate_mappings": [],
   "gaps": [
-   "STD.ARCHIVE.ENTRY [normal]",
-   "STD.ARCHIVE.ENTRY [boundary]",
-   "STD.ARCHIVE.ENTRY [invalid]",
-   "STD.ARCHIVE.LIMITS [normal]",
-   "STD.ARCHIVE.LIMITS [boundary]",
-   "STD.ARCHIVE.LIMITS [invalid]",
-   "STD.ARCHIVE.METADATA [normal]",
-   "STD.ARCHIVE.METADATA [boundary]",
-   "STD.ARCHIVE.METADATA [invalid]",
-   "STD.ARCHIVE.PATH [normal]",
-   "STD.ARCHIVE.PATH [boundary]",
-   "STD.ARCHIVE.PATH [invalid]",
-   "STD.ARCHIVE.STREAM [normal]",
-   "STD.ARCHIVE.STREAM [boundary]",
-   "STD.ARCHIVE.STREAM [invalid]",
+   "STD.ARCHIVE [normal]",
+   "STD.ARCHIVE [boundary]",
+   "STD.ARCHIVE [invalid]",
    "STD.ARCHIVE.TAR [normal]",
    "STD.ARCHIVE.TAR [boundary]",
    "STD.ARCHIVE.TAR [invalid]",
@@ -36725,11 +36569,7 @@
   ],
   "orphan_mappings": [],
   "uncovered_contracts": [
-   "STD.ARCHIVE.ENTRY",
-   "STD.ARCHIVE.LIMITS",
-   "STD.ARCHIVE.METADATA",
-   "STD.ARCHIVE.PATH",
-   "STD.ARCHIVE.STREAM",
+   "STD.ARCHIVE",
    "STD.ARCHIVE.TAR",
    "STD.ARCHIVE.ZIP",
    "STD.ASYNC.BARRIER",
@@ -37079,5 +36919,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "dad8e3556965c565bc052c851792516d7167e95ed1ea388c9ce7a4b35c8cd0f1"
+ "suite_tree_sha256": "5e12a75058f58f096cce313a90a24a8374d187b0262c05f7867b392a123cd091"
 }

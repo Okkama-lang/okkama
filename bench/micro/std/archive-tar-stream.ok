@@ -2,21 +2,12 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "archive/entry" take ArchiveFile;
-import "archive/metadata" take ArchiveMetadata, ArchiveOwnership, ArchiveModificationFromEpoch;
-import "archive/path" take ArchivePath;
-import "archive/limits" take ArchiveLimits;
-import "archive/stream" take EndOfArchive;
-import "archive/tar" take TarWriting, TarReading;
+import "archive" take ArchiveFile, ArchiveMetadata, ArchiveOwner;
+import "archive/tar" take TarReading, TarWriting;
 import "io/buffer" take ByteBuffer;
-import "fs/stat" take PermissionMode;
 
 object Bench {
-    has mode is PermissionMode;
-
-    Bench() {
-        mode = PermissionMode(420);
-    }
+    Bench();
 
     run(i is int, n is int, acc is int) is int {
         if i == n {
@@ -24,39 +15,19 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
+        // A comment and a large id take an extended header.
         let metadata = ArchiveMetadata(
-            mode: mode,
-            modified: ArchiveModificationFromEpoch(0.rat()).local_date_time(),
-            ownership: ArchiveOwnership("u", "g", v, 2),
-            comment: ""
+            owner: ArchiveOwner(user: "u", group: "g", user_id: 3000000 + v),
+            comment: x
         );
         let buffer = ByteBuffer();
-        let writer = TarWriting(buffer.writing());
-        writer.write(ArchiveFile(path: ArchivePath(x), metadata: metadata, text: x));
-        writer.finish();
-        writer.close();
-        let reader = TarReading(buffer.reading(), ArchiveLimits(2, 64, 128, 32));
-        let name = reader.entry().path().string();
-        let end = try {
-            reader.entry();
-            0;
-        }
-        catch e is EndOfArchive {
-            1;
+        let tar = TarWriting(buffer.writing());
+        tar.add(ArchiveFile(path: "file" + x, text: x, metadata: metadata));
+        tar.close();
+        let ids = TarReading(buffer.reading()).map() -> entry {
+            (entry.metadata().owner() else ArchiveOwner()).user_id() + entry.path().length();
         };
-        let done = if reader.finished() {
-            1;
-        }
-        else {
-            0;
-        };
-        reader.close();
-        let result = name.length() + end + done + (if reader.closed() {
-            1;
-        }
-        else {
-            0;
-        });
+        let result = ids[0] - 3000000;
         self.run(i + 1, n, acc + result);
     }
 }

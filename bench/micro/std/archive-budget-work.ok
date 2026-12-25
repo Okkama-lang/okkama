@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "archive/limits" take ArchiveLimits, ArchiveBudget;
+import "archive" take ArchiveError, ArchiveLimits;
 
 object Bench {
     Bench();
@@ -13,11 +13,15 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let limits = ArchiveLimits(2, 64, 128, 32);
-        let budget = ArchiveBudget(limits).entered("a" + x, v).expanded(v);
-        let result = budget.entry_remaining() + budget.path().string().length() + budget.completed().total_remaining() + limits.path(
-            "b" + x
-        ).string().length();
+        let limits = ArchiveLimits(entries: 2, entry_size: 64, total_size: 128, path_length: 32);
+        let budget = limits.budget().admitted(limits.path("./a" + x), v).extended(v);
+        let refused = try {
+            budget.admitted("a" + x, v).size();
+        }
+        catch failure is ArchiveError {
+            1;
+        };
+        let result = limits.path("b" + x + "/").length() + refused + budget.size();
         self.run(i + 1, n, acc + result);
     }
 }

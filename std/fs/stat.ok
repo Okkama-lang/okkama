@@ -186,6 +186,11 @@ object PermissionMode {
         self.bits = bits;
     }
 
+    // The bits as chmod takes them: 420 is 0o644.
+    bits() is int {
+        bits;
+    }
+
     // What the owner may do.
     owner() is Permissions {
         PermissionBits(bits: (bits >> 6) & 7).permissions();
@@ -314,6 +319,7 @@ test "permission observations retain integer bit groups" {
     test.ok(all.group()::Access::writable);
     test.ok(all.others()::Access::executable);
     test.is(all.special(), 7);
+    test.is([mode.bits(), all.bits()], [416, 4095]);
     test.throws(InvalidPermissionMode) {
         PermissionMode(4096);
     };

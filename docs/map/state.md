@@ -2,7 +2,14 @@
 
 ## Std revision, module by module (since 2026-12-25)
 
-The owner's main task now. How it goes and where it stands: [std-revision-protocol.md](../std-revision-protocol.md).
+The owner's main task now. How it goes and where it stands: [std-revision-protocol.md](../std-revision-protocol.md);
+what changed in each module, with every renamed action: [std-revision-log.md](../std-revision-log.md).
+
+- `archive` (#1675): `std/archive.ok`, `std/archive/tar.ok`, `std/archive/zip.ok`. Both TAR readers share one state machine,
+  `TarWalk`.
+- #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,
+  `byte_array`; `sparrow-core/src/host/native_origin.rs` `to_origin`, `from_origin`. CRC-32 is `crc32fast`. Tests:
+  `packed_bytes_are_the_same_array`, `checksums_are_their_definitions_at_every_length_and_offset`.
 
 ## v0.13 wave: lint, generators, limits, quota (2026-12-25)
 

@@ -4,13 +4,13 @@ module bible/packing v1.0.0;
 // into memory and read again; an entry's path cannot climb out of the archive.
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression/state" take CompressionLimitExceeded;
-import "archive/zip" take ZipWriting, ZipArchive;
-import "archive/path" take UnsafeArchivePath;
+import "archive" take ArchiveError, ArchiveFile;
+import "archive/zip" take ParsedZip, ZipWriting;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/utf" take Utf8Encoded;
 import "io/stdout" take Stdout;
 
-async main() is int {
+main() is int {
     let out = Stdout();
     let text = Utf8Encoded("tea ".repeat(250)).bytes();
     let packed = GzipCompressed(text).bytes();
@@ -19,14 +19,14 @@ async main() is int {
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
         catch e is CompressionLimitExceeded { "over the limit: refused"; });
     let buffer = ByteBuffer();
-    let zip = ZipWriting(destination: buffer.writing());
-    zip.add(name: "notes/a.txt", bytes: Utf8Encoded("first").bytes());
-    zip.add(name: "notes/b.txt", bytes: text);
-    out.writeln(try { zip.add(name: "../escape.txt", bytes: []); "added"; }
-        catch e is UnsafeArchivePath { "../escape.txt: refused"; });
+    let zip = ZipWriting(buffer.writing());
+    zip.add(ArchiveFile("notes/a.txt", "first"));
+    zip.add(ArchiveFile("notes/b.txt", text));
+    out.writeln(try { zip.add(ArchiveFile("../escape.txt", "")); "added"; }
+        catch ArchiveError.unsafe_path(path, reason) { path + ": " + reason; });
     zip.close();
-    for ZipArchive(buffer.content().bytes()).entries() -> entry {
-        out.writeln(entry.name() + ": " + (await entry.bytes(limit: 4096)).size().string() + " bytes");
+    for ParsedZip(buffer.content().bytes()).entries() -> entry {
+        out.writeln(entry.path() + ": " + entry.bytes().size().string() + " bytes");
     }
     0;
 }

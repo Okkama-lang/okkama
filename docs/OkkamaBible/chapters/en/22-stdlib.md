@@ -700,11 +700,15 @@ opening verifies the tag before releasing plaintext, so a single changed byte is
 Every decompressor takes a `limit` on what it may produce, so a small input
 cannot unfold into gigabytes (a decompression bomb): going over the limit is
 `CompressionLimitExceeded`, without returning output beyond the limit. This
-bounds output size, not all codec working memory. An archive
-in the ZIP example is written to any `Writing`, here a buffer in memory, and its central
-directory goes out when the writer closes. Reading an entry is asynchronous
-and takes a limit too. An entry's name is a path inside the archive, checked
-when it is added and when it is read: `../escape.txt` is `UnsafeArchivePath`,
+bounds output size, not all codec working memory. What goes into an archive
+is an entry, `ArchiveFile`, `ArchiveDirectory` or `ArchiveLink`, the same for ZIP and TAR:
+`ZipArchive(entries).bytes()` makes the whole archive at once, and the example writes
+one entry by entry to any `Writing`, here a buffer in memory; the list of the entries goes out
+when the writer closes. `ParsedZip` reads the list at once and unpacks a file when its
+`bytes()` or `text()` is asked for, all of it within `ArchiveLimits`, which have defaults
+and take a named argument where a program wants less. Everything that goes wrong is an
+`ArchiveError`. An entry's path is checked when it is made and when it is read:
+`../escape.txt` is `ArchiveError.unsafe_path`,
 which blocks textual parent traversal. This is lexical path validation;
 safe extraction must also enforce destination containment and prevent
 symlink traversal or races.

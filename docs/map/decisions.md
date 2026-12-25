@@ -5215,3 +5215,18 @@ are an error (#1638).
   No rules by HTML context and no implicit checks, in template and template2 alike: values may go into href,
   src, event attributes and scripts; checking is an explicit filter. template2 shares the filter syntax;
   bitwise OR inside a tag needs parentheses.
+
+## std `archive`: one module, one entry role (#1675, 2026-12-25)
+
+- An entry answers every question itself (`kind`, `bytes`, `text`, `target`, `device`) and refuses the ones its kind has no
+  answer to with `ArchiveError.wrong_kind`. A visitor or an object per kind makes every reader write six actions or a cast.
+- A path is a `string` checked once, where the entry is made or read; `ArchivePath` is for taking one apart.
+- The target of a link is checked when it is asked for: a link that leads out is legal in an archive and common in real
+  ones, and refusing the archive for it keeps its other files from being read.
+- Defaults never read a clock: 1980-01-01, the first time ZIP can write, so equal entries make equal bytes.
+- `archive/tar` and `archive/zip` stay two modules: a program that reads one does not load the other.
+
+## Bytes cross into the shared natives packed (#1674, 2026-12-25)
+
+An `@byte` of `okkama-runtime-core` may be `Repr::Bytes`, a `Vec<u8>`; the first thing that needs values unpacks it. Natives
+take bytes with `support::bytes` (a `Cow`) and give them back with `byte_array`, never as a `Vec<Value>`.

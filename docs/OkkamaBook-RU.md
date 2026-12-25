@@ -5245,12 +5245,17 @@ event`), а `event.dispatch(handler)` отдаёт каждое в его `handl
 именованный аргумент, а `InvalidCsv.at(offset)` называет первый плохой
 символ. `examples/csv/` показывает каждую задачу.
 
-`archive` строит и читает TAR в памяти. Запись — это значение:
-`ArchiveFile(path:, metadata:, data:)`, `ArchiveDirectory`, ссылки и
-устройства. `TarArchive(entries).bytes()` записывает, а `TarWriting(sink)`
-пишет потоком. `ParsedTar(origin:, limits: ArchiveLimits(entries:,
-entry_size:, total_size:, path_length:)).entries()` читает в пределах,
-которые видны через `limits::Limits`. `ArchivePath` отказывает `..`,
+`archive` — это то, что лежит в архиве, одинаковое для TAR и ZIP:
+`ArchiveFile(path, text)` или `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,
+`ArchiveLink(path, target)`, каналы и устройства, а если нужно — с
+`ArchiveMetadata(mode:, owner:, modified:, comment:)`. `archive/tar` и `archive/zip`
+делают и читают архивы одинаково: `TarArchive(entries).bytes()` и
+`ZipArchive(entries).bytes()` пишут архив в памяти, `TarWriting(sink)` и
+`ZipWriting(sink)` — запись за записью; `ParsedTar(bytes)` и `ParsedZip(bytes)`
+отвечают на `entries()`, `has(path)` и `get(path)`, а `for TarReading(input) -> entry`
+читает поток. Каждый читатель держится в `ArchiveLimits`, у которых есть значения
+по умолчанию (`limits: ArchiveLimits(entry_size: 10485760)`), и бросает одну ошибку,
+`ArchiveError`. `ArchivePath` отказывает `..`,
 абсолютным и прочим опасным путям. `compression` оборачивает кодек
 `Compressing` или `Decompressing` в читающий поток:
 `CompressedReading(origin:, compressor:)`. `examples/archive/` показывает

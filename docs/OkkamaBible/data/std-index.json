@@ -1,79 +1,11 @@
 {
  "version": "okkama 0.13.0-dev",
  "areas": {
-  "archive": [
-   [
-    "archive/entry",
-    "Immutable archive member values, with already-bound paths and metadata."
-   ],
-   [
-    "archive/limits",
-    "Immutable archive admission policy."
-   ],
-   [
-    "archive/metadata",
-    "What an archive records about a member besides its bytes: permissions, the time it was changed, its owner and a comment."
-   ],
-   [
-    "archive/path",
-    "Immutable relative archive member name, independent of fs/Path and the host."
-   ],
-   [
-    "archive/stream",
-    "Archives read or written one member at a time."
-   ],
-   [
-    "archive/tar",
-    "Complete uncompressed TAR writing: default PAX, or explicitly strict USTAR."
-   ],
-   [
-    "archive/zip",
-    "ZIP archives (#185): ZipArchive reads one from bytes, ZipWriting writes one to a Writing; members are stored or deflated, and ZIP64 is read and written."
-   ]
-  ],
-  "async": [
-   [
-    "async/atomic",
-    "One value that tasks share and replace whole."
-   ],
-   [
-    "async/barrier",
-    "Cyclic cooperative rendezvous for a fixed number of parties."
-   ],
-   [
-    "async/cancellation",
-    "Explicit cooperative cancellation capabilities."
-   ],
-   [
-    "async/channel",
-    "Bounded typed channels for cooperative async work."
-   ],
-   [
-    "async/collect",
-    "Structured collection of futures."
-   ],
-   [
-    "async/event",
-    "One-way cooperative readiness signalling."
-   ],
-   [
-    "async/lock",
-    "Cancellation-safe cooperative mutual exclusion."
-   ],
-   [
-    "async/scope",
-    "Structured lifetime for language futures."
-   ],
-   [
-    "async/semaphore",
-    "Bounded cooperative access to a shared resource."
-   ],
-   [
-    "async/timeout",
-    "Structured monotonic deadlines for futures."
-   ]
-  ],
   "top level": [
+   [
+    "archive",
+    "What an archive holds, the same for TAR and ZIP: entries with a path, a kind, content and metadata."
+   ],
    [
     "calendar",
     "Immutable Gregorian calendar views."
@@ -129,6 +61,58 @@
    [
     "template",
     "Runtime EPL templates over flat string bindings."
+   ]
+  ],
+  "archive": [
+   [
+    "archive/tar",
+    "TAR archives, whole or as a stream; what is in them comes from `archive`."
+   ],
+   [
+    "archive/zip",
+    "ZIP archives; what is in them comes from `archive`."
+   ]
+  ],
+  "async": [
+   [
+    "async/atomic",
+    "One value that tasks share and replace whole."
+   ],
+   [
+    "async/barrier",
+    "Cyclic cooperative rendezvous for a fixed number of parties."
+   ],
+   [
+    "async/cancellation",
+    "Explicit cooperative cancellation capabilities."
+   ],
+   [
+    "async/channel",
+    "Bounded typed channels for cooperative async work."
+   ],
+   [
+    "async/collect",
+    "Structured collection of futures."
+   ],
+   [
+    "async/event",
+    "One-way cooperative readiness signalling."
+   ],
+   [
+    "async/lock",
+    "Cancellation-safe cooperative mutual exclusion."
+   ],
+   [
+    "async/scope",
+    "Structured lifetime for language futures."
+   ],
+   [
+    "async/semaphore",
+    "Bounded cooperative access to a shared resource."
+   ],
+   [
+    "async/timeout",
+    "Structured monotonic deadlines for futures."
    ]
   ],
   "checksum": [

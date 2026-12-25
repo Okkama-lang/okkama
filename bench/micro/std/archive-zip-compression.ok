@@ -2,7 +2,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "archive/zip" take ZipCompression, ZipMethod;
+import "archive" take ArchiveEntry, ArchiveFile;
+import "archive/zip" take ParsedZip, ZipArchive, ZipCompression, ZipMethod;
 
 object Bench {
     Bench();
@@ -12,9 +13,16 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let result = ZipCompression(ZipMethod.deflated, v % 10).level() + ZipCompression(
-            ZipMethod.bzip2
-        ).level();
+        let x = v.string();
+        let entries is @ArchiveEntry = [ArchiveFile("a", "tea " + x)];
+        let zip = ParsedZip(ZipArchive(entries, ZipCompression.deflated(v % 10)).bytes());
+        let deflated = if zip.method("a") == ZipMethod.deflated {
+            1;
+        }
+        else {
+            0;
+        };
+        let result = zip.get("a").text().length() + deflated;
         self.run(i + 1, n, acc + result);
     }
 }

@@ -5047,12 +5047,16 @@ a byte source, until `EndOfCsv`. Every limit (input, field, rows, columns,
 output) is a named argument, and `InvalidCsv.at(offset)` names the first
 bad character. `examples/csv/` shows each task.
 
-`archive` builds and reads TAR in memory. An entry is a value:
-`ArchiveFile(path:, metadata:, data:)`, `ArchiveDirectory`, links and
-devices. `TarArchive(entries).bytes()` writes, and `TarWriting(sink)`
-streams. `ParsedTar(origin:, limits: ArchiveLimits(entries:, entry_size:,
-total_size:, path_length:)).entries()` reads within limits, which show
-through `limits::Limits`. `ArchivePath` refuses `..`, absolute and other
+`archive` holds what goes into an archive, the same for TAR and ZIP:
+`ArchiveFile(path, text)` or `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,
+`ArchiveLink(path, target)`, pipes and devices, each with an `ArchiveMetadata(mode:,
+owner:, modified:, comment:)` when it needs one. `archive/tar` and `archive/zip` make
+and read the archives in the same way: `TarArchive(entries).bytes()` and
+`ZipArchive(entries).bytes()` write one in memory, `TarWriting(sink)` and `ZipWriting(sink)`
+entry by entry; `ParsedTar(bytes)` and `ParsedZip(bytes)` answer `entries()`, `has(path)` and
+`get(path)`, and `for TarReading(input) -> entry` reads a stream. Every reader stays within
+`ArchiveLimits`, which have defaults (`limits: ArchiveLimits(entry_size: 10485760)`), and
+throws one error, `ArchiveError`. `ArchivePath` refuses `..`, absolute and other
 unsafe paths. `compression` wraps a `Compressing` or `Decompressing` codec as
 a reading stream: `CompressedReading(origin:, compressor:)`.
 `examples/archive/` shows a round trip.
