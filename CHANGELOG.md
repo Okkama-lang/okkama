@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Language
+
+- A generic object is inferred when a constructor's default argument is left out: with
+  `Box(v is T, n is int = 1)`, `Box(3)` and `Box(v: 3)` are `Box<int>`. It used to be
+  `Cannot infer generic parameter "T"` unless every parameter was given (#1681).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.

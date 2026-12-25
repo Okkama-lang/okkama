@@ -76,7 +76,8 @@ impl Checker<'_, '_> {
     /// Вывести специализацию по аргументам; ошибка сообщается здесь.
     ///
     /// Вывод идёт по каждому конструктору, которому вызов подходит по форме
-    /// (сначала фиксированные и shorthand, затем variadic, §11.3). Разные
+    /// (сначала фиксированные и shorthand, затем с пропущенными значениями
+    /// по умолчанию, затем variadic, §11.3, #993). Разные
     /// специализации от разных конструкторов сужаются до тех, при которых
     /// конструктор принимает аргументы по типам.
     pub(super) fn infer_specialization(
@@ -87,15 +88,15 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Option<Vec<Ty>> {
         let count = self.reg.objects[object.0].ctors.len();
-        let variadic =
-            |ctor: &CtorShape<'_>| matches!(ctor, CtorShape::Full { variadic: true, .. });
-        let mut order: Vec<usize> = (0..count)
-            .filter(|ctor| !variadic(&self.reg.objects[object.0].ctors[*ctor].shape))
-            .collect();
-        let tails = order.len();
-        order.extend(
-            (0..count).filter(|ctor| variadic(&self.reg.objects[object.0].ctors[*ctor].shape)),
-        );
+        // The preference of `ctor_candidates`: every parameter given, then left-out defaults, then a tail.
+        let given = call.values.len();
+        let tier = |ctor: usize| match &self.reg.objects[object.0].ctors[ctor].shape {
+            CtorShape::Full { variadic: true, .. } => 2,
+            CtorShape::Full { params, .. } if params.len() > given => 1,
+            _ => 0,
+        };
+        let mut order: Vec<(u8, usize)> = (0..count).map(|ctor| (tier(ctor), ctor)).collect();
+        order.sort_by_key(|(tier, _)| *tier);
         let mut found: Vec<Vec<Ty>> = Vec::new();
         let mut failure = None;
         // A specialization its own constructor refuses the arguments of: it is
@@ -103,10 +104,12 @@ impl Checker<'_, '_> {
         // the refusal when no constructor takes the call.
         let mut refused = Vec::new();
         let mut shaped = false;
-        for (position, ctor) in order.iter().enumerate() {
-            if position == tails && !found.is_empty() {
+        let mut current = 0;
+        for (tier, ctor) in &order {
+            if *tier != current && !found.is_empty() {
                 break;
             }
+            current = *tier;
             let Some((patterns, tail)) = self.ctor_patterns(object, *ctor, call) else {
                 continue;
             };
@@ -296,9 +299,14 @@ impl Checker<'_, '_> {
                         )
                     })
                     .collect(),
-                CtorShape::Full {
-                    params, variadic, ..
-                } if !variadic && params.len() == count => params.clone(),
+                // A parameter with a default value may be left out (#149, #1681).
+                CtorShape::Full { params, defaults, variadic: false, .. }
+                    if params.iter().zip(defaults).all(|((name, _), default)| {
+                        default.is_some() || call.values.iter().any(|arg| arg.name.as_ref() == Some(name))
+                    }) =>
+                {
+                    params.clone()
+                }
                 CtorShape::Full { .. } => return None,
             };
             let names = call.names();
@@ -340,12 +348,13 @@ impl Checker<'_, '_> {
                     .collect();
                 Some((patterns, Some((params.len() - 1, element))))
             }
-            CtorShape::Full {
-                params, variadic, ..
-            } if !variadic && params.len() == count && call.spread.is_none() => Some((
-                params.iter().map(|(_, ty)| Some(ty.clone())).collect(),
-                None,
-            )),
+            CtorShape::Full { params, defaults, variadic: false, .. }
+                if count <= params.len()
+                    && defaults[count..].iter().all(Option::is_some)
+                    && call.spread.is_none() =>
+            {
+                Some((params[..count].iter().map(|(_, ty)| Some(ty.clone())).collect(), None))
+            }
             // `Box()` у shorthand: всё — из ожидаемого типа и значений по умолчанию.
             CtorShape::Shorthand { .. } if count == 0 => Some((Vec::new(), None)),
             _ => None,
