@@ -16,6 +16,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A generic object is inferred when a constructor's default argument is left out: with
   `Box(v is T, n is int = 1)`, `Box(3)` and `Box(v: 3)` are `Box<int>`. It used to be
   `Cannot infer generic parameter "T"` unless every parameter was given (#1681).
+## [Unreleased]
+
+### Fixed
+
+- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
+  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
 
 ## [0.12.2] — 2026-12-23
 
