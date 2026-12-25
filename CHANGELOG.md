@@ -29,6 +29,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
   4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
   4096 values (#1694).
+- A map literal that repeats a key fails inside `reduce` too. `keys.reduce([:]) -> found, k { found + [k: 1, "a": 2]; }`
+  used to keep the last value when `k` was `"a"`; it now stops with `Duplicate key in map literal: "a"`, as the same
+  literal does everywhere else (#1697).
 
 ## [0.12.2] — 2026-12-23
 

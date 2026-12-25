@@ -2,14 +2,14 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31124 lines
+## front — 46 files, 31122 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
 - `okkama-compiler/src/analysis/once.rs` 119 — `once let` (#491): a kept value must not depend on effects. A value that
 - `okkama-compiler/src/analysis/patterns.rs` 1398 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
 - `okkama-compiler/src/analysis/registry.rs` 3550 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
-- `okkama-compiler/src/analysis/thir.rs` 1062 — THIR — типизированное дерево тел после семантического анализа.
+- `okkama-compiler/src/analysis/thir.rs` 1066 — THIR — типизированное дерево тел после семантического анализа.
 - `okkama-compiler/src/analysis/ty.rs` 345 — Семантические типы Okkama.
 - `okkama-compiler/src/analysis/check/builtin.rs` 997 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
 - `okkama-compiler/src/analysis/check/call.rs` 2201 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
@@ -20,7 +20,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/expected.rs` 47 — What a position expects of an expression's type (#1553).
 - `okkama-compiler/src/analysis/check/expr.rs` 2434 — Выражения: литералы, имена, операторы, условные и составные формы.
 - `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
-- `okkama-compiler/src/analysis/check/generics.rs` 425 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
+- `okkama-compiler/src/analysis/check/generics.rs` 419 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
 - `okkama-compiler/src/analysis/check/membership.rs` 215 — `value in collection` (#1568): whether an array, a range, a map or an object that does `Membership<T>` holds a
 - `okkama-compiler/src/analysis/check/mod.rs` 1082 — Проверка тел: имена, типы, вызовы, управление потоком.
 - `okkama-compiler/src/analysis/check/regex.rs` 499 — Regex literals (#1546): `text =~ m/…/`, `text !~ m/…/`, `text =~ s/…/…/` and `qr/…/`.
@@ -256,21 +256,20 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 96 files, 31721 lines
+## other — 95 files, 31677 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
-- `blade/src/lib.rs` 379 — Core library for the Blade command-line tool.
+- `blade/src/lib.rs` 380 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
 - `blade/src/manifest.rs` 400 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 809 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/project.rs` 805 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
 - `blade/src/supervise.rs` 253 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 563 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
 - `okkama-build-info/build.rs` 19 — Records what the binaries are built from (#1500); `src/probe.rs` says how each fact is found.
-- `okkama-build-info/src/arguments.rs` 40 — The arguments of a toolchain command (#1692). The tool reads its own options and file names as text; what the
-- `okkama-build-info/src/lib.rs` 127 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
+- `okkama-build-info/src/lib.rs` 126 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
 - `okkama-build-info/src/probe.rs` 75 — How the facts of a build are found. The build script runs it, and the tests of this crate too.
 - `okkama-ext/src/__private.rs` 353 — Macro support, not an independent extension API.
 - `okkama-ext/src/bytes.rs` 200 — #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.

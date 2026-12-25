@@ -512,6 +512,9 @@ fn reduce_accumulators_grow_in_place_when_nothing_else_sees_them() {
     assert_eq!(grows("let base is %int:int = [1: 1]; let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + base; }; m.size();"), (false, true));
     // Captured by an anonymous action: copied.
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { let f = () is int { acc.size(); }; acc + [f()]; }; xs.size();"), (false, true));
+    // A literal that may repeat a key fails then (#1697), which a builder does not see.
+    assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [n: n, 1: 0]; }; m.size();"), (false, true));
+    assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [1: n, 2: n]; }; m.size();"), (true, false));
 }
 
 #[test]

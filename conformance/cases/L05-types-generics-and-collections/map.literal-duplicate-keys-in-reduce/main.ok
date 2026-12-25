@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let apart is %string:int = ["b", "c"].reduce([:]) -> found, key { found + [key: 1, "a": 2]; };
+    out.writeln("distinct " + apart.size().string());
+    let equal is %string:int = ["b", "a"].reduce([:]) -> found, key { found + [key: 1, "a": 2]; };
+    out.writeln("unreachable " + equal.size().string());
+    0;
+}
