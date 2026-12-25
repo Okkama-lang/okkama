@@ -20,7 +20,7 @@ import "numbers/bigint" take BoundedPower;
 
 import "archive/entry" take ArchiveEntry, ArchiveEntryVisitor, ArchiveEntryKind, ArchiveFile,
     ArchiveDirectory, ArchiveSymbolicLink, ArchiveHardLink, ArchiveFifo, ArchiveDevice;
-import "archive/path" take ArchivePath;
+import "archive/path" take ArchivePath, UnsafeArchivePath;
 import "archive/metadata" take ArchiveMetadata, ArchiveOwnership, ArchiveModificationFromEpoch,
     MissingArchiveMode, MissingArchiveOwnership;
 import "archive/stream" take WritingArchive, ArchiveWriting, ReadingArchive, EndOfArchive;
@@ -931,6 +931,11 @@ hidden object TarParseProgress {
                 ^metadata_left = metadata_left - size;
                 ^extensions_left = extensions_left - 1;
             }
+            else if TarMemberName(header: header, local: local, global: global).root() {
+                ^local = TarAttributes();
+                ^pending = false;
+                ^at = at + 512;
+            }
             else {
                 let member = TarInputMember(
                     header: header,
@@ -1204,12 +1209,16 @@ hidden object TarPaxPayload {
                 else throw InvalidTar.because("invalid PAX span");
             confirm origin[at + length - 1] == byte(10)
                 else throw InvalidTar.because("PAX record lacks newline");
-            let record = TarUtf8(origin.slice(space + 1, at + length - 1)).string();
-            let parts = record.split("=");
-            confirm parts.size() >= 2 && parts[0] != ""
-                else throw InvalidTar.because("invalid PAX key");
-            let key = parts[0];
-            let text = record.slice(key.length() + 1, record.length());
+            let equals = self.equals(space + 1, at + length - 1);
+            confirm equals > space + 1 else throw InvalidTar.because("invalid PAX key");
+            let key = TarUtf8(origin.slice(space + 1, equals)).string();
+            // The value of a keyword no entry is made from need not be text: tar on macOS writes binary attributes.
+            let text = if self.known(key) {
+                TarUtf8(origin.slice(equals + 1, at + length - 1)).string();
+            }
+            else {
+                "";
+            };
             let nul = Utf8Decoded([byte(0)]).string();
             confirm !key.contains(nul)
                 && !key.contains("\n")
@@ -1226,7 +1235,9 @@ hidden object TarPaxPayload {
                 || text == "UTF-8"
                 || text == "ISO-IR 10646 2000 UTF-8"
                 else throw InvalidTar.because("non-UTF-8 PAX names are unsupported");
-            attributes = attributes.following(key, text);
+            if self.known(key) {
+                attributes = attributes.following(key, text);
+            }
             position = position.following(at + length);
         }
         attributes;
@@ -1239,6 +1250,28 @@ hidden object TarPaxPayload {
             }
         }
         throw InvalidTar.because("PAX length lacks space");
+    }
+
+    // Where the first "=" from start is, or -1 before end.
+    hidden equals(start is int, end is int) is int {
+        for (start..end) -> i {
+            if origin[i] == byte(61) {
+                return i;
+            }
+        }
+        -1;
+    }
+
+    hidden known(key is string) is bool {
+        match key {
+            case "path", "linkpath", "size", "uid", "gid", "uname", "gname", "mtime", "comment",
+                "hdrcharset" {
+                true;
+            }
+            else {
+                false;
+            }
+        }
     }
 }
 
@@ -1293,6 +1326,53 @@ hidden object TarDecimalDigits {
     }
 }
 
+// A recorded name without the "./" that `tar -C dir -c .` puts before each.
+hidden object TarRelativeName {
+    has origin is string;
+
+    TarRelativeName(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        if origin.starts_with("./") && origin != "./" {
+            origin.slice(2, origin.length());
+        }
+        else {
+            origin;
+        }
+    }
+}
+
+// The name of a member: from its extensions or its header, a directory's without the final "/".
+hidden object TarMemberName {
+    has header is TarInputHeader;
+    has local, global is TarAttributes;
+
+    TarMemberName(:header, :local, :global);
+
+    string() is string {
+        let path = local.lookup("path", global.lookup("path", ""));
+        let name = TarRelativeName(if path != "" {
+            path;
+        }
+        else {
+            header.name();
+        }).string();
+        if header.flag() == "5" && name.ends_with("/") {
+            name.slice(0, name.length() - 1);
+        }
+        else {
+            name;
+        }
+    }
+
+    // Whether this is the directory the archive was made from, which is no member of it.
+    root() is bool {
+        header.flag() == "5" && self.string() == "." && header.number(124, 12).sign() == 0;
+    }
+}
+
 // Effective immutable member coordinates at the format boundary. Paths and
 // numeric bounds are checked before a payload is copied by the outer progress.
 hidden object TarInputMember {
@@ -1318,22 +1398,7 @@ hidden object TarInputMember {
             || kind == "6"
             else throw InvalidTar.because("unsupported entry type");
         flag = kind;
-        let path = local.lookup("path", global.lookup("path", ""));
-        let name = if path != "" {
-            path;
-        }
-        else {
-            header.name();
-        };
-        let normalized = if kind == "5"
-            && name.length() > 0
-            && name.ends_with("/") {
-            name.slice(0, name.length() - 1);
-        }
-        else {
-            name;
-        };
-        origin = limits.path(normalized);
+        origin = limits.path(TarMemberName(header: header, local: local, global: global).string());
         let size_text = local.lookup("size", global.lookup("size", ""));
         let length = if size_text == "" {
             header.number(124, 12);
@@ -1356,7 +1421,7 @@ hidden object TarInputMember {
             header.text(157, 100);
         };
         if kind == "1" || kind == "2" {
-            target = limits.path(effective_link).string();
+            target = limits.path(TarRelativeName(effective_link).string()).string();
         }
         else {
             target = "";
@@ -1824,6 +1889,13 @@ hidden object TarStreamInput {
                     local = local.extended(payload, flag);
                 }
             }
+            else if TarMemberName(
+                header: header,
+                local: local.attributes(),
+                global: global
+            ).root() {
+                local = local.spent();
+            }
             else {
                 let member = TarInputMember(
                     header: header,
@@ -1941,6 +2013,12 @@ hidden object TarStreamLocal {
             ^values = changed;
         }
         ^pending = true;
+    }
+
+    // After the member the extensions were for.
+    spent() is ^TarStreamLocal {
+        ^values = TarAttributes();
+        ^pending = false;
     }
 }
 
@@ -2142,4 +2220,67 @@ test "TAR pads fields and blocks with zeros and refuses nonzero padding and trai
     test.is(streamed(padded), "InvalidTar.because(\"nonzero entry padding\")");
     test.is(streamed(trailed), "InvalidTar.because(\"nonzero data after EOF\")");
     test.is(streamed(extended), "InvalidTar.because(\"nonzero data after EOF\")");
+}
+
+test "TAR archives of macOS and of tar -C dir -c . are read (#1677)" {
+    let zeros = (size is int) is @byte {
+        (0..size).map() -> index {
+            byte(0);
+        };
+    };
+    // A member with this name and flag, its checksum made anew.
+    let member = (name is string, flag is int, size is int, body is @byte) is @byte {
+        let metadata = ArchiveMetadata(
+            mode: PermissionMode(420),
+            modified: ArchiveModificationFromEpoch(1700000000.rat()).local_date_time(),
+            comment: ""
+        );
+        let entries is @ArchiveEntry = [
+            ArchiveFile(
+                path: ArchivePath("x".repeat(name.length())),
+                metadata: metadata,
+                data: zeros(size)
+            )
+        ];
+        let made = TarArchive(entries, TarFormat.ustar).bytes().slice(0, 512);
+        let named = Utf8Encoded(name).bytes() +
+            made.slice(name.length(), 148) +
+            Utf8Encoded("        ").bytes() +
+            [byte(flag)] +
+            made.slice(157, 512);
+        let sum = named.reduce(0) -> sum, value {
+            sum + value.int();
+        };
+        let digits = (0..6).map() -> index {
+            byte(48 + ((sum >> (15 - index * 3)) & 7));
+        };
+        named.slice(0, 148) +
+            digits +
+            [byte(0), byte(32)] +
+            named.slice(156, 512) +
+            body +
+            zeros((512 - body.size() % 512) % 512);
+    };
+    let attribute = Utf8Encoded("28 LIBARCHIVE.xattr.com.a=").bytes() + [byte(255), byte(10)];
+    let bytes = member("./", 53, 0, []) +
+        member("./docs/", 53, 0, []) +
+        member("./PaxHeader", 120, attribute.size(), attribute) +
+        member("./docs/a", 48, 1, [byte(65)]) +
+        zeros(1024);
+    let limits = ArchiveLimits(entries: 8, entry_size: 4096, total_size: 65536, path_length: 256);
+    let paths = ParsedTar(origin: bytes, limits: limits).entries().map() -> entry {
+        entry.path().string();
+    };
+    test.is(paths, ["docs", "docs/a"]);
+    let reading = TarReading(origin: ByteBuffer(bytes).reading(), limits: limits);
+    test.is(reading.entry().path().string(), "docs");
+    test.is(reading.entry().path().string(), "docs/a");
+    test.throws(EndOfArchive) {
+        reading.entry();
+    };
+    for ["./../a", ".//a", "././a", "."] -> name {
+        test.throws(UnsafeArchivePath) {
+            ParsedTar(origin: member(name, 48, 0, []) + zeros(1024), limits: limits).entries();
+        };
+    }
 }

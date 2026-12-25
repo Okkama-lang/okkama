@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1677 — TAR archives of macOS and of `tar -C dir -c .` (2026-12-25, for 0.12.3)
+
+`std/archive/tar.ok`: `TarPaxPayload.known`, `TarRelativeName`, `TarMemberName`. Develop has a new `archive` (#1675) that
+does the same: on the merge of main into develop its files win.
+
 ## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
 Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or
