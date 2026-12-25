@@ -7894,7 +7894,7 @@
     },
     {
       "id": "STD.WEB.APP",
-      "title": "std web/app public contract (WebApplication)",
+      "title": "std web/app public contract (InvalidPrefork, Prefork, PreforkFailure, WebApplication)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/app.ok"

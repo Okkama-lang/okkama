@@ -30984,7 +30984,7 @@
     "std/web/app.ok"
    ],
    "status": "mandatory",
-   "title": "std web/app public contract (WebApplication)"
+   "title": "std web/app public contract (InvalidPrefork, Prefork, PreforkFailure, WebApplication)"
   },
   {
    "aspects": {
@@ -37079,5 +37079,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "0b6028d09a269a03d177d03a6d48a4c0be64a7a077da46488b1edf3a516895bd"
+ "suite_tree_sha256": "dad8e3556965c565bc052c851792516d7167e95ed1ea388c9ce7a4b35c8cd0f1"
 }
