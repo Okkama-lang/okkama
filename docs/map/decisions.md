@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A packed byte array may be a view (#1690, 2026-12-25)
+
+- `PACKED | SHARED`: word 1 is the address of the first byte, word 2 the storage, which is a flat byte array or a byte
+  buffer (`PACKED | BUFFER`), never a view. Read bytes through `Heap::bytes`; `array + 8` is right only for an array just
+  made flat.
+- Buffers follow the rules of strings (from 256 bytes, the added part at most half, the mark spent); slices those of arrays
+  (at least half of the storage) from 64 bytes. No room in front: prepending bytes copies.
+- The price is one bit tested at each byte read: 0.07 ns in the tightest loop. Accepted; arrays pay the same.
+- `pin_bytes` pins the block of the storage.
+
 ## A reader that names a place finds it only when asked (#1687, #1689, 2026-12-25)
 
 - The pointer of a `Json` or a `Cbor` is a search of the document. Reads keep the root and the names and never search;

@@ -55,7 +55,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `async` | 10 | 2570 | #1679 | done 2026-12-25 |
 | `calendar` | 1 | 537 | #1685 | done 2026-12-25 |
 | `cbor` | 1 | 1449 | #1689 | done 2026-12-25 |
-| `cell` | 1 | 62 |  |  |
+| `cell` | 1 | 62 | #1690 | done 2026-12-25 |
 | `checksum` | 3 | 333 |  |  |
 | `cli` | 2 | 2229 |  |  |
 | `collections` | 13 | 5032 |  |  |

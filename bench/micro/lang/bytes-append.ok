@@ -1,0 +1,29 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+// Two bytes appended to an array that grows to 64 KiB and starts again (#1690).
+object Bench {
+    has part, nothing is @byte;
+    Bench() {
+        part = [byte(1), byte(2)];
+        nothing = [];
+    }
+    run(i is int, n is int, acc is int, data is @byte) is int {
+        if i == n { return acc; }
+        let more = (if data.size() == 65536 { nothing; } else { data; }) + part;
+        self.run(i + 1, n, acc + more.size() % 7, more);
+    }
+    from_nothing(n is int) is int { self.run(0, n, 0, nothing); }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.from_nothing(measure.warmup());
+    let before = measure.start();
+    let check = bench.from_nothing(n);
+    measure.finish(before, check, warm);
+    0;
+}

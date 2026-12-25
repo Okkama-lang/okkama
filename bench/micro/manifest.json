@@ -471,6 +471,14 @@
     "targets": [],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
+  "bytes-append": {
+    "path": "lang/bytes-append.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [],
+    "interpretation": "Two bytes appended to an array that grows to 64 KiB; quadratic if a chain of + copies."
+  },
   "string-concat": {
     "path": "lang/string-concat.ok",
     "unit": "iteration",

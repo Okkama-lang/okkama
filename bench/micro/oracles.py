@@ -172,6 +172,7 @@ def contribution(name, i):
     if name=='rat-new':return (i//7)%7
     if name=='recursion':return (i+16)%7
     if name=='role-call':return 2 if i%2==0 else 5
+    if name=='bytes-append':return 2*(i%32768+1)%7
     if name=='string-concat':return (2+len(str(i)))%7
     if name=='string-length':return (10+i)%7
     if name=='string-rest':return (512 if i%512==511 else 511-i%512)%7

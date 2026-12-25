@@ -8,6 +8,31 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `cell`: #1690. Done 2026-12-25
+
+**What was wrong.** Nothing in `Cell`: reading and replacing its value takes 1 to 2 ns, a Python variable 21. What it is
+used for was slow in one case: `all.replace(all.value() + bytes)` copied all the bytes at every step. That was the engine,
+and `data = data + part` without a cell was the same.
+
+**API.** Unchanged.
+
+**Speed**, release build, ns for one step of two bytes. The other rows are the same loop over other values, unchanged.
+
+| | Before, 10 000 steps | Before, 100 000 | After, 10 000 | After, 100 000 | Python, 100 000 |
+|---|---|---|---|---|---|
+| `@byte` | 470 | 6979 | 41 | 26 | 19 |
+| `@int` | 52 | 41 | | | 17 |
+| `string` | 25 | 9 | | | 37 |
+
+Reading a byte tests one more bit of the header. A loop that compares every byte takes 1.65 ns instead of 1.58; reading
+by index and `map` did not change.
+
+**Decided.**
+- No `update(action)`: `count.update((n is int) is int { n + 1; })` is longer than `count.replace(count.value() + 1)`, and
+  `Cell<T>` knows nothing of `+`.
+
+**Left for later.** For `collections`: `map + [key: value]` takes about 1 µs a step with the text of the key; Python 98 ns.
+
 ## `cbor`: #1689. Done 2026-12-25
 
 **What was wrong.** The module follows `json` and differed from it without a reason: no reads by key in one step, no place

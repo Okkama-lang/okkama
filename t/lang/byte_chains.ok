@@ -1,0 +1,118 @@
+module t v1.0.0;
+
+import "async/atomic" take Atomic;
+import "cell" take Cell;
+import "tap" take Tap;
+
+// #1690: a chain of `+` on `@byte` writes into a shared buffer and a long slice is a view of the bytes. Nothing of it
+// may be seen: every value keeps its own bytes, whatever is made from it later.
+object Bytes {
+    Bytes();
+
+    // `count` bytes that differ from their neighbours.
+    pattern(from is int, count is int) is @byte {
+        (from..from + count).map() -> n {
+            byte(n * 31 % 251);
+        };
+    }
+
+    // The same bytes one part at a time.
+    chained(parts is int, size is int) is @byte {
+        let empty is @byte = [];
+        let all = Cell(empty);
+        for 0..parts -> part {
+            all.replace(all.value() + self.pattern(part * size, size));
+        }
+        all.value();
+    }
+
+    // The sum read by index, by `for`, and by `map`.
+    by_index(data is @byte) is int {
+        let sum = Cell(0);
+        for 0..data.size() -> i {
+            sum.replace(sum.value() + data[i].int());
+        }
+        sum.value();
+    }
+
+    by_for(data is @byte) is int {
+        let sum = Cell(0);
+        for data -> item {
+            sum.replace(sum.value() + item.int());
+        }
+        sum.value();
+    }
+
+    by_map(data is @byte) is int {
+        [+] data.map() -> item {
+            item.int();
+        } else 0;
+    }
+
+    // Heads of `size` taken off until nothing is left, joined again.
+    reheaded(data is @byte, size is int) is @byte {
+        let empty is @byte = [];
+        let rest = Cell(data);
+        let joined = Cell(empty);
+        loop {
+            last if rest.value().size() < size;
+            joined.replace(joined.value() + rest.value().slice(0, size));
+            rest.replace(rest.value().slice(size, rest.value().size()));
+        }
+        joined.value() + rest.value();
+    }
+}
+
+main() is int {
+    let make = Bytes();
+    let t = Tap(20);
+    let whole = make.pattern(0, 6000);
+    let chain = make.chained(2000, 3);
+    t = t.ok(chain == whole, "a chain of parts is the whole");
+    t = t.is(chain.size(), 6000, "its size");
+    t = t.is(make.by_index(chain), make.by_map(whole), "read by index");
+    t = t.is(make.by_for(chain), make.by_map(whole), "read by for");
+    t = t.is(make.by_map(chain), make.by_index(whole), "read by map");
+    t = t.ok(make.reheaded(chain, 7) == whole, "heads taken off a chain");
+    t = t.ok(make.reheaded(whole, 100) == whole, "heads taken off a flat array");
+
+    // Branches made from one version.
+    let one is @byte = [byte(1)];
+    let two is @byte = [byte(2), byte(2)];
+    let left = chain + one;
+    let right = chain + two;
+    let further = left + two;
+    t = t.ok(left == whole + one, "the first branch");
+    t = t.ok(right == whole + two, "the second branch");
+    t = t.ok(further == whole + one + two, "a branch goes on");
+    t = t.ok(chain == whole, "the version they were made from");
+    t = t.ok(chain + chain == whole + whole, "a version appended to itself");
+    t = t.ok(
+        chain + chain.slice(0, 5) + chain == whole + whole.slice(0, 5) + whole,
+        "and to its slice"
+    );
+
+    // Slices.
+    let view = chain.slice(1000, 5500);
+    t = t.ok(view == make.pattern(1000, 4500), "a long slice");
+    t = t.ok(view.slice(10, 4400) == make.pattern(1010, 4390), "a slice of a slice");
+    t = t.ok(view + one == make.pattern(1000, 4500) + one, "a slice goes on, the chain does not");
+    t = t.ok(chain == whole, "the chain after its slices");
+    t = t.is(
+        view[0].int() * 1000 + view[4499].int(),
+        1000 * 31 % 251 * 1000 + 5499 * 31 % 251,
+        "its ends"
+    );
+
+    // A copy with one byte replaced leaves the version as it was.
+    let changed = chain.replaced(3, byte(0));
+    t = t.ok(changed[3] == byte(0) && chain == whole, "replaced copies");
+
+    let shared = Atomic(chain);
+    shared.replace(shared.value() + one);
+    t = t.ok(
+        shared.compare_and_replace(whole + one, two) && shared.value() == two,
+        "equal to a flat array"
+    );
+    t.done();
+}

@@ -790,7 +790,8 @@ fn element(ctx: *mut Ctx, array: Word, header: u64, position: u64, bytes: bool) 
     // SAFETY: a live array with `position` inside it; the layouts are the heap's (see `jit::Emitter::element`).
     unsafe {
         if bytes {
-            return Word::from(*((array + 8 + position) as *const u8));
+            let first = if header & heap::SHARED != 0 { *((array + 8) as *const Word) } else { array + 8 };
+            return Word::from(*((first + position) as *const u8));
         }
         if header & (heap::SHARED | heap::TRIE) == 0 {
             *((array + 8 + position * 8) as *const Word)

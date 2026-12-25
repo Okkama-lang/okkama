@@ -19,6 +19,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `calendar` (#1685): only `std/calendar.ok`; `SevenDates` makes the dates of a week from the length of the month.
 - `cbor` (#1689): `sparrow-core/src/cbor.rs` `pointer`, `int_position`; `host/native_cbor.rs` `CborCborMember*`. Benchmark
   `cbor-round-trip`.
+- `cell` (#1690): shared bytes in `sparrow-core`: `heap.rs` "byte buffers", `ops.rs` `concat_bytes`, `slice_bytes`; reads in
+  `jit.rs` and `interp.rs` `element`. Tests: `bytes_1690_tests.rs`, `t/lang/byte_chains.ok`. Benchmark `bytes-append`.
 - #1686: `lowering/body/calls.rs` `whole_division`; `int.div` (opcode 166, SPB 22), beside `int.mod` in the interpreter
   and the JIT. Tests: `t/lang/whole_division.ok`, `whole_division_truncates_toward_zero_for_every_size`.
 - #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,

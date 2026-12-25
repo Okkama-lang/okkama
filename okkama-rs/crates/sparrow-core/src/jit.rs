@@ -5124,10 +5124,22 @@ impl Emitter<'_, '_> {
     /// word, or a byte of a packed array. One branch on two header bits keeps
     /// flat arrays on the plain load; a shared version (`heap::SHARED`, #246)
     /// reads from the address of its first element (one load more), a trie (`heap::TRIE`,
-    /// #250) calls a helper. Byte arrays are never either.
+    /// #250) calls a helper. A byte array is flat or a version (#1690), never a trie.
     fn element(&mut self, array: Value, header: Value, position: Value, bytes: bool) -> Value {
         if bytes {
-            let address = self.builder.ins().iadd(array, position);
+            // The address of the first byte, less the header's eight: the array itself, or word 1 of a version.
+            let special = self.builder.ins().band_imm_u(header, heap::SHARED as i64);
+            let (view, done) = (self.builder.create_block(), self.builder.create_block());
+            self.builder.set_cold_block(view);
+            self.builder.append_block_param(done, types::I64);
+            self.builder.ins().brif(special, view, &[], done, &[array.into()]);
+            self.builder.switch_to_block(view);
+            let first = self.builder.ins().load(types::I64, MEMORY, array, 8);
+            let base = self.builder.ins().iadd_imm_s(first, -8);
+            self.builder.ins().jump(done, &[base.into()]);
+            self.builder.switch_to_block(done);
+            let base = self.builder.block_params(done)[0];
+            let address = self.builder.ins().iadd(base, position);
             return self.builder.ins().uload8(types::I64, MEMORY, address, 8);
         }
         let special = self.builder.ins().band_imm_u(header, (heap::SHARED | heap::TRIE) as i64);
