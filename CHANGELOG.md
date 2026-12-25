@@ -11,6 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `reduce` that starts from a name bound to `[:]` builds its map in place, as one that starts from `[:]` itself does. With
   `let nothing is %string:int = [:]; names.reduce(nothing) -> known, name { known + [name: 1]; }` every step made a new
   version of the map: 10 000 names took 6.5 ms and take 0.95 ms, 100 names 52 µs and 7 µs (#1710).
+- `Dumper` and the interactive session show a value of an enum with data and a range: `Status.sent(3) (Status)`,
+  `Maybe.none`, `1..5 (range)`, alone and inside arrays, maps and objects. They were `<native>` (#1716).
 
 ## [0.12.3] — 2026-12-25
 

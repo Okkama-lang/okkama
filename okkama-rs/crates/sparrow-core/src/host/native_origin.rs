@@ -8,6 +8,7 @@
 //! origin returns a promise settled by its scheduler's deliveries (worker
 //! threads), which the core pumps when they wake it. TLS runs over core
 //! sockets (`native_tls`); other async natives have core providers.
+use crate::host::native_debug::CaseAnswer;
 use crate::host::*;
 use okkama_runtime_abi::{Native, Type};
 use okkama_runtime_core::heap::{ArrayHeap, Map, MapKey};
@@ -73,6 +74,11 @@ impl Heap {
         if native.module() == "runtime/debug" {
             if self.origin.objects.is_empty() {
                 self.origin_names();
+            }
+            match self.debug_case(native, args[0]) {
+                Some(CaseAnswer::Text(text)) => return self.allocate_text(text).map(Outcome::Value),
+                Some(CaseAnswer::Zero) => return Ok(Outcome::Value(Slot::small(0))),
+                None => {}
             }
             // Parts stay core values (see `native_debug`).
             if matches!(native, Native::DebugDataKeys | Native::DebugDataItems) {
