@@ -4349,8 +4349,26 @@ fn man_publishing_builds_all_std_html_man_and_versioned_json() {
     assert!(page.contains("id=\"Stdout.writeln\""));
     let stream = std::fs::read_to_string(html_dir.join("io-stream.html")).unwrap();
     assert!(stream.contains("id=\"Writing\""));
-    let module_count = std::fs::read_dir(&html_dir).unwrap().count() - 1;
-    assert!(module_count >= 499, "{module_count}");
+    // A page for every module of std, and no other: `io/stdout.ok` is `io-stdout.html`.
+    let std_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std");
+    let mut modules = std::collections::BTreeSet::new();
+    let mut directories = vec![std_dir.clone()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "ok") {
+                let module = path.strip_prefix(&std_dir).unwrap().with_extension("");
+                modules.insert(module.to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "-"));
+            }
+        }
+    }
+    let pages: std::collections::BTreeSet<_> = std::fs::read_dir(&html_dir).unwrap()
+        .map(|page| page.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned())
+        .filter(|page| page != "index").collect();
+    assert_eq!(pages, modules);
+    let module_count = modules.len();
     let man_dir = root.join("man3");
     let output = export("man", &man_dir);
     assert!(output.status.success(), "{}", stderr(&output));
