@@ -559,7 +559,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             let Some(group) = runtime.group_mut(receiver) else {
                 return program_failure("Invalid future group");
             };
-            let known = group.entries.contains(&future);
+            let known = group.lists(future);
             if group.sealed && !known {
                 return Fail(thrown(runtime, function, 0, &[]));
             }
@@ -572,8 +572,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             // a finished one releases its outcome at the call, a running one detaches to the root.
             let orphan = !known && dead;
             if !known {
-                group.entries.push(future);
-                group.owned.push(false);
+                group.list(future);
                 if !orphan {
                     runtime.group_own(receiver, future);
                     if discarding {

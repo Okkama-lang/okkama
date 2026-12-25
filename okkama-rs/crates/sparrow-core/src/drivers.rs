@@ -265,13 +265,18 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
                 return fail(runtime, FailureKind::Program(message.into()));
             };
             if deliver {
-                runtime.event_unwait(&event, frame);
+                if resume(frame) != 0 {
+                    runtime.event_unwait(&event, frame);
+                }
                 return cancelled(runtime);
             }
             if runtime.event_ready(&event) {
                 return Done(receiver);
             }
-            runtime.event_wait(&event, frame);
+            if resume(frame) == 0 {
+                runtime.event_wait(&event, frame);
+                wait(frame, 0);
+            }
             Pending
         }
         LockGuard | SemaphorePermit => {
@@ -292,7 +297,7 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
                 }
                 COMPLETED => true,
                 _ if deliver => {
-                    pool.borrow_mut().queue.retain(|&w| w != frame);
+                    crate::primitives::leave(&mut pool.borrow_mut().queue, frame);
                     return cancelled(runtime);
                 }
                 _ => false,
@@ -393,8 +398,7 @@ fn channel(runtime: &mut Runtime, frame: Word, function: usize, send: bool, deli
         REFUSED => return Failed(failure_of(runtime, function, 0)),
         _ if deliver => {
             let mut c = channel.borrow_mut();
-            c.senders.retain(|&w| w != frame);
-            c.receivers.retain(|&w| w != frame);
+            crate::primitives::leave(if send { &mut c.senders } else { &mut c.receivers }, frame);
             drop(c);
             return cancelled(runtime);
         }
@@ -481,7 +485,7 @@ impl Runtime {
         let selector = param(self, frame, function, 0);
         let channels = self.selection_mut(selector).expect("selection").channels.clone();
         for channel in channels.iter() {
-            channel.borrow_mut().receivers.retain(|&w| w != frame);
+            crate::primitives::leave(&mut channel.borrow_mut().receivers, frame);
         }
     }
 
