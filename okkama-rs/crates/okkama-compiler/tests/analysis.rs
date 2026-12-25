@@ -4353,7 +4353,7 @@ fn membership_tap_fixture_checks_and_lowers() {
     }
     let module = lowering::lower_linked(&program, source.name(), &mut FixtureStd).unwrap();
     okkama_compiler::ir::verify(&module).expect("membership fixture IR verifies");
-    assert_eq!(fixture.matches("t = t.is(").count(), 50, "TAP plan (#1568)");
+    assert_eq!(fixture.matches("t = t.is(").count(), 51, "TAP plan (#1568)");
 }
 
 /// #1568 review: array element context reaches an untyped constructor on the left.
