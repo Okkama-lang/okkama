@@ -8,7 +8,8 @@ the session's memory; older rulings live in the commits and tickets named.
 
 One parser in `sparrow-core/src/csv.rs` serves texts, bytes and streams; a table holds the text and the bounds of its fields.
 It replaces the Okkama scanners of #13 (2026-11-22 below), which were within 1.5× of the native code of the time and take five
-times as long as this parser; the fastest form found in Okkama since is 2.7× of it on quoted fields. Numbers and the API:
+times as long as this parser; the fastest form found in Okkama since is 2.7× of it on quoted fields. The owner confirmed the
+native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats. Numbers and the API:
 [the std revision log](../std-revision-log.md).
 
 ## A certificate is its bytes (#1712, 2026-12-25)

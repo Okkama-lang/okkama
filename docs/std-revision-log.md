@@ -59,7 +59,7 @@ row of one empty field is written `""`. There is no default limit on rows or on 
 | a stream | 1454 | 248 | |
 
 **Decided.**
-- A native parser, `sparrow-core/src/csv.rs`, for texts and streams alike. #13 had moved CSV to Okkama (2026-11-22) because
+- A native parser, `sparrow-core/src/csv.rs`, for texts and streams alike, confirmed by the owner (2026-12-25). #13 had moved CSV to Okkama (2026-11-22) because
   that was within 1.5 times of the native code of the time. That Okkama code took 934 ns for a row of the table above. The
   fastest form found in Okkama since, by splitting strings, takes 198 ns a row to 169 of this parser without quotes, and 472
   to 176 with one quoted field, before any check of the text, its limits or its places: past the 1.5 of #13.
