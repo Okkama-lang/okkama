@@ -329,7 +329,8 @@ fn group_index(loader: &FileLoader, target: &str, format: Format, style: &Style)
 
 /// The index of these std module paths with their one-line summaries.
 fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: &Style) -> Result<String, String> {
-    paths.sort();
+    // The top-level modules first, as one group, then each directory.
+    paths.sort_by_key(|path| (path.contains('/'), path.clone()));
     let entries: Vec<IndexEntry> = paths
         .into_iter()
         .map(|path| {
@@ -348,12 +349,18 @@ fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: 
     })
 }
 
-/// #1190: the index of std (every module with its one-line summary) for `okkama agents std`, as `okkama man` prints
-/// it without a module, in Markdown or plain text at 100 columns.
-pub(crate) fn std_index(markdown: bool) -> Result<String, String> {
+/// #1190: the index of std for `okkama agents std`: every public module with its one-line summary, in Markdown as
+/// `okkama man` prints it. std's own modules (`internal/` and `runtime/`) are left out (#1680).
+pub(crate) fn std_public_index() -> Result<String, String> {
     let loader = FileLoader::from_env();
     let style = Style { width: 100, ansi: false };
-    index(&loader, if markdown { Format::Markdown } else { Format::Text }, &style)
+    let mut paths = Vec::new();
+    collect(&loader.stdlib, &loader.stdlib, &mut paths);
+    paths.retain(|path| !path.starts_with("runtime/") && !path.split('/').any(|part| part == "internal"));
+    if paths.is_empty() {
+        return Err(format!("no std found in {}", loader.stdlib.display()));
+    }
+    index_of(&loader, paths, Format::Markdown, &style)
 }
 
 /// The documentation of the std file `path`, read and parsed (tests skipped).

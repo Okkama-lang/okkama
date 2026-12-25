@@ -1,7 +1,7 @@
-//! #1190: `okkama agents`, the entry point for AI agents. `okkama help` points to it; it prints the entry page,
-//! the language reference, the style guide, the workflow and the std map, all built into this binary; `init`
-//! writes a project's AGENTS.md (and CLAUDE.md), never over an existing file without `--force`, and `--check`
-//! tells a current file from a stale or foreign one.
+//! #1190, #1680: `okkama agents`, the entry point for AI agents. `okkama help` points to it; it prints the entry
+//! page, the language reference, the style guide, the workflow, the std map and the design and layout guides with
+//! their checklists, all built into this binary; `init` writes a project's AGENTS.md (and CLAUDE.md), never over an
+//! existing file without `--force`, and `--check` tells a current file from a stale or foreign one.
 mod tree;
 
 fn agents(args: &[&str]) -> (Option<i32>, String, String) {
@@ -29,12 +29,104 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
         assert!(page.contains(needle), "{needle}: {page}");
     }
     assert!(page.contains(&tree::std_dir().display().to_string()), "the std directory: {page}");
-    for section in ["language", "style", "workflow", "std", "init"] {
+    for section in ["language", "style", "workflow", "std", "design", "layout", "init"] {
         assert!(page.contains(&format!("okkama agents {section}")), "{section}: {page}");
     }
     let (code, json, _) = agents(&["--format", "json"]);
     assert_eq!(code, Some(0));
     assert!(json.starts_with(&format!("{{\"okkama\":\"{}\"", env!("CARGO_PKG_VERSION"))), "{json}");
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout"]));
+    assert_eq!(json["checklists"]["design"], serde_json::json!(ids("AD", 9)));
+    assert_eq!(json["checklists"]["layout"], serde_json::json!(ids("PL", 8)));
+    // Every section the list names, and every checklist, is there to be read.
+    for section in json["sections"].as_array().unwrap() {
+        let (code, _, err) = agents(&[section.as_str().unwrap()]);
+        assert_eq!(code, Some(0), "{err}");
+    }
+}
+
+fn ids(prefix: &str, count: u32) -> Vec<String> {
+    (1..=count).map(|number| format!("{prefix}-{number:02}")).collect()
+}
+
+fn json(args: &[&str]) -> serde_json::Value {
+    let (code, out, err) = agents(&[args, &["--format", "json"]].concat());
+    assert_eq!(code, Some(0), "{args:?}: {err}");
+    serde_json::from_str(&out).unwrap()
+}
+
+#[test]
+fn the_full_guide_the_checklists_and_each_id_agree() {
+    for (name, prefix, count, source) in [
+        ("design", "AD", 9, include_str!("../../../../docs/agents/design.md")),
+        ("layout", "PL", 8, include_str!("../../../../docs/agents/layout.md")),
+    ] {
+        let (code, full, _) = agents(&[name]);
+        assert_eq!(code, Some(0));
+        assert_eq!(full, source, "{name} is embedded whole");
+        let (code, lists, _) = agents(&[name, "--checklist"]);
+        assert_eq!(code, Some(0));
+        assert!(lists.contains("## How to apply the checklists"), "{lists}");
+        // The IDs are unique and complete, in order.
+        let headings: Vec<&str> = full
+            .lines()
+            .filter_map(|line| line.strip_prefix("### Checklist "))
+            .map(|rest| rest.split_whitespace().next().unwrap())
+            .collect();
+        assert_eq!(headings, ids(prefix, count), "{name}");
+        assert_eq!(json(&[name])["checklists"], serde_json::json!(headings));
+        assert_eq!(json(&[name])["markdown"], full.as_str());
+        let view = json(&[name, "--checklist"]);
+        assert_eq!((view["view"].as_str(), view["markdown"].as_str()), (Some("checklist"), Some(lists.as_str())));
+        let mut boxes = 0;
+        for id in &headings {
+            let (code, section, _) = agents(&[name, id]);
+            assert_eq!(code, Some(0), "{id}");
+            let body = section.split_once("\n\n").unwrap().1;
+            assert!(body.starts_with("## ") && full.contains(body), "{id} is a whole section: {section}");
+            assert_eq!(body.matches("\n## ").count(), 0, "{id} is one section");
+            assert_eq!(body.matches("### Checklist ").count(), 1, "{id}: {section}");
+            let block = &body[body.find(&format!("### Checklist {id} ")).expect("its checklist")..];
+            let block: Vec<&str> =
+                block.lines().skip(1).skip_while(|line| line.is_empty()).take_while(|line| line.starts_with("- [ ] ")).collect();
+            assert!(!block.is_empty(), "{id}");
+            for line in &block {
+                assert!(lists.contains(line), "{id} in --checklist: {line}");
+            }
+            boxes += block.len();
+            let found = json(&[name, id]);
+            assert_eq!((found["id"].as_str(), found["markdown"].as_str()), (Some(*id), Some(section.as_str())));
+        }
+        assert_eq!(lists.matches("\n- [ ] ").count(), boxes, "{name}: no checklist item is lost or added");
+    }
+    // The stopping criteria travel with the last checklist of design.
+    let (_, last, _) = agents(&["design", "AD-09"]);
+    assert!(last.contains("### When to end the review") && last.contains("probabilistic"), "{last}");
+}
+
+#[test]
+fn a_wrong_checklist_request_says_what_to_run() {
+    for (args, message) in [
+        (&["design", "AD-10"][..], "`okkama agents design` has AD-01, AD-02"),
+        (&["design", "ad-01"], "unknown checklist `ad-01`"),
+        (&["design", "PL-03"], "run `okkama agents layout PL-03`"),
+        (&["layout", "AD-06"], "run `okkama agents design AD-06`"),
+        (&["style", "AD-01"], "run `okkama agents design AD-01`"),
+        (&["PL-02"], "run `okkama agents layout PL-02`"),
+        (&["design", "AD-01", "--checklist"], "drop the ID or --checklist"),
+        (&["style", "--checklist"], "--checklist goes with"),
+        (&["--checklist"], "--checklist goes with"),
+        (&["init", "--checklist"], "--checklist goes with"),
+        (&["design", "--claude"], "go with `okkama agents init`"),
+        (&["init", ".", "--check", "--force"], "--force does not apply"),
+        (&["design", "AD-01", "AD-02"], "one section"),
+    ] {
+        let (code, out, err) = agents(args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
 }
 
 #[test]
@@ -52,6 +144,11 @@ fn every_section_prints_its_markdown() {
     assert_eq!(code, Some(0), "{map}");
     assert!(map.contains("`io/stdout`"), "the std map lists io/stdout: {map}");
     assert!(map.contains("okkama man PATH"), "{map}");
+    assert!(
+        !map.lines().any(|line| line.starts_with("- `runtime/") || (line.starts_with("- `") && line.contains("/internal/"))),
+        "std's own modules are left out: {map}"
+    );
+    assert_eq!(map.matches("\n## top level\n").count(), 1, "{map}");
 }
 
 #[test]
@@ -64,7 +161,19 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     assert_eq!(code, Some(0), "{out}");
     let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(written.starts_with(&format!("<!-- written by `okkama agents init`, okkama {} -->", env!("CARGO_PKG_VERSION"))));
-    assert!(written.contains("okkama agents language") && written.contains("okkama run -t"), "{written}");
+    for route in [
+        "okkama agents language",
+        "okkama agents workflow",
+        "okkama agents style",
+        "okkama agents design`",
+        "okkama agents layout`",
+        "okkama agents design --checklist",
+        "okkama agents layout --checklist",
+        "okkama run -t",
+    ] {
+        assert!(written.contains(route), "{route}: {written}");
+    }
+    assert!(written.lines().count() <= 45, "AGENTS.md stays short: {written}");
     assert!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap().contains("Read AGENTS.md first"));
     // An existing file is kept, unless --force.
     std::fs::write(dir.join("AGENTS.md"), "# mine\n").unwrap();
@@ -84,7 +193,25 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     assert_eq!(code, Some(0));
     let (code, out, _) = agents(&["init", path, "--check"]);
     assert_eq!(code, Some(0));
-    assert!(out.contains("current"), "{out}");
+    assert!(out.contains("current") && out.contains("CLAUDE.md"), "{out}");
+    // A CLAUDE.md of another version is stale too; one of the user's is theirs, unless --claude asks for ours.
+    std::fs::write(dir.join("CLAUDE.md"), "<!-- written by `okkama agents init`, okkama 0.0.1 -->\n").unwrap();
+    let (code, _, err) = agents(&["init", path, "--check"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("CLAUDE.md: written by okkama 0.0.1"), "{err}");
+    std::fs::write(dir.join("CLAUDE.md"), "# mine\n").unwrap();
+    let (code, out, _) = agents(&["init", path, "--check"]);
+    assert_eq!(code, Some(0), "{out}");
+    let (code, _, err) = agents(&["init", path, "--check", "--claude"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("CLAUDE.md: not written by"), "{err}");
+    let (code, _, err) = agents(&["init", path, "--claude"]);
+    assert_eq!(code, Some(1), "nothing is written over a user's file: {err}");
+    assert_eq!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "# mine\n");
+    std::fs::remove_file(dir.join("CLAUDE.md")).unwrap();
+    let (code, _, err) = agents(&["init", path, "--check", "--claude"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("CLAUDE.md: missing"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
