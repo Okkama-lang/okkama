@@ -269,7 +269,7 @@ fn a_project_without_apps_builds_and_runs_as_before() {
         use std::os::unix::ffi::OsStrExt;
         let raw = project.command(&["run", "--"]).arg(std::ffi::OsStr::from_bytes(b"\xff")).output().unwrap();
         assert_eq!(raw.status.code(), Some(1), "{}", err(&raw));
-        assert!(err(&raw).contains("InvalidArgumentEncoding"), "{}", err(&raw));
+        assert!(err(&raw).contains("ArgumentFailure.encoding"), "{}", err(&raw));
     }
     let named = project.blade(&["run", "cmd/web"]);
     assert_eq!(named.status.code(), Some(2));
