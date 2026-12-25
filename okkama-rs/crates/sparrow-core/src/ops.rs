@@ -913,8 +913,9 @@ fn continues_chain(runtime: &Runtime, array: Word, header: u64) -> bool {
 
 /// A slice (and `take`, `drop`, which lower to it) that shares its origin's
 /// storage (#249): a view of the flat array, or of the buffer of a view,
-/// when the slice keeps at least half of that storage, so a slice never
-/// keeps alive more than twice what it holds. Views always point at the
+/// when the slice keeps at least half of that storage (a quarter of a
+/// buffer's room), so a slice never keeps alive more than twice (four
+/// times) what it holds. Views always point at the
 /// storage itself, never at another view. Smaller slices, short ones and
 /// slices of tries are copied, as before. `rest = items.drop(1)` in a loop
 /// shares until half is left, copies that half once, and so on: O(n) in all.
@@ -926,8 +927,15 @@ fn slice_shared(runtime: &mut Runtime, array: Word, repr: Repr, range: std::ops:
     }
     let (storage, start, kept) = if header & SHARED != 0 {
         let (buffer, start) = runtime.heap.shared(array);
-        let (used, capacity) = runtime.heap.buffer_room(buffer);
-        (buffer, start, capacity.max(used))
+        // Of a view over a flat array, what that array holds; of one in a
+        // buffer half of its room (#1703): a new buffer has up to four times
+        // the room of its elements, and `queue.drop(1) + [x]` must stay in it.
+        let kept = if runtime.heap.is_buffer(buffer) {
+            runtime.heap.buffer_room(buffer).1 / 2
+        } else {
+            payload(runtime.heap.header_of(buffer)) as usize
+        };
+        (buffer, start, kept)
     } else {
         (array, 0, payload(header) as usize)
     };
@@ -938,14 +946,14 @@ fn slice_shared(runtime: &mut Runtime, array: Word, repr: Repr, range: std::ops:
 }
 
 /// A slice of a byte array (#1690), with the rule of [`slice_shared`]: a view when it keeps at least half of the
-/// storage and is not short, else a copy.
+/// storage (a quarter of a buffer's room) and is not short, else a copy.
 fn slice_bytes(runtime: &mut Runtime, array: Word, range: std::ops::Range<usize>) -> Word {
     use crate::heap::{SHARED, SLICE_MIN, payload};
     if shared_arrays() && range.len() >= SLICE_MIN {
         let header = runtime.heap.header_of(array);
         let (storage, start) = if header & SHARED != 0 { runtime.heap.bytes_shared(array) } else { (array, 0) };
         let kept = if runtime.heap.is_buffer(storage) {
-            runtime.heap.buffer_room(storage).1
+            runtime.heap.buffer_room(storage).1 / 2
         } else {
             payload(runtime.heap.header_of(storage)) as usize
         };
@@ -3005,6 +3013,9 @@ mod key_depth_tests;
 #[cfg(test)]
 #[path = "bytes_1690_tests.rs"]
 mod bytes_1690_tests;
+#[cfg(test)]
+#[path = "queue_1703_tests.rs"]
+mod queue_1703_tests;
 #[cfg(test)]
 #[path = "strings_1177_tests.rs"]
 mod strings_1177_tests;

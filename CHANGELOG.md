@@ -213,6 +213,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
+  step copied the whole array: two in and one out took 72 µs a step at 100 000 items and take 0.12 (#1703).
 - Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a
   `reduce` that starts from `[:]` grows the map in place although the block reads it; every step copied a path of the
   map. Counting 100 000 items takes 56 ns an item instead of 630 (#1698).

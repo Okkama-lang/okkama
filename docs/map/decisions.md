@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A slice of a buffer is a view from a quarter of its room (#1703, 2026-12-25)
+
+- A new buffer has two to four times the room of what it holds. With the rule of the half the first `drop(1)` after a copy
+  copied again, and so did the next `+`: a queue was quadratic. A slice of a flat array keeps the rule of the half.
+- The price: a slice of a buffer may keep alive up to four times what it holds.
+
 ## A map builder answers reads until it grows (#1698, 2026-12-25)
 
 - `map.get`, `map.has`, `map.len` and `map.lookup` take an `mbuilder`: any number of them before the one use that grows
@@ -17,7 +23,7 @@ the session's memory; older rulings live in the commits and tickets named.
   buffer (`PACKED | BUFFER`), never a view. Read bytes through `Heap::bytes`; `array + 8` is right only for an array just
   made flat.
 - Buffers follow the rules of strings (from 256 bytes, the added part at most half, the mark spent); slices those of arrays
-  (at least half of the storage) from 64 bytes. No room in front: prepending bytes copies.
+  (at least half of the storage, a quarter of a buffer's room since #1703) from 64 bytes. No room in front: prepending bytes copies.
 - The price is one bit tested at each byte read: 0.07 ns in the tightest loop. Accepted; arrays pay the same.
 - `pin_bytes` pins the block of the storage.
 
