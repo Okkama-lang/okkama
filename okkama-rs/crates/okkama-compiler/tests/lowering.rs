@@ -507,6 +507,13 @@ fn reduce_accumulators_grow_in_place_when_nothing_else_sees_them() {
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { acc + [n]; }; xs.size();"), (true, false));
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { if n > 1 { acc + [n, n]; } else { acc; } }; xs.size();"), (true, false));
     assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [n: n]; }; m.size();"), (true, false));
+    // A name bound to `[:]` is the empty map (#1710); another map is not.
+    assert_eq!(grows("let none_yet is %int:int = [:]; let m = (1..=3).reduce(none_yet) -> acc, n { acc + [n: n]; }; m.size();"), (true, false));
+    assert_eq!(grows("let one is %int:int = [0: 0]; let m = (1..=3).reduce(one) -> acc, n { acc + [n: n]; }; m.size();"), (false, true));
+    // An anonymous action captures it as empty.
+    let captured = lower("module app v1.0.0; main() is int { let none_yet is %int:int = [:];
+        let count = () is int { (1..=3).reduce(none_yet) -> acc, n { acc + [n: n]; }.size(); }; count(); }").expect("lowers").to_string();
+    assert!(captured.contains("mbuilder.put") && !captured.contains("map.merge"), "{captured}");
     // Read in the block, or merged with a map that is not a literal: copied.
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { acc + [acc.size()]; }; xs.size();"), (false, true));
     assert_eq!(grows("let base is %int:int = [1: 1]; let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + base; }; m.size();"), (false, true));

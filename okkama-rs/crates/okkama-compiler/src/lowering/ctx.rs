@@ -180,6 +180,8 @@ pub(super) struct ClosureTask<'r> {
     pub self_capture: bool,
     /// Локальные тела лямбды, связываемые захваченными значениями.
     pub captures: Vec<(thir::LocalId, Type)>,
+    /// Captured names of the empty map (#1710).
+    pub empty_maps: Vec<thir::LocalId>,
     pub sig: ir::FnSig,
 }
 

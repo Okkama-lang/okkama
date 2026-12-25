@@ -1547,12 +1547,21 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         Ok(out)
     }
 
+    /// Is `expr` the empty map: `[:]`, or a name bound to it in this body (#1710)?
+    pub(super) fn is_empty_map(&self, expr: &thir::Expr) -> bool {
+        match &expr.kind {
+            thir::ExprKind::Map(entries) => entries.is_empty(),
+            thir::ExprKind::Local(local) => self.empty_maps.contains(local),
+            _ => false,
+        }
+    }
+
     /// The builder type of a `reduce` whose array or map accumulator is used
     /// only as the value its block returns — alone, or as the left end of
     /// `acc + ...` — so it can grow in place (#243): appending one element
     /// is amortized O(1) instead of a copy of everything gathered so far.
     /// Nothing else can hold an intermediate accumulator, so no one sees it
-    /// change. A map accumulator starts from `[:]` and grows by literals.
+    /// change. A map accumulator starts from the empty map and grows by literals.
     fn linear_accumulator(
         &mut self,
         functional: &'r thir::Functional,
@@ -1564,7 +1573,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         };
         let builder = match self.expr_type(expr)? {
             Type::Array(element) if !matches!(*element, Type::Never) => Type::Builder(element),
-            Type::Map(key, value) if !matches!(*key, Type::Never) && matches!(&initial.kind, thir::ExprKind::Map(entries) if entries.is_empty()) => {
+            Type::Map(key, value) if !matches!(*key, Type::Never) && self.is_empty_map(initial) => {
                 Type::MapBuilder(key, value)
             }
             _ => return Ok(None),
@@ -1590,7 +1599,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             self.emit(InstKind::MapBuilderNew, builder.clone(), span)
         };
         let empty = matches!(&initial.kind, thir::ExprKind::Array(parts) if parts.is_empty())
-            || matches!(&initial.kind, thir::ExprKind::Map(entries) if entries.is_empty());
+            || self.is_empty_map(initial);
         if !empty {
             let Some(start) = self.value(initial)? else {
                 return Ok(Out::Diverged);
