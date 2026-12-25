@@ -667,12 +667,61 @@ fn stub(function: &ir::Function, global: usize, types: &mut Types) -> Function {
     }
 }
 
+/// Refuses a table whose indices do not all fit a Sparrow operand (#1630).
+fn fits(span: Span, table: &str, len: usize) -> Result<(), GenerateError> {
+    if u32::try_from(len).is_ok() {
+        return Ok(());
+    }
+    Err(error(span, format!("{table}: {len} entries, and Sparrow holds at most {}", u32::MAX)))
+}
+
+/// The IR counts in `usize`, a Sparrow operand in `u32`. Every table is measured here, once, before anything is
+/// generated: [`ir::verify`] has checked that each index is inside its table, so after this no `as u32` in the
+/// generator can lose bits (#1630).
+fn check_limits(module: &ir::Module) -> Result<(), GenerateError> {
+    let of = |table: &str, len: usize| fits(module.span, table, len);
+    of("functions", module.functions.len())?;
+    of("objects", module.objects.len())?;
+    of("roles", module.roles.len())?;
+    of("enums", module.enums.len())?;
+    of("variants", module.variants.len())?;
+    of("capabilities", module.caps.len())?;
+    of("handles", module.handles.len())?;
+    of("globals", module.globals.len())?;
+    for object in &module.objects {
+        of(&format!("fields of {}", object.name), object.fields.len())?;
+    }
+    for role in &module.roles {
+        of(&format!("actions of {}", role.name), role.methods.len())?;
+    }
+    for decl in &module.enums {
+        of(&format!("cases of {}", decl.name), decl.cases.len())?;
+    }
+    for variant in &module.variants {
+        of(&format!("cases of {}", variant.name), variant.cases.len())?;
+    }
+    for cap in &module.caps {
+        of(&format!("actions of {}", cap.name), cap.fields.len())?;
+    }
+    for (index, function) in module.functions.iter().enumerate() {
+        let here = |table: &str, len| {
+            fits(function.span, &format!("{table} of {}", function.symbol), len)
+                .map_err(|error| GenerateError { function: Some(index), ..error })
+        };
+        here("values", function.values.len())?;
+        // One instruction more per block: its terminator.
+        here("instructions", function.blocks.iter().map(|block| block.insts.len() + 1).sum())?;
+    }
+    Ok(())
+}
+
 /// Модуль с разрешёнными импортами → программа Sparrow.
 pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
     ir::verify(module).map_err(|e| error(module.span, format!("invalid IR: {e}")))?;
     if !module.imports.is_empty() {
         return Err(error(module.span, "imports must be resolved before codegen"));
     }
+    check_limits(module)?;
     let mut types = Types::default();
     let enums = module
         .enums
@@ -765,6 +814,8 @@ pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
             None => function(item, &mut types).map_err(|error| GenerateError { function: Some(index), ..error }),
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // The type table grows while the functions are generated, so it is measured when it is whole.
+    fits(module.span, "types", types.table.len())?;
     let program = Program {
         module: module.name.clone(),
         version: module.version.clone(),
@@ -798,4 +849,56 @@ pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
 fn check_registers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| cfg!(debug_assertions) || crate::env_switch::enabled("OKKAMA_CHECK_REGISTERS"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module(text: &str) -> ir::Module {
+        let source = crate::SourceFile::new("test.ok", text).unwrap();
+        let program = crate::syntax::parse(&source, &Default::default()).unwrap();
+        crate::lowering::with_passes("none", || crate::lowering::lower_program(&program)).unwrap()
+    }
+
+    /// #1630: a table of 2^32 entries still has an index in `u32` for each; one more has not, and the error names
+    /// the table and the limit.
+    #[test]
+    fn a_table_longer_than_its_indices_is_refused() {
+        let limit = u32::MAX as usize;
+        assert_eq!(fits(Span::new(3, 5), "functions", limit), Ok(()));
+        let refused = fits(Span::new(3, 5), "functions", limit + 1).unwrap_err();
+        assert_eq!(refused.span, Span::new(3, 5));
+        assert_eq!(refused.message, "functions: 4294967296 entries, and Sparrow holds at most 4294967295");
+    }
+
+    /// #1630: an index past `u32::MAX` whose low bits name an entry of the table never reaches the generator, in any
+    /// table an instruction names.
+    #[test]
+    fn an_index_past_u32_is_refused_and_not_cut() {
+        const PAST: usize = 1 << 32;
+        let sound = module(
+            "module app v1.0.0; const N = [7, 8]; enum Side = (left, right); object A { has n is int; A(:n); f() is int { n; } } \
+             main() is int { let side = Side.left; let g = () is int { 1; }; if side == Side.left { A(n: N[0]).f() + g(); } else { 0; } }",
+        );
+        generate(&sound).unwrap();
+        type Edit = fn(&mut ir::InstKind) -> bool;
+        let edits: [(&str, Edit); 7] = [
+            ("function", |kind| if let ir::InstKind::Call { func, .. } = kind { func.0 += PAST; true } else { false }),
+            ("closure", |kind| if let ir::InstKind::FnClosure { func, .. } = kind { func.0 += PAST; true } else { false }),
+            ("object", |kind| if let ir::InstKind::ObjNew { object, .. } = kind { object.0 += PAST; true } else { false }),
+            ("field", |kind| if let ir::InstKind::ObjGet { field, .. } = kind { *field += PAST; true } else { false }),
+            ("enum", |kind| if let ir::InstKind::EnumCase { ty, .. } = kind { ty.0 += PAST; true } else { false }),
+            ("case", |kind| if let ir::InstKind::EnumCase { case, .. } = kind { *case += PAST; true } else { false }),
+            ("global", |kind| if let ir::InstKind::Global(index) = kind { *index += PAST; true } else { false }),
+        ];
+        for (table, edit) in edits {
+            let mut broken = sound.clone();
+            let found = broken.functions.iter_mut().flat_map(|function| &mut function.blocks)
+                .flat_map(|block| &mut block.insts).any(|inst| edit(&mut inst.kind));
+            assert!(found, "no {table} in the program");
+            let refused = std::panic::catch_unwind(|| generate(&broken));
+            assert!(matches!(refused, Ok(Err(_))), "{table}: {refused:?}");
+        }
+    }
 }
