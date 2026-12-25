@@ -8,6 +8,69 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `csv`: #1714. Done 2026-12-25
+
+**What was wrong.** `CsvRecords("a,b\n1,2\n")` was `InvalidCsv`: LF had to be named in a dialect, which then refused CRLF. The
+byte order mark that spreadsheets write became a part of the first name. A stream, which holds one row at a time, stopped at
+10,000 rows or 4 MiB; so did writing, at 10,000 rows. Rows were read by four objects with four sets of limits; a synchronous
+stream was read with `row()` until `EndOfCsv`, knew no dialect and gave no records. Twelve error enums, none of which named a
+line or a reason. Three separate scanners, one of them in two copies.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `csv/input`, `csv/stream` | `csv` |
+| `CsvRecords(text)` | the same; `CsvRecords(bytes)`; `items()`, `names()`; `CsvRecords(origin:, names: [...])` for a text without names |
+| `CsvRecords(origin: upload)` with `for await`, `next()` | `CsvReading(upload)` |
+| `CsvStream(origin)`: `row()`, `next()`, `close()`, `closed()` | `CsvReading(origin)`: `for`, `for await`; `record.values()` is the row |
+| `CsvStream(text:)` | `CsvRows(text)` |
+| `CsvInput(reading).read()` | `CsvReading(reading)`, or `CsvRows(bytes).items()` |
+| `CsvRows(text).map() -> row { row; }` | `CsvRows(text).items()` |
+| `CsvString(rows, dialect).string()` | `Csv(rows, dialect).string()`, `bytes()`; `Csv().row("Ada", 36)` |
+| `CsvRecord(fields: row).string()` | `Csv([row]).string()` |
+| `CsvField(text).string()`, `size()`; `CsvDialect.encoded`, `decoded`, `size`, `symbol`, `record`; `CsvSymbol` | `Csv([[text]], dialect).string()`; the scanner is hidden |
+| `CsvDialect(";", "'", "\n")` | `CsvDialect(delimiter: ";", quote: "'", line_ending: "\n")`, each has a default |
+| `maximum_bytes`, `maximum_input`, `maximum_field`, `maximum_rows`, `maximum_columns` | `limits: CsvLimits(total_size:, rows:, row_size:, columns:, field_size:)`, in bytes |
+| | `record.float`, `number`, `has`, `names`, `values`, `row`; `maybe(name).float()`, `number()`, `present()` |
+| `CsvMaybeValue` | `CsvMaybeReader` |
+| `InvalidCsv.at(offset)`; `InvalidUtf8` from a stream | `CsvError.invalid(offset, line, column, message)`, the offset in bytes |
+| `CsvLimitExceeded.kind(kind)`, `CsvLimit`, `CsvByteLimitExceeded` | `CsvError.over_limit(line, message)` |
+| `MissingCsvColumn.named`, `MissingCsvValue.at` | `CsvError.missing_column`, `CsvError.missing` |
+| `InvalidCsvValue.at(row, column, value, expected)` | `CsvError.malformed(row, column, expected, value)`, the order of `SettingError` |
+| `EmptyCsvRecord` | `CsvError.empty_row(row)` |
+| `InvalidCsvDialect`, `InvalidCsvLimits` | `InvalidArgument` |
+| `AsyncCsvOrigin.walked` | `InvalidState` |
+| `EndOfCsv`, `ClosedCsvStream` | gone: the walk ends, and there is nothing to close |
+
+**Behaves differently.** LF and CRLF end a line, both in one text; a CR alone is still wrong. A byte order mark at the start is
+skipped. `CsvRecords` and `CsvReading` pass blank lines over, but count them in `row()`. `maybe` of an unknown column is
+absent, as in `json`. `boolean` reads `TRUE` and `FALSE`. An unclosed quote is reported where it opens and not at the end. A
+row of one empty field is written `""`. There is no default limit on rows or on the whole text; a row has 16 MiB, a field 1 MiB,
+16,384 columns. What is written has no limits: it is the program's own.
+
+**Speed**, release build, ns a row, 5000 rows of five fields, one of them quoted.
+
+| | Before | After | Python 3 `csv` |
+|---|---|---|---|
+| write | 1575 | 106; 143 with `row()` | 473 |
+| rows | 934 | 198; 185 with `items()` | 475 |
+| records, one field read by name | 1086 | 219 | 944 |
+| a stream | 1454 | 248 | |
+
+**Decided.**
+- A native parser, `sparrow-core/src/csv.rs`, for texts and streams alike. #13 had moved CSV to Okkama (2026-11-22) because
+  that was within 1.5 times of the native code of the time. That Okkama code took 934 ns for a row of the table above. The
+  fastest form found in Okkama since, by splitting strings, takes 198 ns a row to 169 of this parser without quotes, and 472
+  to 176 with one quoted field, before any check of the text, its limits or its places: past the 1.5 of #13.
+- A table keeps the text once and the bounds of its fields; a record reads its field when asked. A record therefore keeps the
+  text of its table, or of its 64 KiB of a stream.
+- What can be walked again is `Iterating` (`CsvRecords`, `CsvRows`); a stream is a `Batching`, `CsvReading`.
+- A quote inside an unquoted field stays a mistake, as RFC 4180 has it.
+- Nothing is done about cells that a spreadsheet would take for formulas: only the program knows who opens the file.
+
+**Left for later.** `strings/parse` `Number.float()` reads no exponent.
+
 ## `crypto/x509`: #1712. Done 2026-12-25
 
 **What was wrong.** To ask whether a certificate is good for a host took five modules, an OID written by hand and four objects

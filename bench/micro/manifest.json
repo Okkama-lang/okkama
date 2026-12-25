@@ -1376,8 +1376,8 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "csv:CsvRows.new",
-      "csv:CsvString.new",
-      "csv:CsvString.string"
+      "csv:Csv.new",
+      "csv:Csv.string"
     ]
   },
   "text-buffer": {
@@ -5680,15 +5680,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "csv/input",
-      "io/buffer"
+      "csv",
+      "encoding/utf"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "csv/input:CsvInput.new",
-      "csv/input:CsvInput.read",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.reading"
+      "csv:CsvRows.items",
+      "encoding/utf:Utf8Encoded.new",
+      "encoding/utf:Utf8Encoded.bytes"
     ]
   },
   "csv-stream": {
@@ -5697,12 +5696,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "csv/stream"
+      "csv"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "csv/stream:CsvStream.new",
-      "csv/stream:CsvStream.next"
+      "csv:CsvReading.new",
+      "csv:CsvReading.next"
     ]
   },
   "read-digest": {
@@ -12395,10 +12394,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "csv/stream"
+      "csv"
     ],
     "actions": [
-      "csv/stream:CsvStream.row"
+      "csv:CsvReading.batch",
+      "csv:CsvRecord.values"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12649,8 +12649,8 @@
       "csv:CsvRecord.int",
       "csv:CsvRecord.boolean",
       "csv:CsvRecord.maybe",
-      "csv:CsvMaybeValue.int",
-      "csv:CsvMaybeValue.boolean"
+      "csv:CsvMaybeReader.int",
+      "csv:CsvMaybeReader.boolean"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12660,10 +12660,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "csv"
+      "csv",
+      "io/buffer"
     ],
     "actions": [
-      "csv:CsvRecords.next"
+      "csv:CsvReading.next",
+      "io/buffer:ByteBuffer.new",
+      "io/buffer:ByteBuffer.reading"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12676,9 +12679,7 @@
       "csv"
     ],
     "actions": [
-      "csv:CsvField.size",
-      "csv:CsvField.string",
-      "csv:CsvRecord.string",
+      "csv:Csv.row",
       "csv:CsvRows.cursor"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -12693,10 +12694,7 @@
     ],
     "actions": [
       "csv:CsvDialect.new",
-      "csv:CsvDialect.size",
-      "csv:CsvDialect.encoded",
-      "csv:CsvDialect.record",
-      "csv:CsvDialect.symbol"
+      "csv:Csv.row"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

@@ -2928,8 +2928,8 @@ TAIL244_ORACLES = {
     'calendar-iso-week': lambda i, v, x: datetime.date.fromisocalendar(2024,v,1).toordinal()+datetime.date.fromisocalendar(2024,v,7).toordinal()+1+int(calendar.isleap(2024+v)),
     'csv-record-values': lambda i, v, x: len(x)+2*v+2,
     'csv-record-next': lambda i, v, x: len(x),
-    'csv-field-render': lambda i, v, x: 4*len(x)+24,
-    'csv-dialect-work': lambda i, v, x: 4*len(x)+27,
+    'csv-field-render': lambda i, v, x: 3*len(x)+11,
+    'csv-dialect-work': lambda i, v, x: 2*len(x)+10,
     'diff-render-work': lambda i, v, x: len("".join(difflib.unified_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1)))+len("".join(difflib.context_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1))),
 }
 # END #244 TAIL WORK

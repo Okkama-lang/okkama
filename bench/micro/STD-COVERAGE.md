@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-375 of 420 non-runtime module files have an explicitly declared measured action.
+373 of 418 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -61,9 +61,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `crypto/password` | argon2-password, crypto-hmac-secret, crypto-host-nonce |
 | `crypto/x25519` | x25519-public-key, crypto-ed25519-x25519 |
 | `crypto/x509` | http-client-protocols-selected, x509-certificate, verified-chain, crypto-x509-values, crypto-x509-extensions, crypto-x509-chain |
-| `csv` | csv-round-trip, csv-record-values, csv-record-next, csv-field-render, csv-dialect-work |
-| `csv/input` | csv-input |
-| `csv/stream` | csv-stream, csv-stream-row |
+| `csv` | csv-round-trip, csv-input, csv-stream, csv-stream-row, csv-record-values, csv-record-next, csv-field-render, csv-dialect-work |
 | `db/acquisition` | sqlite-file-pool, sqlite-acquisition |
 | `db/connection` | sqlite-file-pool |
 | `db/error` | — |
@@ -102,7 +100,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/pem` | pem-encode, pem-parse, encoding-pem-cursor |
 | `encoding/quoted_printable` | qp-encode, qp-decode |
 | `encoding/single_byte` | latin1-decode, ascii-encode, encoding-byte-text |
-| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, http1-reading-head, imap-reading-read, smtp-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, http1-body-bytes, http-proxy-tunnel-ready, imap-exchange-perform, encoding-byte-text, encoding-utf-work |
+| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, http1-reading-head, imap-reading-read, smtp-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, http1-body-bytes, http-proxy-tunnel-ready, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs/directory` | fs-temporary-tree, fs-entries, fs-tree-links |
 | `fs/entry` | fs-temporary-tree, fs-entries |
@@ -227,7 +225,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `i18n/gettext` | gettext-catalog, i18n-gettext-charset, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
 | `i18n/operands` | — |
 | `i18n/plural` | plural-ru, i18n-catalog-entries, i18n-fallback-plural, i18n-plural-operands |
-| `io/buffer` | read-until-end, csv-input, read-digest, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-stream-read, archive-stream-write, archive-tar-stream |
+| `io/buffer` | read-until-end, read-digest, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
 | `io/decorators` | mime-transfer, io-reading-work, io-buffer-writing, io-async-reading, io-async-writing, io-timed-reading |
 | `io/input` | byte-input-lines, io-input-work |
 | `io/stdin` | — |

@@ -74,7 +74,7 @@ The language itself rather than a module.
 
 | Program | Task |
 |---|---|
-| `csv/rows.ok` | read rows with quotes inside, read records by column name, write them back, use another dialect, stream rows, report a bad quote |
+| `csv/rows.ok` | read rows with quotes inside, read records by column name, write rows back, use another delimiter, read a stream, report a bad value and a bad quote |
 
 ## archive
 

@@ -1,6 +1,6 @@
 tea x2 [green, loose]
 cake x1 []
 total 3
-item,note
-tea,"green, loose"
-quote,"say ""hi"""
+item,price,note
+tea,2.5,"green, loose"
+quote,1,"say ""hi"""

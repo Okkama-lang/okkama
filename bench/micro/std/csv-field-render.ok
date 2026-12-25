@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "csv" take CsvField, CsvRecord, CsvRows;
+import "csv" take Csv, CsvRows;
 
 object Bench {
     Bench();
@@ -13,10 +13,8 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let field = CsvField(origin: x + ",\"q\"");
-        let record = CsvRecord(fields: [x, "a,b"]);
         let cursor = CsvRows(x + ",\"a,b\"\r\n").cursor();
-        let result = field.size() + field.string().length() + record.string().length() + cursor.item()[0].length();
+        let result = Csv().row(x + ",\"q\"", x).string().length() + cursor.item()[0].length();
         self.run(i + 1, n, acc + result);
     }
 }

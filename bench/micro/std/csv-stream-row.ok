@@ -2,7 +2,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "csv/stream" take CsvStream;
+import "csv" take CsvReading;
+import "io/buffer" take ByteBuffer;
 
 object Bench {
     Bench();
@@ -13,9 +14,8 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let stream = CsvStream(text: x + ",\"a,b\"\r\n");
-        let row = stream.row();
-        stream.close();
+        let stream = CsvReading(origin: ByteBuffer(x + ",\"a,b\"\r\n").reading(), names: ["n", "note"]);
+        let row = stream.batch()[0].values();
         let result = row[0].length() + row[1].length();
         self.run(i + 1, n, acc + result);
     }

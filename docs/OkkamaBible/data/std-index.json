@@ -44,7 +44,7 @@
    ],
    [
     "csv",
-    "In-memory Unicode CSV representations; defaults are comma / double quote / CRLF."
+    "CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written."
    ],
    [
     "diff",
@@ -263,16 +263,6 @@
    [
     "crypto/x509",
     "X.509 certificates: who somebody is, signed by somebody whom others trust."
-   ]
-  ],
-  "csv": [
-   [
-    "csv/input",
-    "A borrowed, bounded UTF-8 CSV document reader."
-   ],
-   [
-    "csv/stream",
-    "Explicit synchronous record consumption, default comma/quote/CRLF grammar."
    ]
   ],
   "db": [
@@ -1393,6 +1383,10 @@
    [
     "runtime/crypto",
     "The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime."
+   ],
+   [
+    "runtime/csv",
+    "The native layer under csv (#1714): the calls that module makes into the host runtime."
    ],
    [
     "runtime/database",

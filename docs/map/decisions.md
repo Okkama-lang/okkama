@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## CSV is parsed by the runtime again (#1714, 2026-12-25)
+
+One parser in `sparrow-core/src/csv.rs` serves texts, bytes and streams; a table holds the text and the bounds of its fields.
+It replaces the Okkama scanners of #13 (2026-11-22 below), which were within 1.5× of the native code of the time and take five
+times as long as this parser; the fastest form found in Okkama since is 2.7× of it on quoted fields. Numbers and the API:
+[the std revision log](../std-revision-log.md).
+
 ## A certificate is its bytes (#1712, 2026-12-25)
 
 - No decoded record travels between Okkama and the runtime: every question gives the DER and the runtime reads it again,

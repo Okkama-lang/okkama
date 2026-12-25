@@ -55,6 +55,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `crypto` (#1711): `std/crypto.ok` (`SecretBytes`, `Entropy`, `CryptoError`), `crypto/cipher.ok`, `crypto/key.ok` (Ed25519,
   ECDSA, RSA, PEM), `hmac`, `kdf`, `password`, `x25519`, `jwt`; the host behind `crypto/internal/host.ok`; the nonce in front is
   the host operation `aead-seal-front:` of okkama-native.
+- `csv` (#1714): `std/csv.ok` over `runtime/csv`: `sparrow-core/src/csv.rs` (parser for whole texts and streams, writer) and
+  `sparrow-core/src/host/native_csv.rs` (handles). Tests of the parser: `sparrow-core/tests/csv.rs`, every text also cut at
+  every byte.
 - `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
   time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
   through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,

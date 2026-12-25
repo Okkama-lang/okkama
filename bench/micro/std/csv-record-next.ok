@@ -3,7 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
-import "csv" take CsvRecords, CsvRecord;
+import "csv" take CsvReading;
+import "io/buffer" take ByteBuffer;
 
 object Bench {
     Bench();
@@ -13,9 +14,11 @@ object Bench {
         for 0..n -> i {
             let v = i % 23 + 1;
             let x = v.string();
-            let records = CsvRecords("n\r\n" + x + "\r\n");
-            let row = await records.next() else CsvRecord(fields: [""]);
-            let result = row.text("n").length();
+            let records = CsvReading(ByteBuffer("n\r\n" + x + "\r\n").reading());
+            let result = match await records.next() {
+                case Maybe.some(record): record.text("n").length();
+                case Maybe.none: 0;
+            };
             total.replace(total.value() + result);
         }
         total.value();

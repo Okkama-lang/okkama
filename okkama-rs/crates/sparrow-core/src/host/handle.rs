@@ -29,6 +29,7 @@ pub(crate) enum Handle {
     SqliteReply(std::rc::Rc<crate::host::native_sqlite::Reply>),
     Json(crate::host::native_json::JsonHandle),
     Cbor(crate::host::native_cbor::CborHandle),
+    Csv(crate::host::native_csv::CsvHandle),
     Regex(crate::host::native_regex::RegexHandle),
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
@@ -62,6 +63,7 @@ impl Handle {
             | Self::TestState { .. }
             | Self::Origin(_)
             | Self::Cbor(_)
+            | Self::Csv(_)
             | Self::PgPage(_) => {}
             #[cfg(feature = "host")]
             Self::TemporaryDirectory(_)

@@ -14902,79 +14902,7 @@
     "std/csv.ok"
    ],
    "status": "mandatory",
-   "title": "std csv public contract (AsyncCsvOrigin, CsvDialect, CsvField, CsvLimit, CsvLimitExceeded, CsvMaybeValue, CsvRecord, CsvRecords, CsvRows, CsvString, CsvSymbol, EmptyCsvRecord, InvalidCsv, InvalidCsvDialect, InvalidCsvLimits, InvalidCsvValue, MissingCsvColumn, MissingCsvValue)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CSV.INPUT",
-   "discrepancies": [],
-   "family": "Standard library: csv",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/csv/input.ok"
-   ],
-   "status": "mandatory",
-   "title": "std csv/input public contract (CsvByteLimitExceeded, CsvInput)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CSV.STREAM",
-   "discrepancies": [],
-   "family": "Standard library: csv",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/csv/stream.ok"
-   ],
-   "status": "mandatory",
-   "title": "std csv/stream public contract (ClosedCsvStream, CsvStream, EndOfCsv)"
+   "title": "std csv public contract (Csv, CsvDialect, CsvError, CsvLimits, CsvMaybeReader, CsvReading, CsvRecord, CsvRecords, CsvRows)"
   },
   {
    "aspects": {
@@ -26619,6 +26547,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.CSV",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/csv.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/csv public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.DATABASE",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -35032,12 +34993,6 @@
    "STD.CRYPTO.X25519 [normal]",
    "STD.CRYPTO.X25519 [boundary]",
    "STD.CRYPTO.X25519 [invalid]",
-   "STD.CSV.INPUT [normal]",
-   "STD.CSV.INPUT [boundary]",
-   "STD.CSV.INPUT [invalid]",
-   "STD.CSV.STREAM [normal]",
-   "STD.CSV.STREAM [boundary]",
-   "STD.CSV.STREAM [invalid]",
    "STD.DB.ACQUISITION [normal]",
    "STD.DB.ACQUISITION [boundary]",
    "STD.DB.ACQUISITION [invalid]",
@@ -35987,8 +35942,6 @@
    "STD.CRYPTO.KEY",
    "STD.CRYPTO.PASSWORD",
    "STD.CRYPTO.X25519",
-   "STD.CSV.INPUT",
-   "STD.CSV.STREAM",
    "STD.DB.ACQUISITION",
    "STD.DB.CONNECTION",
    "STD.DB.POSTGRES",
@@ -36286,5 +36239,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "3800ebd96aec909703ce423f69da63fac0ae91f605d6d4e605b904414764e297"
+ "suite_tree_sha256": "88b64e44be6a071ff401a40c2acaa2b0485de9aaea20bb419a045219c8f91d33"
 }

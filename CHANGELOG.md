@@ -24,6 +24,31 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`csv`: one module, LF and CRLF alike, streams walked with `for`, one error (#1714).**
+
+  ```okkama
+  for CsvRecords(text) -> record { record.int("age"); }
+  for CsvReading(file.reading()) -> record { record.text("name"); }      // any length; for await for an upload
+  Csv().row("name", "age").row("Ada", 36).string();                      // "name,age\r\nAda,36\r\n"
+  ```
+
+  Before, a text with LF line ends was `InvalidCsv` unless a dialect said LF, the byte order mark of a spreadsheet became a
+  part of the first column's name, a stream stopped at 10,000 rows or 4 MiB and was read with `row()` until `EndOfCsv`, and a
+  row could be written from strings only. Reading is 4 to 6 times faster, writing 15 times. Breaking:
+  - `csv/input` and `csv/stream` are `csv`; `CsvInput(reading).read()` is `CsvReading(reading)`, or `CsvRows(bytes).items()`;
+    `CsvStream(origin)` and `CsvRecords(origin: upload)` are `CsvReading(origin)`, which gives records, `record.values()` a row;
+  - `CsvString(rows)` is `Csv(rows)`; `CsvRecord(fields: row).string()` is `Csv([row]).string()`; `CsvField` is gone;
+  - `CsvDialect(";", "\"", "\n")` is `CsvDialect(delimiter: ";", line_ending: "\n")`, and its scanner is hidden;
+  - the limits are one `CsvLimits(total_size:, rows:, row_size:, columns:, field_size:)`; there is none on the number of rows,
+    nor on what is written, unless given;
+  - twelve errors are `CsvError`: `invalid(offset, line, column, message)`, `over_limit(line, message)`,
+    `missing_column(column)`, `missing(row, column)`, `malformed(row, column, expected, value)`, `empty_row(row)`; a wrong
+    dialect or limit is `InvalidArgument`;
+  - `record.maybe(name)` of a column that is not there is absent; `CsvRecords` passes blank lines over; an unclosed quote is
+    reported where it opens; a row of one empty field is written as `""`.
+
+  New: `float`, `number`, `has`, `names`, `values` and `row` of a record, `names:` for a text without a row of names,
+  `items()` of `CsvRecords` and `CsvRows`, both from bytes too.
 - **`crypto/x509`: one module, a certificate from its PEM text, a check in one line (#1712).**
 
   ```okkama

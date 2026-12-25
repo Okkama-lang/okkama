@@ -41,6 +41,7 @@ compile_error!("sparrow-core's `host` feature needs an operating system: build f
 
 pub mod budget;
 pub mod cbor;
+pub mod csv;
 // The one switch policy of every crate (#1095), under its old path.
 #[doc(hidden)]
 pub use okkama_devtrace::env_switch;

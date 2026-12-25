@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "csv" take CsvRows, CsvString, CsvDialect, InvalidCsv;
+import "csv" take Csv, CsvRows, CsvError;
 
 object Rows {
     Rows();
@@ -14,7 +14,7 @@ object Rows {
         rows.size();
     }
     round_trip(rows is @@string) is @string {
-        let text = CsvString(rows).string();
+        let text = Csv(rows).string();
         self.flat(text);
     }
 }
@@ -27,6 +27,7 @@ main() is int {
     c = c.same_int("empty input has no rows", Rows().count(""), 0);
     c = c.same_texts("terminator alone is one empty field", Rows().flat("\r\n"), [""]);
     c = c.same_texts("round trip", Rows().round_trip([["a", "b,c"], ["d\"e", "f\r\ng"]]), ["a|b,c", "d\"e|f\r\ng"]);
-    c = c.same_text("unterminated quote at EOF", try { let probe = Rows().count("a,\"b"); "no error"; } catch InvalidCsv.at(offset) { "offset " + offset.string(); }, "offset 4");
+    c = c.same_text("unterminated quote at EOF", try { let probe = Rows().count("a,\"b"); "no error"; } catch CsvError.invalid(offset, line, column, message) { "offset " + offset.string() + ", " + line.string() + ":" + column.string(); }, "offset 2, 1:3");
+    c = c.same_texts("LF, CRLF and a byte order mark", Rows().flat("\u{feff}a,b\nc,d\r\n"), ["a|b", "c|d"]);
     c.done();
 }

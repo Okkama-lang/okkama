@@ -23356,13 +23356,13 @@ std.
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
-| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` для пустого/короткого поля; `MissingCsvColumn` для неизвестного заголовка |
+| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` для пустого поля; `CsvError.missing_column` для неизвестного имени |
 | окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
 
 Читатели разделяют словарь: `text`, `int` и `boolean` спрашивают о
 типизированных значениях, а неверное чтение вызывает ошибку области.
 `text` у CSV возвращает `""` для пустого или короткого поля; числовое и
-логическое чтение вместо этого бросают `MissingCsvValue`. Там, где источник
+логическое чтение вместо этого бросают `CsvError.missing`. Там, где источник
 это поддерживает, `list` читает коллекцию, а `get` заходит во вложенное
 значение. Читатель `maybe` отвечает `Maybe`, так что значение по умолчанию
 стоит там, где значение используется. Каждая область сохраняет своё — параметр запроса может быть
@@ -23661,21 +23661,20 @@ module bible/csv v1.0.0;
 
 // CSV with a header: a record is read by column name, and rows are printed
 // back with the quoting the format needs. The dialect (separator, quote,
-// line end) is a value; the default ends lines with CRLF, this one with LF.
-import "csv" take CsvDialect, CsvRecords, CsvString;
+// line end) is a value; written lines end with CRLF unless it says LF.
+import "csv" take Csv, CsvDialect, CsvRecords;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let lines = CsvDialect(",", "\"", "\n");
-    let orders = CsvRecords("item,qty,note\ntea,2,\"green, loose\"\ncake,1,\n", lines);
+    let orders = CsvRecords("item,qty,note\ntea,2,\"green, loose\"\ncake,1,\n");
     let total = orders.reduce(0) -> sum, record { sum + record.int("qty"); };
     for orders -> record {
-        out.writeln(record.text("item") + " x" + record.int("qty").string() + " [" + record.text("note") + "]");
+        out.writeln(record.text("item"), " x", record.int("qty"), " [", record.text("note"), "]");
     }
-    out.writeln("total " + total.string());
-    let rows is @@string = [["item", "note"], ["tea", "green, loose"], ["quote", "say \"hi\""]];
-    out.write(CsvString(rows, lines).string());
+    out.writeln("total ", total);
+    let table = Csv(CsvDialect(line_ending: "\n")).row("item", "price", "note");
+    out.write(table.row("tea", 2.5, "green, loose").row("quote", 1, "say \"hi\"").string());
     0;
 }
 ```
@@ -23686,21 +23685,22 @@ main() is int {
 tea x2 [green, loose]
 cake x1 []
 total 3
-item,note
-tea,"green, loose"
-quote,"say ""hi"""
+item,price,note
+tea,2.5,"green, loose"
+quote,1,"say ""hi"""
 ```
 
 `CsvRecords` читает документ с заголовком, и каждая запись отвечает по имени
 столбца (`record.int("qty")`), поэтому программа не считает столбцы.
-`CsvString` пишет строки обратно и берёт в кавычки только то, что нужно: поле
-с запятой и поле с кавычкой, где кавычка удваивается. Диалект (разделитель,
-кавычка, конец строки) — значение, которое передаётся обеим сторонам. По
-умолчанию строки кончаются на CRLF, как в RFC 4180, поэтому документу со
-строками на голом `\n` нужен свой диалект. Испорченный документ отвергается
-целиком: `InvalidCsv` называет смещение, и читатель текста не выдаёт
-частичных строк. Асинхронный читатель может уже выдать правильные предыдущие
-строки, когда в следующей части потока обнаружится ошибка.
+`Csv` пишет строки, каждое значение через его собственный `string()`, и берёт
+в кавычки только то, что нужно: поле с запятой и поле с кавычкой, где кавычка
+удваивается. Диалект (разделитель, кавычка, конец строки) — значение. Строки
+читаемого документа могут кончаться на LF или на CRLF; записанного — на CRLF,
+как в RFC 4180, если диалект не говорит иного. Испорченный документ
+отвергается целиком: `CsvError.invalid` называет строку, столбец и причину, и
+ни одной записи из него не выдаётся. `CsvReading` читает файл или загрузку по
+мере поступления, теми же словами, через `for` или `for await`; к моменту
+ошибки он уже отдал предыдущие записи.
 
 ### Адреса: `url`
 
@@ -30036,13 +30036,6 @@ is a role`, раздел 4.7).
 | `crypto/x25519` | Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret. |
 | `crypto/x509` | X.509 certificates: who somebody is, signed by somebody whom others trust. |
 
-### `csv`
-
-| Модуль | Для чего |
-|---|---|
-| `csv/input` | A borrowed, bounded UTF-8 CSV document reader. |
-| `csv/stream` | Explicit synchronous record consumption, default comma/quote/CRLF grammar. |
-
 ### `db`
 
 | Модуль | Для чего |
@@ -30430,6 +30423,7 @@ is a role`, раздел 4.7).
 | `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
 | `runtime/crypto` | The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime. |
+| `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
 | `runtime/database` | The native layer under db/sqlite: the calls those modules make into the host runtime. |
 | `runtime/db` | The native layer under db/postgres, db/read, db/row, db/sqlite: the calls those modules make into the host runtime. |
 | `runtime/debug` | The native layer under debug/dumper, testing/check: the calls those modules make into the host runtime. |
@@ -30618,7 +30612,7 @@ is a role`, раздел 4.7).
 | `compression` | Compression: what the formats share. |
 | `config` | The settings of a program, from everywhere they can be given. |
 | `crypto` | What every use of cryptography needs: secrets, randomness, a safe comparison, one error. |
-| `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
+| `csv` | CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |

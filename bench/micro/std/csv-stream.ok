@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "csv/stream" take CsvStream;
+import "csv" take CsvReading;
 import "io/stream" take AsyncReading;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;
@@ -19,13 +19,10 @@ object Bench {
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
-            let stream = CsvStream(ChunkedSource(Utf8Encoded("a,b\r\n" + i.string() + ",\"q\"\"t\"\r\n").bytes()));
+            let source = ChunkedSource(Utf8Encoded("a,b\r\n" + i.string() + ",\"q\"\"t\"\r\n").bytes());
             let counted = Sum(total: 0);
-            loop {
-                let empty is @string = [];
-                let row = await stream.next() else empty;
-                last if row.size() == 0;
-                counted = counted.add(1 + row[1].length());
+            for await CsvReading(origin: source, names: ["a", "b"]) -> record {
+                counted = counted.add(1 + record.text("b").length());
             }
             sum = sum.add(counted.total() % 7);
         }

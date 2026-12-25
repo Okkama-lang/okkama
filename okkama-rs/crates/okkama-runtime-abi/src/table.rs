@@ -616,5 +616,17 @@ natives! {
     X509CertificateExtensionMarks = 753, "runtime/x509@1::certificate_extension_marks/1", "(@byte) -> @@string";
     X509CertificateExtensionValues = 754, "runtime/x509@1::certificate_extension_values/1", "(@byte) -> @@byte";
     X509PemCertificates = 755, "runtime/x509@1::pem_certificates/1", "(string) -> @@byte";
+    CsvCsvTable = 756, "runtime/csv@1::csv_table/4", "(string, string, string, @int) -> runtime.csv::CsvTableState";
+    CsvCsvBytesTable = 757, "runtime/csv@1::csv_bytes_table/4", "(@byte, string, string, @int) -> runtime.csv::CsvTableState";
+    CsvCsvParser = 758, "runtime/csv@1::csv_parser/3", "(string, string, @int) -> runtime.csv::CsvParserState";
+    CsvCsvFeed = 759, "runtime/csv@1::csv_feed/2", "(runtime.csv::CsvParserState, @byte) -> runtime.csv::CsvTableState";
+    CsvCsvEnded = 760, "runtime/csv@1::csv_ended/1", "(runtime.csv::CsvParserState) -> bool";
+    CsvCsvFailure = 761, "runtime/csv@1::csv_failure/1", "(runtime.csv::CsvTableState) -> string";
+    CsvCsvFailurePlace = 762, "runtime/csv@1::csv_failure_place/1", "(runtime.csv::CsvTableState) -> @int";
+    CsvCsvSize = 763, "runtime/csv@1::csv_size/1", "(runtime.csv::CsvTableState) -> int";
+    CsvCsvFilled = 764, "runtime/csv@1::csv_filled/2", "(runtime.csv::CsvTableState, int) -> int";
+    CsvCsvRow = 765, "runtime/csv@1::csv_row/2", "(runtime.csv::CsvTableState, int) -> @string";
+    CsvCsvField = 766, "runtime/csv@1::csv_field/3", "(runtime.csv::CsvTableState, int, int) -> string";
+    CsvCsvWritten = 767, "runtime/csv@1::csv_written/4", "(@@string, string, string, string) -> string";
 }
 // retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 539, 540, 541, 542, 543, 544, 545, 546, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

@@ -5038,14 +5038,18 @@ HTML as a stream of events (`for HtmlEvents(origin: page) -> event`), and
 declarations answer `text()`. `EscapedHtml` and `UnescapedHtml` cover the
 character references.
 
-`csv` reads and writes RFC 4180 text. `for CsvRows(text) -> row` walks the
-rows (`@string`), checking the whole document on each walk.
-`CsvString(rows).string()` writes rows back, and `CsvRecord(fields:)`
-writes one. `CsvDialect(";", "'", "\n")` changes the separator, the quote
-and the line ending. `CsvStream(reading).row()` reads one row at a time from
-a byte source, until `EndOfCsv`. Every limit (input, field, rows, columns,
-output) is a named argument, and `InvalidCsv.at(offset)` names the first
-bad character. `examples/csv/` shows each task.
+`csv` reads and writes RFC 4180 text. `for CsvRecords(text) -> record` takes
+the names of the columns from the first row, and a record answers by them:
+`record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
+A file or an upload too long to hold is read in the same words with
+`CsvReading(file.reading())`, which `for` walks, and `for await` when the
+source is waited for. `CsvRows(text)` gives the rows as arrays. Lines end with
+LF or CRLF, and the byte order mark of a spreadsheet is skipped.
+`Csv().row("name", "age").row("Ada", 36).string()` writes, and
+`Csv(rows).string()` writes rows made before. `CsvDialect(delimiter: ";")`
+names another delimiter, quote or line end, `CsvLimits(rows: 1000)` bounds
+what is read, and a `CsvError` says at which row or line and why.
+`examples/csv/` shows each task.
 
 `archive` holds what goes into an archive, the same for TAR and ZIP:
 `ArchiveFile(path, text)` or `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,

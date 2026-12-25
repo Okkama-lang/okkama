@@ -1,2125 +1,1141 @@
 module csv v1.0.0;
 
-// In-memory Unicode CSV representations; defaults are comma / double quote / CRLF.
+// CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written.
 //
-//     let dialect = CsvDialect(";", "'", "\n");
-//     let rows = CsvRows("name;note\nAda;'one; two'\n", dialect);
-//     let text = CsvString(rows, dialect).string();
+//     for CsvRecords(text) -> record {              // the first row names the columns
+//         record.text("name");
+//         record.int("age");
+//         record.maybe("note").text() else "";      // an empty field reads as absent
+//     }
+//     for CsvReading(file.reading()) -> record { … }        // a file of any length, a batch of rows at a time
+//     for await CsvReading(upload) -> record { … }          // an upload, a reply, a socket
+//     for CsvRows(text) -> row { row[0]; }                  // rows as arrays of texts
 //
-// CsvRows retains source text at construction. Each cursor() validates the
-// WHOLE document before returning independent immutable rows; malformed input
-// cannot expose a partial result. Missing final terminators are accepted.
-// Empty input has zero rows, a terminator alone has one empty field, and a
-// zero-field row cannot be printed. BOM and control scalars are ordinary data.
-// No byte decoding, newline normalization or I/O happens in these objects.
+//     Csv().row("name", "age").row("Ada", 36).string();     // "name,age\r\nAda,36\r\n"
 //
-// CsvString snapshots a nominal Iterating<@string> exactly once at construction.
-// A row budget rejects after at most maximum_rows+1 item observations, even
-// for an infinite origin. string() checks encoded output size before escaping
-// each record. Repeated calls use the same snapshot and do not revisit origin.
-// No constructor, cursor, printer or destructor closes a borrowed origin.
-//
-// Defaults: 1048576 input/output scalars, 65536 decoded field scalars,
-// 10000 rows, 1024 columns. Five-argument constructors specify these bounds;
-// six-argument versions append a dialect. All bounds are nonnegative; zero is
-// meaningful. InvalidCsvLimits occurs at construction, CsvLimitExceeded when
-// the corresponding operation observes excess input. InvalidCsv.offset() is a
-// zero-based ORIGINAL Unicode scalar coordinate, including EOF at length().
-//
-// CsvDialect accepts distinct single-scalar delimiter/quote other than CR/LF,
-// and precisely LF or CRLF. Doubling is the only quote escape. symbol() is the
-// scanner protocol; decoded() undoubles an already validated quoted interior,
-// it is NOT a standalone CSV parser. encoded()/size() handle a single field.
-// record() requires a nonempty field array and counts separators and ending
-// in its allowance. Standalone CsvField/CsvRecord are unbounded default-format
-// representations; bounded documents should use CsvString.
-//
-// CsvPrefix/Snapshot/PrintPrefix are hidden, immutable implementation
-// collaborators. Prefix parsing retains source spans and decodes each
-// completed field once; applications use CsvRows/CsvString.
-// Each record includes its terminator; an empty document has no records.
-// No header guessing, implicit byte encoding or spreadsheet-specific rewriting.
+// A text may end its lines with LF or CRLF and begin with a byte order mark, as spreadsheets write it. A field with a
+// comma, a quote or a line end in it stands in quotes, a quote inside it is doubled. Another delimiter or quote is a
+// CsvDialect. Anything else is CsvError.invalid, which says where and why.
 
-import "collections/iteration" take Iterating, Cursor;
-import "collections/list" take List, EmptyList;
-import "runtime/utf" take utf8_decode;
-import "encoding/utf" take Utf8Encoded, InvalidUtf8;
-import "io/stream" take AsyncReading;
-import "io/decorators" take InvalidReading;
+import "collections/iteration" take Iterating, Cursor, Batching, IterationEnded;
+import "io/stream" take Reading, AsyncReading, ByteSource;
 import "async/atomic" take Atomic;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
+import "error" take InvalidArgument, InvalidState;
+import "math/decimal" take Decimal, InvalidDecimal;
+import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
+import "runtime/utf" take utf8_encode;
+import "runtime/csv" take CsvTableState, CsvParserState, csv_table, csv_bytes_table, csv_parser,
+    csv_feed, csv_ended, csv_failure, csv_failure_place, csv_size, csv_filled, csv_row, csv_field,
+    csv_written;
 
-// Rows written as CSV text.
-object CsvString {
-    has dialect is CsvDialect;
-    has rows is Iterating<@string>;
-    has maximum_output, maximum_field, maximum_rows, maximum_columns is int;
+// The signs of the format; a caller names what differs: `CsvDialect(delimiter: ";")`, `CsvDialect(delimiter: "\t")`.
+object CsvDialect {
+    has separator, mark, ending is string;
 
-    // rows as CSV with commas, double quotes and CRLF.
-    CsvString(rows is Iterating<@string>) {
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        self.rows = rows;
-        maximum_output = 1048576;
-        maximum_field = 65536;
-        maximum_rows = 10000;
-        maximum_columns = 1024;
-    }
-
-    // rows as CSV within the limits given.
-    CsvString(
-        rows is Iterating<@string>,
-        maximum_output is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
+    // The delimiter and the quote are one character each, not the same and not a line end. line_ending is what a
+    // written row ends with, LF or CRLF; a text that is read may have either.
+    CsvDialect(
+        delimiter is string = ",",
+        quote is string = "\"",
+        line_ending is string = "\r\n"
     ) {
-        confirm maximum_output >= 0
-            && maximum_field >= 0
-            && maximum_rows >= 0
-            && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        self.rows = rows;
-        self.maximum_output = maximum_output;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
+        confirm delimiter.length() == 1 && delimiter != "\r" && delimiter != "\n"
+            else throw InvalidArgument.because(
+                "a CSV delimiter is one character and not a line end"
+            );
+        confirm quote.length() == 1 && quote != "\r" && quote != "\n" && quote != delimiter
+            else throw InvalidArgument.because(
+                "a CSV quote is one character, neither a line end nor the delimiter"
+            );
+        confirm line_ending == "\n" || line_ending == "\r\n"
+            else throw InvalidArgument.because("a CSV line ends with LF or CRLF");
+        separator = delimiter;
+        mark = quote;
+        ending = line_ending;
     }
 
-    // rows as CSV in dialect.
-    CsvString(rows is Iterating<@string>, dialect is CsvDialect) {
-        self.dialect = dialect;
-        self.rows = rows;
-        maximum_output = 1048576;
-        maximum_field = 65536;
-        maximum_rows = 10000;
-        maximum_columns = 1024;
-    }
+    // The signs as given.
+    cap Dialect {
+        // What stands between two fields.
+        delimiter is string {
+            separator;
+        }
 
-    // rows as CSV in dialect, within the limits given.
-    CsvString(
-        rows is Iterating<@string>,
-        maximum_output is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int,
-        dialect is CsvDialect
-    ) {
-        confirm maximum_output >= 0
-            && maximum_field >= 0
-            && maximum_rows >= 0
-            && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        self.dialect = dialect;
-        self.rows = rows;
-        self.maximum_output = maximum_output;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-    }
+        // What stands around a field that needs it.
+        quote is string {
+            mark;
+        }
 
-    // The rows are taken and checked against the limits when the text is
-    // first asked for, and the text is kept.
-    string() is string {
-        once let text = CsvPrinted(
-            rows: rows,
-            dialect: dialect,
-            maximum_output: maximum_output,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns,
-        ).string();
-        text;
+        // What a written row ends with.
+        line_ending is string {
+            ending;
+        }
     }
 }
 
-hidden object CsvPrinted {
-    has rows is Iterating<@string>;
-    has dialect is CsvDialect;
-    has maximum_output, maximum_field, maximum_rows, maximum_columns is int;
+// How much of a text a reader takes before it stops with CsvError.over_limit; every part has a default, and a caller
+// names what differs: `CsvLimits(total_size: 10485760)`.
+//
+// - total_size: bytes in the text, as many as there are;
+// - rows: how many there may be, as many as there are;
+// - row_size: bytes in one of them, 16 MiB;
+// - columns: fields in one of them, 16,384;
+// - field_size: bytes in one of those, 1 MiB.
+object CsvLimits {
+    has most_total_size, most_rows, most_row_size, most_columns, most_field_size is int;
 
-    CsvPrinted(:rows, :dialect, :maximum_output, :maximum_field, :maximum_rows, :maximum_columns);
+    // The limits, each of them positive.
+    CsvLimits(
+        total_size is int = 9223372036854775807,
+        rows is int = 9223372036854775807,
+        row_size is int = 16777216,
+        columns is int = 16384,
+        field_size is int = 1048576
+    ) {
+        confirm total_size > 0 && rows > 0 && row_size > 0 && columns > 0 && field_size > 0
+            else throw InvalidArgument.because("a CSV limit must be positive");
+        most_total_size = total_size;
+        most_rows = rows;
+        most_row_size = row_size;
+        most_columns = columns;
+        most_field_size = field_size;
+    }
 
-    string() is string {
-        let snapshot = rows.reduce(
-            CsvSnapshot(
-                maximum_field: maximum_field,
-                maximum_rows: maximum_rows,
-                maximum_columns: maximum_columns
-            )
-        ) -> prefix, row {
-            prefix.following(row);
-        };
-        let printed = snapshot.rows().reduce(
-            CsvPrintPrefix(maximum_output: maximum_output, dialect: dialect)
-        ) -> prefix, row {
-            prefix.following(row);
-        };
-        printed.string();
+    // The limits as given.
+    cap Limits {
+        // Bytes in the text.
+        total_size is int {
+            most_total_size;
+        }
+
+        // How many rows there may be.
+        rows is int {
+            most_rows;
+        }
+
+        // Bytes in one of them.
+        row_size is int {
+            most_row_size;
+        }
+
+        // Fields in one of them.
+        columns is int {
+            most_columns;
+        }
+
+        // Bytes in one of those.
+        field_size is int {
+            most_field_size;
+        }
     }
 }
 
-// One CSV record: its fields, printed by string(). A record that CsvRecords
-// read also knows its header, so its fields read like json values by column
-// name (#202):
+// Why CSV was not read or written. Lines and columns of a text count from 1, a row is numbered as a spreadsheet
+// numbers it: the first is 1, and blank lines count.
+enum CsvError is Error = (
+    // The text is not CSV; offset counts its bytes from 0.
+    invalid(offset is int, line is int, column is int, message is string),
+    // A limit of CsvLimits was passed at that line.
+    over_limit(line is int, message is string),
+    // The table has no such column.
+    missing_column(column is string),
+    // A number or a truth value was asked for, and the field is empty.
+    missing(row is int, column is string),
+    // The field is not what was asked for: expected says what was.
+    malformed(row is int, column is string, expected is string, value is string),
+    // A row to write has no fields; the first is 1.
+    empty_row(row is int)
+);
+
+// The records of a text or of its UTF-8 bytes, read by the names of their columns:
 //
-//     record.text("name");                 // "" for an empty field
-//     record.int("age");                   // MissingCsvValue when empty
-//     record.maybe("note").text() else ""; // an empty field reads as absent
+//     let orders = CsvRecords("item,qty\ntea,2\ncake,1\n");
+//     orders.reduce(0) -> sum, record { sum + record.int("qty"); };
 //
-// A failure names the row (the header is row 1) and the column.
+// The whole text is checked before the first record is given, so a wrong one gives none. Blank lines are passed over.
+// When two columns have one name, the first is read.
+object CsvRecords does Iterating<CsvRecord> {
+    has text is CsvText;
+    has given is @string;
+
+    // The records of a text. Its first row names the columns, unless names does.
+    CsvRecords(
+        origin is string,
+        names is @string = [],
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        text = CsvText(origin, dialect, limits);
+        given = names;
+    }
+
+    // The records of a text in UTF-8.
+    CsvRecords(
+        origin is @byte,
+        names is @string = [],
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        text = CsvText(origin, dialect, limits);
+        given = names;
+    }
+
+    // The names of the columns; none in an empty text.
+    names() is @string {
+        self.header().names();
+    }
+
+    // All the records.
+    items() is @CsvRecord {
+        CsvBatch(table: text.table(), header: self.header(), passed: 0).records(self.first());
+    }
+
+    // The first record.
+    cursor() is Cursor<CsvRecord> {
+        let table = text.table();
+        CsvRecordCursor(
+            table: table,
+            header: self.header(),
+            index: csv_filled(table, self.first()),
+            size: csv_size(table)
+        );
+    }
+
+    hidden header() is CsvHeader {
+        once let header = if given.size() > 0 || self.first() == 0 {
+            CsvHeader(given);
+        }
+        else {
+            CsvHeader(csv_row(text.table(), self.first() - 1));
+        };
+        header;
+    }
+
+    // Where the records begin: past the row of names, or at the end of a text without one.
+    hidden first() is int {
+        let table = text.table();
+        if given.size() > 0 || csv_size(table) == 0 {
+            return 0;
+        }
+        let named = csv_filled(table, 0);
+        if named < csv_size(table) {
+            named + 1;
+        }
+        else {
+            0;
+        }
+    }
+}
+
+// The rows of a text or of its UTF-8 bytes, each an array of its fields, the first row as any other. A blank line is
+// a row of one empty field. The whole text is checked before the first row is given.
+object CsvRows does Iterating<@string> {
+    has text is CsvText;
+
+    // The rows of a text.
+    CsvRows(
+        origin is string,
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        text = CsvText(origin, dialect, limits);
+    }
+
+    // The rows of a text in UTF-8.
+    CsvRows(
+        origin is @byte,
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        text = CsvText(origin, dialect, limits);
+    }
+
+    // All the rows.
+    items() is @@string {
+        let table = text.table();
+        (0..csv_size(table)).map() -> row {
+            csv_row(table, row);
+        };
+    }
+
+    // The first row.
+    cursor() is Cursor<@string> {
+        let table = text.table();
+        CsvRowCursor(table: table, index: 0, size: csv_size(table));
+    }
+}
+
+// The records of a stream as they come, for a file or an upload too long to hold. It holds the row it is in and the
+// batch it has read:
+//
+//     for CsvReading(file.reading()) -> record { record.text("name"); }
+//     for await CsvReading(upload) -> record { record.text("name"); }
+//
+// The records before a mistake in the text are given, then the error is thrown, each time it is asked again. The
+// stream is not closed.
+object CsvReading does Batching<CsvRecord> {
+    has near is Maybe<Reading>;
+    has far is Maybe<AsyncReading>;
+    has parser is CsvParserState;
+    // The names of the columns, once they are known.
+    has header is Atomic<@CsvHeader>;
+    // How many rows have been read, blank lines among them.
+    has passed is Atomic<int>;
+    // Records read and not yet given: those from given on.
+    has waiting is Atomic<@CsvRecord>;
+    has given is Atomic<int>;
+    has broken is Atomic<bool>;
+
+    // The records of a reading. Its first row names the columns, unless names does.
+    CsvReading(
+        origin is Reading,
+        names is @string = [],
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        near = Maybe.some(origin);
+        far = Maybe<AsyncReading>.none;
+        parser = csv_parser(
+            dialect::Dialect::delimiter,
+            dialect::Dialect::quote,
+            CsvAmounts(limits).listed()
+        );
+        header = Atomic(CsvNames(names).header());
+        passed = Atomic(0);
+        let none_read is @CsvRecord = [];
+        waiting = Atomic(none_read);
+        given = Atomic(0);
+        broken = Atomic(false);
+    }
+
+    // The records of a source that is waited for; it is walked with for await.
+    CsvReading(
+        origin is AsyncReading,
+        names is @string = [],
+        dialect is CsvDialect = CsvDialect(),
+        limits is CsvLimits = CsvLimits()
+    ) {
+        near = Maybe<Reading>.none;
+        far = Maybe.some(origin);
+        parser = csv_parser(
+            dialect::Dialect::delimiter,
+            dialect::Dialect::quote,
+            CsvAmounts(limits).listed()
+        );
+        header = Atomic(CsvNames(names).header());
+        passed = Atomic(0);
+        let none_read is @CsvRecord = [];
+        waiting = Atomic(none_read);
+        given = Atomic(0);
+        broken = Atomic(false);
+    }
+
+    // The next records, as many as a piece of the stream completes; none after the last.
+    batch() is @CsvRecord {
+        let left = waiting.value().slice(given.value(), waiting.value().size());
+        waiting.replace([]);
+        given.replace(0);
+        if left.size() > 0 {
+            return left;
+        }
+        let origin = match near {
+            case Maybe.some(reading): reading;
+            case Maybe.none: throw InvalidState.because(
+                "a source that is waited for is walked with for await"
+            );
+        };
+        loop {
+            if self.done() {
+                return [];
+            }
+            let records = self.completed(origin.bytes(65536));
+            if records.size() > 0 {
+                return records;
+            }
+        }
+    }
+
+    // The next record, or none after the last; for await walks the stream with it, whichever kind it is.
+    async next() is Maybe<CsvRecord> {
+        loop {
+            last if given.value() < waiting.value().size();
+            if self.done() {
+                return Maybe<CsvRecord>.none;
+            }
+            let bytes = match far {
+                case Maybe.some(origin): await origin.bytes(65536);
+                case Maybe.none: self.read();
+            };
+            waiting.replace(self.completed(bytes));
+            given.replace(0);
+        }
+        let index = given.value();
+        given.replace(index + 1);
+        Maybe.some(waiting.value()[index]);
+    }
+
+    hidden read() is @byte {
+        match near {
+            case Maybe.some(origin): origin.bytes(65536);
+            case Maybe.none: [];
+        }
+    }
+
+    // Whether the stream has ended; a mistake found with the last batch is thrown now.
+    hidden done() is bool {
+        if broken.value() {
+            self.completed([]);
+        }
+        csv_ended(parser);
+    }
+
+    // The records that bytes complete.
+    hidden completed(bytes is @byte) is @CsvRecord {
+        let table = csv_feed(parser, bytes);
+        let size = csv_size(table);
+        let failed = csv_failure(table) != "";
+        if size == 0 {
+            confirm !failed else throw CsvFailure(table).error();
+            return [];
+        }
+        broken.replace(failed);
+        let before = passed.value();
+        passed.replace(before + size);
+        let first = if header.value().size() > 0 {
+            0;
+        }
+        else {
+            let named = csv_filled(table, 0);
+            if named == size {
+                return [];
+            }
+            header.replace([CsvHeader(csv_row(table, named))]);
+            named + 1;
+        };
+        CsvBatch(table: table, header: header.value()[0], passed: before).records(first);
+    }
+}
+
+// One record of a table. Its fields are read by the names of their columns, as the members of a json object are;
+// CsvError names the row and the column of one that does not fit.
 object CsvRecord {
-    has fields is @string;
-    has header is %string:int = [:];
-    has row is int = 0;
+    has table is CsvTableState;
+    has index is int;
+    has passed is int;
+    has columns is @string;
+    has positions is %string:int;
 
-    // A record of fields alone, with no header to name them.
-    CsvRecord(:fields);
-
-    // Made by CsvRecords; not constructed directly.
-    CsvRecord(fields is @string, header is %string:int, row is int) {
-        self.fields = fields;
-        self.header = header;
-        self.row = row;
+    // Made by CsvRecords and CsvReading; not constructed directly.
+    CsvRecord(
+        table is CsvTableState,
+        index is int,
+        passed is int,
+        columns is @string,
+        positions is %string:int
+    ) {
+        self.table = table;
+        self.index = index;
+        self.passed = passed;
+        self.columns = columns;
+        self.positions = positions;
     }
 
-    // The field in column, as written.
+    // Which row of the text it is, as a spreadsheet numbers it: the row of names is 1.
+    row() is int {
+        passed + index + 1;
+    }
+
+    // The names of the columns.
+    names() is @string {
+        columns;
+    }
+
+    // The fields of the row in order, as many as it has.
+    values() is @string {
+        csv_row(table, index);
+    }
+
+    // Whether the table has the column.
+    has(column is string) is bool {
+        positions.has(column);
+    }
+
+    // The field as it is, "" when it is empty or the row is short; CsvError.missing_column when there is no such column.
     text(column is string) is string {
-        self.maybe(column).text() else "";
+        confirm positions.has(column) else throw CsvError.missing_column(column);
+        csv_field(table, index, positions[column]);
     }
 
-    // The field in column as an int; InvalidCsvValue when it is not one.
+    // The field as an int.
     int(column is string) is int {
-        match self.maybe(column).int() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingCsvValue.at(row, column);
-            }
+        let value = self.filled(column);
+        try {
+            Number(value).int();
+        }
+        catch error is InvalidInteger {
+            throw CsvError.malformed(self.row(), column, "an integer", value);
         }
     }
 
-    // The field in column as true or false; InvalidCsvValue otherwise.
+    // The field as a float.
+    float(column is string) is float {
+        let value = self.filled(column);
+        try {
+            Number(value).float();
+        }
+        catch error is InvalidFloat {
+            throw CsvError.malformed(self.row(), column, "a number", value);
+        }
+    }
+
+    // The field as an exact number, for money.
+    number(column is string) is Decimal {
+        let value = self.filled(column);
+        try {
+            Decimal(value);
+        }
+        catch error is InvalidDecimal {
+            throw CsvError.malformed(self.row(), column, "a number", value);
+        }
+    }
+
+    // The field as true or false; TRUE and FALSE too, as spreadsheets write them.
     boolean(column is string) is bool {
-        match self.maybe(column).boolean() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingCsvValue.at(row, column);
-            }
+        let value = self.filled(column);
+        if value == "TRUE" || value == "FALSE" {
+            return value == "TRUE";
+        }
+        try {
+            Truth(value).bool();
+        }
+        catch error is InvalidBoolean {
+            throw CsvError.malformed(self.row(), column, "true or false", value);
         }
     }
 
-    // The field under column, absent when it is empty or the row is short.
-    maybe(column is string) is CsvMaybeValue {
-        confirm header.has(column) else throw MissingCsvColumn.named(column);
-        let index = header[column];
-        let value = if index < fields.size() && fields[index] != "" {
-            Maybe.some(fields[index]);
+    // The field for its value or nothing: absent when it is empty, the row is short or there is no such column.
+    maybe(column is string) is CsvMaybeReader {
+        CsvMaybeReader(record: self, column: column);
+    }
+
+    hidden filled(column is string) is string {
+        let value = self.text(column);
+        confirm value != "" else throw CsvError.missing(self.row(), column);
+        value;
+    }
+}
+
+// A field that may be absent: `record.maybe("age").int() else 0`. A value that is there and does not fit is still
+// CsvError.malformed.
+object CsvMaybeReader {
+    has record is CsvRecord;
+    has column is string;
+
+    // Made by CsvRecord.maybe(column); not constructed directly.
+    CsvMaybeReader(record is CsvRecord, column is string) {
+        self.record = record;
+        self.column = column;
+    }
+
+    // Whether the field is there and not empty.
+    present() is bool {
+        record.has(column) && record.text(column) != "";
+    }
+
+    // The field, or none.
+    text() is Maybe<string> {
+        if self.present() {
+            Maybe.some(record.text(column));
         }
         else {
             Maybe<string>.none;
-        };
-        CsvMaybeValue(row: row, column: column, value: value);
-    }
-
-    // The record as one CSV line.
-    string() is string {
-        confirm fields.size() > 0 else throw EmptyCsvRecord.no_fields;
-        let encoded is @string = fields.map() -> field {
-            CsvField(origin: field).string();
-        };
-        encoded.join(",") + "\r\n";
-    }
-}
-
-// One field's text.
-object CsvField {
-    has origin is string;
-
-    // A field holding origin.
-    CsvField(:origin);
-
-    // Its length in characters.
-    size() is int {
-        if self.quoted() {
-            origin.length() + 2 + origin.length() - origin.replace("\"", "").length();
         }
-        else {
-            origin.length();
-        }
-    }
-
-    // Its text.
-    string() is string {
-        if self.quoted() {
-            "\"" + origin.replace("\"", "\"\"") + "\"";
-        }
-        else {
-            origin;
-        }
-    }
-
-    hidden quoted() is bool {
-        origin.replace(",", "") != origin
-            || origin.replace("\"", "") != origin
-            || origin.replace("\r", "") != origin
-            || origin.replace("\n", "") != origin;
-    }
-}
-
-// A row of no fields cannot be written.
-enum EmptyCsvRecord is Error = (no_fields);
-
-// A field that may be absent: its readers answer Maybe. A value that is there
-// but malformed is still InvalidCsvValue.
-object CsvMaybeValue {
-    has row is int;
-    has column is string;
-    has value is Maybe<string>;
-
-    // Made by CsvRecord.maybe(column); not constructed directly.
-    CsvMaybeValue(row is int, column is string, value is Maybe<string>) {
-        self.row = row;
-        self.column = column;
-        self.value = value;
-    }
-
-    // The field, or none when it is empty or the row is too short; a column the
-    // header lacks is MissingCsvColumn.
-    text() is Maybe<string> {
-        value;
     }
 
     // The field as an int, or none.
     int() is Maybe<int> {
-        match value {
-            case Maybe.some(text) {
-                Maybe.some(try {
-                    Number(text).int();
-                }
-                catch failure is InvalidInteger {
-                    throw InvalidCsvValue.at(row, column, text, "an integer");
-                });
-            }
-            else {
-                Maybe<int>.none;
-            }
+        if self.present() {
+            Maybe.some(record.int(column));
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // The field as a float, or none.
+    float() is Maybe<float> {
+        if self.present() {
+            Maybe.some(record.float(column));
+        }
+        else {
+            Maybe<float>.none;
+        }
+    }
+
+    // The field as an exact number, or none.
+    number() is Maybe<Decimal> {
+        if self.present() {
+            Maybe.some(record.number(column));
+        }
+        else {
+            Maybe<Decimal>.none;
         }
     }
 
     // The field as true or false, or none.
     boolean() is Maybe<bool> {
-        match value {
-            case Maybe.some(text) {
-                Maybe.some(try {
-                    Truth(text).bool();
-                }
-                catch failure is InvalidBoolean {
-                    throw InvalidCsvValue.at(row, column, text, "true or false");
-                });
-            }
-            else {
-                Maybe<bool>.none;
-            }
-        }
-    }
-}
-
-// The records of a CSV text whose first row names the columns (#202):
-//
-//     for CsvRecords(text) -> record {
-//         record.text("name");
-//         record.int("age");
-//     }
-//
-// A column named twice reads its first field. The text is read and checked
-// whole, as CsvRows reads it.
-//
-// Records as an AsyncReading gives them, an upload or a socket, are read as
-// they come with for await (#204):
-//
-//     for await CsvRecords(origin: upload) -> record {
-//         record.text("name");
-//     }
-//
-// Such a source has the default comma, quote and CRLF grammar and, unless
-// given, the limits of CsvStream: 4 MiB, 1 Mi characters, fields of 64 Ki,
-// 10 000 rows, 1024 columns. Walking it with for, instead of for await, is
-// AsyncCsvOrigin.walked.
-object CsvRecords does Iterating<CsvRecord> {
-    has rows is CsvRows;
-    has upstream is Maybe<CsvAsyncRows>;
-    // The header of a streamed source, once its first row is read.
-    has header is Atomic<@%string:int>;
-    // The number of the next streamed record; the header is row 1.
-    has counted is Atomic<int>;
-    // Where next() is in a text.
-    has walk is Atomic<@Cursor<CsvRecord>>;
-
-    // The records of a CSV text whose first row is the header.
-    CsvRecords(origin is string) {
-        rows = CsvRows(origin);
-        upstream = Maybe<CsvAsyncRows>.none;
-        let none_yet is @%string:int = [];
-        header = Atomic(none_yet);
-        counted = Atomic(2);
-        let unwalked is @Cursor<CsvRecord> = [];
-        walk = Atomic(unwalked);
-    }
-
-    // The records of a CSV text in dialect.
-    CsvRecords(origin is string, dialect is CsvDialect) {
-        rows = CsvRows(origin, dialect);
-        upstream = Maybe<CsvAsyncRows>.none;
-        let none_yet is @%string:int = [];
-        header = Atomic(none_yet);
-        counted = Atomic(2);
-        let unwalked is @Cursor<CsvRecord> = [];
-        walk = Atomic(unwalked);
-    }
-
-    // The records of a stream, read as they come, with the default limits.
-    CsvRecords(origin is AsyncReading) {
-        rows = CsvRows("");
-        upstream = Maybe.some(CsvAsyncRows(
-            origin: origin,
-            maximum_bytes: 4194304,
-            maximum_input: 1048576,
-            maximum_field: 65536,
-            maximum_rows: 10000,
-            maximum_columns: 1024
-        ));
-        let none_yet is @%string:int = [];
-        header = Atomic(none_yet);
-        counted = Atomic(2);
-        let unwalked is @Cursor<CsvRecord> = [];
-        walk = Atomic(unwalked);
-    }
-
-    // The records of a stream within the limits given.
-    CsvRecords(
-        origin is AsyncReading,
-        maximum_bytes is int,
-        maximum_input is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
-    ) {
-        rows = CsvRows("");
-        upstream = Maybe.some(CsvAsyncRows(
-            origin: origin,
-            maximum_bytes: maximum_bytes,
-            maximum_input: maximum_input,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns
-        ));
-        let none_yet is @%string:int = [];
-        header = Atomic(none_yet);
-        counted = Atomic(2);
-        let unwalked is @Cursor<CsvRecord> = [];
-        walk = Atomic(unwalked);
-    }
-
-    // Reads the whole text and walks its records.
-    cursor() is Cursor<CsvRecord> {
-        confirm !self.streamed() else throw AsyncCsvOrigin.walked;
-        let all = rows.cursor();
-        if all.available() {
-            CsvRecordCursor(rows: all.successor(), header: CsvHeader(all.item()).columns(), row: 2);
+        if self.present() {
+            Maybe.some(record.boolean(column));
         }
         else {
-            let empty is %string:int = [:];
-            CsvRecordCursor(rows: all, header: empty, row: 2);
+            Maybe<bool>.none;
         }
-    }
-
-    // The next record, or none after the last: for await walks a source with
-    // it. Records of a text come in order as for walks them.
-    async next() is Maybe<CsvRecord> {
-        match upstream {
-            case Maybe.some(source) {
-                await self.received(source);
-            }
-            else {
-                self.walked();
-            }
-        }
-    }
-
-    hidden streamed() is bool {
-        match upstream {
-            case Maybe.some(_source) {
-                true;
-            }
-            else {
-                false;
-            }
-        }
-    }
-
-    hidden async received(source is CsvAsyncRows) is Maybe<CsvRecord> {
-        if header.value().size() == 0 {
-            match await source.next() {
-                case Maybe.some(names) {
-                    header.replace([CsvHeader(names).columns()]);
-                }
-                else {
-                    return Maybe<CsvRecord>.none;
-                }
-            }
-        }
-        match await source.next() {
-            case Maybe.some(fields) {
-                let row = counted.value();
-                counted.replace(row + 1);
-                Maybe.some(CsvRecord(fields: fields, header: header.value()[0], row: row));
-            }
-            else {
-                Maybe<CsvRecord>.none;
-            }
-        }
-    }
-
-    hidden walked() is Maybe<CsvRecord> {
-        if walk.value().size() == 0 {
-            walk.replace([self.cursor()]);
-        }
-        let current = walk.value()[0];
-        if !current.available() {
-            return Maybe<CsvRecord>.none;
-        }
-        walk.replace([current.successor()]);
-        Maybe.some(current.item());
     }
 }
 
-// Column names to their positions; a name given twice keeps its first.
+// Rows written as CSV:
+//
+//     Csv([["name", "note"], ["Ada", "one, two"]]).string();
+//     users.reduce(Csv().row("name", "age")) -> table, user { table.row(user.name(), user.age()); };
+//
+// It is a source of bytes, so any output takes it. A long export is written a row at a time, each with a Csv of its own:
+//
+//     let empty = Csv();
+//     for await orders -> order { await output.write(empty.row(order.id(), order.total())); }
+object Csv does ByteSource {
+    has rows is Iterating<@string>;
+    has added is @@string;
+    has dialect is CsvDialect;
+
+    // No rows yet.
+    Csv(dialect is CsvDialect = CsvDialect()) {
+        let empty is @@string = [];
+        rows = empty;
+        added = [];
+        self.dialect = dialect;
+    }
+
+    // These rows, each an array of its fields.
+    Csv(rows is Iterating<@string>, dialect is CsvDialect = CsvDialect()) {
+        self.rows = rows;
+        added = [];
+        self.dialect = dialect;
+    }
+
+    // With one more row at the end: each value becomes a field by its own string(), as in writeln.
+    row(values is ...string) is ^Csv {
+        let fields is @string = values...;
+        ^added = added + [fields];
+    }
+
+    // The text; CsvError.empty_row when a row has no fields. The rows are walked once, and the text is kept.
+    string() is string {
+        once let text = self.written();
+        text;
+    }
+
+    // The text in UTF-8.
+    bytes() is @byte {
+        utf8_encode(self.string());
+    }
+
+    hidden written() is string {
+        let first is @@string = rows.map() -> row {
+            row;
+        };
+        let all = first + added;
+        for 0..all.size() -> index {
+            confirm all[index].size() > 0 else throw CsvError.empty_row(index + 1);
+        }
+        csv_written(
+            all,
+            dialect::Dialect::delimiter,
+            dialect::Dialect::quote,
+            dialect::Dialect::line_ending
+        );
+    }
+}
+
+// A whole text, read once.
+hidden object CsvText {
+    has text is string;
+    has bytes is @byte;
+    has encoded is bool;
+    has dialect is CsvDialect;
+    has limits is CsvLimits;
+
+    CsvText(text is string, dialect is CsvDialect, limits is CsvLimits) {
+        self.text = text;
+        bytes = [];
+        encoded = false;
+        self.dialect = dialect;
+        self.limits = limits;
+    }
+
+    CsvText(bytes is @byte, dialect is CsvDialect, limits is CsvLimits) {
+        text = "";
+        self.bytes = bytes;
+        encoded = true;
+        self.dialect = dialect;
+        self.limits = limits;
+    }
+
+    // Its rows, all of them good.
+    table() is CsvTableState {
+        once let table = self.read();
+        table;
+    }
+
+    hidden read() is CsvTableState {
+        let delimiter = dialect::Dialect::delimiter;
+        let quote = dialect::Dialect::quote;
+        let amounts = CsvAmounts(limits).listed();
+        let table = if encoded {
+            csv_bytes_table(bytes, delimiter, quote, amounts);
+        }
+        else {
+            csv_table(text, delimiter, quote, amounts);
+        };
+        confirm csv_failure(table) == "" else throw CsvFailure(table).error();
+        table;
+    }
+}
+
+// The limits as the runtime takes them.
+hidden object CsvAmounts {
+    has limits is CsvLimits;
+
+    CsvAmounts(limits is CsvLimits) {
+        self.limits = limits;
+    }
+
+    listed() is @int {
+        [
+            limits::Limits::total_size,
+            limits::Limits::rows,
+            limits::Limits::row_size,
+            limits::Limits::columns,
+            limits::Limits::field_size
+        ];
+    }
+}
+
+// Why a table is not whole.
+hidden object CsvFailure {
+    has table is CsvTableState;
+
+    CsvFailure(table is CsvTableState) {
+        self.table = table;
+    }
+
+    error() is CsvError {
+        let place = csv_failure_place(table);
+        let message = csv_failure(table);
+        if place[3] == 1 {
+            CsvError.over_limit(place[1], message);
+        }
+        else {
+            CsvError.invalid(place[0], place[1], place[2], message);
+        }
+    }
+}
+
+// The names of the columns and where each is; a name given twice is its first column.
 hidden object CsvHeader {
-    has names is @string;
+    has listed is @string;
 
     CsvHeader(names is @string) {
+        listed = names;
+    }
+
+    names() is @string {
+        listed;
+    }
+
+    // The record in a row of a table with these columns, which passed rows went before.
+    record(table is CsvTableState, index is int, passed is int) is CsvRecord {
+        CsvRecord(
+            table: table,
+            index: index,
+            passed: passed,
+            columns: listed,
+            positions: self.positions()
+        );
+    }
+
+    hidden positions() is %string:int {
+        once let positions = self.placed();
+        positions;
+    }
+
+    hidden placed() is %string:int {
+        let empty is %string:int = [:];
+        (0..listed.size()).reduce(empty) -> placed, index {
+            if placed.has(listed[index]) {
+                placed;
+            }
+            else {
+                placed + [listed[index]: index];
+            }
+        };
+    }
+}
+
+// The names a caller gives a stream, if any.
+hidden object CsvNames {
+    has names is @string;
+
+    CsvNames(names is @string) {
         self.names = names;
     }
 
-    columns() is %string:int {
-        let empty is %string:int = [:];
-        (0..names.size()).reduce(empty) -> kept, index {
-            if kept.has(names[index]) {
-                kept;
-            }
-            else {
-                kept + [names[index]: index];
-            }
-        };
-    }
-}
-
-// Rows of CSV as an AsyncReading gives them (#204), the default grammar read
-// by the runtime's scanner of CsvStream. The byte limit is reported as the
-// input limit.
-hidden object CsvAsyncRows {
-    has origin is AsyncReading;
-    has state is CsvScanner;
-
-    CsvAsyncRows(
-        origin is AsyncReading,
-        maximum_bytes is int,
-        maximum_input is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
-    ) {
-        confirm maximum_bytes >= 0
-            && maximum_input >= 0
-            && maximum_field >= 0
-            && maximum_rows >= 0
-            && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        self.origin = origin;
-        state = CsvScanner(
-            bytes: maximum_bytes,
-            input: maximum_input,
-            field: maximum_field,
-            rows: maximum_rows,
-            columns: maximum_columns
-        );
-    }
-
-    async next() is Maybe<@string> {
-        loop {
-            let status = state.advance();
-            if status == "row" {
-                return Maybe.some(state.row());
-            }
-            if status == "eof" {
-                return Maybe<@string>.none;
-            }
-            if status == "syntax" {
-                throw InvalidCsv.at(state.offset());
-            }
-            if status == "utf8" {
-                throw InvalidUtf8.at(state.offset());
-            }
-            if status == "bytes" || status == "input" {
-                throw CsvLimitExceeded.kind(CsvLimit.input);
-            }
-            if status == "field" {
-                throw CsvLimitExceeded.kind(CsvLimit.field);
-            }
-            if status == "rows" {
-                throw CsvLimitExceeded.kind(CsvLimit.rows);
-            }
-            if status == "columns" {
-                throw CsvLimitExceeded.kind(CsvLimit.columns);
-            }
-            let requested = state.request();
-            let chunk = await origin.bytes(requested);
-            confirm chunk.size() <= requested
-                else throw InvalidReading.because("CSV origin returned more bytes than requested");
-            state.feed(chunk);
+    header() is @CsvHeader {
+        if names.size() > 0 {
+            [CsvHeader(names)];
+        }
+        else {
+            [];
         }
     }
 }
 
-// A CSV source that is an AsyncReading is read with for await, or await
-// next(), not walked with for or row().
-enum AsyncCsvOrigin is Error = (walked);
+// The records of one table, which passed rows went before.
+hidden object CsvBatch {
+    has table is CsvTableState;
+    has header is CsvHeader;
+    has passed is int;
+
+    CsvBatch(table is CsvTableState, header is CsvHeader, passed is int) {
+        self.table = table;
+        self.header = header;
+        self.passed = passed;
+    }
+
+    // Those from a row on, without the blank lines.
+    records(first is int) is @CsvRecord {
+        let filled is @int = (first..csv_size(table)).filter() -> index {
+            csv_filled(table, index) == index;
+        };
+        filled.map() -> index {
+            header.record(table, index, passed);
+        };
+    }
+}
 
 hidden object CsvRecordCursor does Cursor<CsvRecord> {
-    has rows is Cursor<@string>;
-    has header is %string:int;
-    has row is int;
+    has table is CsvTableState;
+    has header is CsvHeader;
+    has index, size is int;
 
-    CsvRecordCursor(rows is Cursor<@string>, header is %string:int, row is int) {
-        self.rows = rows;
+    CsvRecordCursor(table is CsvTableState, header is CsvHeader, index is int, size is int) {
+        self.table = table;
         self.header = header;
-        self.row = row;
+        self.index = index;
+        self.size = size;
     }
 
     available() is bool {
-        rows.available();
+        index < size;
     }
 
     item() is CsvRecord {
-        CsvRecord(fields: rows.item(), header: header, row: row);
+        confirm index < size else throw IterationEnded.ended;
+        header.record(table, index, 0);
     }
 
     successor() is Cursor<CsvRecord> {
-        CsvRecordCursor(rows: rows.successor(), header: header, row: row + 1);
-    }
-}
-
-// A column the header does not name.
-enum MissingCsvColumn is Error = (named(column is string));
-
-// An empty field read as a number or a truth value.
-enum MissingCsvValue is Error = (at(row is int, column is string));
-
-// A field whose value is not what its reader expects.
-enum InvalidCsvValue is Error = (at(
-    row is int,
-    column is string,
-    value is string,
-    expected is string
-));
-
-/*
-enum EmptyCsvRecord is Error = (empty);
-*/
-
-// Text is retained at construction; each cursor validates the complete document.
-object CsvRows does Iterating<@string> {
-    has dialect is CsvDialect;
-    has origin is string;
-    has maximum_input, maximum_field, maximum_rows, maximum_columns is int;
-
-    // The rows of a CSV text with commas, double quotes and CRLF. The text is
-    // already in memory, so the default limits are wide (#203): 64 Mi
-    // characters, a field of 1 Mi, a million rows, 1024 columns.
-    CsvRows(origin is string) {
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        self.origin = origin;
-        maximum_input = 67108864;
-        maximum_field = 1048576;
-        maximum_rows = 1000000;
-        maximum_columns = 1024;
-    }
-
-    // The rows of a CSV text within the limits given.
-    CsvRows(
-        origin is string,
-        maximum_input is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
-    ) {
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        self.origin = origin;
-        self.maximum_input = maximum_input;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        confirm maximum_input >= 0
-            && maximum_field >= 0
-            && maximum_rows >= 0
-            && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-    }
-
-    // The rows of a CSV text in dialect.
-    CsvRows(origin is string, dialect is CsvDialect) {
-        self.dialect = dialect;
-        self.origin = origin;
-        maximum_input = 67108864;
-        maximum_field = 1048576;
-        maximum_rows = 1000000;
-        maximum_columns = 1024;
-    }
-
-    // The rows of a CSV text in dialect, within the limits given.
-    CsvRows(
-        origin is string,
-        maximum_input is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int,
-        dialect is CsvDialect
-    ) {
-        self.dialect = dialect;
-        self.origin = origin;
-        self.maximum_input = maximum_input;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        confirm maximum_input >= 0
-            && maximum_field >= 0
-            && maximum_rows >= 0
-            && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-    }
-
-    // Checks the whole text, then walks its rows.
-    cursor() is Cursor<@string> {
-        self.records().cursor();
-    }
-
-    // The rows, read and checked once (#203).
-    hidden records() is List<@string> {
-        once let rows = self.read();
-        rows;
-    }
-
-    // The default grammar scans scalar codes and retains field spans.
-    // Custom dialects keep their independent grammar and error precedence.
-    hidden read() is List<@string> {
-        confirm origin.length() <= maximum_input else throw CsvLimitExceeded.kind(CsvLimit.input);
-        if dialect == CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n") {
-            return CsvScanned(
-                origin: origin,
-                maximum_input: maximum_input,
-                maximum_field: maximum_field,
-                maximum_rows: maximum_rows,
-                maximum_columns: maximum_columns
-            ).rows();
-        }
-        let parsed = (0..origin.length()).reduce(CsvPrefix(
-            origin: origin,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns,
-            dialect: dialect
-        )) -> prefix, index {
-            prefix.following(origin.slice(index, index + 1), index);
-        };
-        parsed.records(origin.length());
-    }
-}
-
-// Pure default-grammar scan: no UTF-8 round trip and no character strings.
-// Its immutable prefix can be memoized by CsvRows.records().
-hidden object CsvScanned {
-    has origin is string;
-    has maximum_input, maximum_field, maximum_rows, maximum_columns is int;
-
-    CsvScanned(
-        origin is string,
-        maximum_input is int,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
-    ) {
-        self.origin = origin;
-        self.maximum_input = maximum_input;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-    }
-
-    rows() is List<@string> {
-        let points = origin.characters();
-        let parsed = (0..points.size()).reduce(CsvDefaultPrefix(
-            origin: origin,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns
-        )) -> prefix, index {
-            prefix.point(points[index].code(), index);
-        };
-        parsed.records(points.size());
-    }
-}
-
-// Text that is not CSV; offset counts characters from the start.
-enum InvalidCsv is Error = (at(offset is int));
-
-// Private immutable parse positions; completed rows/fields share tails.
-hidden enum CsvMode = (start, plain, quoted, closed, cr);
-
-hidden object CsvPrefix {
-    has dialect is CsvDialect;
-    has origin is string;
-    has maximum_field, maximum_rows, maximum_columns is int;
-    has mode is CsvMode = CsvMode.start;
-    has beginning is int = 0;
-    has amount is int = 0;
-    has quoted is bool = false;
-    has fields is List<string>;
-    has completed is List<@string>;
-    has active is bool = false;
-
-    CsvPrefix(origin is string, maximum_field is int, maximum_rows is int, maximum_columns is int) {
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        self.origin = origin;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        confirm maximum_field >= 0 && maximum_rows >= 0 && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        let empty_fields is List<string> = EmptyList();
-        let empty_rows is List<@string> = EmptyList();
-        fields = empty_fields;
-        completed = empty_rows;
-    }
-
-    CsvPrefix(
-        origin is string,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int,
-        dialect is CsvDialect
-    ) {
-        self.dialect = dialect;
-        self.origin = origin;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        confirm maximum_field >= 0 && maximum_rows >= 0 && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        let empty_fields is List<string> = EmptyList();
-        let empty_rows is List<@string> = EmptyList();
-        fields = empty_fields;
-        completed = empty_rows;
-    }
-
-    following(symbol is string, offset is int) is ^CsvPrefix {
-        confirm symbol.length() == 1 && offset >= 0;
-        let token = dialect.symbol(symbol);
-        if mode == CsvMode.cr {
-            confirm symbol == "\n" else throw InvalidCsv.at(offset);
-            ^beginning = offset + 1;
-            ^mode = CsvMode.start;
-        }
-        else if mode == CsvMode.quoted {
-            if token == CsvSymbol.quote {
-                ^mode = CsvMode.closed;
-            }
-            else {
-                confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-                ^amount = amount + 1;
-            }
-        }
-        else if mode == CsvMode.closed && token == CsvSymbol.quote {
-            confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-            ^amount = amount + 1;
-            ^mode = CsvMode.quoted;
-        }
-        else if token == CsvSymbol.separator {
-            confirm fields.size() + 1 < maximum_columns
-                else throw CsvLimitExceeded.kind(CsvLimit.columns);
-            ^fields = fields.prefix(self.field(offset));
-            ^beginning = offset + 1;
-            ^amount = 0;
-            ^quoted = false;
-            ^mode = CsvMode.start;
-            ^active = true;
-        }
-        else if token == CsvSymbol.pending || token == CsvSymbol.end {
-            confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-            ^completed = completed.prefix(self.record(offset));
-            let empty is List<string> = EmptyList();
-            ^fields = empty;
-            ^amount = 0;
-            ^quoted = false;
-            ^active = false;
-            ^beginning = offset + 1;
-            ^mode = if token == CsvSymbol.pending {
-                CsvMode.cr;
-            }
-            else {
-                CsvMode.start;
-            };
-        }
-        else if token == CsvSymbol.invalid {
-            throw InvalidCsv.at(offset);
-        }
-        else if mode == CsvMode.closed {
-            throw InvalidCsv.at(offset);
-        }
-        else if token == CsvSymbol.quote {
-            confirm mode == CsvMode.start else throw InvalidCsv.at(offset);
-            ^beginning = offset + 1;
-            ^quoted = true;
-            ^mode = CsvMode.quoted;
-            ^active = true;
-        }
-        else {
-            confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-            ^amount = amount + 1;
-            ^mode = CsvMode.plain;
-            ^active = true;
-        }
-    }
-
-    records(end is int) is List<@string> {
-        confirm mode != CsvMode.quoted && mode != CsvMode.cr
-            else throw InvalidCsv.at(end);
-        if active {
-            confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-        }
-        let rows = if active {
-            completed.prefix(self.record(end));
-        }
-        else {
-            completed;
-        };
-        let ordered is List<@string> = rows.reduce(EmptyList()) -> result, row {
-            result.prefix(row);
-        };
-        ordered;
-    }
-
-    hidden field(end is int) is string {
-        if quoted {
-            dialect.decoded(origin.slice(beginning, end - 1));
-        }
-        else {
-            origin.slice(beginning, end);
-        }
-    }
-
-    hidden record(end is int) is @string {
-        confirm fields.size() < maximum_columns else throw CsvLimitExceeded.kind(CsvLimit.columns);
-        let backwards is @string = fields.prefix(self.field(end)).map() -> field {
-            field;
-        };
-        (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
-    }
-}
-
-hidden object CsvDefaultPrefix {
-    has origin is string;
-    has maximum_field, maximum_rows, maximum_columns is int;
-    has mode is CsvMode = CsvMode.start;
-    has beginning is int = 0;
-    has amount is int = 0;
-    has quoted is bool = false;
-    has fields is List<string>;
-    has completed is List<@string>;
-    has active is bool = false;
-
-    CsvDefaultPrefix(
-        origin is string,
-        maximum_field is int,
-        maximum_rows is int,
-        maximum_columns is int
-    ) {
-        self.origin = origin;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        confirm maximum_field >= 0 && maximum_rows >= 0 && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        let empty_fields is List<string> = EmptyList();
-        let empty_rows is List<@string> = EmptyList();
-        fields = empty_fields;
-        completed = empty_rows;
-    }
-
-    point(code is int, offset is int) is ^CsvDefaultPrefix {
-        let token = if code == 44 {
-            CsvSymbol.separator;
-        }
-        else if code == 34 {
-            CsvSymbol.quote;
-        }
-        else if code == 13 {
-            CsvSymbol.pending;
-        }
-        else if code == 10 {
-            CsvSymbol.invalid;
-        }
-        else {
-            CsvSymbol.ordinary;
-        };
-
-        if mode == CsvMode.cr {
-            confirm code == 10 else throw InvalidCsv.at(offset);
-            confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-            let backwards is @string = fields.map() -> field {
-                field;
-            };
-            let row = (0..backwards.size()).map() -> index {
-                backwards[backwards.size() - 1 - index];
-            };
-            ^completed = completed.prefix(row);
-            let empty is List<string> = EmptyList();
-            ^fields = empty;
-            ^amount = 0;
-            ^quoted = false;
-            ^active = false;
-            ^beginning = offset + 1;
-            ^mode = CsvMode.start;
-        }
-        else if mode == CsvMode.quoted {
-            if token == CsvSymbol.quote {
-                ^mode = CsvMode.closed;
-            }
-            else {
-                confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-                ^amount = amount + 1;
-            }
-        }
-        else if mode == CsvMode.closed && token == CsvSymbol.quote {
-            confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-            ^amount = amount + 1;
-            ^mode = CsvMode.quoted;
-        }
-        else if token == CsvSymbol.separator {
-            confirm fields.size() + 1 < maximum_columns
-                else throw CsvLimitExceeded.kind(CsvLimit.columns);
-            ^fields = fields.prefix(self.field(offset));
-            ^beginning = offset + 1;
-            ^amount = 0;
-            ^quoted = false;
-            ^mode = CsvMode.start;
-            ^active = true;
-        }
-        else if token == CsvSymbol.pending {
-            confirm fields.size() < maximum_columns
-                else throw CsvLimitExceeded.kind(CsvLimit.columns);
-            ^fields = fields.prefix(self.field(offset));
-            ^amount = 0;
-            ^quoted = false;
-            ^beginning = offset + 1;
-            ^mode = CsvMode.cr;
-        }
-        else if token == CsvSymbol.invalid {
-            throw InvalidCsv.at(offset);
-        }
-        else if mode == CsvMode.closed {
-            throw InvalidCsv.at(offset);
-        }
-        else if token == CsvSymbol.quote {
-            confirm mode == CsvMode.start else throw InvalidCsv.at(offset);
-            ^beginning = offset + 1;
-            ^quoted = true;
-            ^mode = CsvMode.quoted;
-            ^active = true;
-        }
-        else {
-            confirm amount < maximum_field else throw CsvLimitExceeded.kind(CsvLimit.field);
-            ^amount = amount + 1;
-            ^mode = CsvMode.plain;
-            ^active = true;
-        }
-    }
-
-    records(end is int) is List<@string> {
-        confirm mode != CsvMode.quoted && mode != CsvMode.cr
-            else throw InvalidCsv.at(end);
-        if active {
-            confirm fields.size() < maximum_columns
-                else throw CsvLimitExceeded.kind(CsvLimit.columns);
-            confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-        }
-        let rows = if active {
-            completed.prefix(self.record(end));
-        }
-        else {
-            completed;
-        };
-        let ordered is List<@string> = rows.reduce(EmptyList()) -> result, row {
-            result.prefix(row);
-        };
-        ordered;
-    }
-
-    hidden field(end is int) is string {
-        if quoted {
-            origin.slice(beginning, end - 1).replace("\"\"", "\"");
-        }
-        else {
-            origin.slice(beginning, end);
-        }
-    }
-
-    hidden record(end is int) is @string {
-        confirm fields.size() < maximum_columns else throw CsvLimitExceeded.kind(CsvLimit.columns);
-        let backwards is @string = fields.prefix(self.field(end)).map() -> field {
-            field;
-        };
-        (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
-    }
-}
-
-// Which limit was passed.
-enum CsvLimit = (input, field, rows, columns, output);
-
-// A negative limit.
-enum InvalidCsvLimits is Error = (invalid);
-
-// The text or output went over a limit; kind says which.
-enum CsvLimitExceeded is Error = (kind(kind is CsvLimit));
-
-// Snapshot and output-prefix collaborators keep limits at allocation boundaries.
-hidden object CsvSnapshot {
-    has maximum_field, maximum_rows, maximum_columns is int;
-    has completed is List<@string>;
-
-    CsvSnapshot(maximum_field is int, maximum_rows is int, maximum_columns is int) {
-        confirm maximum_field >= 0 && maximum_rows >= 0 && maximum_columns >= 0
-            else throw InvalidCsvLimits.invalid;
-        self.maximum_field = maximum_field;
-        self.maximum_rows = maximum_rows;
-        self.maximum_columns = maximum_columns;
-        let empty is List<@string> = EmptyList();
-        completed = empty;
-    }
-
-    following(row is @string) is ^CsvSnapshot {
-        confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-        confirm row.size() <= maximum_columns else throw CsvLimitExceeded.kind(CsvLimit.columns);
-        for row -> field {
-            confirm field.length() <= maximum_field
-                else throw CsvLimitExceeded.kind(CsvLimit.field);
-        }
-        ^completed = completed.prefix(row);
-    }
-
-    rows() is @@string {
-        let backwards is @@string = completed.map() -> row {
-            row;
-        };
-        let ordered is @@string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
-        ordered;
-    }
-}
-
-hidden object CsvPrintPrefix {
-    has dialect is CsvDialect;
-    has maximum_output is int;
-    has used is int = 0;
-    has completed is List<string>;
-
-    CsvPrintPrefix(maximum_output is int) {
-        dialect = CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n");
-        confirm maximum_output >= 0 else throw InvalidCsvLimits.invalid;
-        self.maximum_output = maximum_output;
-        let empty is List<string> = EmptyList();
-        completed = empty;
-    }
-
-    CsvPrintPrefix(maximum_output is int, dialect is CsvDialect) {
-        self.dialect = dialect;
-        confirm maximum_output >= 0 else throw InvalidCsvLimits.invalid;
-        self.maximum_output = maximum_output;
-        let empty is List<string> = EmptyList();
-        completed = empty;
-    }
-
-    following(row is @string) is ^CsvPrintPrefix {
-        let encoded = dialect.record(row, maximum_output - used);
-        ^used = used + encoded.length();
-        ^completed = completed.prefix(encoded);
-    }
-
-    string() is string {
-        let backwards is @string = completed.map() -> record {
-            record;
-        };
-        let ordered is @string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
-        ordered.join("");
-    }
-}
-
-hidden object CsvPrintRecord {
-    has fields is @string;
-    has allowance is int;
-
-    CsvPrintRecord(:fields, :allowance) {
-        confirm allowance >= 0 else throw InvalidCsvLimits.invalid;
-    }
-
-    string() is string {
-        confirm fields.size() > 0 else throw EmptyCsvRecord.no_fields;
-        confirm allowance >= 2 else throw CsvLimitExceeded.kind(CsvLimit.output);
-        // One initial scalar plus one per field covers n-1 commas and CRLF.
-        let required = fields.reduce(1) -> used, field {
-            let remaining = allowance - used;
-            confirm remaining >= 1 else throw CsvLimitExceeded.kind(CsvLimit.output);
-            let size = CsvField(origin: field).size();
-            confirm size <= remaining - 1 else throw CsvLimitExceeded.kind(CsvLimit.output);
-            used + size + 1;
-        };
-        CsvRecord(fields: fields).string();
-    }
-}
-
-// Immutable grammar and escaping behavior. No source or resource ownership.
-enum CsvSymbol = (ordinary, separator, quote, pending, end, invalid);
-
-// A delimiter or quote that is not one character, the two alike, or a line end
-// other than LF or CRLF.
-enum InvalidCsvDialect is Error = (invalid);
-
-// The delimiter, quote and line end of a CSV text.
-object CsvDialect {
-    has delimiter, quote, line_ending is string;
-
-    // A one-character delimiter and quote, different and neither CR nor LF, and
-    // a line end of LF or CRLF; anything else is InvalidCsvDialect.
-    CsvDialect(delimiter is string, quote is string, line_ending is string) {
-        self.delimiter = delimiter;
-        self.quote = quote;
-        self.line_ending = line_ending;
-        confirm delimiter.length() == 1
-            && quote.length() == 1
-            && delimiter != quote
-            && delimiter != "\r"
-            && delimiter != "\n"
-            && quote != "\r"
-            && quote != "\n"
-            && (line_ending == "\n" || line_ending == "\r\n")
-            else throw InvalidCsvDialect.invalid;
-    }
-
-    // What one character means to the scanner; CsvRows uses it.
-    symbol(value is string) is CsvSymbol {
-        if value == delimiter {
-            CsvSymbol.separator;
-        }
-        else if value == quote {
-            CsvSymbol.quote;
-        }
-        else if value == "\r" && line_ending == "\r\n" {
-            CsvSymbol.pending;
-        }
-        else if value == "\n" && line_ending == "\n" {
-            CsvSymbol.end;
-        }
-        else if value == "\r" || value == "\n" {
-            CsvSymbol.invalid;
-        }
-        else {
-            CsvSymbol.ordinary;
-        }
-    }
-
-    // The field as it is written: quoted, with quotes doubled, when it needs to
-    // be.
-    encoded(value is string) is string {
-        if self.quoted(value) {
-            quote + value.replace(quote, quote + quote) + quote;
-        }
-        else {
-            value;
-        }
-    }
-
-    // A quoted field's text with doubled quotes undone.
-    decoded(value is string) is string {
-        value.replace(quote + quote, quote);
-    }
-
-    // How many characters the field takes when written.
-    size(value is string) is int {
-        if self.quoted(value) {
-            value.length() + 2 + value.length() - value.replace(quote, "").length();
-        }
-        else {
-            value.length();
-        }
-    }
-
-    // The fields as one line, if it fits in allowance characters.
-    record(fields is @string, allowance is int) is string {
-        confirm allowance >= 0 else throw InvalidCsvLimits.invalid;
-        confirm fields.size() > 0 else throw EmptyCsvRecord.no_fields;
-        confirm allowance >= line_ending.length() else throw CsvLimitExceeded.kind(CsvLimit.output);
-        let required = fields.reduce(line_ending.length() - 1) -> used, field {
-            let remaining = allowance - used;
-            confirm remaining >= 1 else throw CsvLimitExceeded.kind(CsvLimit.output);
-            let size = self.size(field);
-            confirm size <= remaining - 1 else throw CsvLimitExceeded.kind(CsvLimit.output);
-            used + size + 1;
-        };
-        let encoded is @string = fields.map() -> field {
-            self.encoded(field);
-        };
-        encoded.join(delimiter) + line_ending;
-    }
-
-    hidden quoted(value is string) is bool {
-        value.replace(delimiter, "") != value
-            || value.replace(quote, "") != value
-            || value.replace("\r", "") != value
-            || value.replace("\n", "") != value;
-    }
-}
-
-// In-module contract tests. Run this module as a test root:
-//   okkama run -t std/csv.ok
-// Imported modules' tests do not run automatically. These tests deliberately
-// specify literal wire formats and error coordinates independently of the
-// implementation; round trips supplement, rather than replace, those fixtures.
-// BEGIN CSV BYTE SCANNER (#13)
-// Kept identical by tools/csv/sync-scanner.py; csv.ok is the source.
-// Private to each module: sharing a public helper would expand the std API.
-// Modes: start=0, plain=1, quoted=2, closed quote=3, pending CR=4.
-// Validate UTF-8 before grammar, retain byte spans, materialize fields only.
-hidden object CsvScanner {
-    has maximum_bytes, maximum_input, maximum_field, maximum_rows, maximum_columns is int;
-    has buffer is Atomic<@byte>;
-    has position, fed, consumed, scalars, count, mode, amount, error_at is Atomic<int>;
-    has active, eof is Atomic<bool>;
-    has status is Atomic<string>;
-    has parts, fields is Atomic<@string>;
-
-    CsvScanner(bytes is int, input is int, field is int, rows is int, columns is int) {
-        maximum_bytes = if bytes >= 4611686018427387904 {
-            4611686018427387903;
-        }
-        else {
-            bytes;
-        };
-        maximum_input = if input >= 4611686018427387904 {
-            4611686018427387903;
-        }
-        else {
-            input;
-        };
-        maximum_field = if field >= 4611686018427387904 {
-            4611686018427387903;
-        }
-        else {
-            field;
-        };
-        maximum_rows = if rows >= 4611686018427387904 {
-            4611686018427387903;
-        }
-        else {
-            rows;
-        };
-        maximum_columns = if columns >= 4611686018427387904 {
-            4611686018427387903;
-        }
-        else {
-            columns;
-        };
-        buffer = Atomic(@byte());
-        position = Atomic(0);
-        fed = Atomic(0);
-        consumed = Atomic(0);
-        scalars = Atomic(0);
-        count = Atomic(0);
-        mode = Atomic(0);
-        amount = Atomic(0);
-        error_at = Atomic(0);
-        active = Atomic(false);
-        eof = Atomic(false);
-        status = Atomic("need");
-        parts = Atomic(@string());
-        fields = Atomic(@string());
-    }
-
-    request() is int {
-        let remaining = maximum_bytes - fed.value();
-        if remaining >= 4096 {
-            4096;
-        }
-        else if remaining >= 0 {
-            remaining + 1;
-        }
-        else {
-            1;
-        }
-    }
-
-    feed(bytes is @byte) is void {
-        confirm status.value() == "need" && bytes.size() <= self.request() && !eof.value();
-        buffer.replace(buffer.value().slice(position.value(), buffer.value().size()) + bytes);
-        position.replace(0);
-        fed.replace(fed.value() + bytes.size());
-        if bytes.size() == 0 {
-            eof.replace(true);
-        }
-    }
-
-    row() is @string {
-        confirm status.value() == "row";
-        let answer = fields.value();
-        fields.replace(@string());
-        status.replace("need");
-        answer;
-    }
-
-    offset() is int {
-        error_at.value();
-    }
-
-    closed() is bool {
-        status.value() == "closed";
-    }
-
-    close() is void {
-        self.failed("closed", 0);
-    }
-
-    hidden failed(kind is string, at is int) is string {
-        status.replace(kind);
-        error_at.replace(at);
-        buffer.replace(@byte());
-        position.replace(0);
-        parts.replace(@string());
-        amount.replace(0);
-        fields.replace(@string());
-        kind;
-    }
-
-    hidden span(data is @byte, start is int, end is int) is void {
-        if end > start {
-            parts.replace(parts.value() + [utf8_decode(data.slice(start, end))]);
-        }
-    }
-
-    hidden field(data is @byte, start is int, end is int, at is int) is bool {
-        if fields.value().size() >= maximum_columns {
-            self.failed("columns", at);
-            return false;
-        }
-        let tail = if end > start {
-            utf8_decode(data.slice(start, end));
-        }
-        else {
-            "";
-        };
-        let chunks = parts.value();
-        let text = if chunks.size() == 0 {
-            tail;
-        }
-        else if chunks.size() == 1 && tail == "" {
-            chunks[0];
-        }
-        else {
-            (chunks + [tail]).join("");
-        };
-        fields.replace(fields.value() + [text]);
-        parts.replace(@string());
-        amount.replace(0);
-        true;
-    }
-
-    hidden record(at is int) is string {
-        if count.value() >= maximum_rows {
-            return self.failed("rows", at);
-        }
-        count.replace(count.value() + 1);
-        active.replace(false);
-        mode.replace(0);
-        status.replace("row");
-        "row";
-    }
-
-    advance() is string {
-        if status.value() != "need" {
-            return status.value();
-        }
-        let data = buffer.value();
-        let start = position.value();
-        let begin = Atomic(start);
-        let base_bytes = consumed.value() - start;
-        let base_scalars = scalars.value() - start;
-        let extra = Atomic(0);
-        let skip = Atomic(start);
-        for start..data.size() -> index {
-            next if index < skip.value();
-            let at = base_scalars + index - extra.value();
-            let used = base_bytes + index;
-            if used >= maximum_bytes {
-                return self.failed("bytes", at);
-            }
-            let lead = int(data[index]);
-            let size = if lead < 128 {
-                1;
-            }
-            else if lead >= 194 && lead <= 223 {
-                2;
-            }
-            else if lead >= 224 && lead <= 239 {
-                3;
-            }
-            else if lead >= 240 && lead <= 244 {
-                4;
-            }
-            else {
-                0;
-            };
-            if size == 0 {
-                return self.failed("utf8", used);
-            }
-            if data.size() - index < size {
-                if fed.value() > maximum_bytes {
-                    return self.failed("bytes", at);
-                }
-                if eof.value() {
-                    return self.failed("utf8", used);
-                }
-                self.span(data, begin.value(), index);
-                position.replace(index);
-                consumed.replace(used);
-                scalars.replace(at);
-                return "need";
-            }
-            if size > maximum_bytes - used {
-                return self.failed("bytes", at);
-            }
-            if size > 1 {
-                let second = int(data[index + 1]);
-                if second < 128
-                    || second > 191
-                    || (lead == 224 && second < 160)
-                    || (lead == 237 && second >= 160)
-                    || (lead == 240 && second < 144)
-                    || (lead == 244 && second >= 144) {
-                    return self.failed("utf8", used);
-                }
-                for 2..size -> tail {
-                    if int(data[index + tail]) < 128 || int(data[index + tail]) > 191 {
-                        return self.failed("utf8", used);
-                    }
-                }
-            }
-            if at >= maximum_input {
-                return self.failed("input", at);
-            }
-            if size > 1 {
-                skip.replace(index + size);
-                extra.replace(extra.value() + size - 1);
-            }
-            let state = mode.value();
-            if state == 4 {
-                if lead != 10 {
-                    return self.failed("syntax", at);
-                }
-                position.replace(index + 1);
-                consumed.replace(used + 1);
-                scalars.replace(at + 1);
-                return self.record(at + 1);
-            }
-            if state == 2 {
-                if lead == 34 {
-                    self.span(data, begin.value(), index);
-                    begin.replace(index + 1);
-                    mode.replace(3);
-                }
-                else {
-                    if amount.value() >= maximum_field {
-                        return self.failed("field", at);
-                    }
-                    amount.replace(amount.value() + 1);
-                }
-            }
-            else if state == 3 && lead == 34 {
-                if amount.value() >= maximum_field {
-                    return self.failed("field", at);
-                }
-                amount.replace(amount.value() + 1);
-                mode.replace(2);
-            }
-            else if lead == 44 {
-                if fields.value().size() + 1 >= maximum_columns {
-                    return self.failed("columns", at);
-                }
-                if !self.field(data, begin.value(), index, at) {
-                    return status.value();
-                }
-                begin.replace(index + 1);
-                mode.replace(0);
-                active.replace(true);
-            }
-            else if lead == 13 {
-                if !self.field(data, begin.value(), index, at) {
-                    return status.value();
-                }
-                begin.replace(index + 1);
-                mode.replace(4);
-            }
-            else if lead == 10 || state == 3 {
-                return self.failed("syntax", at);
-            }
-            else if lead == 34 {
-                if state != 0 {
-                    return self.failed("syntax", at);
-                }
-                begin.replace(index + 1);
-                mode.replace(2);
-                active.replace(true);
-            }
-            else {
-                if amount.value() >= maximum_field {
-                    return self.failed("field", at);
-                }
-                amount.replace(amount.value() + 1);
-                if state == 0 {
-                    mode.replace(1);
-                    active.replace(true);
-                }
-            }
-        }
-        position.replace(data.size());
-        consumed.replace(base_bytes + data.size());
-        let at = base_scalars + data.size() - extra.value();
-        scalars.replace(at);
-        self.span(data, begin.value(), data.size());
-        if !eof.value() {
-            return "need";
-        }
-        if mode.value() == 2 || mode.value() == 4 {
-            return self.failed("syntax", scalars.value());
-        }
-        if active.value() {
-            if !self.field(data, data.size(), data.size(), at) {
-                return status.value();
-            }
-            return self.record(at);
-        }
-        status.replace("eof");
-        "eof";
-    }
-}
-
-// END CSV BYTE SCANNER
-
-test "default field and record representations" {
-    test.is(CsvField(origin: "plain").string(), "plain");
-    test.is(CsvField(origin: "é😀").size(), 2);
-    test.is(CsvField(origin: "\"").size(), 4);
-    test.is(CsvField(origin: "\"").string(), "\"\"\"\"");
-    test.is(CsvRecord(fields: ["", "a,b", "x\ny"]).string(), ",\"a,b\",\"x\ny\"\r\n");
-    test.is(CsvPrintRecord(fields: [""], allowance: 2).string(), "\r\n");
-    try {
-        CsvRecord(fields: []).string();
-        test.fail("accepted empty record");
-    }
-    catch error is EmptyCsvRecord {
-        test.is(error.text(), "EmptyCsvRecord.no_fields");
-    }
-    try {
-        CsvPrintRecord(fields: ["x"], allowance: 2).string();
-        test.fail("output budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.output);
-    }
-}
-
-test "default grammar empty trailing quoted and multiline fields" {
-    let empty is @@string = CsvRows("").map() -> row {
-        row;
-    };
-    test.is(empty, []);
-    let rows is @@string = CsvRows("\r\na,,\r\n\"a\r\nb\",\"\"\"\"\r\nlast").map() -> row {
-        row;
-    };
-    test.is(rows, [[""], ["a", "", ""], ["a\r\nb", "\""], ["last"]]);
-    test.is(CsvString(rows).string(), "\r\na,,\r\n\"a\r\nb\",\"\"\"\"\r\nlast\r\n");
-    let repeated = CsvRows("first,last");
-    test.is(repeated.cursor().item(), ["first", "last"]);
-    test.is(repeated.cursor().item(), ["first", "last"]);
-    test.ok(!CsvRows("").cursor().available());
-}
-
-test "malformed CSV reports original scalar offset" {
-    try {
-        CsvRows("é\n").cursor();
-        test.fail("bare LF accepted");
-    }
-    catch error is InvalidCsv {
-        test.is(error.text(), "InvalidCsv.at(1)");
-    }
-    try {
-        CsvRows("a\r").cursor();
-        test.fail("bare CR accepted");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 2);
-    }
-    try {
-        CsvRows("a\rx").cursor();
-        test.fail("CR followed by x accepted");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 2);
-    }
-    try {
-        CsvRows("a\"b").cursor();
-        test.fail("quote in plain field accepted");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 1);
-    }
-    try {
-        CsvRows("\"a\"x").cursor();
-        test.fail("text after quote accepted");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 3);
-    }
-    try {
-        CsvRows("\"a").cursor();
-        test.fail("unfinished quote accepted");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 2);
-    }
-}
-
-test "read budgets are scalar decoded and document bounded" {
-    test.ok(
-        !CsvRows(
-            origin: "",
-            maximum_input: 0,
-            maximum_field: 0,
-            maximum_rows: 0,
-            maximum_columns: 0
-        ).cursor().available()
-    );
-    test.is(
-        CsvRows(
-            origin: "\"\"\"\"",
-            maximum_input: 4,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor().item(),
-        ["\""]
-    );
-    try {
-        CsvRows(
-            origin: "a",
-            maximum_input: 0,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("input budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.input);
-    }
-    try {
-        CsvRows(
-            origin: "ab",
-            maximum_input: 2,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("field budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.field);
-    }
-    try {
-        CsvRows(
-            origin: "\"ab\"",
-            maximum_input: 4,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("quoted budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.field);
-    }
-    try {
-        CsvRows(
-            origin: "\"\"\"\"",
-            maximum_input: 4,
-            maximum_field: 0,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("doubled budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.field);
-    }
-    try {
-        CsvRows(
-            origin: "a,b",
-            maximum_input: 3,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("columns ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.columns);
-    }
-    try {
-        CsvRows(
-            origin: "a",
-            maximum_input: 1,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 0
-        ).cursor();
-        test.fail("final column ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.columns);
-    }
-    try {
-        CsvRows(
-            origin: "a\r\nb",
-            maximum_input: 4,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("final row ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.rows);
-    }
-    try {
-        CsvRows(
-            origin: "a\r\n",
-            maximum_input: 3,
-            maximum_field: 1,
-            maximum_rows: 0,
-            maximum_columns: 1
-        ).cursor();
-        test.fail("terminated row ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.rows);
-    }
-    try {
-        CsvRows(
-            origin: "",
-            maximum_input: -1,
-            maximum_field: 0,
-            maximum_rows: 0,
-            maximum_columns: 0
+        confirm index < size else throw IterationEnded.ended;
+        CsvRecordCursor(
+            table: table,
+            header: header,
+            index: csv_filled(table, index + 1),
+            size: size
         );
-        test.fail("negative limit accepted");
-    }
-    catch error is InvalidCsvLimits {
-        test.is(error.text(), "InvalidCsvLimits.invalid");
     }
 }
 
-test "snapshot and output bounds repeat without partial results" {
-    let empty is @@string = [];
-    test.is(
-        CsvString(
-            rows: empty,
-            maximum_output: 0,
-            maximum_field: 0,
-            maximum_rows: 0,
-            maximum_columns: 0
-        ).string(),
-        ""
-    );
-    test.is(
-        CsvString(
-            rows: [["é😀"]],
-            maximum_output: 4,
-            maximum_field: 2,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).string(),
-        "é😀\r\n"
-    );
-    let csv = CsvString(
-        rows: [["x"]],
-        maximum_output: 2,
-        maximum_field: 1,
-        maximum_rows: 1,
-        maximum_columns: 1
-    );
-    for (0..2) -> attempt {
-        try {
-            csv.string();
-            test.fail("output budget ignored");
-        }
-        catch CsvLimitExceeded.kind(kind) {
-            test.is(kind, CsvLimit.output);
-        }
+hidden object CsvRowCursor does Cursor<@string> {
+    has table is CsvTableState;
+    has index, size is int;
+
+    CsvRowCursor(table is CsvTableState, index is int, size is int) {
+        self.table = table;
+        self.index = index;
+        self.size = size;
     }
-    try {
-        CsvString(
-            rows: [["ab"]],
-            maximum_output: 10,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).string();
-        test.fail("snapshot field ignored");
+
+    available() is bool {
+        index < size;
     }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.field);
+
+    item() is @string {
+        confirm index < size else throw IterationEnded.ended;
+        csv_row(table, index);
     }
-    try {
-        CsvString(
-            rows: [["a"], ["b"]],
-            maximum_output: 10,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).string();
-        test.fail("snapshot rows ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.rows);
-    }
-    try {
-        CsvString(
-            rows: [["a", "b"]],
-            maximum_output: 10,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).string();
-        test.fail("snapshot columns ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.columns);
-    }
-    try {
-        CsvString(
-            rows: empty,
-            maximum_output: -1,
-            maximum_field: 0,
-            maximum_rows: 0,
-            maximum_columns: 0
-        );
-        test.fail("negative output accepted");
-    }
-    catch error is InvalidCsvLimits {
-        test.ok(true);
+
+    successor() is Cursor<@string> {
+        confirm index < size else throw IterationEnded.ended;
+        CsvRowCursor(table: table, index: index + 1, size: size);
     }
 }
 
-test "custom grammar has independent wire fixtures" {
-    let dialect = CsvDialect(delimiter: "\t", quote: "'", line_ending: "\n");
-    let rows is @@string = [["a,b", "x\ty", "say 'hi'", ""]];
-    test.is(CsvString(rows: rows, dialect: dialect).string(), "a,b\t'x\ty'\t'say ''hi'''\t\n");
-    let parsed is @@string = CsvRows(origin: "a,b\t'x\ty'\t'say ''hi'''\t\n", dialect: dialect)
-        .map() -> row {
-            row;
-        };
-    test.is(parsed, rows);
-    test.is(
-        CsvString(
-            rows: [["§"]],
-            maximum_output: 5,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1,
-            dialect: CsvDialect("😀", "§", "\n")
-        ).string(),
-        "§§§§\n"
-    );
-    test.is(
-        CsvRows(
-            origin: "§§§§\n",
-            maximum_input: 5,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1,
-            dialect: CsvDialect("😀", "§", "\n")
-        ).cursor().item(),
-        ["§"]
-    );
-    test.is(dialect.encoded("x'y"), "'x''y'");
-    test.is(dialect.decoded("x''y"), "x'y");
-    test.is(dialect.size("x'y"), 6);
-    test.is(dialect.record([""], 1), "\n");
-    test.is(dialect.symbol("\t"), CsvSymbol.separator);
-    test.is(dialect.symbol("'"), CsvSymbol.quote);
-    test.is(dialect.symbol("\n"), CsvSymbol.end);
-    test.is(dialect.symbol("\r"), CsvSymbol.invalid);
-    test.is(dialect.symbol("x"), CsvSymbol.ordinary);
-    test.is(
-        CsvDialect(delimiter: ",", quote: "\"", line_ending: "\r\n").symbol("\r"),
-        CsvSymbol.pending
-    );
-    try {
-        CsvRows(origin: "é\r\n", dialect: dialect).cursor();
-        test.fail("LF grammar accepted CR");
-    }
-    catch InvalidCsv.at(offset) {
-        test.is(offset, 1);
-    }
-}
-
-test "dialect validation and bounded records" {
-    for [
-        ["", "'", "\n"],
-        ["ab", "'", "\n"],
-        [";", "", "\n"],
-        [";", "ab", "\n"],
-        [";", ";", "\n"],
-        ["\r", "'", "\n"],
-        ["\n", "'", "\n"],
-        [";", "\r", "\n"],
-        [";", "\n", "\n"],
-        [";", "'", ""],
-        [";", "'", "\r"],
-        [";", "'", "xx"]
-    ] -> args {
-        try {
-            CsvDialect(delimiter: args[0], quote: args[1], line_ending: args[2]);
-            test.fail("invalid grammar accepted");
-        }
-        catch error is InvalidCsvDialect {
-            test.ok(error.text().length() > 0);
-        }
-    }
-    let dialect = CsvDialect(delimiter: ";", quote: "'", line_ending: "\n");
-    try {
-        dialect.record([""], -1);
-        test.fail("negative allowance accepted");
-    }
-    catch error is InvalidCsvLimits {
-        test.ok(true);
-    }
-    try {
-        dialect.record([], 0);
-        test.fail("zero-field record accepted");
-    }
-    catch error is EmptyCsvRecord {
-        test.ok(true);
-    }
-    try {
-        dialect.record([""], 0);
-        test.fail("missing terminator budget accepted");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.output);
-    }
-    try {
-        dialect.record(["'"], 4);
-        test.fail("escaping budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.output);
-    }
-    try {
-        dialect.record(["", ""], 1);
-        test.fail("separator budget ignored");
-    }
-    catch CsvLimitExceeded.kind(kind) {
-        test.is(kind, CsvLimit.output);
-    }
-}
-
-test "records read their fields by column name" {
-    let text = "name,age,note,active\r\nAda,36,first,true\r\nBob,,,false\r\nCy\r\n";
-    let names is @string = CsvRecords(text).map() -> record {
+test "records are read by the names of their columns" {
+    let text = "name,age,score,active\nAda,36,12.50,true\r\nBob,,,FALSE\n\nCy\n";
+    let records = CsvRecords(text);
+    test.is(records.names(), ["name", "age", "score", "active"]);
+    let all = records.items();
+    test.is(all.size(), 3);
+    let ada is CsvRecord = all[0];
+    test.is(ada.text("name"), "Ada");
+    test.is(ada.int("age"), 36);
+    test.is(ada.float("score"), 12.5);
+    test.is(ada.number("score"), Decimal("12.5"));
+    test.ok(ada.boolean("active"));
+    test.ok(!all[1].boolean("active"));
+    test.is(ada.values(), ["Ada", "36", "12.50", "true"]);
+    test.is(ada.names(), records.names());
+    test.is(ada.row(), 2);
+    test.is(all[2].row(), 5);
+    test.is(all[2].text("age"), "");
+    test.is(all[2].values(), ["Cy"]);
+    test.ok(ada.has("age") && !ada.has("email"));
+    let names is @string = records.map() -> record {
         record.text("name");
     };
     test.is(names, ["Ada", "Bob", "Cy"]);
-    let records is @CsvRecord = CsvRecords(text).map() -> record {
-        record;
-    };
-    test.is(records[0].int("age"), 36);
-    test.ok(records[0].boolean("active"));
-    test.is(records[1].text("note"), "");
-    test.is(records[1].maybe("age").int() else 0, 0);
-    test.is(records[2].maybe("note").text() else "none", "none");
-    test.ok(try {
-        records[1].int("age");
-        false;
-    }
-    catch MissingCsvValue.at(row, column) {
-        row == 3 && column == "age";
-    });
-    test.ok(try {
-        records[0].text("email");
-        false;
-    }
-    catch MissingCsvColumn.named(column) {
-        column == "email";
-    });
-    test.ok(try {
-        CsvRecords("n\r\nx\r\n").map() -> record {
-            record.int("n");
-        };
-        false;
-    }
-    catch InvalidCsvValue.at(row, column, value, expected) {
-        row == 2 && column == "n" && value == "x" && expected == "an integer";
-    });
-    let none_read is @string = CsvRecords("").map() -> record {
-        record.text("a");
-    };
-    test.is(none_read.size(), 0);
-    let first_of_twice is @string = CsvRecords("a,a\r\n1,2\r\n").map() -> record {
-        record.text("a");
-    };
-    test.is(first_of_twice, ["1"]);
-    test.is(records[0].string(), "Ada,36,first,true\r\n");
 }
 
-// An upload in pieces of at most seven bytes, never more than asked for.
-hidden object CsvTestUpload does AsyncReading {
+test "a field that may be absent" {
+    let record = CsvRecords("a,b,c,d,e\n1,2.5,true,,x\n").items()[0];
+    test.is(record.maybe("a").int() else 0, 1);
+    test.is(record.maybe("b").float() else 0.0, 2.5);
+    test.is((record.maybe("b").number() else Decimal("0")).string(), "2.5");
+    test.ok(record.maybe("c").boolean() else false);
+    test.is(record.maybe("e").text() else "", "x");
+    for ["d", "nowhere"] -> column {
+        let reader is CsvMaybeReader = record.maybe(column);
+        test.ok(!reader.present());
+        test.is(reader.text() else "none", "none");
+        test.is(reader.int() else 7, 7);
+        test.is(reader.float() else 7.0, 7.0);
+        test.is((reader.number() else Decimal("7")).string(), "7");
+        test.ok(reader.boolean() else true);
+    }
+    test.throws(CsvError) {
+        record.maybe("e").int();
+    };
+}
+
+test "a field that does not fit names its row and column" {
+    let record = CsvRecords("n,e\r\n\r\nx,\r\n").items()[0];
+    let failure = (read is () is void) is string {
+        try {
+            read();
+            "read";
+        }
+        catch error is CsvError {
+            error.text();
+        };
+    };
+    test.is(
+        failure(() is void {
+            record.int("n");
+        }),
+        CsvError.malformed(3, "n", "an integer", "x").text()
+    );
+    test.is(
+        failure(() is void {
+            record.float("n");
+        }),
+        CsvError.malformed(3, "n", "a number", "x").text()
+    );
+    test.is(
+        failure(() is void {
+            record.number("n");
+        }),
+        CsvError.malformed(3, "n", "a number", "x").text()
+    );
+    test.is(
+        failure(() is void {
+            record.boolean("n");
+        }),
+        CsvError.malformed(3, "n", "true or false", "x").text()
+    );
+    test.is(
+        failure(() is void {
+            record.int("e");
+        }),
+        CsvError.missing(3, "e").text()
+    );
+    test.is(
+        failure(() is void {
+            record.text("email");
+        }),
+        CsvError.missing_column("email").text()
+    );
+}
+
+test "names are the caller's when a text has none, and the first of two alike" {
+    let named = CsvRecords(origin: "1,2\n3,4\n", names: ["a", "b"]);
+    test.is(named.items().size(), 2);
+    test.is(named.items()[0].int("b"), 2);
+    test.is(named.items()[0].row(), 1);
+    test.is(CsvRecords("a,a\n1,2\n").items()[0].text("a"), "1");
+    test.is(CsvRecords("").names(), @string());
+    test.is(CsvRecords("").items().size(), 0);
+    test.is(CsvRecords("\n\n").items().size(), 0);
+    test.is(CsvRecords("a,b\n").items().size(), 0);
+    test.is(CsvRecords("a,b\n").names(), ["a", "b"]);
+}
+
+test "a mark of a spreadsheet, bytes and a cursor" {
+    let bytes = utf8_encode("\u{feff}name\r\nZoë\r\n");
+    test.is(CsvRecords(bytes).items()[0].text("name"), "Zoë");
+    test.is(CsvRows(bytes).items(), [["name"], ["Zoë"]]);
+    let first = CsvRecords("a\n1\n\n2\n").cursor();
+    let second = first.successor();
+    test.is(first.item().int("a") + second.item().int("a"), 3);
+    test.ok(!second.successor().available());
+    test.throws(IterationEnded) {
+        second.successor().item();
+    };
+    test.throws(IterationEnded) {
+        CsvRows("").cursor().successor();
+    };
+    test.throws(IterationEnded) {
+        CsvRows("").cursor().item();
+    };
+    test.throws(IterationEnded) {
+        CsvRecords("").cursor().successor();
+    };
+}
+
+test "rows and their fields" {
+    let read = (text is string) is @@string {
+        CsvRows(text).items();
+    };
+    let none_read is @@string = [];
+    test.is(read(""), none_read);
+    test.is(read("\n"), [[""]]);
+    test.is(read("a,\n,b"), [["a", ""], ["", "b"]]);
+    test.is(read("\"a,\"\"b\"\"\r\nc\", d \r\n"), [["a,\"b\"\r\nc", " d "]]);
+    let walked is @string = CsvRows("a,b\nc\n").map() -> row {
+        row.join("+");
+    };
+    test.is(walked, ["a+b", "c"]);
+}
+
+test "a text that is not CSV says where and why" {
+    let refused = (text is string) is string {
+        try {
+            CsvRows(text).items();
+            "read";
+        }
+        catch CsvError.invalid(offset, line, column, message) {
+            offset.string() + " " + line.string() + ":" + column.string() + " " + message;
+        };
+    };
+    test.is(refused("a,b\né,\"open"), "7 2:3 a quoted field is not closed");
+    test.is(refused("a\"b"), "1 1:2 a quote inside a field that does not begin with one");
+    test.is(refused("\"a\"b"), "3 1:4 text after a closing quote");
+    test.is(refused("a\rb"), "1 1:2 a carriage return without a line feed");
+    test.is(
+        try {
+            CsvRows([byte(97), byte(255)]).items();
+            "read";
+        }
+        catch error is CsvError {
+            error.text();
+        },
+        CsvError.invalid(1, 1, 2, "the text is not UTF-8").text()
+    );
+}
+
+test "limits" {
+    let refused = (limits is CsvLimits) is string {
+        try {
+            CsvRows(origin: "ab,c\nd,e\n", limits: limits).items();
+            "read";
+        }
+        catch CsvError.over_limit(line, message) {
+            line.string() + " " + message;
+        };
+    };
+    test.is(refused(CsvLimits()), "read");
+    test.is(refused(CsvLimits(total_size: 8)), "2 the text is too long");
+    test.is(refused(CsvLimits(rows: 1)), "2 too many rows");
+    test.is(refused(CsvLimits(row_size: 3)), "1 a row is too long");
+    test.is(refused(CsvLimits(columns: 1)), "1 a row has too many fields");
+    test.is(refused(CsvLimits(field_size: 1)), "1 a field is too long");
+    test.throws(InvalidArgument) {
+        CsvLimits(rows: 0);
+    };
+}
+
+test "a dialect" {
+    let dialect = CsvDialect(delimiter: ";", quote: "'", line_ending: "\n");
+    test.is(CsvRows("a;'b;c'\r\nd;'it''s'\n", dialect).items(), [["a", "b;c"], ["d", "it's"]]);
+    test.is(Csv([["a;b", "it's"], ["1", "2"]], dialect).string(), "'a;b';'it''s'\n1;2\n");
+    test.is(CsvRows("😀§a😀§\n", CsvDialect(delimiter: "😀", quote: "§")).items()[0][0], "");
+    for [
+        ["", "\"", "\n"],
+        [",,", "\"", "\n"],
+        ["\n", "\"", "\n"],
+        [",", ",", "\n"],
+        [",", "\r", "\n"],
+        [
+            ",",
+            "\"",
+            "\r"
+        ]
+    ] -> wrong {
+        test.throws(InvalidArgument) {
+            CsvDialect(delimiter: wrong[0], quote: wrong[1], line_ending: wrong[2]);
+        };
+    }
+}
+
+test "rows are written and read back" {
+    test.is(Csv().string(), "");
+    test.is(
+        Csv().row("name", "age", "ok").row("Ada", 36, true).string(),
+        "name,age,ok\r\nAda,36,true\r\n"
+    );
+    let rows = [["plain", "a,b", "say \"hi\""], ["two\nlines", "", " "], [""]];
+    let text = Csv(rows).string();
+    test.is(
+        text,
+        "plain,\"a,b\",\"say \"\"hi\"\"\"\r\n\"two\nlines\",, \r\n\"\"\r\n"
+    );
+    test.is(CsvRows(text).items(), rows);
+    test.is(Csv(CsvRows(text)).row("more").string(), text + "more\r\n");
+    test.is(Csv([["é"]]).bytes(), utf8_encode("é\r\n"));
+    let table = (0..3).reduce(Csv().row("n")) -> table, n {
+        table.row(n);
+    };
+    test.is(table.string(), "n\r\n0\r\n1\r\n2\r\n");
+    test.is(
+        try {
+            Csv([["a"], @string()]).string();
+        }
+        catch CsvError.empty_row(row) {
+            row.string();
+        },
+        "2"
+    );
+}
+
+// A source that gives at most seven bytes at a time, never more than asked for.
+hidden object CsvTestSource does Reading {
     has content is @byte;
     has position is Atomic<int>;
 
-    CsvTestUpload(text is string) {
-        content = Utf8Encoded(text).bytes();
+    CsvTestSource(text is string) {
+        content = utf8_encode(text);
         position = Atomic(0);
     }
 
-    async bytes(limit is int) is @byte {
+    bytes(limit is int) is @byte {
         let at = position.value();
         let wanted = if limit < 7 {
             limit;
@@ -2138,137 +1154,90 @@ hidden object CsvTestUpload does AsyncReading {
     }
 }
 
-async test "records stream from an upload as they come" {
+hidden object CsvTestUpload does AsyncReading {
+    has origin is CsvTestSource;
+
+    CsvTestUpload(text is string) {
+        origin = CsvTestSource(text);
+    }
+
+    async bytes(limit is int) is @byte {
+        origin.bytes(limit);
+    }
+}
+
+test "a reading is walked a batch at a time" {
+    let text = "name,age\r\n\"Zoë, Q\",41\r\n\r\nAda,36\nBob,1";
+    let seen is @string = CsvReading(CsvTestSource(text)).map() -> record {
+        record.row().string() + " " + record.text("name") + " " + record.int("age").string();
+    };
+    test.is(seen, ["2 Zoë, Q 41", "4 Ada 36", "5 Bob 1"]);
+    let sum = CsvReading(
+        origin: CsvTestSource("1;2\n3;4\n"),
+        names: ["a", "b"],
+        dialect: CsvDialect(delimiter: ";")
+    ).reduce(
+        0
+    ) -> sum, record {
+        sum + record.int("b");
+    };
+    test.is(sum, 6);
+    test.is(CsvReading(CsvTestSource("")).batch().size(), 0);
+    test.is(CsvReading(CsvTestSource("a,b\n")).batch().size(), 0);
+}
+
+test "a reading gives the records before a mistake, then the mistake, again and again" {
+    let reading = CsvReading(CsvTestSource("a\n1\n2\n3\"\n4\n"));
+    let seen = Atomic(0);
+    for 0..2 -> _again {
+        test.is(
+            try {
+                for reading -> record {
+                    seen.replace(seen.value() + record.int("a"));
+                }
+                "read";
+            }
+            catch CsvError.invalid(offset, line, column, _message) {
+                offset.string() + " " + line.string() + ":" + column.string();
+            },
+            "7 4:2"
+        );
+    }
+    test.is(seen.value(), 3);
+    test.throws(CsvError) {
+        for CsvReading(
+            origin: CsvTestSource("a\n1\n2\n3\n"),
+            limits: CsvLimits(rows: 3)
+        ) -> record {
+            record.int("a");
+        }
+    };
+}
+
+async test "an upload is walked with for await" {
     let seen = Atomic("");
-    for await CsvRecords(
-        origin: CsvTestUpload("name,age,name\r\nAda,36,x\r\n\"Zoë, Q\",41,y\r\n")
+    for await CsvReading(
+        CsvTestUpload("name,age,name\r\nAda,36,x\r\n\"Zoë, Q\",41,y\r\n")
     ) -> record {
         seen.replace(seen.value() + record.text("name") + "/" + record.int("age").string() + ";");
     }
     test.is(seen.value(), "Ada/36;Zoë, Q/41;");
-    let failure = try {
-        for await CsvRecords(origin: CsvTestUpload("n\r\n1\r\nx\r\n")) -> record {
-            record.int("n");
-        }
-        "none";
+    for await CsvReading(CsvTestSource("n\n1\n2\n")) -> record {
+        seen.replace(seen.value() + record.text("n"));
     }
-    catch InvalidCsvValue.at(row, column, _value, _expected) {
-        row.string() + " " + column;
+    test.is(seen.value(), "Ada/36;Zoë, Q/41;12");
+    test.throws(InvalidState) {
+        CsvReading(CsvTestUpload("a\n1\n")).batch();
     };
-    test.is(failure, "3 n");
-    let walked = try {
-        for CsvRecords(origin: CsvTestUpload("a\r\n1\r\n")) -> record {
-            record.text("a");
-        }
-        "walked";
-    }
-    catch error is AsyncCsvOrigin {
-        "refused";
+    // What next() has not taken, batch() gives.
+    let mixed = CsvReading(CsvTestSource("a\n1\n2\n3\n"));
+    let first = await mixed.next();
+    test.ok(match first {
+        case Maybe.some(record): record.int("a") == 1;
+        case Maybe.none: false;
+    });
+    let rest is @int = mixed.map() -> record {
+        record.int("a");
     };
-    test.is(walked, "refused");
-    let sum = Atomic(0);
-    for await CsvRecords("a\r\n1\r\n2\r\n") -> record {
-        sum.replace(sum.value() + record.int("a"));
-    }
-    test.is(sum.value(), 3);
-    let empty = Atomic(0);
-    for await CsvRecords(origin: CsvTestUpload("")) -> _record {
-        empty.replace(empty.value() + 1);
-    }
-    test.is(empty.value(), 0);
-    let limited = try {
-        for await CsvRecords(
-            origin: CsvTestUpload("a\r\n1\r\n2\r\n3\r\n"),
-            maximum_bytes: 1024,
-            maximum_input: 1024,
-            maximum_field: 16,
-            maximum_rows: 2,
-            maximum_columns: 4
-        ) -> record {
-            record.text("a");
-        }
-        "all";
-    }
-    catch CsvLimitExceeded.kind(_kind) {
-        "limited";
-    };
-    test.is(limited, "limited");
-}
-
-test "CSV scalar spans preserve BOM controls escapes and quoted line endings" {
-    let rows = CsvRows("\u{feff},\"é😀\"\"\u{0}\r\n\",\"\"\r\nlast,");
-    let expected is @@string = [["\u{feff}", "é😀\"\u{0}\r\n", ""], ["last", ""]];
-    test.is(
-        rows.map() -> row {
-            row;
-        },
-        expected
-    );
-    test.is(
-        rows.map() -> row {
-            row;
-        },
-        expected
-    );
-}
-
-test "CSV default error precedence includes EOF and pending CR" {
-    let syntax = try {
-        CsvRows(
-            origin: "a\rx",
-            maximum_input: 3,
-            maximum_field: 1,
-            maximum_rows: 0,
-            maximum_columns: 1
-        ).cursor();
-        "accepted";
-    }
-    catch error is Error {
-        error.text();
-    };
-    test.is(syntax, "InvalidCsv.at(2)");
-    let pending = try {
-        CsvRows(
-            origin: "a\r",
-            maximum_input: 2,
-            maximum_field: 1,
-            maximum_rows: 0,
-            maximum_columns: 1
-        ).cursor();
-        "accepted";
-    }
-    catch error is Error {
-        error.text();
-    };
-    test.is(pending, "InvalidCsv.at(2)");
-    for ["", "\r\n"] -> ending {
-        let columns = try {
-            CsvRows(
-                origin: "a" + ending,
-                maximum_input: 3,
-                maximum_field: 1,
-                maximum_rows: 0,
-                maximum_columns: 0
-            ).cursor();
-            "accepted";
-        }
-        catch error is Error {
-            error.text();
-        };
-        test.is(columns, "CsvLimitExceeded.kind(CsvLimit.columns)");
-    }
-    let input = try {
-        CsvRows(
-            origin: "\nxx",
-            maximum_input: 2,
-            maximum_field: 1,
-            maximum_rows: 1,
-            maximum_columns: 1
-        ).cursor();
-        "accepted";
-    }
-    catch error is Error {
-        error.text();
-    };
-    test.is(input, "CsvLimitExceeded.kind(CsvLimit.input)");
+    test.is(rest, [2, 3]);
 }

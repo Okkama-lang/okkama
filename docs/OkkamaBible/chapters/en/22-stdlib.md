@@ -325,13 +325,13 @@ the vocabulary of every structured source in std.
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
-| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` for an empty/short field; `MissingCsvColumn` for an unknown header |
+| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` for an empty field; `CsvError.missing_column` for an unknown name |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
 
 The readers share a vocabulary: `text`, `int` and `boolean` ask for typed
 values, and invalid reads use domain errors. CSV's `text` returns `""` for
 an empty or short field; its numeric and boolean reads instead throw
-`MissingCsvValue`. Where the source supports them, `list` reads a collection
+`CsvError.missing`. Where the source supports them, `list` reads a collection
 and `get` steps into a nested value. A `maybe` reader answers a `Maybe`, so
 the default sits where the value is used. Each domain keeps
 what is its own — a query parameter may be given twice and `list` reads
@@ -584,14 +584,15 @@ reports its failures as its own named errors.
 
 `CsvRecords` reads a document with a header, and each record answers by
 column name (`record.int("qty")`), so the program never counts columns.
-`CsvString` writes rows back and quotes only what needs quoting: the field
-with a comma, and the field with a quote, whose quote doubles. The dialect
-(separator, quote and line end) is a value passed to both sides. The
-default ends lines with CRLF, as RFC 4180 does, so a document with bare
-`\n` lines needs its own dialect. A malformed document is refused whole:
-`InvalidCsv` names the offset, and the text-backed reader hands out no partial
-rows. The asynchronous reader can already have delivered valid earlier rows
-when a later part of its stream fails.
+`Csv` writes rows, each value by its own `string()`, and quotes only what
+needs quoting: the field with a comma, and the field with a quote, whose
+quote doubles. The dialect (separator, quote and line end) is a value. A
+document that is read may end its lines with LF or CRLF; a written one ends
+them with CRLF, as RFC 4180 does, unless the dialect says otherwise. A
+malformed document is refused whole: `CsvError.invalid` names the line, the
+column and the reason, and no record of it is given. `CsvReading` reads a
+file or an upload as it comes, in the same words, with `for` or `for await`;
+it has already given the earlier records when it meets a mistake.
 
 ### Addresses: `url`
 

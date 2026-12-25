@@ -166,7 +166,7 @@
     },
     {
       "id": "STD.CSV",
-      "title": "std csv public contract (AsyncCsvOrigin, CsvDialect, CsvField, CsvLimit, CsvLimitExceeded, CsvMaybeValue, CsvRecord, CsvRecords, CsvRows, CsvString, CsvSymbol, EmptyCsvRecord, InvalidCsv, InvalidCsvDialect, InvalidCsvLimits, InvalidCsvValue, MissingCsvColumn, MissingCsvValue)",
+      "title": "std csv public contract (Csv, CsvDialect, CsvError, CsvLimits, CsvMaybeReader, CsvReading, CsvRecord, CsvRecords, CsvRows)",
       "family": "Standard library: csv",
       "spec_refs": [
         "std/csv.ok"
@@ -1034,38 +1034,6 @@
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/internal/host.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CSV.INPUT",
-      "title": "std csv/input public contract (CsvByteLimitExceeded, CsvInput)",
-      "family": "Standard library: csv",
-      "spec_refs": [
-        "std/csv/input.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CSV.STREAM",
-      "title": "std csv/stream public contract (ClosedCsvStream, CsvStream, EndOfCsv)",
-      "family": "Standard library: csv",
-      "spec_refs": [
-        "std/csv/stream.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5961,6 +5929,23 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/crypto.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
+      "id": "STD.RUNTIME.CSV",
+      "title": "std runtime/csv public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/csv.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

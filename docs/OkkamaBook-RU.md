@@ -5235,14 +5235,18 @@ event`), а `event.dispatch(handler)` отдаёт каждое в его `handl
 комментарии и объявления отвечают `text()`. `EscapedHtml` и `UnescapedHtml`
 занимаются ссылками на символы.
 
-`csv` читает и пишет текст RFC 4180. `for CsvRows(text) -> row` обходит
-строки (`@string`), проверяя весь документ при каждом обходе.
-`CsvString(rows).string()` записывает строки обратно, а `CsvRecord(fields:)`
-— одну. `CsvDialect(";", "'", "\n")` меняет разделитель, кавычку и конец
-строки. `CsvStream(reading).row()` читает по строке из источника байтов
-до `EndOfCsv`. Каждый предел (ввод, поле, строки, столбцы, вывод) —
-именованный аргумент, а `InvalidCsv.at(offset)` называет первый плохой
-символ. `examples/csv/` показывает каждую задачу.
+`csv` читает и пишет текст RFC 4180. `for CsvRecords(text) -> record` берёт
+имена столбцов из первой строки, и запись отвечает по ним:
+`record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
+Файл или загрузка, которые незачем держать целиком, читаются теми же словами
+через `CsvReading(file.reading())`: его обходит `for`, а источник, которого
+ждут, — `for await`. `CsvRows(text)` даёт строки массивами. Строки кончаются на
+LF или CRLF, метка порядка байтов из электронной таблицы пропускается.
+`Csv().row("name", "age").row("Ada", 36).string()` пишет, а
+`Csv(rows).string()` записывает уже готовые строки. `CsvDialect(delimiter: ";")`
+называет другой разделитель, кавычку или конец строки, `CsvLimits(rows: 1000)`
+ограничивает чтение, а `CsvError` говорит, в какой строке ошибка и почему.
+`examples/csv/` показывает каждую задачу.
 
 `archive` — это то, что лежит в архиве, одинаковое для TAR и ZIP:
 `ArchiveFile(path, text)` или `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,

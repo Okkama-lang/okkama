@@ -1,14 +1,12 @@
 module examples/csv/rows v1.0.0;
 
-import "csv" take CsvDialect, CsvRecord, CsvRecords, CsvRows, CsvString, InvalidCsv;
-import "csv/stream" take CsvStream, EndOfCsv;
+import "csv" take Csv, CsvDialect, CsvError, CsvReading, CsvRecords, CsvRows;
+import "io/buffer" take ByteBuffer;
 import "io/stdout" take Stdout;
 import "strings/format" take Formatted;
 
-// Read CSV text row by row, read records by column name, write rows back as
-// CSV, use another dialect, and read a source one row at a time without
-// holding all of it. Quotes and separators inside fields survive the round
-// trip. CsvRows never guesses a header; CsvRecords takes the first row as one.
+// Read CSV by the names of its columns or row by row, write rows back, use another delimiter, and read a source that
+// is too long to hold a batch at a time. CsvRecords takes the first row as the names, CsvRows takes it as any other.
 
 main() is int {
     let out = Stdout();
@@ -18,39 +16,40 @@ main() is int {
         out.writeln(row.size(), " fields: ", row.join(" | "));
     }
 
-    let orders = "id,total,note\r\n1,10,gift\r\n2,32,\r\n";
+    let orders = "id,total,note\n1,10.50,gift\n2,32,\n";
     for CsvRecords(orders) -> record {
         let note = record.maybe("note").text() else "none";
-        out.writeln(Formatted("order {}: total {}, note {}", record.text("id"), record.int("total"), note));
+        out.writeln(
+            Formatted("order {}: total {}, note {}", record.int("id"), record.float("total"), note)
+        );
     }
 
-    let rows is @@string = CsvRows(text).map() -> row { row; };
-    out.writeln("same text again: ", CsvString(rows).string() == text);
+    out.writeln("same text again: ", Csv(CsvRows(text)).string() == text);
 
-    let semicolons = CsvDialect(delimiter: ";", quote: "'", line_ending: "\n");
-    out.write(CsvString(rows: [["a;b", "c"], ["d", "it's"]], dialect: semicolons).string());
-    out.write(CsvRecord(fields: ["one", "two words", "3,5"]).string());
+    let semicolons = CsvDialect(delimiter: ";", line_ending: "\n");
+    out.write(
+        Csv(semicolons).row("item", "price", "in stock").row("tea; green", 2.5, true).string()
+    );
 
-    let stream = CsvStream(text: "id,total\r\n1,10\r\n2,32\r\n");
-    let header = stream.row();
-    let first = stream.row();
-    let second = stream.row();
-    let ended = try {
-        stream.row();
-        "more";
+    // A file, an upload or a socket is read in the same words; here a buffer stands for it.
+    let source = ByteBuffer("1;10\n2;32\n").reading();
+    let total = CsvReading(origin: source, names: ["id", "total"], dialect: semicolons)
+        .reduce(0) -> sum, record {
+            sum + record.int("total");
+        };
+    out.writeln("streamed total ", total);
+
+    try {
+        CsvRecords("id,total\n1,ten\n").items()[0].int("total");
     }
-    catch end is EndOfCsv {
-        "end";
-    };
-    out.writeln(Formatted("streamed {}: {}, {}, then {}", header.join(","), first[1], second[1], ended));
-
-    let broken = try {
-        CsvRows("a,\"b\r\n").map() -> row { row; };
-        "parsed";
+    catch CsvError.malformed(row, column, expected, value) {
+        out.writeln(Formatted("row {}, {}: expected {}, got {}", row, column, expected, value));
     }
-    catch InvalidCsv.at(offset) {
-        "invalid at " + offset.string();
-    };
-    out.writeln(broken);
+    try {
+        CsvRows("a,b\nc,\"d\n").items();
+    }
+    catch CsvError.invalid(_offset, line, column, message) {
+        out.writeln(Formatted("{}:{}: {}", line, column, message));
+    }
     0;
 }
