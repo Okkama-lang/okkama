@@ -254,6 +254,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A server under a CPU quota (`docker --cpus`, a Kubernetes CPU limit) is no longer stopped for the time it spins. Spins
   now take only what the program's work leaves of the quota. With two CPUs of quota on a machine with four, a blog page
   with SQLite answers about a fifth more requests at 8 and 60 connections, and as many as before at one (#1672).
+  A quota of one CPU on a machine with several is treated the same way (#1706): a program that sends SQLite one query
+  after another takes about a fifth less time than without spins, and a busy server answers as many requests.
 
 ## [0.12.3] — 2026-12-25
 

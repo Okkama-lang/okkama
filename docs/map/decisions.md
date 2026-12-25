@@ -176,7 +176,7 @@ drains what it waits for.
   where they stay as they were (with four CPUs a query is about 2.5 times faster with them); worker-first stands.
 - 0.12.3 counts the CPUs of the process's affinity, not of its cgroup quota (2026-12-25, found by the release A/B): under
   `docker --cpus 1` on several CPUs the two threads do run at once, and a query without the spin took 1.55 times as
-  long. Develop also has a budget for spins under a quota (#1672).
+  long. Develop gives such a quota the budget of #1672 (`Mode::Within`, #1706).
 - `SPARROW_CORE_SPIN` overrides it for measurements and tests.
 
 ## The VM thread takes the largest stack the system grants (#1664, 2026-12-24)

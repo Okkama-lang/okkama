@@ -15,9 +15,9 @@ use std::time::Duration;
 /// How long a spin lasts at most before its thread sleeps.
 const SPIN: Duration = Duration::from_micros(50);
 
-/// How this process spins. Decided once: `available_parallelism` counts the CPUs the process may use (its affinity
-/// and, on Linux, its cgroup quota), and a count it cannot tell leaves the spin free. `SPARROW_CORE_SPIN` overrides
-/// it for measurements and tests: `1` spins freely, `0` never.
+/// How this process spins. Decided once, by the CPUs its threads may run on at the same time (its affinity) and by
+/// `available_parallelism`, which on Linux also counts its cgroup quota; what neither tells leaves the spin free.
+/// `SPARROW_CORE_SPIN` overrides it for measurements and tests: `1` spins freely, `0` never.
 enum Mode {
     Never,
     Free,
@@ -34,10 +34,13 @@ fn mode() -> &'static Mode {
             (_, false) => return Mode::Never,
             _ => {}
         }
-        match std::thread::available_parallelism().map(std::num::NonZero::get) {
-            Ok(1) => Mode::Never,
-            // Fewer than the affinity allows: the rest is the quota's.
-            Ok(usable) if affinity().is_some_and(|cpus| usable < cpus) => Mode::Within(Quota::new(usable)),
+        let usable = std::thread::available_parallelism().ok().map(std::num::NonZero::get);
+        match (affinity().or(usable), usable) {
+            // One CPU: the spin holds the core the answer needs.
+            (Some(1), _) => Mode::Never,
+            // Fewer than the affinity allows: the rest is the quota's. With a quota of one CPU both threads still run
+            // at once, each on a CPU of its own (#1706).
+            (Some(cpus), Some(usable)) if usable < cpus => Mode::Within(Quota::new(usable)),
             _ => Mode::Free,
         }
     })
