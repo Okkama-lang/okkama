@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `archive/tar` reads archives made by `tar` on macOS and by `tar -C dir -c .` (#1677). The first have binary attributes
+  and were refused with "invalid UTF-8"; the names of the second start with `./` and were refused as a dot segment.
+  Attributes no entry is made from are skipped, and a leading `./` is dropped. `../a` is refused as before.
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
