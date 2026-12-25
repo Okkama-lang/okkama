@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.ctor.default-left-out-inference",
+  "title": "a generic constructor infers its type arguments when a default is left out",
+  "purpose": "The arguments given are the equations for T; a parameter with a default value may be left out by position and by name (#1681).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "3 1\nx 1\n7 2\n1.5 1\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1681",
+    "expected_basis": "Book 25.2: T is inferred from the arguments; #149: a parameter with a default value may be left out."
+  },
+  "status": "mandatory"
+}

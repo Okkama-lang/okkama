@@ -1,0 +1,31 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box<T> {
+    has value is T;
+    has count is int;
+
+    Box(value is T, count is int = 1) {
+        self.value = value;
+        self.count = count;
+    }
+
+    value() is T { value; }
+
+    count() is string { count.string(); }
+}
+
+main() is int {
+    let out = Stdout();
+    let number = Box(3);
+    let more is int = number.value() + 0;
+    out.writeln(more.string() + " " + number.count());
+    let text = Box(value: "x");
+    out.writeln(text.value() + " " + text.count());
+    let both = Box(count: 2, value: 7);
+    out.writeln(both.value().string() + " " + both.count());
+    let declared is Box<float> = Box(value: 1.5);
+    out.writeln(declared.value().string() + " " + declared.count());
+    0;
+}

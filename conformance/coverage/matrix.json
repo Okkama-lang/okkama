@@ -6521,6 +6521,7 @@
     },
     "normal": {
      "cases": [
+      "L04.ctor.default-left-out-inference",
       "L04.variadic-ctor.calls",
       "L04.variadic-ctor.inferred-tail-stays-exact.control",
       "L04.variadic-ctor.known-string-tail",
@@ -6530,6 +6531,7 @@
       "L05.generic.inference"
      ],
      "mandatory_cases": [
+      "L04.ctor.default-left-out-inference",
       "L04.variadic-ctor.calls",
       "L04.variadic-ctor.inferred-tail-stays-exact.control",
       "L04.variadic-ctor.known-string-tail",
@@ -36989,5 +36991,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "8bb1e0d1cafa4740145d80090a7386426fa6c0d7b61ca5fc3e56cf3ff33ee0c3"
+ "suite_tree_sha256": "ec7dd1aa8d28c8cb8ac1933ff2776ea0a7bcc91425b321e5f7b0f4831b5c0cec"
 }

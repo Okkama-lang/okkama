@@ -11,6 +11,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `archive/tar` reads archives made by `tar` on macOS and by `tar -C dir -c .` (#1677). The first have binary attributes
   and were refused with "invalid UTF-8"; the names of the second start with `./` and were refused as a dot segment.
   Attributes no entry is made from are skipped, and a leading `./` is dropped. `../a` is refused as before.
+### Language
+
+- A generic object is inferred when a constructor's default argument is left out: with
+  `Box(v is T, n is int = 1)`, `Box(3)` and `Box(v: 3)` are `Box<int>`. It used to be
+  `Cannot infer generic parameter "T"` unless every parameter was given (#1681).
 
 ## [0.12.2] — 2026-12-23
 

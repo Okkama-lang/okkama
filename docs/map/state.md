@@ -5,6 +5,11 @@
 `std/archive/tar.ok`: `TarPaxPayload.known`, `TarRelativeName`, `TarMemberName`. Develop has a new `archive` (#1675) that
 does the same: on the merge of main into develop its files win.
 
+## #1681 — inference with a left-out default (2026-12-25, for 0.12.3)
+
+`check/generics.rs`: `ctor_patterns` accepts a constructor whose left-out parameters have defaults, and
+`infer_specialization` tries constructors in the tiers of `ctor_candidates` (all given, left-out defaults, tail).
+
 ## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
 Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or
