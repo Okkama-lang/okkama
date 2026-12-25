@@ -127,6 +127,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama agents` teaches application design and project layout offline (#1680): `okkama agents design` and
+  `okkama agents layout`, their checklists alone (`--checklist`) or the section of one (`design AD-06`,
+  `layout PL-03`), each also as JSON. The entry page, `AGENTS.md` and `CLAUDE.md` route an agent by task, and
+  `okkama agents init --check` also checks a `CLAUDE.md` it wrote.
+- The language reference, the style guide and the workflow of `okkama agents` were audited against the accepted
+  idioms (#1680): construction, caps, roles, fakes, keyed actions, equality and successors now say what the catalogue
+  says; the workflow covers Blade projects and running the tests of every module, which `blade test` does not.
+- `okkama man` and `okkama agents std` list the top-level std modules once, before the directories; `okkama agents
+  std` leaves out std's internal modules. `okkama lint --help` names the two word-list rules.
 - `okkama lint` takes the files of a module together, as `okkama check` does: `okkama lint shop/*.ok`. A file whose
   siblings were given with it no longer reports their names as unknown, and each finding is printed once (#1640).
 - `okkama lint`, `okkama check` and the editor keep the findings of a file with a syntax error for the declarations that

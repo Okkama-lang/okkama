@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1680 — `okkama agents`: audit, `design`, `layout` (2026-12-25)
+
+Branch `feature/1680-agents-guides`. `docs/agents/{design,layout}.md`; `okkama-cli/src/agents.rs` reads the
+checklists out of the Markdown; `man.rs` `std_public_index`. Tests: `okkama-cli/tests/agents.rs`,
+`docs/agents/check.py`. Idiom catalogue audited: okkama-idioms `def8999`.
+
 ## Std revision, module by module (since 2026-12-25)
 
 The owner's main task now. How it goes and where it stands: [std-revision-protocol.md](../std-revision-protocol.md);

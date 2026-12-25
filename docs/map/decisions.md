@@ -16,6 +16,13 @@ the session's memory; older rulings live in the commits and tickets named.
 - Collectors take `...Future<T>` or a named `Sequencing`; `AllFutures.results()` is `@T`, without an adapter object.
 - Everything else: `docs/std-revision-log.md`.
 
+## What `okkama agents` says is checked against the toolchain and the accepted idioms (#1680, 2026-12-25)
+
+- The guides describe the toolchain of this build. Where an accepted idiom (okkama-idioms) and the draft style guide
+  differ, the idiom wins; the style guide stays a draft until the owner reviews it.
+- Checklists are read out of the guides' Markdown (`### Checklist ID · Title`, one per `## ` section); there is no
+  second list of IDs.
+
 ## Spins under a CPU quota take what the work leaves (#1672, 2026-12-25)
 
 - `sparrow-core/src/spin.rs` is the one rule of when and how a thread spins, for the scheduler (`wait_tokio`) and the
