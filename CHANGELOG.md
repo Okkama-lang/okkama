@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `Compression` of `web/around` sends the reply without compression when `Accept-Encoding` cannot be read, such as
+  `gzip;q=high`. The client got 500 instead of the page (#1740).
+
 ## [0.12.4] — 2026-12-26
 
 A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the
