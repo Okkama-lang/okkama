@@ -5519,7 +5519,7 @@ ALPN. По SIGTERM или SIGINT сервер перестаёт принима�
 MemoryCookieJar())` хранит cookies, которые ставят ответы, и отправляет их
 обратно, так что вход и запросы после него проверяются целиком.
 
-`Caching(origin: client, cache: MemoryHttpCache(clock:, maximum:), clock:)`
+`HttpClient(Caching(client))`
 отвечает свежими ответами из памяти, а
 `Authorizing(client, "https://api.example.com/v1/", BearerAuthorization(token))`
 шлёт токен по этому адресу и больше никуда; `BasicAuthorization` и
@@ -5955,7 +5955,6 @@ catch failure is NativeFailure {
 | `runtime/debug` | `data_dump(any) is string` (литерал скаляра, перечисления, массивов и отображений), `data_text`, `data_kind`, `data_type`, `data_size` и `data_names`, стоящие за `debug.Dump` |
 | `runtime/regex` | хранимые состояния шаблона, запроса, совпадения, замены и подстановки |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/crypto` | `digest(algorithm, bytes)` |
 | `runtime/tls_transport` | состояние TLS-клиента и сервера: асинхронные handshake, read, write и shutdown, авторизация пира, согласованные version/cipher/protocol |
 | `runtime/stdio` | байты и строки stdin; запись и flush stdout/stderr |
 | `runtime/buffer` | непрозрачные байтовые и текстовые буферы |

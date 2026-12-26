@@ -12,7 +12,6 @@ use super::ty::ObjectId;
 const EFFECTFUL: &[&str] = &[
     "runtime/account",
     "runtime/application",
-    "runtime/crypto",
     "runtime/database",
     "runtime/db",
     "runtime/environment",

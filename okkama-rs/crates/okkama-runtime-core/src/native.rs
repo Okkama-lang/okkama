@@ -187,8 +187,6 @@ fn route(native: Native) -> Option<Provider> {
     }
     let name = native.name();
     Some(match native.module() {
-        #[cfg(feature = "crypto")]
-        "runtime/crypto" => Provider::Misc,
         "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
         "runtime/format" | "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
@@ -268,6 +266,6 @@ mod tests {
         }
         assert!(provides(Native::JsonJsonSplitState) && provides(Native::LayoutDedent));
         let crypto = cfg!(feature = "crypto");
-        assert_eq!(provides(Native::CryptoDigest), crypto);
+        assert_eq!(provides(Native::SystemSecureRandom), crypto);
     }
 }

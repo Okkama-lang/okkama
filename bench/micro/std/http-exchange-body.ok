@@ -4,9 +4,6 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "http/cache_memory" take CachedHttpEntry, MemoryHttpCache;
-import "http/cache_freshness" take CacheResponseTiming, CacheFreshness;
-import "http/cache_validation" take CacheValidation, CacheRequestFreshness;
 import "http" take Header, Headers, HttpVersion, JsonBody, Request, RequestHead, Response, Status;
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "net/stream" take ConnectionEndpoints;
@@ -52,7 +49,6 @@ object Bench {
             let x = v.string();
             let clock = FixedClock();
             let now = clock.monotonic_instant();
-            let timing = CacheResponseTiming(clock.instant(), now, now);
             let endpoint = IpEndpoint(IpAddress("127.0.0.1"), 80);
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint, endpoint);
             let details = ExchangeDetails(ends, HttpVersion.http_1_1);
@@ -66,7 +62,6 @@ object Bench {
                 Response(status: Status.ok, headers: fields),
                 details
             );
-            let entry = CachedHttpEntry(request, response, timing, [v.byte()], Headers());
 
             let body = JsonBody(Json(JsonField("n", v)));
             let result = ClientResponse(

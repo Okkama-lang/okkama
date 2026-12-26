@@ -1510,7 +1510,7 @@
     },
     {
       "id": "STD.HTTP.CACHE",
-      "title": "std http/cache public contract (Caching)",
+      "title": "std http/cache public contract (CacheStoring, CachedResponse, Caching, MemoryCache)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/cache.ok"
@@ -1525,75 +1525,11 @@
       }
     },
     {
-      "id": "STD.HTTP.CACHE_ADMISSION",
-      "title": "std http/cache_admission public contract (CacheAdmissionAnchor, CacheAdmissionBooking, CacheAdmissionExceeded, CacheAdmissionLease, CacheAdmissionSlot, CacheAdmissions, CacheValidatedEntry)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cache_admission.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.CACHE_CONTROL",
-      "title": "std http/cache_control public contract (CacheControl, CacheDeltaSeconds, InvalidCacheControl)",
+      "title": "std http/cache_control public contract (CacheControl)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/cache_control.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CACHE_FRESHNESS",
-      "title": "std http/cache_freshness public contract (CacheFreshness, CacheResponseTiming, InvalidCacheMetadata, InvalidCacheTiming)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cache_freshness.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CACHE_MEMORY",
-      "title": "std http/cache_memory public contract (CacheClosed, CacheStoredHeaders, CachedHttpEntry, InvalidCachedResponse, MemoryHttpCache, MissingCachedResponse, ResponseCaching)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cache_memory.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CACHE_VALIDATION",
-      "title": "std http/cache_validation public contract (CacheRequestFreshness, CacheValidation, InvalidCacheRevalidation)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cache_validation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2325,6 +2261,22 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.CACHE_RULES",
+      "title": "std http/internal/cache_rules public contract (KeptFields, ResponseLife, Revalidation)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/cache_rules.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.CLIENT_POOL",
       "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, ClientRouting, PoolChoice, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)",
       "family": "Standard library: http",
@@ -2794,22 +2746,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/proxy_tunnel.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.SCANNING",
-      "title": "std http/internal/scanning public contract (HttpMediaItems, HttpMediaOctet, HttpMediaPosition, HttpMediaScanned)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/scanning.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5352,23 +5288,6 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/compression.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
-      "id": "STD.RUNTIME.CRYPTO",
-      "title": "std runtime/crypto public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/crypto.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

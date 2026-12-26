@@ -144,6 +144,42 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
   against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
 
+- **A client with a cache is `HttpClient(Caching(HttpClient()))` (#1756).**
+
+  ```okkama
+  import "http/cache" take Caching, MemoryCache;
+  import "http/cache_control" take CacheControl;
+  import "http/client" take HttpClient;
+
+  let client = HttpClient(Caching(HttpClient()));
+  await client.get("https://example.com/logo.png");       // from the server
+  await client.get("https://example.com/logo.png");       // from memory, as long as max-age or Expires says
+
+  Headers(CacheControl("public, max-age=3600"));
+  CacheControl(response::Head::headers).maybe("max-age").int() else 0;
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Caching(origin: client, cache: MemoryHttpCache(clock: SystemClock(), maximum: 67108864), clock: SystemClock())` | `Caching(client)`; also `store:`, `largest:`, `authorized:`, `clock:` |
+  | `MemoryHttpCache(clock:, maximum:, authenticated:)` | `MemoryCache(maximum:)`, 64 MiB unless told; `authorized:` is of `Caching` |
+  | the role `ResponseCaching`: `entry`, `response`, `store`, `conditional_store`, `invalidate`, `revision`, `budget` | the role `CacheStoring`: `kept(url)`, `store(response)`, `forget(url)` |
+  | `memory.invalidate(request)`; `size()`, `budget()` | `store.forget(url)`; `store::Usage::responses`, `store::Usage::bytes`; `clear()` |
+  | `CachedHttpEntry(request, result, timing, bytes, trailers)` | `CachedResponse(response:, received:, delay:).holding(bytes, trailers)` |
+  | `entry.key()`, `cost()`, `matches(request)`, `freshness().fresh(now)` | `kept::Head::url`, `size()`, `suits(request)`, `answers(request, now)` |
+  | `CacheValidation(request, entry).refreshed(result, timing)` | `kept.refreshed(answer, received, delay)`, a `Maybe` |
+  | `control.present("no-store")`, `count(name)` | `control.has("no-store")` |
+  | `control.seconds("max-age")`, `arguments(name)`, `CacheDeltaSeconds(text)` | `control.int("max-age")`, `text(name)`, `maybe(name)` |
+  | `Header(name: "Cache-Control", value: "public, max-age=60")` | the same, or `CacheControl("public, max-age=60")`, which is a field and is checked |
+  | `MissingCachedResponse` for `only-if-cached` | `ClientError.uncached(url)` |
+  | `CacheClosed`; `InvalidCacheControl` | `InvalidState`; `HttpError.field` |
+  | `http/cache_memory`, `cache_freshness`, `cache_validation`, `cache_admission`, `http/internal/scanning` | `http/cache`; the rules are in `http/internal/cache_rules` |
+
+  A full store drops what was not asked for the longest time, not what came first. A response that cannot be used again, without
+  a lifetime and without a validator, is no longer kept; `Expires: 0` with an ETag is, and is asked about. A POST makes the cache
+  drop what is on its way from its own URL and nothing else. Requests with `Authorization` no longer wait for each other. A body
+  that is in memory already, a kept one above all, is given by `bytes()`, `text()` and `json()` without a copy.
+
 - **A handler can answer 304 and 412: the preconditions of a request (#1755).**
 
   ```okkama

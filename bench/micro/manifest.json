@@ -2780,22 +2780,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http-cache-admission-join": {
-    "path": "std/http-cache-admission-join.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/cache_admission"
-    ],
-    "actions": [
-      "http/cache_admission:CacheAdmissionSlot.join",
-      "http/cache_admission:CacheAdmissionSlot.new",
-      "http/cache_admission:CacheAdmissionSlot.users",
-      "http/cache_admission:CacheAdmissionSlot.key"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-cache-control-seconds": {
     "path": "std/http-cache-control-seconds.ok",
     "unit": "iteration",
@@ -2806,28 +2790,10 @@
       "http"
     ],
     "actions": [
-      "http/cache_control:CacheControl.seconds",
+      "http/cache_control:CacheControl.int",
       "http/cache_control:CacheControl.new",
       "http:Headers.new",
       "http:Header.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-cache-memory-headers": {
-    "path": "std/http-cache-memory-headers.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/cache_memory",
-      "http"
-    ],
-    "actions": [
-      "http/cache_memory:CacheStoredHeaders.headers",
-      "http/cache_memory:CacheStoredHeaders.new",
-      "http:Headers.new",
-      "http:Header.new",
-      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3765,29 +3731,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http-cache-freshness-age": {
-    "path": "std/http-cache-freshness-age.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/cache_freshness",
-      "http",
-      "time/clock",
-      "time/duration"
-    ],
-    "actions": [
-      "http/cache_freshness:CacheFreshness.age",
-      "http/cache_freshness:CacheFreshness.new",
-      "http/cache_freshness:CacheResponseTiming.new",
-      "http:Headers.new",
-      "http:Header.new",
-      "time/clock:Instant.new",
-      "time/clock:MonotonicInstant.new",
-      "time/duration:Duration.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-cookie-client-context": {
     "path": "std/http-cookie-client-context.ok",
     "unit": "iteration",
@@ -4667,8 +4610,7 @@
       "net/endpoint",
       "net/ip",
       "net/stream",
-      "http/exchange",
-      "http/cache_memory"
+      "http/exchange"
     ],
     "actions": [
       "http/cache:Caching.response",
@@ -4681,49 +4623,11 @@
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
-      "http/cache_memory:MemoryHttpCache.new",
-      "http/cache_memory:MemoryHttpCache.close",
       "http/exchange:ClientResponse.new",
       "http:Response.new",
-      "http:Headers.text"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-cache-validation-request": {
-    "path": "std/http-cache-validation-request.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/cache_validation",
-      "http/cache_memory",
-      "http/cache_freshness",
-      "http",
-      "http/exchange",
-      "time/clock",
-      "time/duration",
-      "net/endpoint",
-      "net/ip",
-      "net/stream"
-    ],
-    "actions": [
-      "http/cache_validation:CacheValidation.request",
-      "http/cache_validation:CacheValidation.new",
-      "http/cache_memory:CachedHttpEntry.new",
-      "http/cache_freshness:CacheResponseTiming.new",
-      "http:Request.new",
-      "http:Response.new",
-      "http/exchange:ClientResponse.new",
-      "http:Headers.new",
-      "http:Header.new",
       "http:Headers.text",
-      "time/clock:Instant.new",
-      "time/clock:MonotonicInstant.new",
-      "time/duration:Duration.new",
-      "net/endpoint:IpEndpoint.new",
-      "net/ip:IpAddress.new",
-      "net/stream:ConnectionEndpoints.new",
-      "http/exchange:ExchangeDetails.new"
+      "http/cache:MemoryCache.new",
+      "http/exchange:ClientResponse.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -6279,18 +6183,17 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cache_freshness",
-      "http/cache_memory"
+      "http/cache"
     ],
     "actions": [
-      "http/cache_freshness:CacheFreshness.fresh",
-      "http/cache_memory:CachedHttpEntry.cost",
-      "http/cache_memory:CachedHttpEntry.dated",
-      "http/cache_memory:CachedHttpEntry.key",
-      "http/cache_memory:CachedHttpEntry.matches",
-      "http/cache_memory:CachedHttpEntry.response",
-      "http/cache_memory:CachedHttpEntry.same",
-      "http/cache_memory:CachedHttpEntry.storable"
+      "http/cache:CachedResponse.answers",
+      "http/cache:CachedResponse.holding",
+      "http/cache:CachedResponse.new",
+      "http/cache:CachedResponse.response",
+      "http/cache:CachedResponse.size",
+      "http/cache:CachedResponse.storable",
+      "http/cache:CachedResponse.suits",
+      "http/cache:CachedResponse.useful"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6300,15 +6203,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cache_memory"
+      "http/cache"
     ],
     "actions": [
-      "http/cache_memory:MemoryHttpCache.conditional_store",
-      "http/cache_memory:MemoryHttpCache.entry",
-      "http/cache_memory:MemoryHttpCache.invalidate",
-      "http/cache_memory:MemoryHttpCache.response",
-      "http/cache_memory:MemoryHttpCache.size",
-      "http/cache_memory:MemoryHttpCache.store"
+      "http/cache:MemoryCache.close",
+      "http/cache:MemoryCache.forget",
+      "http/cache:MemoryCache.kept",
+      "http/cache:MemoryCache.new",
+      "http/cache:MemoryCache.store"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6318,39 +6220,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cache_validation"
+      "http/cache"
     ],
     "actions": [
-      "http/cache_validation:CacheRequestFreshness.usable",
-      "http/cache_validation:CacheValidation.conditional",
-      "http/cache_validation:CacheValidation.refreshed"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http-cache-admissions": {
-    "path": "std/http-cache-admissions.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/cache_admission"
-    ],
-    "actions": [
-      "http/cache_admission:CacheAdmissionAnchor.close",
-      "http/cache_admission:CacheAdmissionBooking.close",
-      "http/cache_admission:CacheAdmissionBooking.guard",
-      "http/cache_admission:CacheAdmissionBooking.new",
-      "http/cache_admission:CacheAdmissionLease.close",
-      "http/cache_admission:CacheAdmissionLease.new",
-      "http/cache_admission:CacheAdmissionSlot.following",
-      "http/cache_admission:CacheAdmissionSlot.guard",
-      "http/cache_admission:CacheAdmissionSlot.leave",
-      "http/cache_admission:CacheAdmissionSlot.publish",
-      "http/cache_admission:CacheAdmissionSlot.retire",
-      "http/cache_admission:CacheAdmissions.booking",
-      "http/cache_admission:CacheAdmissions.new",
-      "http/cache_admission:CacheAdmissions.released",
-      "http/cache_admission:CacheAdmissions.size"
+      "http/cache:CachedResponse.refreshed",
+      "http/cache:CachedResponse.bytes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7386,14 +7260,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cache_control",
-      "http/date"
+      "http/cache_control"
     ],
     "actions": [
-      "http/cache_control:CacheControl.arguments",
-      "http/cache_control:CacheControl.count",
-      "http/cache_control:CacheDeltaSeconds.seconds",
-      "http/date:HttpDate.order"
+      "http/cache_control:CacheControl.has",
+      "http/cache_control:CacheControl.maybe",
+      "http/cache_control:CacheControl.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -12188,5 +12060,32 @@
       "db/sqlite:SqliteDatabase.opened",
       "db/sqlite:SqliteOptions.new"
     ]
+  },
+  "http-cache-hit": {
+    "path": "std/http-cache-hit.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http/cache"
+    ],
+    "actions": [
+      "http/cache:Caching.response"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "http-cache-full": {
+    "path": "std/http-cache-full.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http/cache"
+    ],
+    "actions": [
+      "http/cache:MemoryCache.store",
+      "http/cache:MemoryCache.kept"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   }
 }

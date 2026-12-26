@@ -29838,12 +29838,8 @@ documented.
 | Module | What it is for |
 |---|---|
 | `http/auth` | Credentials of a client: Basic (RFC 7617) and Bearer (RFC 6750); Digest is in http/digest. |
-| `http/cache` | A private HTTP cache around a client (RFC 9111). |
-| `http/cache_admission` | One request at a time per cache key: concurrent misses for one URL wait for the first to fill the cache. |
-| `http/cache_control` | Cache-Control directives (RFC 9111 §5.2). |
-| `http/cache_freshness` | How old a cached response is and how long it stays fresh (RFC 9111 §4.2). |
-| `http/cache_memory` | Cached responses and a cache in memory. |
-| `http/cache_validation` | Revalidating a stale cached response (RFC 9111 §4.3): the conditional request, and the entry a 304 refreshes. |
+| `http/cache` | A private cache for the responses of a client (RFC 9111). |
+| `http/cache_control` | The field Cache-Control (RFC 9111 5.2): what a cache may do with a response, or what a request wants of a cache. |
 | `http/client` | An HTTP client. |
 | `http/client_policy` | What a client allows itself: limits, timeouts, protocols. |
 | `http/coding` | A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing. |
@@ -30109,7 +30105,6 @@ documented.
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
 | `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
-| `runtime/crypto` | The native layer under http/cache_admission: the calls it makes into the host runtime. |
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
 | `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
 | `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |

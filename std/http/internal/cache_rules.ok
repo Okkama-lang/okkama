@@ -1,0 +1,391 @@
+module http/internal/cache_rules v1.0.0;
+
+// What the fields of a response tell a private cache (RFC 9111 3, 4.2, 4.3.4).
+
+import "http" take Header, HeaderField, Headers, HttpError;
+import "http/cache_control" take CacheControl;
+import "http/date" take HttpDate;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+
+// Fields that belong to one connection and are not kept.
+const CONNECTION is @string = [
+    "Connection",
+    "Proxy-Connection",
+    "Keep-Alive",
+    "Transfer-Encoding",
+    "Trailer",
+    "TE",
+    "Upgrade",
+    "Proxy-Authenticate",
+    "Proxy-Authorization"
+];
+
+// The fields of a response as they are kept: without those of the connection, and with the Date it came at when it has none.
+object KeptFields {
+    has origin is Headers;
+    has received is Instant;
+
+    // Of a response with the fields origin, received at received.
+    KeptFields(origin is Headers, received is Instant) {
+        self.origin = origin;
+        self.received = received;
+    }
+
+    // The fields.
+    headers() is Headers {
+        let clean = (CONNECTION + origin.list("Connection")).reduce(origin) -> kept, name {
+            if kept.has(name): kept - name else: kept;
+        };
+        if clean.has("Date"): clean else: clean + Header("Date", HttpDate(received).string());
+    }
+
+    // The fields after a 304 with the fields updated: those take the place of the old ones, except what describes the body,
+    // which is still the old one.
+    refreshed(updated is Headers) is Headers {
+        let news = KeptFields(updated, received).headers() -
+            "Content-Length" -
+            "Content-Encoding" -
+            "Content-Range";
+        let rest = (origin - "Age").items().filter() -> field {
+            !news.has(field.name());
+        };
+        Headers(fields: rest + news.items(), limits: origin.limits());
+    }
+}
+
+// How old a response is and how long it lasts. Times are in nanoseconds.
+object ResponseLife {
+    has received is Instant;
+    has initial, lifetime is int;
+    has forbidden, checked, strict is bool;
+
+    // Of a response with these fields, received at received, delay after it was asked for. A field that cannot be read never
+    // makes it last longer.
+    ResponseLife(headers is Headers, received is Instant, delay is Duration) {
+        self.received = received;
+        let date = FieldTime(headers, "Date", received).instant() else received;
+        let apparent = received.minus(date).nanoseconds();
+        let told = FieldSeconds(headers).age() + delay.nanoseconds();
+        initial = if apparent > told: apparent else: told;
+        let control = try {
+            CacheControl(headers);
+        }
+        catch HttpError.field(_, _) {
+            CacheControl("no-store");
+        };
+        forbidden = control.has("no-store");
+        checked = control.has("no-cache");
+        strict = control.has("must-revalidate");
+        lifetime = if control.has("max-age") {
+            DirectiveSeconds(control, "max-age").nanoseconds();
+        }
+        else {
+            match FieldTime(headers, "Expires", received).instant() {
+                case Maybe.some(expires): expires.minus(date).nanoseconds();
+                case _: 0;
+            };
+        };
+    }
+
+    // Whether it may be kept at all.
+    storable() is bool {
+        !forbidden;
+    }
+
+    // Whether it may answer a request without a question to its server.
+    reusable() is bool {
+        !forbidden && !checked;
+    }
+
+    // Whether it lasts for some time.
+    lasting() is bool {
+        lifetime > 0;
+    }
+
+    // Its age at now in whole seconds: the field Age.
+    seconds(now is Instant) is int {
+        (self.age(now) / 1000000000).int();
+    }
+
+    // Whether it may answer at now a request with these fields, whose Cache-Control may want a younger one or take a stale one.
+    // Not when the clock was set back since: nobody knows how old it is.
+    answers(asked is Headers, now is Instant) is bool {
+        if !self.reusable() || now < received {
+            return false;
+        }
+        let age = self.age(now);
+        if !asked.has("Cache-Control") {
+            return age < lifetime;
+        }
+        let control = try {
+            CacheControl(asked);
+        }
+        catch HttpError.field(_, _) {
+            return false;
+        };
+        if control.has("no-cache") || control.has("no-store") {
+            return false;
+        }
+        if control.has("max-age") && age > DirectiveSeconds(control, "max-age").nanoseconds() {
+            return false;
+        }
+        if control.has("min-fresh") {
+            return age + DirectiveSeconds(control, "min-fresh").nanoseconds() <= lifetime;
+        }
+        age < lifetime || !strict && self.stale(control, age - lifetime);
+    }
+
+    // Whether control takes a response that is late by so much.
+    hidden stale(control is CacheControl, late is int) is bool {
+        try {
+            control.has("max-stale")
+                && match control.maybe("max-stale").int() {
+                case Maybe.some(seconds): late <= seconds * 1000000000;
+                case _: true;
+            };
+        }
+        catch HttpError.field(_, _) {
+            false;
+        }
+    }
+
+    hidden age(now is Instant) is int {
+        initial + now.minus(received).nanoseconds();
+    }
+}
+
+// The time in a field that is there once, or none when there is no such time.
+hidden object FieldTime {
+    has headers is Headers;
+    has name is string;
+    has received is Instant;
+
+    FieldTime(headers is Headers, name is string, received is Instant) {
+        self.headers = headers;
+        self.name = name;
+        self.received = received;
+    }
+
+    instant() is Maybe<Instant> {
+        let values = headers.values(name);
+        if values.size() != 1 {
+            return Maybe<Instant>.none;
+        }
+        try {
+            Maybe.some(HttpDate(values[0], received).instant());
+        }
+        catch HttpError.date(_) {
+            Maybe<Instant>.none;
+        }
+    }
+}
+
+// The field Age in nanoseconds, 0 without one that can be read.
+hidden object FieldSeconds {
+    has headers is Headers;
+
+    FieldSeconds(headers is Headers) {
+        self.headers = headers;
+    }
+
+    age() is int {
+        let values = headers.values("Age");
+        if values.size() == 1 && values[0] =~ m/^[0-9]+$/ {
+            headers.int("Age") * 1000000000;
+        }
+        else {
+            0;
+        }
+    }
+}
+
+// The seconds of a directive in nanoseconds, 0 when they cannot be read.
+hidden object DirectiveSeconds {
+    has control is CacheControl;
+    has name is string;
+
+    DirectiveSeconds(control is CacheControl, name is string) {
+        self.control = control;
+        self.name = name;
+    }
+
+    nanoseconds() is int {
+        try {
+            (control.maybe(name).int() else 0) * 1000000000;
+        }
+        catch HttpError.field(_, _) {
+            0;
+        }
+    }
+}
+
+// The question whether a kept response is still right, and the answer 304 to it.
+object Revalidation {
+    has kept is Headers;
+
+    // Of the response kept with these fields.
+    Revalidation(kept is Headers) {
+        self.kept = kept;
+    }
+
+    // Whether there is something to ask with.
+    possible() is bool {
+        kept.has("ETag") || kept.has("Last-Modified");
+    }
+
+    // The fields of a request with the question added.
+    asked(origin is Headers) is Headers {
+        let tagged = match kept.maybe("ETag").text() {
+            case Maybe.some(tag): origin + Header("If-None-Match", tag);
+            case _: origin;
+        };
+        match kept.maybe("Last-Modified").text() {
+            case Maybe.some(date): tagged + Header("If-Modified-Since", date);
+            case _: tagged;
+        }
+    }
+
+    // Whether a 304 with the fields updated is about this response, and not about another version of it (RFC 9111 4.3.4).
+    confirmed(updated is Headers) is bool {
+        if updated.has("ETag") {
+            return kept.has("ETag")
+                && self.bare(updated.text("ETag")) == self.bare(kept.text("ETag"))
+                && (!kept.text("ETag").starts_with("W/") || updated.text("ETag").starts_with("W/"));
+        }
+        kept.has("ETag")
+            || !updated.has("Last-Modified")
+            || updated.text("Last-Modified") == kept.text("Last-Modified");
+    }
+
+    hidden bare(tag is string) is string {
+        tag =~ s/^W\///;
+    }
+}
+
+test "fields of the connection are not kept, and a response without a Date gets one" {
+    let received = HttpDate("Sun, 27 Dec 2026 10:00:00 GMT").instant();
+    let kept = KeptFields(
+        Headers(
+            Header("Connection", "close, X-Hop"),
+            Header("X-Hop", "1"),
+            Header("Transfer-Encoding", "chunked"),
+            Header("X-Kept", "2")
+        ),
+        received
+    ).headers();
+    test.is(kept.items().size(), 2);
+    test.is(kept.text("X-Kept"), "2");
+    test.is(kept.text("Date"), "Sun, 27 Dec 2026 10:00:00 GMT");
+    let after = KeptFields(kept + Header("Age", "7") + Header("Content-Length", "3"), received)
+        .refreshed(
+            Headers(Header("X-Kept", "3"), Header("Content-Length", "0"), Header("X-New", "4"))
+        );
+    test.is(after.text("X-Kept"), "3");
+    test.is(after.text("X-New"), "4");
+    test.is(after.text("Content-Length"), "3");
+    test.ok(!after.has("Age"));
+}
+
+// A response received at a moment, and that moment some seconds later.
+hidden object LifeTesting {
+    has received is Instant;
+
+    LifeTesting() {
+        received = HttpDate("Sun, 27 Dec 2026 10:00:00 GMT").instant();
+    }
+
+    life(fields is ...HeaderField) is ResponseLife {
+        let given is @HeaderField = fields...;
+        ResponseLife(Headers(given...), received, Duration(seconds: 2.rat()));
+    }
+
+    // Whether life answers a request with this Cache-Control, "" for none, after some seconds.
+    answers(life is ResponseLife, control is string, after is int) is bool {
+        life.answers(
+            if control == "": Headers() else: Headers(Header("Cache-Control", control)),
+            self.later(after)
+        );
+    }
+
+    later(seconds is int) is Instant {
+        received + Duration(seconds: seconds.rat());
+    }
+}
+
+test "a response lasts for max-age, or until Expires, counted from its Date" {
+    let testing = LifeTesting();
+    let minute is ResponseLife = testing.life(Header("Cache-Control", "max-age=60"));
+    // Two seconds passed before it came.
+    test.is(minute.seconds(testing.later(10)), 12);
+    test.ok(testing.answers(minute, "", 57) && !testing.answers(minute, "", 58));
+    test.ok(!testing.answers(minute, "", -1));
+    let dated = testing.life(
+        Header("Date", "Sun, 27 Dec 2026 09:59:00 GMT"),
+        Header("Expires", "Sun, 27 Dec 2026 10:01:00 GMT")
+    );
+    test.is(dated.seconds(testing.later(0)), 60);
+    test.ok(testing.answers(dated, "", 59) && !testing.answers(dated, "", 60));
+    test.is(testing.life(Header("Age", "30")).seconds(testing.later(0)), 32);
+    test.is(testing.life(Header("Age", "a day")).seconds(testing.later(0)), 2);
+    for ["max-age=60, max-age=60", "max-age=x", "max-age", "s-maxage=60"] -> control {
+        let life = testing.life(Header("Cache-Control", control));
+        test.ok(life.storable() && life.reusable() && !life.lasting());
+    }
+    let past = testing.life(Header("Expires", "0"));
+    test.ok(past.storable() && past.reusable() && !past.lasting());
+}
+
+test "no-store, no-cache and a field that cannot be read keep a response from being used" {
+    let testing = LifeTesting();
+    test.ok(!testing.life(Header("Cache-Control", "no-store, max-age=60")).storable());
+    test.ok(!testing.life(Header("Cache-Control", "max age")).storable());
+    let checked = testing.life(Header("Cache-Control", "no-cache, max-age=60"));
+    test.ok(checked.storable() && !checked.reusable() && !testing.answers(checked, "max-stale", 0));
+}
+
+test "a request may want a younger response, or take a stale one" {
+    let testing = LifeTesting();
+    let minute = testing.life(Header("Cache-Control", "max-age=60"));
+    test.ok(
+        testing.answers(minute, "max-age=30", 28) && !testing.answers(minute, "max-age=30", 29)
+    );
+    test.ok(
+        testing.answers(minute, "min-fresh=30", 28) && !testing.answers(minute, "min-fresh=30", 29)
+    );
+    test.ok(!testing.answers(minute, "no-cache", 0) && !testing.answers(minute, "no cache", 0));
+    test.ok(testing.answers(minute, "max-stale", 1000));
+    test.ok(
+        testing.answers(minute, "max-stale=10", 68) && !testing.answers(minute, "max-stale=10", 69)
+    );
+    test.ok(!testing.answers(minute, "max-stale=10, max-stale=20", 60));
+    let strict = testing.life(Header("Cache-Control", "max-age=60, must-revalidate"));
+    test.ok(!testing.answers(strict, "max-stale", 60));
+}
+
+test "a kept response is asked about by its tag and its date, and a 304 has to be about it" {
+    let both = Revalidation(
+        Headers(
+            Header("ETag", "\"v1\""),
+            Header("Last-Modified", "Sun, 27 Dec 2026 10:00:00 GMT")
+        )
+    );
+    test.ok(both.possible() && !Revalidation(Headers()).possible());
+    let asked = both.asked(Headers(Header("Accept", "*/*")));
+    test.is(asked.text("If-None-Match"), "\"v1\"");
+    test.is(asked.text("If-Modified-Since"), "Sun, 27 Dec 2026 10:00:00 GMT");
+    let tagged = (text is string) is Headers {
+        Headers(Header("ETag", text));
+    };
+    test.ok(
+        both.confirmed(Headers())
+            && both.confirmed(tagged("\"v1\""))
+            && both.confirmed(tagged("W/\"v1\""))
+    );
+    test.ok(!both.confirmed(tagged("\"v2\"")));
+    // A strong tag says more than the weak one that is kept.
+    test.ok(!Revalidation(tagged("W/\"v1\"")).confirmed(tagged("\"v1\"")));
+    let dated = Revalidation(Headers(Header("Last-Modified", "Sun, 27 Dec 2026 10:00:00 GMT")));
+    test.ok(!dated.confirmed(tagged("\"v1\"")));
+    test.ok(!dated.confirmed(Headers(Header("Last-Modified", "Sun, 27 Dec 2026 11:00:00 GMT"))));
+}

@@ -1,9 +1,7 @@
 //! Small std natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/crypto` (digest), `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
+//! `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
 //! provider. `runtime/secret` is Sparrow's own provider.
 use super::support::{failure, float, int, string, text};
-#[cfg(feature = "crypto")]
-use super::support::{byte_array, bytes};
 use super::Error;
 use crate::{Value, abi::Native};
 
@@ -13,18 +11,6 @@ fn operation(native: Native) -> &'static str {
 
 fn length(text: &str) -> usize {
     text.chars().count()
-}
-
-// ---- runtime/crypto ----
-
-/// HMAC (`crypto/hmac`) is of `runtime/digest`; no ABI symbol reaches a
-/// keyed provider here (#990).
-#[cfg(feature = "crypto")]
-fn digest_with(native: Native, algorithm: &str, data: &[u8]) -> Result<Vec<u8>, Error> {
-    let unsupported = || failure("core.crypto", "unsupported", native, "Unsupported digest algorithm");
-    let mut hasher = okkama_native::Hasher::new(algorithm, &[], 0).map_err(|_| unsupported())?;
-    hasher.update(data);
-    hasher.finish(0).map_err(|_| unsupported())
 }
 
 // ---- runtime/layout ----
@@ -127,23 +113,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = operation(native);
     let module = native.module();
     match (module, name) {
-        #[cfg(feature = "crypto")]
-        ("runtime/crypto", "digest") => {
-            let algorithm = string(&args[0])?;
-            let name = match algorithm {
-                "sha256" | "sha384" | "sha512" => algorithm,
-                "sha512256" => "sha512-256",
-                _ => {
-                    return Err(failure(
-                        "core.crypto",
-                        "unsupported",
-                        native,
-                        "Unsupported digest algorithm",
-                    ));
-                }
-            };
-            Ok(byte_array(digest_with(native, name, &bytes(&args[1])?)?))
-        }
         ("runtime/math_aggregate", "aggregate_square_root") => {
             let value = float(&args[0])?;
             if value < 0.0 {

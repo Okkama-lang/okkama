@@ -166,7 +166,7 @@ const SYSTEM_CONSTANTS: &[&str] = &["system_platform", "system_architecture", "s
 /// `every_native_is_classified` fails until then.
 const PURE: &[&str] = &[
     "runtime/bigint", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
-    "runtime/collections", "runtime/crypto", "runtime/csv", "runtime/db", "runtime/debug",
+    "runtime/collections", "runtime/csv", "runtime/db", "runtime/debug",
     "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex", "runtime/host_crypto",
     "runtime/html",
     "runtime/hpack", "runtime/idna", "runtime/input_state", "runtime/io_decorators", "runtime/json",
@@ -659,7 +659,7 @@ mod tests {
     /// `host_crypto`), UUIDs and checksums is in the playground's profile.
     #[test]
     fn the_playground_offers_digests_macs_uuids_and_checksums() {
-        let modules = ["runtime/crypto@", "runtime/digest@", "runtime/host_crypto@", "runtime/uuid@", "runtime/checksum@"];
+        let modules = ["runtime/digest@", "runtime/host_crypto@", "runtime/uuid@", "runtime/checksum@"];
         let natives: Vec<Native> =
             Native::ALL.iter().copied().filter(|native| modules.iter().any(|module| native.symbol().starts_with(module))).collect();
         assert!(natives.len() >= 8, "{natives:?}");

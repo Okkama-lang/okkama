@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A cache store only stores (#1756, 2026-12-27)
+
+- `CacheStoring` has `kept(url)`, `store(response)`, `forget(url)`; `Caching` decides what may be kept and what may answer. A
+  POST marks the requests on their way to its URL as old. No revision numbers, no admission slots, no exceptions for "none".
+- The rules of RFC 9111 are `http/internal/cache_rules`, over fields and times only, so they are tested without a client.
+- A response is kept only when it can be used again.
+
 ## A request's conditions are asked with the version that the server has (#1755, 2026-12-27)
 
 - `Preconditions(request).status(…)` is the one place with the rules of RFC 9110 13.2.2; `StaticFiles` uses it. It gives a status

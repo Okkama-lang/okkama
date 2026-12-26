@@ -1,275 +1,154 @@
 module http/cache_control v1.0.0;
 
-// Cache-Control directives (RFC 9111 §5.2).
+// The field Cache-Control (RFC 9111 5.2): what a cache may do with a response, or what a request wants of a cache.
+//
+//     Headers(CacheControl("public, max-age=3600"));
 //
 //     let control = CacheControl(response::Head::headers);
-//     control.present("no-store");
-//     control.seconds("max-age");                    // InvalidCacheControl unless one argument
+//     control.has("no-store");
+//     control.int("max-age");                        // seconds
+//     control.maybe("max-age").int() else 0;
 //
-// Directive names are case-insensitive. Fields are bounded (8192 bytes and 128
-// directives by default).
+// Names are matched in any case.
 
-import "http" take Header, Headers;
-import "http/internal/scanning" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned,
-    HttpMediaItems;
-import "encoding/charset" take Latin1Encoded, Latin1Decoded;
-import "io/buffer" take ByteBuffer;
+import "http" take Header, HeaderField, HeaderMaybeReader, Headers, HttpError;
 
-// Preserve duplicates: a repeated freshness directive cannot authorize reuse.
-hidden object CacheDirective {
-    has name is string;
-    has arguments is @string;
-
-    CacheDirective(name is string, arguments is @string) {
-        self.name = name.lower();
-        self.arguments = arguments;
-    }
-
-    name() is string {
-        name;
-    }
-
-    arguments() is @string {
-        arguments;
-    }
-}
-
-// The Cache-Control directives of some fields.
-object CacheControl {
+// The directives of Cache-Control, by name.
+object CacheControl does HeaderField {
+    has members is @string;
     has directives is @CacheDirective;
 
-    // The directives of headers, within 8192 bytes and 128 directives.
+    // The directives of the value of a field; HttpError.field when it cannot be read.
+    CacheControl(text is string) {
+        members = Headers(Header("Cache-Control", text)).list("Cache-Control");
+        directives = self.members.map() -> member {
+            CacheDirective(member);
+        };
+    }
+
+    // The directives of headers, none when there is no such field; HttpError.field when it cannot be read.
     CacheControl(headers is Headers) {
-        directives = CacheControlFields(headers: headers, budget: 8192, entries: 128).values();
+        members = headers.list("Cache-Control");
+        directives = self.members.map() -> member {
+            CacheDirective(member);
+        };
     }
 
-    // The directives within these limits.
-    CacheControl(headers is Headers, bytes is int, entries is int) {
-        directives = CacheControlFields(headers: headers, budget: bytes, entries: entries).values();
-    }
-
-    // Whether the directive appears.
-    present(name is string) is bool {
-        self.count(name) > 0;
-    }
-
-    // How many times it appears.
-    count(name is string) is int {
+    // Whether there is a directive with the name.
+    has(name is string) is bool {
         let key = name.lower();
-        directives.reduce(0) -> total, item {
-            if item.name() == key {
-                total + 1;
-            }
-            else {
-                total;
-            }
+        directives.any() -> directive {
+            directive.named(key);
         };
     }
 
-    // The arguments it was given, in order.
-    arguments(name is string) is @string {
+    // The value of a directive, without quotes; HttpError.missing_field when there is none, or none with a value.
+    text(name is string) is string {
+        self.maybe(name).text() else throw HttpError.missing_field(name);
+    }
+
+    // The value as a decimal integer, such as the seconds of `max-age`; HttpError.field for another form.
+    int(name is string) is int {
+        self.maybe(name).int() else throw HttpError.missing_field(name);
+    }
+
+    // A value that may be absent: control.maybe("max-age").int() else 0. HttpError.field when the directive is there twice, for
+    // then nobody can say which one is meant.
+    maybe(name is string) is HeaderMaybeReader {
         let key = name.lower();
-        let result is HttpMediaItems<string> = HttpMediaItems();
-        for directives -> item {
-            if item.name() == key {
-                for item.arguments() -> value {
-                    result = result.following(value);
-                }
-            }
-        }
-        result.values();
+        let found is @CacheDirective = directives.filter() -> directive {
+            directive.named(key);
+        };
+        confirm found.size() < 2
+            else throw HttpError.field("Cache-Control", "more than one " + key);
+        HeaderMaybeReader(
+            name,
+            if found.size() == 0: Maybe<string>.none else: found[0].value()
+        );
     }
 
-    // Its delta-seconds argument; InvalidCacheControl unless it appears once
-    // with one.
-    seconds(name is string) is int {
-        let values = self.arguments(name);
-        confirm self.count(name) == 1 && values.size() == 1
-            else throw InvalidCacheControl.because("one delta-seconds argument required");
-        CacheDeltaSeconds(values[0]).seconds();
+    // The directives as they are written, in their order.
+    items() is @string {
+        members;
+    }
+
+    // The field Cache-Control.
+    header() is Header {
+        Header("Cache-Control", self.string());
+    }
+
+    // The directives with commas between them.
+    string() is string {
+        members.join(", ");
     }
 }
 
-// A delta-seconds value: decimal digits.
-object CacheDeltaSeconds {
-    has origin is string;
+// One directive: `no-store`, `max-age=60` or `private="Set-Cookie"`.
+hidden object CacheDirective {
+    has key is string;
+    has value is Maybe<string>;
 
-    // The text.
-    CacheDeltaSeconds(origin is string) {
-        self.origin = origin;
-    }
-
-    // The seconds, at most 2147483648; InvalidCacheControl for text that is not
-    // digits.
-    seconds() is int {
-        confirm origin.length() > 0 && origin.length() <= 8192
-            else throw InvalidCacheControl.because("delta-seconds length");
-        let bytes = try {
-            Latin1Encoded(origin).bytes();
-        }
-        catch e is Error {
-            throw InvalidCacheControl.because("delta-seconds syntax");
-        };
-        bytes.reduce(0) -> value, octet {
-            let digit = octet.int() - 48;
-            confirm digit >= 0 && digit <= 9
-                else throw InvalidCacheControl.because("delta-seconds syntax");
-            if value > 214748364 || (value == 214748364 && digit >= 8) {
-                2147483648;
+    CacheDirective(text is string) {
+        confirm text =~ m/^(?<name>[A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]*=[ \t]*(?:"(?<quoted>(?:[^"\\]|\\.)*)"|(?<word>[A-Za-z0-9!#$%&'*+.^_`|~-]+)))?$/
+            else throw HttpError.field("Cache-Control", "not a directive: " + text);
+        key = name.lower();
+        value = match quoted {
+            case Maybe.some(escaped) {
+                Maybe.some(escaped =~ s/\\(.)/$1/g);
             }
             else {
-                value * 10 + digit;
+                word;
             }
         };
     }
-}
 
-hidden object CacheControlFields {
-    has values is @CacheDirective;
-
-    CacheControlFields(headers is Headers, budget is int, entries is int) {
-        confirm budget >= 0 && entries >= 0 else throw InvalidCacheControl.because("limits");
-        let fields = headers.values("Cache-Control");
-        let used = fields.reduce(0) -> total, text {
-            confirm text.length() <= budget - total
-                else throw InvalidCacheControl.because("byte limit");
-            total + text.length();
-        };
-        let parsed is HttpMediaItems<CacheDirective> = HttpMediaItems();
-        let count = HttpMediaPosition(index: 0, slots: 0);
-        for fields -> text {
-            for CacheControlScanning(text: text, limit: entries).values() -> item {
-                confirm count.slots() < entries
-                    else throw InvalidCacheControl.because("directive limit");
-                parsed = parsed.following(item);
-                count = count.separator(0);
-            }
-        }
-        values = parsed.values();
+    named(key is string) is bool {
+        self.key == key;
     }
 
-    values() is @CacheDirective {
-        values;
+    value() is Maybe<string> {
+        value;
     }
 }
 
-hidden object CacheControlScanning {
-    has text is string;
-    has bytes is @byte;
-    has width, limit is int;
-
-    CacheControlScanning(text is string, limit is int) {
-        self.text = text;
-        let wire = Latin1Encoded(text).bytes();
-        bytes = wire;
-        width = wire.size();
-        self.limit = limit;
-    }
-
-    values() is @CacheDirective {
-        let position = HttpMediaPosition(index: self.list(0), slots: 0);
-        let parsed is HttpMediaItems<CacheDirective> = HttpMediaItems();
-        loop {
-            let at = position.index();
-            last if at == width;
-            confirm position.slots() < limit
-                else throw InvalidCacheControl.because("directive limit");
-            let name = self.token(at);
-            let end = self.space(name.end());
-            if end == width || bytes[end].int() == 44 {
-                parsed = parsed.following(CacheDirective(name: name.text(), arguments: []));
-                position = position.separator(self.list(end));
-            }
-            else {
-                confirm bytes[end].int() == 61
-                    else throw InvalidCacheControl.because("assignment syntax");
-                let start = end + 1;
-                confirm start < width else throw InvalidCacheControl.because("argument required");
-                let value = if bytes[start].int() == 34 {
-                    self.quoted(start);
-                }
-                else {
-                    self.token(start);
-                };
-                let following = self.space(value.end());
-                confirm following == width || bytes[following].int() == 44
-                    else throw InvalidCacheControl.because("directive separator");
-                parsed = parsed.following(
-                    CacheDirective(name: name.text(), arguments: [value.text()])
-                );
-                position = position.separator(self.list(following));
-            }
-        }
-        parsed.values();
-    }
-
-    hidden space(start is int) is int {
-        let cursor = HttpMediaPosition(index: start, slots: 0);
-        loop {
-            let at = cursor.index();
-            last if at == width || (bytes[at].int() != 32 && bytes[at].int() != 9);
-            cursor = cursor.following(at + 1);
-        }
-        cursor.index();
-    }
-
-    hidden list(start is int) is int {
-        let cursor = HttpMediaPosition(index: self.space(start), slots: 0);
-        loop {
-            let at = cursor.index();
-            last if at == width || bytes[at].int() != 44;
-            confirm cursor.slots() < 64
-                else throw InvalidCacheControl.because("empty member limit");
-            cursor = cursor.separator(self.space(at + 1));
-        }
-        cursor.index();
-    }
-
-    hidden token(start is int) is HttpMediaScanned {
-        let cursor = HttpMediaPosition(index: start, slots: 0);
-        loop {
-            let at = cursor.index();
-            last if at == width || !HttpMediaOctet(bytes[at].int()).token();
-            cursor = cursor.following(at + 1);
-        }
-        confirm cursor.index() > start else throw InvalidCacheControl.because("token required");
-        HttpMediaScanned(text: text.slice(start, cursor.index()), end: cursor.index());
-    }
-
-    hidden quoted(start is int) is HttpMediaScanned {
-        let cursor = HttpMediaPosition(index: start + 1, slots: 0);
-        let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
-        loop {
-            let at = cursor.index();
-            confirm at < width else throw InvalidCacheControl.because("unfinished quote");
-            let code = bytes[at].int();
-            if code == 34 {
-                return HttpMediaScanned(
-                    text: Latin1Decoded(output.content().bytes()).string(),
-                    end: at + 1
-                );
-            }
-            if code == 92 {
-                confirm at + 1 < width else throw InvalidCacheControl.because("unfinished escape");
-                writer.write([bytes[at + 1]]);
-                cursor = cursor.following(at + 2);
-            }
-            else {
-                writer.write([bytes[at]]);
-                cursor = cursor.following(at + 1);
-            }
-        }
-    }
-}
-
-// Cache-Control that cannot be read; reason says why.
-enum InvalidCacheControl is Error = (because(reason is string));
-
-test "cache control keeps duplicate freshness directives" {
-    let c = CacheControl(
-        Headers(Header(name: "Cache-Control", value: "max-age=60,max-age=60"))
+test "directives are read by name, over all lines of the field" {
+    let control = CacheControl(
+        Headers(
+            Header("Cache-Control", "Public, max-age = 60 ,, private=\"Set-Cookie, X-A\""),
+            Header("cache-control", "ext=\"a\\\"b\"")
+        )
     );
-    test.is(c.count("max-age"), 2);
+    test.ok(control.has("public") && control.has("Max-Age") && !control.has("no-store"));
+    test.is(control.int("max-age"), 60);
+    test.is(control.text("private"), "Set-Cookie, X-A");
+    test.is(control.text("ext"), "a\"b");
+    test.is(control.maybe("s-maxage").int() else 5, 5);
+    test.is(control.maybe("public").text(), Maybe<string>.none);
+    test.throws(HttpError) {
+        control.int("private");
+    };
+    test.throws(HttpError) {
+        control.text("s-maxage");
+    };
+    test.is(CacheControl(Headers()).items().size(), 0);
+}
+
+test "a directive that is there twice has no value" {
+    let control = CacheControl("max-age=60, max-age=60");
+    test.ok(control.has("max-age"));
+    test.throws(HttpError) {
+        control.int("max-age");
+    };
+}
+
+test "Cache-Control is written from its text, which has to be right" {
+    test.is(
+        Headers(CacheControl("public,max-age=3600")).text("Cache-Control"),
+        "public, max-age=3600"
+    );
+    for ["max age", "=1", "max-age=", "max-age=\"1", "a=b c", "a;b"] -> text {
+        test.throws(HttpError) {
+            CacheControl(text);
+        };
+    }
 }

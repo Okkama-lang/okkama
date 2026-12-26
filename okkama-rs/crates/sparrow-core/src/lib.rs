@@ -1241,7 +1241,7 @@ mod feature_tests {
             Native::Utf8Encode,
             Native::NetIpParse,
             Native::RegexRegexEscape,
-            Native::CryptoDigest,
+            Native::DigestDigestOf,
             Native::LayoutDedent,
             Native::TimeWallClock,
             Native::TimeMonotonicClock,

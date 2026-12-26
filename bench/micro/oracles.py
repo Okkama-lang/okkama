@@ -77,9 +77,9 @@ class _HtmlEventCount(HTMLParser):
 HTTP244_PROGRAMS = frozenset({
     'hpack-decoded', 'hpack-primitives-bytes', 'hpack-static-names', 'hpack-tables-added',
     'http-auth-authorization', 'http-auth-challenge-values', 'http-body-coding-contained',
-    'http-body-opening', 'http-cache-admission-join', 'http-cache-control-seconds',
-    'http-cache-freshness-age', 'http-cache-memory-headers', 'http-cache-response',
-    'http-cache-validation-request', 'http-client-policy-http1', 'http-client-protocols-selected',
+    'http-body-opening', 'http-cache-control-seconds',
+    'http-cache-response',
+    'http-client-policy-http1', 'http-client-protocols-selected',
     'http-client-request', 'http-conversation-response',
     'http-cookie-client-context', 'http-cookie-jar-store', 'http-cookie-pair', 'http-cookie-policy-matches',
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
@@ -642,12 +642,8 @@ def http244_contribution(name, i):
     if name == 'http-auth-challenge-values': return len("area"+x)
     # Текстовое тело: UTF-8 и длина
     if name == 'http-body-opening': return len("body"+x)
-    # Счётчик участников cache admission
-    if name == 'http-cache-admission-join': return 2+len("key"+x)
     # Разбор Cache-Control max-age
     if name == 'http-cache-control-seconds': return v
-    # Копирование сохраняемых cache headers
-    if name == 'http-cache-memory-headers': return len(x)
     # Преобразование лимитов HTTP/1
     if name == 'http-client-policy-http1': return 1024+v
     # Подготовка прямого HTTP request
@@ -767,8 +763,6 @@ def http244_contribution(name, i):
     if name == 'web-request-link': return len("/notes/a%20"+x)
     # Lookup session value без random/clock
     if name == 'web-session-text': return len("u"+x)
-    # RFC 9111 age: Age + response delay + residence
-    if name == 'http-cache-freshness-age': return v+12
     # First-party cookie context
     if name == 'http-cookie-client-context': return len("https://site"+x+".test")+len("site"+x+".test")
     # Proxy из явно заданного изолированного Environment
@@ -858,8 +852,6 @@ def http244_contribution(name, i):
     if name == 'http-redirect-response': return v
     # Локальный Caching decorator без сетевого origin
     if name == 'http-cache-response': return v
-    # Условный запрос из ETag cached entry
-    if name == 'http-cache-validation-request': return len('"tag'+x+'"')
     # Очередь frame group и byte accounting
     if name == 'http2-output-submit': return 11
     # Подготовка WebSocket output ticket с seeded random
@@ -895,10 +887,11 @@ WORK244_ORACLES = {
     'http-body-gzip': lambda i, v, x: 2*v+1,
     'http-body-brotli': lambda i, v, x: 2*v+1,
     'http-body-brotli-contained': lambda i, v, x: v,
-    'http-cache-entry': lambda i, v, x: 128+2*len("http://example.test/"+x)+1+len("Cache-Control")+len("max-age=600")+4+len("ETag")+len(x)+2+4+100+200+1,
-    'http-cache-storage': lambda i, v, x: v+201,
+    'http-cache-entry': lambda i, v, x: len("http://example.test/"+x)+200+1,
+    'http-cache-hit': lambda i, v, x: i%100+2,
+    'http-cache-full': lambda i, v, x: 1,
+    'http-cache-storage': lambda i, v, x: v+1,
     'http-cache-revalidate': lambda i, v, x: v+1,
-    'http-cache-admissions': lambda i, v, x: v+1,
     'http-conditional-tags': lambda i, v, x: 2*len(x)+4+v,
     'http-conditional-ranges': lambda i, v, x: len("bytes="+x+"-"+str(v+2)+", -1")+5+v,
     'http-header-queries': lambda i, v, x: v+2*len(x)+7,

@@ -8,6 +8,72 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 7, the cache of a client: #1756. Done 2026-12-27
+
+`cache`, `cache_control`, and what were `cache_memory`, `cache_freshness`, `cache_validation`, `cache_admission`.
+
+**What was wrong.** A cache took three objects and the clock twice. Its store had seven actions, among them the ones by which
+`Caching` protected itself; "nothing there" was an exception. Cache-Control had its own words for `has` and `int` and could not
+be written. The rules were four public modules with eight error enums. The store was an array that every request walked, and a
+full one was added up and copied for each new response.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `Caching(origin: client, cache: MemoryHttpCache(clock: SystemClock(), maximum: 67108864), clock: SystemClock())` | `Caching(client)`; also `store:`, `largest:`, `authorized:`, `clock:` |
+| `MemoryHttpCache(clock:, maximum:, authenticated:)` | `MemoryCache(maximum:)`, 64 MiB unless told; `authorized:` is of `Caching` |
+| the role `ResponseCaching`: `entry`, `response`, `store`, `conditional_store`, `invalidate`, `revision`, `budget` | the role `CacheStoring`: `kept(url)`, `store(response)`, `forget(url)` |
+| `memory.invalidate(request)`; `size()`, `budget()` | `store.forget(url)`; `store::Usage::responses`, `store::Usage::bytes`; `clear()` |
+| `CachedHttpEntry(request, result, timing, bytes, trailers)` | `CachedResponse(response:, received:, delay:).holding(bytes, trailers)` |
+| `entry.key()`, `cost()`, `matches(request)`, `freshness().fresh(now)` | `kept::Head::url`, `size()`, `suits(request)`, `answers(request, now)` |
+| `CacheValidation(request, entry).refreshed(result, timing)` | `kept.refreshed(answer, received, delay)`, a `Maybe` |
+| `control.present("no-store")`, `count(name)` | `control.has("no-store")` |
+| `control.seconds("max-age")`, `arguments(name)`, `CacheDeltaSeconds(text)` | `control.int("max-age")`, `text(name)`, `maybe(name)` |
+| `Header(name: "Cache-Control", value: "public, max-age=60")` | the same, or `CacheControl("public, max-age=60")`, which is a field and is checked |
+| `MissingCachedResponse` for `only-if-cached` | `ClientError.uncached(url)` |
+| `CacheClosed`; `InvalidCacheControl` | `InvalidState`; `HttpError.field` |
+| `http/cache_memory`, `cache_freshness`, `cache_validation`, `cache_admission`, `http/internal/scanning` | `http/cache`; the rules are in `http/internal/cache_rules` |
+
+**Behaves differently.**
+- A full store drops the responses not asked for the longest time, an eighth of the store at once. It dropped the oldest.
+- Kept only when there is a use: a lifetime, or an ETag or Last-Modified to ask with. `max-stale` finds nothing else.
+- `Expires` that is no date means "has gone stale", and an Age that is no number means 0. Both made a response unusable.
+- A stale response is asked about with both `If-None-Match` and `If-Modified-Since`. A 304 leaves Content-Encoding alone.
+- A request with `Authorization` goes past the cache, and does not wait for others like it. With `authorized: true` it is kept
+  apart by the value of the field.
+- A `no-cache` response is not shared with the requests that waited for it: each asks the server.
+- An older response stays until the new one was read to its end; it went away when the new one began.
+- A store that fails when it is given a response does not fail the program that reads it.
+- `ClientResponse.bytes()` gives a body that is in memory as it is.
+
+**Speed**, release build, µs a request; about 12 of them are `Request(url:)`.
+
+| | Before | After |
+|---|---|---|
+| a kept response among 100 (`http-cache-hit`) | 28.2 | 17.1 |
+| a new response in a full store of 200 (`http-cache-full`) | 46.0 | 23.9 |
+| a miss, read and stored (`http-cache-response`) | 38.7 | 33.1 |
+| `http-cache-storage` | 25.3 | 19.6 |
+| `http-cache-revalidate` | 29.6 | 23.7 |
+| `http-cache-entry` | 22.0 | 19.1 |
+| `http-exchange-body`, a body in memory | 26.8 | 17.7 |
+
+An answer from the cache by itself takes 2.6 µs, 2.7 with its body.
+
+**Decided.**
+- A store only stores. Which response may answer, what may be kept and what a change of a URL means are for `Caching`: it marks
+  what is on its way as old, so no number of revisions goes through the role. Two clients with one store do not know of each
+  other's requests on their way.
+- The role is not async: a store across a network would make every request wait for it.
+- Times are those of the wall clock. When it was set back since a response came, the response is asked about again.
+- Twice the same directive has no value (RFC 9111 4.2.1): the response counts as stale.
+- Only 200 is kept. Redirects and 404 with a lifetime could be.
+
+**Tests.** Inline in the three modules, with an origin in memory.
+
+**Left for later.** `Request(url:)` parses the URL for 12 µs: part 9 or `url`.
+
 ## `http`, part 6, conditional and range requests: #1755. Done 2026-12-27
 
 `conditional`, and what `static` does with it.

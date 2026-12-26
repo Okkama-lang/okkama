@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-334 of 383 non-runtime module files have an explicitly declared measured action.
+330 of 379 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -91,14 +91,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-cache-memory-headers, http-client-request, http-header-int, http1-head, http2-body-known, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cache-freshness-age, http-cookie-client-context, http-handler-response, http1-body-check-known, http2-fields, http-trailers-check, http1-reading-head, http2-reading-frame, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, smtp-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http1-message-writing-output, http1-body-bytes, http1-session-response, http2-session-response, http-conversation-response, http-redirect-response, http-cache-response, http-cache-validation-request, http2-preface-settings, imap-exchange-perform, http2-input-run, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http-exchange-body, web-routing-dispatch |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http2-body-known, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-handler-response, http1-body-check-known, http2-fields, http-trailers-check, http1-reading-head, http2-reading-frame, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, smtp-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http1-message-writing-output, http1-body-bytes, http1-session-response, http2-session-response, http-conversation-response, http-redirect-response, http-cache-response, http2-preface-settings, imap-exchange-perform, http2-input-run, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http-exchange-body, web-routing-dispatch |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
-| `http/cache` | http-cache-response |
-| `http/cache_admission` | http-cache-admission-join, http-cache-admissions |
+| `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
-| `http/cache_freshness` | http-cache-freshness-age, http-cache-validation-request, http-cache-entry |
-| `http/cache_memory` | http-cache-memory-headers, http-cache-response, http-cache-validation-request, http-cache-entry, http-cache-storage |
-| `http/cache_validation` | http-cache-validation-request, http-cache-revalidate |
 | `http/client` | http-connection-policies |
 | `http/client_policy` | http-client-policy-http1, http-client-protocols-selected, http-policy-protocols |
 | `http/coding` | http-body-coding-contained, http-body-gzip, http-body-brotli, http-body-brotli-contained |
@@ -106,10 +102,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/cookie` | http-cookie-pair, web-session-text, http-cookie-jar-store, http-cookie-render, http-cookie-read |
 | `http/cookie_context` | http-cookie-client-context, http-cookie-jar-store |
 | `http/cookie_jar` | http-cookie-jar-store, http-cookie-storage, http-exchange-decorators, http-cookie-files |
-| `http/date` | http-date-format, http-date-parse, http-cache-directives |
+| `http/date` | http-date-format, http-date-parse |
 | `http/digest` | http-digest-exchange |
 | `http/endpoint` | http-endpoint-allowed, websocket-client-limits, http-endpoint-selection |
-| `http/exchange` | web-testing-get, http-request-context-parameters, http-redirect-response, http-cache-response, http-cache-validation-request, http-exchange-body |
+| `http/exchange` | web-testing-get, http-request-context-parameters, http-redirect-response, http-cache-response, http-exchange-body |
 | `http/form` | http-form-parameters, http-form-read |
 | `http/handler` | http-handler-response |
 | `http/http1_body` | http1-body-bytes, http1-body-remainder |
@@ -127,6 +123,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/http2_session` | http2-session-response, http2-session-exchange |
 | `http/http2_settings` | http2-settings-bytes, http2-preface-settings, http2-input-run |
 | `http/internal/acquisition` | http1-direct-exchange, http-acquisition-cleanup |
+| `http/internal/cache_rules` | — |
 | `http/internal/client_pool` | http-connection-policies |
 | `http/internal/client_protocols` | http-client-protocols-selected, http-policy-protocols |
 | `http/internal/client_request` | http-client-request |
@@ -157,7 +154,6 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/internal/optional_space` | — |
 | `http/internal/proxy_request` | http-proxy-request, http-connection-policies |
 | `http/internal/proxy_tunnel` | http-proxy-tunnel-ready |
-| `http/internal/scanning` | — |
 | `http/internal/selected_connection` | http-connection-policies |
 | `http/internal/trailers` | http-trailers-check |
 | `http/internal/transport_observation` | http-transport-observation-begin |
@@ -277,14 +273,14 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mime/types` | mime-extension, mime-types-map, mime-system-types |
 | `mime/word` | mime-encoded-word, mime-scanning |
 | `net/dns` | dns-fixed-record |
-| `net/endpoint` | dns-fixed-record, host-endpoint, public-suffix, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, http-cache-validation-request, net-interface-work, net-suffix-work |
+| `net/endpoint` | dns-fixed-record, host-endpoint, public-suffix, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-interface-work, net-suffix-work |
 | `net/failure` | network-failure, net-failure-work |
 | `net/interface` | network-interface |
-| `net/ip` | ip-parse, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, http-cache-validation-request, net-ip-work, net-interface-work |
+| `net/ip` | ip-parse, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-ip-work, net-interface-work |
 | `net/ip_registry` | ip-classification |
 | `net/multicast` | multicast-options |
 | `net/public_suffix` | public-suffix, net-suffix-work |
-| `net/stream` | connection-endpoints, http-request-context-parameters, http-redirect-response, http-cache-response, http-cache-validation-request, net-failure-work |
+| `net/stream` | connection-endpoints, http-request-context-parameters, http-redirect-response, http-cache-response, net-failure-work |
 | `net/tcp` | tcp-options |
 | `net/tcp_racing` | — |
 | `net/tls` | tls-details, http-client-protocols-selected |
@@ -355,10 +351,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `testing/snapshot` | text-snapshot |
 | `testing/time` | — |
 | `text/layout` | text-indent, text-layout-new |
-| `time/clock` | instant-shift, rfc3339-parse, http-cache-freshness-age, http-cache-validation-request, time-clock-work, time-local-work |
+| `time/clock` | instant-shift, rfc3339-parse, time-clock-work, time-local-work |
 | `time/date` | date-shift, date-format, iso-date, imap-search-key, time-date-work, time-weekday, time-local-work, time-zone-work, time-fixed-today, calendar-month-items |
 | `time/day` | time-of-day, time-local-work, time-zone-work, time-fixed-today |
-| `time/duration` | instant-shift, duration-add, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, http-cache-freshness-age, websocket-server-protocols, websocket-client-limits, http1-continue-begun, http-cache-validation-request, time-clock-work, time-duration-work, time-local-work, time-fixed-today, io-timed-reading |
+| `time/duration` | instant-shift, duration-add, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, websocket-server-protocols, websocket-client-limits, http1-continue-begun, time-clock-work, time-duration-work, time-local-work, time-fixed-today, io-timed-reading |
 | `time/format` | date-format, time-format-work |
 | `time/iso` | iso-text, time-local-work |
 | `time/local_datetime` | local-datetime-shift, time-local-work, time-zone-work, time-fixed-today |

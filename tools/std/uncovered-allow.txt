@@ -12,11 +12,6 @@ http/OneShotBody
 http/Responding
 http/StreamBodyReading
 http/auth/Authorization
-http/cache_admission/CacheAdmissionSlot
-http/cache_admission/CacheValidatedEntry
-http/cache_control/CacheDeltaSeconds
-http/cache_memory/CacheStoredHeaders
-http/cache_memory/ResponseCaching
 http/cookie/CookieMaybeReader
 http/cookie_jar/CookieStoring
 http/endpoint/EndpointAllowing
@@ -100,10 +95,6 @@ http/internal/http2_sending/Http2DataGrant
 http/internal/http2_sending/Http2SendingSlot
 http/internal/http2_settings/ReceivedHttp2Settings
 http/internal/proxy_tunnel/HttpProxyTunnel
-http/internal/scanning/HttpMediaItems
-http/internal/scanning/HttpMediaOctet
-http/internal/scanning/HttpMediaPosition
-http/internal/scanning/HttpMediaScanned
 http/internal/websocket_frame/ParsedWebSocketFrameHeader
 http/internal/websocket_frame/WebSocketFrameHeader
 http/internal/websocket_frame/WebSocketHeaderPrefix

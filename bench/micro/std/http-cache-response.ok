@@ -3,13 +3,12 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/cache" take Caching;
+import "http/cache" take Caching, MemoryCache;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
-import "http/cache_memory" take MemoryHttpCache;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
 
@@ -29,9 +28,9 @@ object Bench {
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
             let details = ExchangeDetails(ends,HttpVersion.http_1_1);
             let request = Request(url:"https://example.test/"+x,headers:Headers(Header("X-Value",x)));
-            let memory = MemoryHttpCache(FixedClock(),65536);
-            let value = await Caching(Origin(details),memory,FixedClock()).response(request);
-            let contribution = value::Head::headers.int("X-Value");
+            let memory = MemoryCache(65536);
+            let value = await Caching(Origin(details),memory,65536,false,FixedClock()).response(request);
+            let contribution = value::Head::headers.int("X-Value") + (await value.bytes()).size();
             memory.close();
             sum = sum.add(contribution);
         }

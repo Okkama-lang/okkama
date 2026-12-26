@@ -16385,43 +16385,7 @@
     "std/http/cache.ok"
    ],
    "status": "mandatory",
-   "title": "std http/cache public contract (Caching)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.CACHE_ADMISSION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cache_admission.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cache_admission public contract (CacheAdmissionAnchor, CacheAdmissionBooking, CacheAdmissionExceeded, CacheAdmissionLease, CacheAdmissionSlot, CacheAdmissions, CacheValidatedEntry)"
+   "title": "std http/cache public contract (CacheStoring, CachedResponse, Caching, MemoryCache)"
   },
   {
    "aspects": {
@@ -16457,115 +16421,7 @@
     "std/http/cache_control.ok"
    ],
    "status": "mandatory",
-   "title": "std http/cache_control public contract (CacheControl, CacheDeltaSeconds, InvalidCacheControl)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.CACHE_FRESHNESS",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cache_freshness.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cache_freshness public contract (CacheFreshness, CacheResponseTiming, InvalidCacheMetadata, InvalidCacheTiming)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.CACHE_MEMORY",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cache_memory.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cache_memory public contract (CacheClosed, CacheStoredHeaders, CachedHttpEntry, InvalidCachedResponse, MemoryHttpCache, MissingCachedResponse, ResponseCaching)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.CACHE_VALIDATION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cache_validation.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cache_validation public contract (CacheRequestFreshness, CacheValidation, InvalidCacheRevalidation)"
+   "title": "std http/cache_control public contract (CacheControl)"
   },
   {
    "aspects": {
@@ -16709,7 +16565,7 @@
     "std/http/conditional.ok"
    ],
    "status": "mandatory",
-   "title": "std http/conditional public contract (ByteRange, ByteRanges, ConditionalItems, ConditionalLimitExceeded, ConditionalLimits, EntityTag, EntityTags, InvalidEntityTag, InvalidRange, ParsedEntityTags)"
+   "title": "std http/conditional public contract (ByteRange, ByteRanges, EntityTag, EntityTags, Preconditions)"
   },
   {
    "aspects": {
@@ -17574,6 +17430,42 @@
    ],
    "status": "mandatory",
    "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal, HttpUnpublishedTcp, HttpUnpublishedTls)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.CACHE_RULES",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/cache_rules.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/cache_rules public contract (KeptFields, ResponseLife, Revalidation)"
   },
   {
    "aspects": {
@@ -18654,42 +18546,6 @@
    ],
    "status": "mandatory",
    "title": "std http/internal/proxy_tunnel public contract (HttpProxyTunnel)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.SCANNING",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/scanning.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/scanning public contract (HttpMediaItems, HttpMediaOctet, HttpMediaPosition, HttpMediaScanned)"
   },
   {
    "aspects": {
@@ -25312,39 +25168,6 @@
    ],
    "status": "informative",
    "title": "std runtime/compression public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.RUNTIME.CRYPTO",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/crypto.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/crypto public contract (no public declarations)"
   },
   {
    "aspects": {
@@ -33922,21 +33745,9 @@
    "STD.HTTP.CACHE [normal]",
    "STD.HTTP.CACHE [boundary]",
    "STD.HTTP.CACHE [invalid]",
-   "STD.HTTP.CACHE_ADMISSION [normal]",
-   "STD.HTTP.CACHE_ADMISSION [boundary]",
-   "STD.HTTP.CACHE_ADMISSION [invalid]",
    "STD.HTTP.CACHE_CONTROL [normal]",
    "STD.HTTP.CACHE_CONTROL [boundary]",
    "STD.HTTP.CACHE_CONTROL [invalid]",
-   "STD.HTTP.CACHE_FRESHNESS [normal]",
-   "STD.HTTP.CACHE_FRESHNESS [boundary]",
-   "STD.HTTP.CACHE_FRESHNESS [invalid]",
-   "STD.HTTP.CACHE_MEMORY [normal]",
-   "STD.HTTP.CACHE_MEMORY [boundary]",
-   "STD.HTTP.CACHE_MEMORY [invalid]",
-   "STD.HTTP.CACHE_VALIDATION [normal]",
-   "STD.HTTP.CACHE_VALIDATION [boundary]",
-   "STD.HTTP.CACHE_VALIDATION [invalid]",
    "STD.HTTP.CLIENT [normal]",
    "STD.HTTP.CLIENT [boundary]",
    "STD.HTTP.CLIENT [invalid]",
@@ -34021,6 +33832,9 @@
    "STD.HTTP.INTERNAL.ACQUISITION [normal]",
    "STD.HTTP.INTERNAL.ACQUISITION [boundary]",
    "STD.HTTP.INTERNAL.ACQUISITION [invalid]",
+   "STD.HTTP.INTERNAL.CACHE_RULES [normal]",
+   "STD.HTTP.INTERNAL.CACHE_RULES [boundary]",
+   "STD.HTTP.INTERNAL.CACHE_RULES [invalid]",
    "STD.HTTP.INTERNAL.CLIENT_POOL [normal]",
    "STD.HTTP.INTERNAL.CLIENT_POOL [boundary]",
    "STD.HTTP.INTERNAL.CLIENT_POOL [invalid]",
@@ -34111,9 +33925,6 @@
    "STD.HTTP.INTERNAL.PROXY_TUNNEL [normal]",
    "STD.HTTP.INTERNAL.PROXY_TUNNEL [boundary]",
    "STD.HTTP.INTERNAL.PROXY_TUNNEL [invalid]",
-   "STD.HTTP.INTERNAL.SCANNING [normal]",
-   "STD.HTTP.INTERNAL.SCANNING [boundary]",
-   "STD.HTTP.INTERNAL.SCANNING [invalid]",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [normal]",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [boundary]",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [invalid]",
@@ -34745,11 +34556,7 @@
    "STD.HTTP",
    "STD.HTTP.AUTH",
    "STD.HTTP.CACHE",
-   "STD.HTTP.CACHE_ADMISSION",
    "STD.HTTP.CACHE_CONTROL",
-   "STD.HTTP.CACHE_FRESHNESS",
-   "STD.HTTP.CACHE_MEMORY",
-   "STD.HTTP.CACHE_VALIDATION",
    "STD.HTTP.CLIENT",
    "STD.HTTP.CLIENT_POLICY",
    "STD.HTTP.CODING",
@@ -34778,6 +34585,7 @@
    "STD.HTTP.HTTP2_SESSION",
    "STD.HTTP.HTTP2_SETTINGS",
    "STD.HTTP.INTERNAL.ACQUISITION",
+   "STD.HTTP.INTERNAL.CACHE_RULES",
    "STD.HTTP.INTERNAL.CLIENT_POOL",
    "STD.HTTP.INTERNAL.CLIENT_PROTOCOLS",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST",
@@ -34808,7 +34616,6 @@
    "STD.HTTP.INTERNAL.OPTIONAL_SPACE",
    "STD.HTTP.INTERNAL.PROXY_REQUEST",
    "STD.HTTP.INTERNAL.PROXY_TUNNEL",
-   "STD.HTTP.INTERNAL.SCANNING",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION",
    "STD.HTTP.INTERNAL.TRAILERS",
    "STD.HTTP.INTERNAL.TRANSPORT_OBSERVATION",
@@ -35000,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c5a11d096e9a4ce564dfe510288d401c766a99e1cdd20cd9c8d850d8ff35d9c4"
+ "suite_tree_sha256": "ebc55191e0beebce6bce2030cb091c78fcae625e145d949217a266c4e0240c81"
 }

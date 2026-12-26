@@ -97,7 +97,9 @@ enum ClientError is Error = (
     // The proxy did not open a tunnel to the host; status is its answer, 407 when it wants credentials.
     proxy(status is Status),
     // The server did not prove who it is, or cannot take the credentials.
-    authentication(reason is string)
+    authentication(reason is string),
+    // The request says `only-if-cached`, and nothing is kept that may answer it.
+    uncached(url is string)
 );
 
 // One redirect before the final response.
@@ -206,6 +208,13 @@ object ClientResponse {
 
     // The whole body; the client's body limit bounds it.
     async bytes() is @byte {
+        // A kept or decoded body that is in memory already is not copied piece by piece.
+        match response.body().contained() {
+            case Maybe.some(whole) {
+                return whole;
+            }
+            else {}
+        }
         let input = response.body().reading();
         defer input.close();
         let joined = ByteBuffer();
