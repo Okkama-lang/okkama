@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.4] — 2026-12-26
+
+A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the
+fixes are in files and links. Among the others are the root certificates on macOS, ranges inside `@any` and a test runner
+that missed a panic of the runtime.
+
 ### Fixed
 
 - `reduce` that starts from a name bound to `[:]` builds its map in place, as one that starts from `[:]` itself does. With
@@ -11684,7 +11690,9 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...HEAD
+[0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4
+[0.12.3]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
