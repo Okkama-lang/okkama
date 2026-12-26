@@ -16,6 +16,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   every further request failed with `InvalidAuthentication`: "digest nonce history limit" (#1743).
 - `DigestExchanging` takes an `Authentication-Info` without `rspauth`, such as `nextnonce="…"`. It was an
   `InvalidAuthentication`, though the field is allowed and the answer was fine (#1744).
+- A client's jar keeps the cookies that servers set in practice: with a space, a comma, a quote, a backslash or a character
+  beyond ASCII in the value, and with brackets in the name, as `user[id]=7`. It dropped them without a word, and a login did
+  not last (#1746). What a program writes with `SetCookie` keeps the strict grammar of a server.
+- A cookie of a request and a member of a list field keep the last byte of a word that ends in `х`, `Р` or `à`:
+  `RequestCookies(request).text("city")` gave 11 bytes of the 12 of `Астрах`, and decoding them failed (#1748).
 
 ## [0.12.4] — 2026-12-26
 

@@ -15,8 +15,8 @@ import "http/cookie" take Cookie, CookieAttributes, CookieExpiry, CookieFlag, Sa
     InvalidCookie;
 import "http/cookie_policy" take ParsedSetCookie, CookieContext, CookieOrigin, CookiePathMatch,
     CookieDomainMatch;
-import "http/header" take Headers, HeaderName;
-import "http/method" take MethodSemantics;
+import "http/header" take Header, Headers, HeaderName;
+import "http/method" take Method, MethodSemantics;
 import "url/value" take UrlParts, ParsedUrl, InvalidUrl;
 import "time/clock" take Timing, Instant, SystemClock;
 import "collections/sequence" take Sequencing;
@@ -26,8 +26,9 @@ import "async/atomic" take Atomic;
 import "io/stream" take Closing;
 import "fs/file" take File;
 import "fs/entry" take FileEntry;
+import "fs/temp" take TemporaryDirectory;
 import "io/buffer" take ByteBuffer;
-import "encoding/single_byte" take AsciiEncoded, AsciiDecoded, InvalidAsciiByte;
+import "encoding/single_byte" take AsciiEncoded, Latin1Decoded, Latin1Encoded;
 import "collections/set" take OrderedSet, Set;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
@@ -608,7 +609,7 @@ object SavedCookieJar {
     // a new file is owner-only.
     file() is FileEntry {
         File(path: destination.path()).binary().replace(
-            AsciiEncoded(origin.persisted_text()).bytes()
+            Latin1Encoded(origin.persisted_text()).bytes()
         );
         destination;
     }
@@ -643,13 +644,7 @@ object LoadedCookieJar {
                 else throw InvalidCookieStore.because("file byte limit exceeded");
             writing.write(chunk);
         }
-        let text = try {
-            AsciiDecoded(output.content().bytes()).string();
-        }
-        catch e is InvalidAsciiByte {
-            throw InvalidCookieStore.because("ASCII file required");
-        };
-        MemoryCookieJar(clock).restored(text);
+        MemoryCookieJar(clock).restored(Latin1Decoded(output.content().bytes()).string());
     }
 }
 
@@ -1071,4 +1066,35 @@ test "empty jar is an explicit closeable effect" {
     catch e is CookieJarClosed {
         true;
     });
+}
+
+test "a jar keeps, sends and saves what servers set in practice (#1746)" {
+    let url = ParsedUrl("https://example.com/").parts();
+    let context = CookieContext(site: url, top_level: true, method: Method.get);
+    let scratch = TemporaryDirectory(prefix: "okkama-cookies-");
+    defer scratch.close();
+    let destination = FileEntry(scratch.path().child("jar"));
+    let received = [
+        "a=two words",
+        "a=1,2",
+        "a={\"id\":7}",
+        "a=\"x y\"",
+        "a=c:\\d",
+        "a=caf\u{e9}",
+        "user[id]=7"
+    ];
+    for received -> pair {
+        let jar = MemoryCookieJar();
+        jar.store(
+            url,
+            Headers([Header(name: "Set-Cookie", value: pair + "; Max-Age=600; Path=/")]),
+            context
+        );
+        test.is(jar.cookies(url, context).item(0).pair(), pair);
+        let loaded = LoadedCookieJar(
+            origin: SavedCookieJar(origin: jar, destination: destination).file(),
+            clock: SystemClock()
+        ).jar();
+        test.is(loaded.cookies(url, context).item(0).pair(), pair);
+    }
 }
