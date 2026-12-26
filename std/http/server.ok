@@ -55,7 +55,7 @@ import "http/http1_writing" take Http1ResponseHeadWriting;
 import "http/http2_server" take Http2ServerSession;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
-import "http/internal/websocket_output" take WebSocketOutputSettlement;
+import "http/internal/settlement" take GroupSettlement;
 import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
@@ -374,7 +374,7 @@ hidden object HttpServerState {
         let batch = retired.value();
         if batch.size() > 0 {
             let group is FutureGroup<bool> = FutureGroup();
-            let cleanup = WebSocketOutputSettlement(group);
+            let cleanup = GroupSettlement(group);
             defer await cleanup.close();
             for batch -> peer {
                 group.start(peer.settled());
@@ -398,7 +398,7 @@ hidden object HttpServerState {
 
     async settled() is bool {
         let group is FutureGroup<bool> = FutureGroup();
-        let cleanup = WebSocketOutputSettlement(group);
+        let cleanup = GroupSettlement(group);
         defer await cleanup.close();
         for [peers.value(), retired.value()] -> batch {
             for batch -> peer {
@@ -781,7 +781,7 @@ hidden object HttpServerPeer {
             clock: clock
         );
         let work is FutureGroup<bool> = FutureGroup();
-        let cleanup = WebSocketOutputSettlement(work);
+        let cleanup = GroupSettlement(work);
         defer await cleanup.close();
         defer session.close();
         self.session.replace([session]);
@@ -909,7 +909,7 @@ hidden object HttpServerPeer {
             exchange.replace([context]);
             phase.replace(1);
             let handlers is FutureGroup<Answering> = FutureGroup();
-            let handler_cleanup = WebSocketOutputSettlement(handlers);
+            let handler_cleanup = GroupSettlement(handlers);
             defer await handler_cleanup.close();
             let handler_deadline is HttpServerDeadline<Answering> = HttpServerDeadline(
                 waiting: handling.handling(request, context),
@@ -2209,7 +2209,7 @@ hidden object HttpServerDrainedPeer {
 
     async run() is bool {
         let children is FutureGroup<@byte> = FutureGroup();
-        let cleanup = WebSocketOutputSettlement(children);
+        let cleanup = GroupSettlement(children);
         defer await cleanup.close();
         let waiting = if way == 1 {
             let handling = self.refusal();

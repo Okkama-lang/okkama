@@ -5,7 +5,8 @@ import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
 import "http" take Answering, Header, Headers, HttpVersion, Method, MethodName, Request,
     RequestTarget, Responding, Response, Status, StatusCode;
-import "http/websocket" take WebSocketConnection;
+import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketProtocols;
+import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
 import "http/websocket_server" take WebSocketUpgrade;
 import "http/exchange" take ExchangeDetails;
 import "async/atomic" take Atomic;
@@ -1239,21 +1240,45 @@ hidden object MethodRoute {
     }
 }
 
-// A WebSocket at path (#220): an upgrade is answered with the defaults (the
-// Origin must be the server's own, default limits, 5 seconds to open) and the
-// connection goes to application:
+// A WebSocket at path, whose connections go to application:
 //
-//     WebRoutes(Get(path: "/", endpoint: site.page), WebSocket(path: "/chat", application: chat))
+//     WebRoutes(Get(path: "/", endpoint: site.page), WebSocket("/chat", chat))
+//     WebSocket(path: "/chat", application: chat, access: ListedOriginWebSockets("https://app.example.com"))
+//
+// A browser may come from the pages of this server only, unless access says otherwise.
 object WebSocket does WebRouting {
     has path is string;
     has application is WebSocketHandling;
+    has protocols is WebSocketProtocols;
+    has limits is WebSocketLimits;
+    has access is WebSocketAllowing;
 
-    // Upgrades requests to path and hands the socket to application.
-    WebSocket(path is string, application is WebSocketHandling) {
+    // Requests to path open a connection for application; the other parts are those of WebSocketUpgrade.
+    WebSocket(
+        path is string,
+        application is WebSocketHandling,
+        protocols is WebSocketProtocols = WebSocketProtocols(),
+        limits is WebSocketLimits = WebSocketLimits(),
+        access is WebSocketAllowing = SameOriginWebSockets()
+    ) {
         confirm path == "" || path.starts_with("/")
             else throw InvalidWebRoute.because("route path must be empty or start with /: " + path);
         self.path = path;
         self.application = application;
+        self.protocols = protocols;
+        self.limits = limits;
+        self.access = access;
+    }
+
+    // The answer that opens a connection for the request in context.
+    upgrade(context is HttpRequestContext) is WebSocketUpgrade {
+        WebSocketUpgrade(
+            application: application,
+            context: context,
+            protocols: protocols,
+            limits: limits,
+            access: access
+        );
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
@@ -1268,7 +1293,7 @@ object WebSocket does WebRouting {
                 method: Method.get,
                 pattern: pattern,
                 handling: WebSocketEndpoint(
-                    application: application,
+                    socket: self,
                     chain: chain,
                     route: WebRoute.template(pattern)
                 )
@@ -1295,11 +1320,11 @@ object WebSocket does WebRouting {
 // Before the upgrade the request passes the chain of its scopes. The end of the chain answers 101; the connection is
 // upgraded when that is still the answer after the whole chain, and any other answer is sent instead.
 hidden object WebSocketEndpoint does Handling {
-    has application is WebSocketHandling;
+    has socket is WebSocket;
     has chain is RouteChain;
     has route is WebRoute;
 
-    WebSocketEndpoint(:application, :chain, :route);
+    WebSocketEndpoint(:socket, :chain, :route);
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
         if !chain.empty() {
@@ -1316,7 +1341,7 @@ hidden object WebSocketEndpoint does Handling {
                 return response;
             }
         }
-        WebSocketUpgrade(application: application, context: context);
+        socket.upgrade(context);
     }
 }
 

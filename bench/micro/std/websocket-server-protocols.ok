@@ -13,7 +13,7 @@ import "http/request_context" take HttpRequestContext;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "http/websocket" take WebSocketConnection, WebSocketLimits;
+import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketProtocols;
 import "http/websocket_origin" take SameOriginWebSockets;
 import "time/duration" take Duration;
 
@@ -31,7 +31,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = WebSocketUpgrade(Quiet(),Context().value(),["chat"+x],WebSocketLimits(),SameOriginWebSockets(),Duration(seconds: 5.rat()));
+        let value = WebSocketUpgrade(application: Quiet(), context: Context().value(), protocols: WebSocketProtocols("chat"+x), limits: WebSocketLimits(), access: SameOriginWebSockets(), closing: Duration(seconds: 5.rat()));
         let contribution = value.response()::Head::code+x.length();
         self.run(i + 1, n, acc + contribution);
     }

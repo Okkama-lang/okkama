@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## 0.12.5: fix release (2026-12-27; #1738, #1740, #1743, #1744, #1746, #1748–#1752)
+
+Branch `release/0125` from main; the defects were found by the std revision of `http`, and `std/http` of develop is another
+module: a merge keeps develop's files. #1752 is in the compiler: a `defer` and a returned value with `destroy`. The next patch
+milestone is v0.12.6, its fixes collect on branch `fix/form-utf8` from main (#1758, #1760, #1762).
+
 ## 0.12.4: fix release (2026-12-26; #1710, #1713, #1716, #1718, #1722–#1724, #1726–#1729)
 
 Branch `release/0124` from main; the defects were found by the std revision in develop.
@@ -121,7 +127,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   (`Caching`, `MemoryCache`, `CachedResponse`), `http/cache_control`, over `http/internal/cache_rules`. Part 8
   (#1757): `http/handler` (`Handling` answers with `Answering` of `http`: a `Response` or a `WebSocketUpgrade`),
   `http/server_policy`, `http/server`. Part 9 (#1759): `http/form` (`MultipartForm`, `FormPart`; `Request.form()`),
-  `http/routing` (`Routes`, `Route`, `RoutePattern`), `http/static` (`StaticFiles`, `StaticPolicy`). The next parts are listed
+  `http/routing` (`Routes`, `Route`, `RoutePattern`), `http/static` (`StaticFiles`, `StaticPolicy`). Part 10 (#1761): `http/websocket`
+  (`WebSocketMessage`, `WebSocketError`, `WebSocketConnection`), `http/websocket_client`, `http/websocket_server`,
+  `http/websocket_origin`, over `http/internal/websocket_*`. The next parts are listed
   in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each

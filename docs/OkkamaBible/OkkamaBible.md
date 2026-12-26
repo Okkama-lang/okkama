@@ -29877,12 +29877,10 @@ documented.
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
-| `http/websocket` | WebSocket connections (RFC 6455): messages, limits and close codes. |
+| `http/websocket` | WebSocket connections (RFC 6455): messages, limits and errors. |
 | `http/websocket_client` | Opening a WebSocket connection as a client. |
-| `http/websocket_handshake` | The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request, the server's 101, and subprotocols. |
-| `http/websocket_origin` | Whether a WebSocket upgrade may come from its Origin. |
-| `http/websocket_server` | Accepting WebSocket upgrades on a server. |
-| `http/websocket_session` | Dedicated upgraded transport owner. |
+| `http/websocket_origin` | From which pages a browser may open a WebSocket. |
+| `http/websocket_server` | Accepting WebSocket connections on a server. |
 | `http/xmlrpc` | XML-RPC over HTTP: values, calls, a client and a handler. |
 
 ### `i18n`

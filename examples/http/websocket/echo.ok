@@ -4,12 +4,11 @@ import "http/server" take HttpServer;
 import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
 import "http" take Answering, Header, Headers, Request;
-import "http/websocket" take WebSocketConnection, WebSocketLimits;
+import "http/websocket" take WebSocketConnection;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
+import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "net/dns" take FixedResolution;
 import "url/value" take ParsedUrl;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
@@ -33,7 +32,7 @@ object Shouting does Handling, WebSocketHandling {
     ) is void {
         // The walk ends when the client closes the connection.
         for await connection -> message {
-            await connection.send_text(message.text().upper() + "!");
+            await connection.send(message.text().upper() + "!");
         }
     }
 }
@@ -49,21 +48,15 @@ async main() is int {
     ).started();
 
     let connection = await WebSocketConnecting(
-        url: ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/shout").parts(),
+        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
         headers: Headers(Header(name: "Origin", value: site)),
-        resolver: FixedResolution(),
-        policy: WebSocketPolicy(
-            limits: WebSocketLimits(),
-            opening: Duration(seconds: 5.rat()),
-            closing: Duration(seconds: 2.rat()),
-            access: LoopbackEndpoints(),
-        ),
+        endpoints: LoopbackEndpoints()
     ).connection();
     for ["hello", "how are you"] -> text {
-        await connection.send_text(text);
+        await connection.send(text);
         out.writeln(text + " -> " + (await connection.message()).text());
     }
-    await connection.close(1000, "bye");
+    await connection.close();
     out.writeln("closed: ", connection.closed());
 
     await server.drain(limit: Duration(seconds: 5.rat()));

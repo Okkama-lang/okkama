@@ -8,6 +8,60 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 10, WebSocket: #1761. Done 2026-12-27
+
+`websocket`, `websocket_client`, `websocket_server`, `websocket_origin`, the internal modules behind them, and the route of `web`.
+
+**What was wrong.** Five errors in one domain, and `WebSocketFailure` for a wrong argument too. Two objects for a message and four
+ways to send one. Limits and the client's policy took all of their parts or none, so both of our examples wrote out four to change
+one. The client took a parsed URL. Neither side could learn the subprotocol they had agreed on. A refused upgrade closed the
+connection without an answer. The session and the handshake looked like API. Every frame cost two to four reads of the socket, and
+every message a queue, a ticket with three events and two tasks.
+
+**API.** The table is in the changelog. Moved to `http/internal`: `websocket_session`, `websocket_handshake`. Gone:
+`websocket_output` (the session writes itself), `WebSocketPolicy`, `WebSocketOpening`, `WebSocketOpeningCleanup`, the public
+`WebSocketClose`. `WebSocketOutputSettlement`, which `server` used five times and which had nothing to do with WebSocket, is
+`GroupSettlement` of `http/internal/settlement`.
+
+**Behaves differently.**
+- A request that opens no connection is answered (426, 400, 403) and the application is not called (also #1762, for 0.12.6).
+- The codes 3000 to 4999 may all be sent and received; only 3000, 3003 and 3008 of the first thousand could (also #1762).
+- A violation closes with its own code, 1007, 1009 or 1002, and says the reason in the closing frame.
+- An application that throws closes with 1011. `WebSocketError.closed` out of it is a normal end: the client has left.
+- `close()` does not throw when the other side keeps silent; the connection is closed after `closing` in any case.
+- A failure of the transport while reading or sending is `WebSocketError.closed(1006, "")`; before it came as it was, and a
+  `for await` threw it.
+- `WebSocketConnecting.connection()` connects anew each time, which is what a program that reconnects wants.
+- The client no longer refuses a second `Connection` option and a handshake of more than 128 fields by rules of its own: the limits
+  of `Headers` and of HTTP/1.1 stand.
+
+**Speed**, release build, one process, over loopback.
+
+| | Before | After |
+|---|---|---|
+| A message of 32 characters to a server and back | 71 µs | 46 µs |
+| The same, sent without waiting for the answers | 60 µs | 24 µs |
+| 200 000 characters and back | 1.12 ms | 0.90 ms |
+| 1 MiB of bytes and back | 5.0 ms | 4.4 ms |
+
+One read takes what the socket has, up to 64 KiB, and frames are cut from it. A message in one frame is not copied through a buffer.
+
+**Decided.**
+- One task writes, and whoever sends waits for it. A task per message was tried: the group keeps every one of them until the
+  connection closes, and the exchange slows down with each message. Do not go back to it.
+- `WebSocketConnection` stays a role, so that a test may give an application a connection of its own. A role has no default
+  arguments, hence `close()` beside `close(code, reason)`.
+- A request without `Origin` is still refused by `SameOriginWebSockets`. Other servers let it in, as no browser sends one; here the
+  program says so with `AnyOriginWebSockets`.
+- `closed` ends a `for await`, `violation` is thrown by it.
+
+**Tests.** Inline: two sessions over a connection in memory; frames cut into pieces of 1 byte to 100 000; every rule of a frame's
+head; long messages sent at once; the client against a server over loopback and over TLS. Benchmarks: `websocket-*`. Three of
+them measured the queue and are gone; `websocket-session-memory` covers sending.
+
+**Left for later.** Extensions (compression) are not negotiated. A WebSocket over HTTP/2 (RFC 8441) resets the stream. A client
+does not go through a proxy.
+
 ## `http`, part 9, forms, routes and static files: #1759. Done 2026-12-27
 
 `form`, `routing`, `static`, `Request.form` in `http`, and what `web` makes of them.

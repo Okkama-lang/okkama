@@ -2134,7 +2134,7 @@
     },
     {
       "id": "STD.HTTP.WEBSOCKET",
-      "title": "std http/websocket public contract (BinaryWebSocketMessage, TextWebSocketMessage, WebSocketClose, WebSocketClosed, WebSocketConnection, WebSocketFailure, WebSocketLimits, WebSocketMessage, WebSocketMessageIsNotBinary, WebSocketMessageIsNotText, WebSocketMessageKind)",
+      "title": "std http/websocket public contract (WebSocketConnection, WebSocketError, WebSocketLimits, WebSocketMessage, WebSocketMessageKind, WebSocketProtocols)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/websocket.ok"
@@ -2150,7 +2150,7 @@
     },
     {
       "id": "STD.HTTP.WEBSOCKET_CLIENT",
-      "title": "std http/websocket_client public contract (WebSocketConnecting, WebSocketOpening, WebSocketPolicy)",
+      "title": "std http/websocket_client public contract (WebSocketConnecting)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/websocket_client.ok"
@@ -2165,24 +2165,8 @@
       }
     },
     {
-      "id": "STD.HTTP.WEBSOCKET_HANDSHAKE",
-      "title": "std http/websocket_handshake public contract (WebSocketClientHandshake, WebSocketProtocols, WebSocketServerHandshake)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/websocket_handshake.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.WEBSOCKET_ORIGIN",
-      "title": "std http/websocket_origin public contract (SameOriginWebSockets, WebSocketAllowing)",
+      "title": "std http/websocket_origin public contract (AnyOriginWebSockets, ListedOriginWebSockets, SameOriginWebSockets, WebSocketAllowing)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/websocket_origin.ok"
@@ -2202,22 +2186,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/websocket_server.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.WEBSOCKET_SESSION",
-      "title": "std http/websocket_session public contract (WebSocketSession)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/websocket_session.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2773,6 +2741,22 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.SETTLEMENT",
+      "title": "std http/internal/settlement public contract (GroupSettlement)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/settlement.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.TRAILERS",
       "title": "std http/internal/trailers public contract (HttpTrailerRules)",
       "family": "Standard library: http",
@@ -2838,7 +2822,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.WEBSOCKET_FRAME",
-      "title": "std http/internal/websocket_frame public contract (ParsedWebSocketFrameHeader, WebSocketFrame, WebSocketFrameHeader, WebSocketHeaderPrefix, WebSocketMaskedBytes)",
+      "title": "std http/internal/websocket_frame public contract (WebSocketFrame, WebSocketFrameHead, WebSocketMaskedBytes)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/websocket_frame.ok"
@@ -2853,11 +2837,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES",
-      "title": "std http/internal/websocket_messages public contract (ParsedWebSocketClose, WebSocketMessageAssembly)",
+      "id": "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE",
+      "title": "std http/internal/websocket_handshake public contract (WebSocketClientHandshake, WebSocketRefusal, WebSocketServerHandshake)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/websocket_messages.ok"
+        "std/http/internal/websocket_handshake.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2869,11 +2853,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT",
-      "title": "std http/internal/websocket_output public contract (WebSocketOutput, WebSocketOutputCancelled, WebSocketOutputSettlement, WebSocketOutputTicket)",
+      "id": "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES",
+      "title": "std http/internal/websocket_messages public contract (ParsedWebSocketClose, WebSocketClose, WebSocketMessageAssembly)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/websocket_output.ok"
+        "std/http/internal/websocket_messages.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2901,8 +2885,24 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.WEBSOCKET_SESSION",
+      "title": "std http/internal/websocket_session public contract (WebSocketSession)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/websocket_session.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE",
-      "title": "std http/internal/websocket_upgrade public contract (WebSocketOpeningCleanup, WebSocketPrefixedInput)",
+      "title": "std http/internal/websocket_upgrade public contract (WebSocketOpened, WebSocketOpening, WebSocketPrefixedInput)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/websocket_upgrade.ok"

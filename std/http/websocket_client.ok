@@ -2,407 +2,251 @@ module http/websocket_client v1.0.0;
 
 // Opening a WebSocket connection as a client.
 //
-//     let connection = await WebSocketConnecting(url: ParsedUrl("wss://example.com/chat").parts()).connection();
-//     await connection.send_text("hello");
+//     let connection = await WebSocketConnecting("wss://example.com/chat").connection();
+//     await connection.send("hello");
 //     let reply = await connection.message();
+//     await connection.close();
 //
-// Like HttpClient(), it resolves with the system's DNS, trusts the system's
-// roots and reaches public endpoints only; WebSocketPolicy changes that and the
-// timeouts (30 seconds to open, 5 to close).
+// Like HttpClient, it resolves names with the system's DNS, trusts the system's roots and reaches public addresses only.
+// Every part is replaced by name:
+//
+//     WebSocketConnecting(url: url, headers: Headers(Header(name: "Authorization", value: "Bearer " + token)));
+//     WebSocketConnecting(url: url, protocols: WebSocketProtocols("chat.v2", "chat.v1"));    // see connection.protocol()
+//     WebSocketConnecting(url: "ws://127.0.0.1:8080/", endpoints: LoopbackEndpoints());      // a server on this machine
+//
+// A server that checks from which page a browser comes (http/websocket_origin) wants the field Origin from a program too.
 
-import "http" take Answering, EmptyBody, Headers, Request, Status, StatusClass, StatusCode;
-import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketFailure,
-    TextWebSocketMessage, BinaryWebSocketMessage, WebSocketMessageKind, WebSocketClosed;
-import "http/websocket_handshake" take WebSocketClientHandshake;
-import "http/websocket_session" take WebSocketSession;
-import "http/internal/websocket_upgrade" take WebSocketOpeningCleanup, WebSocketPrefixedInput;
-import "http/endpoint" take HttpEndpointSelection, EndpointAllowing, PublicEndpoints, AllEndpoints;
-import "http/http1_head" take Http1Limits;
-import "http/http1_reading" take Http1ResponseHeadReading;
-import "http/http1_message_writing" take Http1RequestWriting;
-import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
-    HttpUnpublishedTcp, HttpUnpublishedTls;
-import "net/tcp" take TcpConnection, TcpOptions, TcpListening;
-import "net/tcp_racing" take TcpRacing;
-import "net/dns" take Resolving, FixedResolution, SystemResolution;
-import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
-import "crypto/x509" take CertificateIdentity, TrustStore, SystemTrustStore;
-import "url/value" take UrlParts, UrlHostKind, ParsedUrl;
-import "random/source" take SecureRandom;
-import "time/clock" take Timing, SystemClock;
-import "time/duration" take Duration;
-import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "async/timeout" take Within;
-import "io/stream" take AsyncReading, AsyncWriting;
-import "http/server" take HttpServer;
+import "async/timeout" take TimedOut, Within;
+import "collections/set" take OrderedSet;
+import "crypto/x509" take CertificateIdentity, SystemTrustStore, TrustedCertificates, TrustStore;
+import "error" take InvalidArgument;
+import "http" take Answering, Header, Headers, Request, Response, Status;
+import "http/endpoint" take EndpointAllowing, HttpEndpointSelection, LoopbackEndpoints,
+    PublicEndpoints;
+import "http/exchange" take ClientError;
 import "http/handler" take Handling, WebSocketHandling;
+import "http/internal/acquisition" take HttpUnpublishedTcp, HttpUnpublishedTls;
+import "http/internal/websocket_handshake" take WebSocketClientHandshake;
+import "http/internal/websocket_session" take WebSocketSession;
+import "http/internal/websocket_upgrade" take WebSocketOpening, WebSocketPrefixedInput;
 import "http/request_context" take HttpRequestContext;
+import "http/server" take HttpServer;
+import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimits,
+    WebSocketMessageKind, WebSocketProtocols;
+import "http/websocket_origin" take ListedOriginWebSockets;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/websocket_origin" take WebSocketAllowing;
+import "io/stream" take AsyncReading, AsyncWriting, Closing;
+import "net/dns" take Resolving, SystemResolution;
+import "net/tcp" take TcpListening;
+import "net/tcp_racing" take TcpRacing;
+import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
+import "random/source" take SecureRandom;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
-// What a WebSocket client allows itself.
-object WebSocketPolicy {
-    has limits is WebSocketLimits;
-    has opening, closing is Duration;
-    has access is EndpointAllowing;
-
-    // The default limits, 30 seconds to open, 5 to close, public endpoints.
-    WebSocketPolicy() {
-        limits = WebSocketLimits();
-        opening = Duration(seconds: 30.rat());
-        closing = Duration(seconds: 5.rat());
-        access = PublicEndpoints();
-    }
-
-    // The policy as given.
-    WebSocketPolicy(
-        limits is WebSocketLimits,
-        opening is Duration,
-        closing is Duration,
-        access is EndpointAllowing
-    ) {
-        confirm opening::Span::seconds > 0.rat() && closing::Span::seconds > 0.rat()
-            else throw WebSocketFailure.because("positive WebSocket deadlines required");
-        self.limits = limits;
-        self.opening = opening;
-        self.closing = closing;
-        self.access = access;
-    }
-
-    // The message limits.
-    limits() is WebSocketLimits {
-        limits;
-    }
-
-    // To connect and finish the handshake.
-    opening_timeout() is Duration {
-        opening;
-    }
-
-    // To wait for the peer's close.
-    closing_timeout() is Duration {
-        closing;
-    }
-
-    // Which endpoints it may reach.
-    access() is EndpointAllowing {
-        access;
-    }
-}
-
-// Direct HTTP1 Upgrade opener; ordinary Exchanging cannot transfer the socket.
-// Repeated connection() observes the same lazy attempt/result, never reconnects.
+// Opens connections to one address.
 object WebSocketConnecting {
-    has waiting is Future<WebSocketSession>;
-
-    // WebSocketConnecting(url: ParsedUrl("wss://example.com/chat").parts()):
-    // the system's DNS and trusted roots, no subprotocols and no extra
-    // headers unless given, as HttpClient() does.
-    WebSocketConnecting(
-        url is UrlParts,
-        protocols is @string = [],
-        headers is Headers = Headers(),
-        resolver is Resolving = SystemResolution(),
-        trust is TrustStore = SystemTrustStore(),
-        policy is WebSocketPolicy = WebSocketPolicy(),
-        clock is Timing = SystemClock()
-    ) {
-        waiting = WebSocketStart(
-            url: url,
-            protocols: protocols,
-            headers: headers,
-            resolver: resolver,
-            tls: TlsClientPolicy(trust),
-            policy: policy,
-            clock: clock
-        ).outcome();
-    }
-
-    // The same with an explicit TLS policy.
-    WebSocketConnecting(
-        url is UrlParts,
-        protocols is @string,
-        headers is Headers,
-        resolver is Resolving,
-        tls is TlsClientPolicy,
-        policy is WebSocketPolicy,
-        clock is Timing
-    ) {
-        waiting = WebSocketStart(
-            url: url,
-            protocols: protocols,
-            headers: headers,
-            resolver: resolver,
-            tls: tls,
-            policy: policy,
-            clock: clock
-        ).outcome();
-    }
-
-    // Connects once and gives the connection; later calls give the same one.
-    async connection() is WebSocketConnection {
-        let group is FutureGroup<WebSocketSession> = FutureGroup();
-        let taken = Event();
-        let cleanup = WebSocketOpeningCleanup(group: group, waiting: waiting, taken: taken);
-        defer await cleanup.close();
-        group.start(waiting);
-        let session = await waiting;
-        taken.set();
-        await session.started();
-        session;
-    }
-}
-
-hidden object WebSocketStart {
     has url is UrlParts;
-    has protocols is @string;
-    has headers is Headers;
-    has resolver is Resolving;
-    has tls is TlsClientPolicy;
-    has policy is WebSocketPolicy;
-    has clock is Timing;
-
-    WebSocketStart(
-        url is UrlParts,
-        protocols is @string,
-        headers is Headers,
-        resolver is Resolving,
-        tls is TlsClientPolicy,
-        policy is WebSocketPolicy,
-        clock is Timing
-    ) {
-        self.url = url;
-        self.protocols = protocols;
-        self.headers = headers;
-        self.resolver = resolver;
-        self.tls = tls;
-        self.policy = policy;
-        self.clock = clock;
-    }
-
-    outcome() is Future<WebSocketSession> {
-        let nonce is @byte = (0..16).map() -> index {
-            0.byte();
-        };
-        WebSocketClientHandshake(url: url, protocols: protocols, headers: headers, nonce: nonce);
-        for tls.protocols() -> protocol {
-            confirm protocol == "http/1.1"
-                else throw WebSocketFailure.because("HTTP1 Upgrade ALPN policy required");
-        }
-        let parts = url;
-        let transport = UrlParts(
-            scheme: if parts::Parts::scheme == "wss" {
-                "https";
-            }
-            else {
-                "http";
-            },
-            userinfo: parts::Parts::userinfo,
-            host: parts::Parts::host,
-            port: parts::Parts::port,
-            path: parts::Parts::path,
-            query: parts::Parts::query,
-            fragment: Maybe<string>.none,
-        );
-        let route = HttpEndpointSelection(
-            url: transport,
-            resolver: resolver,
-            access: policy.access()
-        );
-        let operation = WebSocketOpening(
-            url: url,
-            protocols: protocols,
-            headers: headers,
-            route: route,
-            tls: tls,
-            policy: policy,
-            clock: clock
-        );
-        let bounded is Within<WebSocketSession> = Within(
-            origin: operation.open(),
-            limit: policy.opening_timeout(),
-            clock: clock
-        );
-        bounded.outcome();
-    }
-}
-
-// One opening handshake of a client connection.
-object WebSocketOpening {
-    has url is UrlParts;
-    has protocols is @string;
+    has protocols is WebSocketProtocols;
     has headers is Headers;
     has route is HttpEndpointSelection;
     has tls is TlsClientPolicy;
-    has policy is WebSocketPolicy;
+    has limits is WebSocketLimits;
+    has opening, closing is Duration;
     has clock is Timing;
 
-    // Opens url over route with these protocols, headers, TLS and policy.
-    WebSocketOpening(
-        url is UrlParts,
-        protocols is @string,
-        headers is Headers,
-        route is HttpEndpointSelection,
-        tls is TlsClientPolicy,
-        policy is WebSocketPolicy,
-        clock is Timing
+    // To url, ws or wss. protocols are the subprotocols the client speaks, headers go with the request. The connection must open
+    // within opening, 30 seconds, and close() waits closing, 5 seconds, for the server. InvalidArgument for a URL without a host,
+    // with a user name or with a fragment, for a field that the handshake writes itself, and for a time that is not over 0.
+    WebSocketConnecting(
+        url is string,
+        protocols is WebSocketProtocols = WebSocketProtocols(),
+        headers is Headers = Headers(),
+        resolver is Resolving = SystemResolution(),
+        trust is TrustStore = SystemTrustStore(),
+        endpoints is EndpointAllowing = PublicEndpoints(),
+        limits is WebSocketLimits = WebSocketLimits(),
+        opening is Duration = Duration(seconds: 30.rat()),
+        closing is Duration = Duration(seconds: 5.rat()),
+        clock is Timing = SystemClock()
     ) {
-        self.url = url;
+        let parts = ParsedUrl(url).parts();
+        self.url = parts;
         self.protocols = protocols;
         self.headers = headers;
-        self.route = route;
-        self.tls = tls;
-        self.policy = policy;
+        // Says what is wrong with the URL and the fields before anything is asked.
+        WebSocketClientHandshake(url: parts, protocols: protocols, headers: headers, nonce: []);
+        route = HttpEndpointSelection(
+            url: WebSocketTransport(parts).url(),
+            resolver: resolver,
+            access: endpoints
+        );
+        tls = TlsClientPolicy(trust);
+        self.limits = limits;
+        self.opening = WebSocketTime(opening).duration();
+        self.closing = WebSocketTime(closing).duration();
         self.clock = clock;
     }
 
-    // Connects, upgrades and gives the session.
-    async open() is WebSocketSession {
-        let random = SecureRandom();
-        let handshake = WebSocketClientHandshake(
-            url: url,
-            protocols: protocols,
-            headers: headers,
-            nonce: random.bytes(16)
+    // The same with TLS of its own, such as a certificate of the client.
+    WebSocketConnecting(
+        tls is TlsClientPolicy,
+        url is string,
+        protocols is WebSocketProtocols = WebSocketProtocols(),
+        headers is Headers = Headers(),
+        resolver is Resolving = SystemResolution(),
+        endpoints is EndpointAllowing = PublicEndpoints(),
+        limits is WebSocketLimits = WebSocketLimits(),
+        opening is Duration = Duration(seconds: 30.rat()),
+        closing is Duration = Duration(seconds: 5.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        let parts = ParsedUrl(url).parts();
+        self.url = parts;
+        self.protocols = protocols;
+        self.headers = headers;
+        // Says what is wrong with the URL and the fields before anything is asked.
+        WebSocketClientHandshake(url: parts, protocols: protocols, headers: headers, nonce: []);
+        route = HttpEndpointSelection(
+            url: WebSocketTransport(parts).url(),
+            resolver: resolver,
+            access: endpoints
         );
-        let endpoints = await route.endpoints();
-        let group is FutureGroup<TcpConnection> = FutureGroup();
-        let empty is @Future<TcpConnection> = [];
-        let pending = Atomic(empty);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: group,
-            pending: pending,
-            taken: taken,
-            dispose: HttpTcpDisposal().release
-        );
-        defer await cleanup.close();
-        let waiting = TcpRacing(
-            origins: endpoints,
-            options: TcpOptions(),
-            delay: Duration(seconds: rat(250, 1000)),
+        for tls.protocols() -> protocol {
+            confirm protocol == "http/1.1"
+                else throw InvalidArgument.because(
+                    "a WebSocket opens over HTTP/1.1, not " + protocol
+                );
+        }
+        self.tls = tls;
+        self.limits = limits;
+        self.opening = WebSocketTime(opening).duration();
+        self.closing = WebSocketTime(closing).duration();
+        self.clock = clock;
+    }
+
+    // Opens a connection, a new one each time. WebSocketError.refused when the server answers with another status than 101,
+    // WebSocketError.handshake when it does not speak the protocol, ClientError.denied for an address that endpoints do not
+    // allow, TimedOut after opening.
+    async connection() is WebSocketConnection {
+        let bounded is Within<WebSocketSession> = Within(
+            origin: self.opened(),
+            limit: opening,
             clock: clock
-        ).connection();
-        pending.replace([waiting]);
-        group.start(waiting);
-        let tcp = await waiting;
-        taken.set();
+        );
+        await bounded.outcome();
+    }
+
+    hidden async opened() is WebSocketSession {
+        let addresses = await route.endpoints();
+        let tcp = await TcpRacing(origins: addresses, clock: clock).connection();
         let published = Event();
-        let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
-        defer anchor.close();
-        if url::Parts::scheme == "wss" {
-            let host = url;
-            let identity = if host.host_kind() == UrlHostKind.name {
-                CertificateIdentity(host.host_name());
-            }
-            else {
-                CertificateIdentity(host.host_address());
-            };
-            let group is FutureGroup<TlsConnection> = FutureGroup();
-            let empty is @Future<TlsConnection> = [];
-            let pending = Atomic(empty);
-            let taken = Event();
-            let cleanup = HttpAcquisitionCleanup(
-                group: group,
-                pending: pending,
-                taken: taken,
-                dispose: HttpTlsDisposal().release
-            );
-            defer await cleanup.close();
-            let waiting = TlsClientHandshake(
-                origin: tcp,
-                server: identity,
-                policy: tls,
-                clock: clock
-            ).connection();
-            pending.replace([waiting]);
-            group.start(waiting);
-            let secure = await waiting;
-            taken.set();
-            let anchor = HttpUnpublishedTls(origin: secure, published: published);
-            defer anchor.close();
-            let protocol = secure.details()::Session::protocol;
-            confirm protocol == "" || protocol == "http/1.1"
-                else throw WebSocketFailure.because("negotiated ALPN is not HTTP1");
-            let prefix = await self.upgrade(secure.input(), secure.output(), handshake);
-            let session = WebSocketSession(
-                input: WebSocketPrefixedInput(secure.input(), prefix),
-                output: secure.output(),
-                owner: secure,
-                client: true,
-                random: random,
-                limits: policy.limits(),
-                close_timeout: policy.closing_timeout(),
-                clock: clock
-            );
+        let plain = HttpUnpublishedTcp(origin: tcp, published: published);
+        defer plain.close();
+        if url::Parts::scheme == "ws" {
+            let session = await self.upgraded(tcp.input(), tcp.output(), tcp);
             published.set();
             return session;
         }
-        let prefix = await self.upgrade(tcp.input(), tcp.output(), handshake);
-        let session = WebSocketSession(
-            input: WebSocketPrefixedInput(tcp.input(), prefix),
-            output: tcp.output(),
-            owner: tcp,
-            client: true,
-            random: random,
-            limits: policy.limits(),
-            close_timeout: policy.closing_timeout(),
+        let secured = await TlsClientHandshake(
+            origin: tcp,
+            server: if url.host_kind() == UrlHostKind.name: CertificateIdentity(
+                url.host_name()
+            ) else: CertificateIdentity(url.host_address()),
+            policy: tls,
             clock: clock
-        );
+        ).connection();
+        let secure = HttpUnpublishedTls(origin: secured, published: published);
+        defer secure.close();
+        let session = await self.upgraded(secured.input(), secured.output(), secured);
         published.set();
         session;
     }
 
-    // Sends the handshake on output and checks the answer on input; gives the
-    // bytes read past it.
-    async upgrade(
+    hidden async upgraded(
         input is AsyncReading,
         output is AsyncWriting,
-        handshake is WebSocketClientHandshake
-    ) is @byte {
-        let pending = Http1RequestWriting(origin: output, request: handshake.request()).output();
-        await pending;
-        let empty is @byte = [];
-        let prefix = Atomic(empty);
-        let count = Atomic(0);
-        loop {
-            let pending = Http1ResponseHeadReading(
-                origin: input,
-                prefix: prefix.value(),
-                limits: Http1Limits(),
-                chunk_bytes: 4096
-            ).head();
-            let received = await pending;
-            let status = received.head()::Head::status;
-            if StatusCode(status).class() == StatusClass.informational
-                && status != Status.switching_protocols {
-                confirm count.value() < 16
-                    else throw WebSocketFailure.because("informational handshake limit");
-                count.replace(count.value() + 1);
-                prefix.replace(received.remainder());
-                next;
-            }
-            handshake.selected(received.head().response(EmptyBody()));
-            return received.remainder();
-        }
+        owner is Closing
+    ) is WebSocketSession {
+        let random = SecureRandom();
+        let opened = await WebSocketOpening(
+            WebSocketClientHandshake(
+                url: url,
+                protocols: protocols,
+                headers: headers,
+                nonce: random.bytes(16)
+            )
+        ).answer(input, output);
+        let session = WebSocketSession(
+            input: WebSocketPrefixedInput(input, opened.rest()),
+            output: output,
+            owner: owner,
+            client: true,
+            protocol: opened.protocol(),
+            limits: limits,
+            closing: closing,
+            random: random,
+            clock: clock
+        );
+        session.start();
+        session;
     }
 }
 
-hidden object AnyWebSocketOrigin does WebSocketAllowing {
-    AnyWebSocketOrigin();
+// The http or https URL of a WebSocket's connection, as endpoints see it.
+hidden object WebSocketTransport {
+    has url is UrlParts;
 
-    allowed(request is Request, destination is UrlParts) is bool {
-        true;
+    WebSocketTransport(url is UrlParts) {
+        self.url = url;
+    }
+
+    url() is UrlParts {
+        UrlParts(
+            scheme: if url::Parts::scheme == "wss": "https" else: "http",
+            userinfo: Maybe<string>.none,
+            host: url::Parts::host,
+            port: url::Parts::port,
+            path: url::Parts::path,
+            query: url::Parts::query,
+            fragment: Maybe<string>.none
+        );
     }
 }
 
+// How long something may take.
+hidden object WebSocketTime {
+    has duration is Duration;
+
+    WebSocketTime(duration is Duration) {
+        confirm duration::Span::seconds > 0.rat()
+            else throw InvalidArgument.because(
+                "a WebSocket has more than 0 seconds to open and to close"
+            );
+        self.duration = duration;
+    }
+
+    duration() is Duration {
+        duration;
+    }
+}
+
+// Answers text in capitals and bytes twice, or refuses.
 hidden object ShoutingEcho does Handling, WebSocketHandling {
     ShoutingEcho();
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
-        WebSocketUpgrade(application: self, context: context, access: AnyWebSocketOrigin());
+        if request::Head::target.path() == "/closed" {
+            return Response(status: Status.unauthorized);
+        }
+        WebSocketUpgrade(
+            application: self,
+            context: context,
+            protocols: WebSocketProtocols("shout"),
+            access: ListedOriginWebSockets("http://pages.test")
+        );
     }
 
     async handle(
@@ -410,51 +254,137 @@ hidden object ShoutingEcho does Handling, WebSocketHandling {
         request is Request,
         context is HttpRequestContext
     ) is void {
-        try {
-            loop {
-                let message = await connection.message();
-                if message.kind() == WebSocketMessageKind.text {
-                    await connection.send(TextWebSocketMessage(message.text().upper()));
-                }
-                else {
-                    await connection.send(
-                        BinaryWebSocketMessage(message.bytes() + message.bytes())
-                    );
-                }
+        for await connection -> message {
+            if message::Message::kind == WebSocketMessageKind.text {
+                await connection.send(message.text().upper());
+            }
+            else {
+                await connection.send(message.bytes() + message.bytes());
             }
         }
-        catch e is WebSocketClosed {}
     }
 }
 
-async test "a WebSocket client talks to a server over loopback and closes cleanly" {
+async test "a client talks to a server over loopback and closes" {
     let listener = await TcpListening(port: 0).listener();
-    let clock = SystemClock();
-    // WebSocket upgrades need the server's own URL to check the Origin against.
-    let own = ParsedUrl("http://127.0.0.1:" + listener::Local::port.string() + "/").parts();
+    let host = "127.0.0.1:" + listener::Local::port.string();
     let server = HttpServer(
         listener: listener,
         handling: ShoutingEcho(),
-        clock: clock,
-        url: own
+        url: ParsedUrl("http://" + host + "/").parts()
     ).started();
-    let url = ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/echo").parts();
-    let policy = WebSocketPolicy(
-        limits: WebSocketLimits(),
-        opening: Duration(seconds: 5.rat()),
-        closing: Duration(seconds: 2.rat()),
-        access: AllEndpoints(),
+    let page = Headers(Header(name: "Origin", value: "http://pages.test"));
+    let connecting = WebSocketConnecting(
+        url: "ws://" + host + "/echo",
+        protocols: WebSocketProtocols("sing", "shout"),
+        headers: page,
+        endpoints: LoopbackEndpoints()
     );
-    let connection = await WebSocketConnecting(
-        url: url,
-        resolver: FixedResolution(),
-        policy: policy
-    ).connection();
-    await connection.send(TextWebSocketMessage("hello"));
+    let connection = await connecting.connection();
+    test.is(connection.protocol() else "", "shout");
+    await connection.send("hello");
     test.is((await connection.message()).text(), "HELLO");
-    await connection.send(BinaryWebSocketMessage([1.byte(), 2.byte()]));
+    await connection.send([1.byte(), 2.byte()]);
     test.is((await connection.message()).bytes(), [1.byte(), 2.byte(), 1.byte(), 2.byte()]);
     await connection.close(1000, "done");
-    test.is(connection.closed(), true);
+    test.ok(connection.closed());
+    let again = await connecting.connection();
+    await again.send("again");
+    test.is((await again.message()).text(), "AGAIN");
+    await again.close();
+    let refused = async (path is string, headers is Headers) is Status {
+        try {
+            await WebSocketConnecting(
+                url: "ws://" + host + path,
+                headers: headers,
+                endpoints: LoopbackEndpoints()
+            ).connection();
+            Status.ok;
+        }
+        catch WebSocketError.refused(status) {
+            status;
+        };
+    };
+    test.is(await refused("/closed", page), Status.unauthorized);
+    test.is(await refused("/echo", Headers()), Status.forbidden);
     await server.drain(limit: Duration(seconds: 5.rat()));
+}
+
+// A certificate of localhost and 127.0.0.1 for tests, and the authority that signed it.
+hidden const WEBSOCKET_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const WEBSOCKET_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const WEBSOCKET_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+async test "a client speaks TLS to a wss address, and checks the server" {
+    let listener = await TcpListening(port: 0).listener();
+    let host = "127.0.0.1:" + listener::Local::port.string();
+    let server = HttpServer(
+        listener: listener,
+        handling: ShoutingEcho(),
+        tls: TlsServerPolicy(
+            identity: TlsIdentity(
+                certificates: WEBSOCKET_TEST_CERTIFICATE,
+                key: WEBSOCKET_TEST_KEY
+            )
+        ),
+        url: ParsedUrl("https://" + host + "/").parts()
+    ).started();
+    let page = Headers(Header(name: "Origin", value: "http://pages.test"));
+    let connection = await WebSocketConnecting(
+        url: "wss://" + host + "/echo",
+        headers: page,
+        trust: TrustedCertificates(WEBSOCKET_TEST_CA),
+        endpoints: LoopbackEndpoints()
+    ).connection();
+    await connection.send("hello");
+    test.is((await connection.message()).text(), "HELLO");
+    await connection.close();
+    test.throws(Error) {
+        await WebSocketConnecting(
+            url: "wss://" + host + "/echo",
+            headers: page,
+            endpoints: LoopbackEndpoints()
+        ).connection();
+    };
+    await server.drain(limit: Duration(seconds: 5.rat()));
+}
+
+async test "a client reaches public addresses only, unless it is told otherwise" {
+    test.throws(ClientError) {
+        await WebSocketConnecting("ws://127.0.0.1:9/").connection();
+    };
+}
+
+async test "a server that keeps silent is not waited for" {
+    let listener = await TcpListening(port: 0).listener();
+    test.throws(TimedOut) {
+        await WebSocketConnecting(
+            url: "ws://127.0.0.1:" + listener::Local::port.string() + "/",
+            endpoints: LoopbackEndpoints(),
+            opening: Duration(seconds: rat(1, 20))
+        ).connection();
+    };
+}
+
+test "an address and a time that cannot be kept are refused at once" {
+    for ["http://example.test/", "ws://me@example.test/", "ws://example.test/#top"] -> url {
+        test.throws(InvalidArgument) {
+            WebSocketConnecting(url);
+        };
+    }
+    test.throws(InvalidArgument) {
+        WebSocketConnecting(url: "wss://example.test/", closing: Duration(seconds: 0.rat()));
+    };
+    test.throws(InvalidArgument) {
+        WebSocketConnecting(
+            tls: TlsClientPolicy(
+                trust: SystemTrustStore(),
+                versions: OrderedSet([TlsVersion.tls1_3]),
+                protocols: ["h2"]
+            ),
+            url: "wss://example.test/"
+        );
+    };
 }

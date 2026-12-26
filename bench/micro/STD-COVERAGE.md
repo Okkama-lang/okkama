@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-329 of 379 non-runtime module files have an explicitly declared measured action.
+327 of 379 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -9,7 +9,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `archive` | archive-path, tar-round-trip, zip-round-trip, archive-metadata-work, archive-budget-work, archive-stream-write, archive-tar-stream, archive-zip-compression |
 | `archive/tar` | tar-round-trip, archive-stream-read, archive-stream-write, archive-tar-stream |
 | `archive/zip` | zip-round-trip, archive-zip-compression |
-| `async/atomic` | defer-observed, destroy-observed, http1-body-writing-output, http1-message-writing-output, http2-output-submit, websocket-output-message, http2-preface-settings, imap-exchange-perform, http2-input-run |
+| `async/atomic` | defer-observed, destroy-observed, http1-body-writing-output, http1-message-writing-output, http2-output-submit, http2-preface-settings, imap-exchange-perform, http2-input-run |
 | `async/barrier` | async-barrier |
 | `async/cancellation` | http-request-context-parameters, async-cancellation |
 | `async/channel` | async-channel-items, channel-next |
@@ -104,7 +104,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/cookie_jar` | http-cookie-jar-store, http-cookie-storage, http-exchange-decorators, http-cookie-files |
 | `http/date` | http-date-format, http-date-parse |
 | `http/digest` | http-digest-exchange |
-| `http/endpoint` | http-endpoint-allowed, websocket-client-limits, http-endpoint-selection |
+| `http/endpoint` | http-endpoint-allowed, http-endpoint-selection |
 | `http/exchange` | web-testing-get, http-request-context-parameters, http-redirect-response, http-cache-response, http-exchange-body |
 | `http/form` | http-form-read |
 | `http/handler` | — |
@@ -155,15 +155,17 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/internal/proxy_request` | http-proxy-request, http-connection-policies |
 | `http/internal/proxy_tunnel` | http-proxy-tunnel-ready |
 | `http/internal/selected_connection` | http-connection-policies |
+| `http/internal/settlement` | — |
 | `http/internal/trailers` | http-trailers-check |
 | `http/internal/transport_observation` | http-transport-observation-begin |
 | `http/internal/unclaimed_response` | http-exchange-decorators |
 | `http/internal/url_origin` | http-exchange-string |
 | `http/internal/websocket_frame` | websocket-frame-bytes, websocket-reading-frame, websocket-messages-accept, websocket-frame-headers |
+| `http/internal/websocket_handshake` | websocket-handshake-pair |
 | `http/internal/websocket_messages` | websocket-messages-accept, websocket-frame-headers |
-| `http/internal/websocket_output` | websocket-output-message, websocket-output-frames, websocket-output-tickets |
 | `http/internal/websocket_reading` | websocket-reading-frame |
-| `http/internal/websocket_upgrade` | websocket-upgrade-bytes, websocket-session-memory |
+| `http/internal/websocket_session` | websocket-session-memory |
+| `http/internal/websocket_upgrade` | websocket-upgrade-bytes, websocket-client-upgrade |
 | `http/internal/wire_bytes` | http-wire-bytes |
 | `http/negotiation` | http-negotiation-preference, http-negotiation-codings, http-negotiation-charsets, http-negotiation-languages, http-negotiation-media |
 | `http/proxy` | http-proxy-policy-url, http-environment-proxy, http-connection-policies |
@@ -175,12 +177,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/server_policy` | http-server-policy-handling-timeout, http-policy-protocols |
 | `http/sse` | http-sse-retry, http-sse-read, http-sse-body |
 | `http/static` | http-static-indexes, http-static-files |
-| `http/websocket` | websocket-text, websocket-server-protocols, websocket-client-limits, websocket-messages-accept, websocket-output-message, websocket-frame-headers |
-| `http/websocket_client` | websocket-client-limits, websocket-handshake-pair, websocket-client-upgrade |
-| `http/websocket_handshake` | websocket-handshake-string, websocket-handshake-pair |
+| `http/websocket` | websocket-handshake-string, websocket-text, websocket-server-protocols, websocket-client-limits, websocket-messages-accept, websocket-frame-headers, websocket-session-memory |
+| `http/websocket_client` | — |
 | `http/websocket_origin` | websocket-origin-allowed, websocket-server-protocols |
 | `http/websocket_server` | websocket-server-protocols, websocket-server-memory |
-| `http/websocket_session` | websocket-session-memory |
 | `http/xmlrpc` | http-xmlrpc-bytes, http-xmlrpc-containers, http-xmlrpc-exchange, xmlrpc-float-print |
 | `i18n/catalog` | message-catalog, i18n-catalog-entries, i18n-fallback-plural, i18n-mo-membership |
 | `i18n/gettext` | gettext-catalog, i18n-gettext-charset, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
@@ -191,7 +191,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `io/input` | byte-input-lines, io-input-work |
 | `io/stdin` | — |
 | `io/stdout` | — |
-| `io/stream` | http1-body-writing-output, http1-message-writing-output, http2-output-submit, websocket-output-message, http2-preface-settings, imap-exchange-perform, io-reading-work, io-buffer-writing |
+| `io/stream` | http1-body-writing-output, http1-message-writing-output, http2-output-submit, http2-preface-settings, imap-exchange-perform, io-reading-work, io-buffer-writing |
 | `io/text` | io-buffer-writing |
 | `io/transfer` | read-until-end, io-transfer-work |
 | `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, config-document-work |
@@ -307,7 +307,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `plist/value` | plist-parse, plist-integer, plist-write, plist-xml-text, plist-dictionary-reads, plist-dictionary-maybe, plist-maybe-more |
 | `plist/write` | plist-write, plist-xml-text |
 | `random/distribution` | seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-list-removal |
-| `random/source` | pcg-bytes, seeded-uniform, websocket-output-message, random-pcg-integer |
+| `random/source` | pcg-bytes, seeded-uniform, random-pcg-integer |
 | `regex/escape` | regex-escape |
 | `regex/match` | regex-capture, regex-observation, regex-match-groups |
 | `regex/pattern` | regex-replace, regex-pattern-queries, regex-observation, regex-first-text |
@@ -354,7 +354,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `time/clock` | instant-shift, rfc3339-parse, time-clock-work, time-local-work |
 | `time/date` | date-shift, date-format, iso-date, imap-search-key, time-date-work, time-weekday, time-local-work, time-zone-work, time-fixed-today, calendar-month-items |
 | `time/day` | time-of-day, time-local-work, time-zone-work, time-fixed-today |
-| `time/duration` | instant-shift, duration-add, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, websocket-server-protocols, websocket-client-limits, http1-continue-begun, time-clock-work, time-duration-work, time-local-work, time-fixed-today, io-timed-reading |
+| `time/duration` | instant-shift, duration-add, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, websocket-server-protocols, http1-continue-begun, time-clock-work, time-duration-work, time-local-work, time-fixed-today, io-timed-reading |
 | `time/format` | date-format, time-format-work |
 | `time/iso` | iso-text, time-local-work |
 | `time/local_datetime` | local-datetime-shift, time-local-work, time-zone-work, time-fixed-today |

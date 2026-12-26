@@ -5489,8 +5489,8 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 `FileReply(request:, root:, path:)` — один файл из endpoint; оба датируют ответы
 по системным часам, если не передан `clock:`, и оба с диапазонами и
 валидаторами. `WebSocket(path:, application:)` — маршрут для WebSocket; приложение проходит
-соединение через `for await connection -> message` и отвечает `send_text`,
-`send_bytes` или `send_json`.
+соединение через `for await connection -> message` и отвечает `send`: он берёт
+текст, байты, `Json` или сообщение.
 `Resource("/notes", Get(notes.list), Post(notes.add))` пишет путь один раз для
 нескольких методов; `Route(method: Method.options, path:, endpoint:)` — маршрут
 любого одного метода, `Any(path:, endpoint:)` — всех методов. Маршрут берёт

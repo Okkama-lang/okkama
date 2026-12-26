@@ -1,32 +1,31 @@
 module http/internal/websocket_messages v1.0.0;
 
-// Assembling messages from data frames, and reading Close frames.
+// Messages put together from frames, and what a closing frame says.
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/websocket_frame" take WebSocketFrame;
-import "http/websocket" take WebSocketLimits, WebSocketMessage, TextWebSocketMessage,
-    BinaryWebSocketMessage, WebSocketFailure, WebSocketClose, WebSocketClosed;
-import "io/stream" take Closing;
-import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
+import "encoding/binary" take ByteRange;
 import "encoding/error" take EncodingError;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "strings/parse" take Number;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "http/internal/websocket_frame" take WebSocketFrame;
+import "http/websocket" take WebSocketError, WebSocketMessage;
+import "io/buffer" take ByteBuffer;
+import "io/stream" take Closing;
 
-// One owner per incoming message sequence. Control frames leave this state
-// intact and are handled by the connection. No repeated payload concatenation.
+// The message being put together from the frames of one connection.
 object WebSocketMessageAssembly does Closing {
     has bytes is ByteBuffer;
-    has opcode is Atomic<int>;
-    has maximum, frame_maximum is int;
+    // The opcode of the message begun; 0 between messages.
+    has begun is Atomic<int>;
+    has maximum is int;
 
-    // An assembly within limits.
-    WebSocketMessageAssembly(limits is WebSocketLimits) {
+    // No message yet; one has at most maximum bytes.
+    WebSocketMessageAssembly(maximum is int) {
         bytes = ByteBuffer();
-        opcode = Atomic(-1);
-        maximum = limits.message_bytes();
-        frame_maximum = limits::Limits::frame_bytes;
+        begun = Atomic(0);
+        self.maximum = maximum;
     }
 
     // Whether it was closed.
@@ -34,59 +33,57 @@ object WebSocketMessageAssembly does Closing {
         bytes.closing().closed();
     }
 
-    // Closes it.
+    // Frees what it holds.
     close() is void {
         bytes.closing().close();
     }
 
-    // Takes a data frame; the message it completes, or none yet.
-    // WebSocketFailure for a bad sequence or invalid UTF-8.
-    accept(frame is WebSocketFrame) is @WebSocketMessage {
-        confirm !self.closed() else throw WebSocketFailure.because("message assembler closed");
-        let kind = frame.opcode();
-        if kind >= 8 {
-            let empty is @WebSocketMessage = [];
-            return empty;
-        }
-        confirm frame.payload().size() <= frame_maximum
-            else throw WebSocketFailure.because("data frame byte limit");
-        if kind == 0 {
-            confirm opcode.value() != -1
-                else throw WebSocketFailure.because("continuation without data message");
+    // Takes a frame of text or bytes, or one that continues them; gives the message it completes. WebSocketError.violation for a
+    // frame out of turn, a message that is too long, and text that is not UTF-8.
+    completed(frame is WebSocketFrame) is Maybe<WebSocketMessage> {
+        let opcode = frame::Frame::opcode;
+        let payload = frame::Frame::payload;
+        if opcode == 0 {
+            confirm begun.value() != 0
+                else throw WebSocketError.violation(1002, "nothing to continue");
         }
         else {
-            confirm opcode.value() == -1
-                else throw WebSocketFailure.because("new data message during fragments");
-            opcode.replace(kind);
+            confirm begun.value() == 0
+                else throw WebSocketError.violation(1002, "a message begins inside another");
         }
-        confirm frame.payload().size() <= maximum - bytes.content().size()
-            else throw WebSocketFailure.because("message byte limit");
-        bytes.writing().write(frame.payload());
-        if !frame.final() {
-            let empty is @WebSocketMessage = [];
-            return empty;
+        if opcode != 0 && frame::Frame::final {
+            confirm payload.size() <= maximum else throw self.long();
+            return Maybe.some(self.message(opcode, payload));
         }
-        let payload = bytes.reading().bytes(if bytes.content().size() == 0 {
-            1;
+        confirm payload.size() <= maximum - bytes.content().size() else throw self.long();
+        bytes.writing().write(payload);
+        if opcode != 0 {
+            begun.replace(opcode);
         }
-        else {
-            bytes.content().size();
-        });
-        let selected = opcode.value();
-        opcode.replace(-1);
-        let value is WebSocketMessage = if selected == 1 {
-            let text = try {
-                Utf8Decoded(payload).string();
-            }
-            catch e is EncodingError {
-                throw WebSocketFailure.because("invalid text UTF-8");
-            };
-            TextWebSocketMessage(text);
+        if !frame::Frame::final {
+            return Maybe<WebSocketMessage>.none;
         }
-        else {
-            BinaryWebSocketMessage(payload);
+        let size = bytes.content().size();
+        let whole is @byte = if size == 0: [] else: bytes.reading().bytes(size);
+        let kind = begun.value();
+        begun.replace(0);
+        Maybe.some(self.message(kind, whole));
+    }
+
+    hidden long() is WebSocketError {
+        WebSocketError.violation(1009, "a message is longer than " + maximum.string() + " bytes");
+    }
+
+    hidden message(opcode is int, payload is @byte) is WebSocketMessage {
+        if opcode == 2 {
+            return WebSocketMessage(payload);
+        }
+        try {
+            WebSocketMessage(Utf8Decoded(payload).string());
+        }
+        catch _broken is EncodingError {
+            throw WebSocketError.violation(1007, "a text message is not UTF-8");
         };
-        [value];
     }
 
     destroy {
@@ -94,80 +91,135 @@ object WebSocketMessageAssembly does Closing {
     }
 }
 
-// A Close frame's payload.
+// Why a connection closes, as a closing frame says it.
+object WebSocketClose {
+    has code is int;
+    has reason is string;
+
+    // A code that a side may send, 1000 to 1003, 1007 to 1014 or 3000 to 4999, and a reason of at most 123 bytes; InvalidArgument
+    // otherwise.
+    WebSocketClose(code is int, reason is string) {
+        confirm (code >= 1000 && code <= 1003)
+            || (code >= 1007 && code <= 1014)
+            || (code >= 3000 && code <= 4999)
+            else throw InvalidArgument.because("a connection is not closed with " + code.string());
+        confirm Utf8Encoded(reason).bytes().size() <= 123
+            else throw InvalidArgument.because("a reason to close has at most 123 bytes");
+        self.code = code;
+        self.reason = reason;
+    }
+
+    // As those who still read or send learn it.
+    error() is WebSocketError {
+        WebSocketError.closed(code, reason);
+    }
+
+    // The payload of its frame.
+    bytes() is @byte {
+        [(code >> 8).byte(), (code & 255).byte()] + Utf8Encoded(reason).bytes();
+    }
+}
+
+// The payload of a closing frame that came.
 object ParsedWebSocketClose {
     has origin is @byte;
-    has from_server is bool;
 
-    // The payload, sent by a server or a client.
-    ParsedWebSocketClose(origin is @byte, from_server is bool) {
+    // The payload, at most 125 bytes.
+    ParsedWebSocketClose(origin is @byte) {
         self.origin = origin;
-        self.from_server = from_server;
     }
 
-    // The code and reason as WebSocketClosed (1005 when empty);
-    // WebSocketFailure for an invalid one.
-    closure() is WebSocketClosed {
+    // WebSocketError.closed with its code and reason, and 1005 when it has none. WebSocketError.violation for a code nobody may
+    // send, and for a reason that is not UTF-8.
+    error() is WebSocketError {
         if origin.size() == 0 {
-            return WebSocketClosed.detailed(1005, "");
+            return WebSocketError.closed(1005, "");
         }
-        confirm origin.size() >= 2 && origin.size() <= 125
-            else throw WebSocketFailure.because("close payload width");
+        confirm origin.size() > 1
+            else throw WebSocketError.violation(1002, "a code to close with is cut");
         let code = origin[0].int() * 256 + origin[1].int();
-        confirm !from_server || code != 1010
-            else throw WebSocketFailure.because("server sent client-only close code");
-        let reason = try {
-            Utf8Decoded(origin.slice(2, origin.size())).string();
+        try {
+            let reason = ByteRange(origin, 2, origin.size()).text();
+            WebSocketClose(code: code, reason: reason).error();
         }
-        catch e is EncodingError {
-            throw WebSocketFailure.because("invalid close UTF-8");
+        catch _wrong is InvalidArgument {
+            throw WebSocketError.violation(
+                1002,
+                "a connection is not closed with " + code.string()
+            );
+        }
+        catch _broken is EncodingError {
+            throw WebSocketError.violation(1007, "a reason to close is not UTF-8");
         };
-        WebSocketClose(code: code, reason: reason);
-        WebSocketClosed.detailed(code, reason);
     }
 }
 
-test "fragments assemble into one message; control frames pass by" {
-    let assembly = WebSocketMessageAssembly(WebSocketLimits());
+hidden object AssemblyTesting {
+    has assembly is WebSocketMessageAssembly;
+
+    AssemblyTesting(maximum is int) {
+        assembly = WebSocketMessageAssembly(maximum);
+    }
+
+    // The text of the message that a frame completes, "-" for none, the code for a violation.
+    taken(opcode is int, final is bool, payload is @byte) is string {
+        try {
+            match assembly.completed(
+                WebSocketFrame(opcode: opcode, final: final, payload: payload)
+            ) {
+                case Maybe.some(message): message.text();
+                case _: "-";
+            };
+        }
+        catch WebSocketError.violation(code, _) {
+            code.string();
+        };
+    }
+}
+
+test "frames are put together into messages" {
+    let testing = AssemblyTesting(5);
+    test.is(testing.taken(1, true, Utf8Encoded("whole").bytes()), "whole");
+    test.is(testing.taken(1, false, Utf8Encoded("hé").bytes().slice(0, 2)), "-");
+    test.is(testing.taken(1, true, []), "1002");
+    test.is(testing.taken(0, true, Utf8Encoded("hé").bytes().slice(2, 3)), "hé");
+    test.is(testing.taken(0, true, []), "1002");
+    test.is(testing.taken(1, true, [255.byte()]), "1007");
     test.is(
-        assembly.accept(
-            WebSocketFrame(opcode: 1, final: false, payload: Utf8Encoded("hel").bytes())
-        ).size(),
-        0
+        testing.taken(2, true, [1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte(), 6.byte()]),
+        "1009"
     );
-    test.is(assembly.accept(WebSocketFrame(opcode: 9, final: true, payload: [])).size(), 0);
-    let done = assembly.accept(
-        WebSocketFrame(opcode: 0, final: true, payload: Utf8Encoded("lo").bytes())
-    );
-    test.is(done.size(), 1);
-    test.is(done[0].text(), "hello");
-    let binary = assembly.accept(
-        WebSocketFrame(opcode: 2, final: true, payload: [1.byte(), 2.byte()])
-    );
-    test.is(binary[0].bytes(), [1.byte(), 2.byte()]);
-    test.throws(WebSocketFailure) {
-        assembly.accept(WebSocketFrame(opcode: 0, final: true, payload: []));
-    };
+    test.is(testing.taken(1, false, Utf8Encoded("123").bytes()), "-");
+    test.is(testing.taken(0, true, Utf8Encoded("456").bytes()), "1009");
+    let assembly = WebSocketMessageAssembly(10);
     assembly.close();
-    test.is(assembly.closed(), true);
+    test.ok(assembly.closed());
 }
 
-test "a close frame carries a status code and a UTF-8 reason" {
-    let reason = try {
-        throw ParsedWebSocketClose(
-            origin: [3.byte(), 232.byte(), 98.byte(), 121.byte(), 101.byte()],
-            from_server: true
-        ).closure();
-    }
-    catch WebSocketClosed.detailed(code, text) {
-        code.string() + " " + text;
+test "a closing frame carries a code and a reason" {
+    let read = (payload is @byte) is string {
+        try {
+            throw ParsedWebSocketClose(payload).error();
+        }
+        catch WebSocketError.closed(code, reason) {
+            "closed " + code.string() + " " + reason;
+        }
+        catch WebSocketError.violation(code, _) {
+            "violation " + code.string();
+        };
     };
-    test.is(reason, "1000 bye");
-    let empty = try {
-        throw ParsedWebSocketClose(origin: [], from_server: true).closure();
-    }
-    catch WebSocketClosed.detailed(code, text) {
-        code.string();
+    test.is(read(WebSocketClose(code: 1000, reason: "bye").bytes()), "closed 1000 bye");
+    test.is(read(WebSocketClose(code: 3001, reason: "").bytes()), "closed 3001 ");
+    test.is(read([]), "closed 1005 ");
+    test.is(read([3.byte()]), "violation 1002");
+    test.is(read([3.byte(), 237.byte()]), "violation 1002");
+    test.is(read([3.byte(), 232.byte(), 255.byte()]), "violation 1007");
+    test.throws(InvalidArgument) {
+        WebSocketClose(code: 1006, reason: "");
     };
-    test.is(empty, "1005");
+    test.throws(InvalidArgument) {
+        WebSocketClose(code: 1000, reason: (0..62).map() -> _n {
+            "é";
+        }.join(""));
+    };
 }

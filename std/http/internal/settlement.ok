@@ -1,0 +1,39 @@
+module http/internal/settlement v1.0.0;
+
+// Tasks that end with the block that started them:
+//
+//     let settlement = GroupSettlement(group);
+//     defer await settlement.close();
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+
+// Stops the tasks of a group and waits for them.
+object GroupSettlement<T> {
+    has group is FutureGroup<T>;
+
+    // The tasks of group.
+    GroupSettlement(group is FutureGroup<T>) {
+        self.group = group;
+    }
+
+    // Stops those still running and waits until they have.
+    async close() is void {
+        if group.active() > 0 {
+            group.cancel();
+            await group.wait();
+        }
+    }
+}
+
+async test "a settlement stops what still runs" {
+    let group is FutureGroup<Event> = FutureGroup();
+    let settlement is GroupSettlement<Event> = GroupSettlement(group);
+    await settlement.close();
+    group.start(Event().wait());
+    test.is(group.active(), 1);
+    await settlement.close();
+    test.is(group.active(), 0);
+}

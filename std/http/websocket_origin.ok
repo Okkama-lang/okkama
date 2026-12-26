@@ -1,123 +1,177 @@
 module http/websocket_origin v1.0.0;
 
-// Whether a WebSocket upgrade may come from its Origin.
+// From which pages a browser may open a WebSocket.
 //
-//     WebSocketUpgrade(protocols: [], limits: WebSocketLimits(), access: SameOriginWebSockets(), deadline: Duration(seconds: 5.rat()));
+//     WebSocketUpgrade(application: chat, context: context);                                 // this site's own
+//     WebSocketUpgrade(application: chat, context: context, access: ListedOriginWebSockets("https://app.example.com"));
+//     WebSocketUpgrade(application: feed, context: context, access: AnyOriginWebSockets());   // public, or for programs
 //
-// The server's own URL, from its configuration, is what the Origin is checked
-// against; the Host field of the request is not trusted. A non-browser client
-// that sends no Origin needs a policy of its own.
+// A page of any site can ask a browser for a WebSocket to yours, and the browser sends your cookies with it. It also names
+// the site of that page in the field Origin, which is what these look at. The server's own site is the url: of HttpServer,
+// not the field Host. A program that is no browser sends no Origin unless it is told to: SameOriginWebSockets and
+// ListedOriginWebSockets refuse it.
 
+import "error" take InvalidArgument;
 import "http" take Header, Headers, Request;
-import "url/value" take UrlParts, ParsedUrl, InvalidUrl, MissingUrlPort, UrlHostKind;
+import "http/internal/url_origin" take UrlOrigin;
+import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
 
-// What decides whether an upgrade may come from its Origin.
+// Decides whether a request may open a WebSocket.
 role WebSocketAllowing {
-    // Whether request may open a WebSocket on destination.
-    allowed(request is Request, destination is UrlParts) is bool;
+    // Whether request may open one on the server whose address is url.
+    allowed(request is Request, url is UrlParts) is bool;
 }
 
-// Upgrades whose Origin has the server's scheme, host and port.
+// Requests from the pages of the server's own site: the same scheme, host and port.
 object SameOriginWebSockets does WebSocketAllowing {
     // The policy.
     SameOriginWebSockets();
 
-    // One Origin field, of the same scheme, host and port as destination.
-    allowed(request is Request, destination is UrlParts) is bool {
+    // Whether request has one Origin, that of url.
+    allowed(request is Request, url is UrlParts) is bool {
+        RequestOrigin(request).site() == Maybe.some(UrlOrigin(url).string());
+    }
+}
+
+// Requests from the pages of some sites.
+object ListedOriginWebSockets does WebSocketAllowing {
+    has sites is @string;
+
+    // The sites: ListedOriginWebSockets("https://example.com", "https://app.example.com:8443"). InvalidArgument for one with a path
+    // or more, and for one that is no http or https URL.
+    ListedOriginWebSockets(origins is ...string) {
+        let given = origins...;
+        sites = given.map() -> origin {
+            match OriginText(origin).site() {
+                case Maybe.some(site): site;
+                case _ {
+                    throw InvalidArgument.because(
+                        "an origin is like https://example.com: " + origin
+                    );
+                }
+            };
+        };
+    }
+
+    // Whether request has one Origin, and it is listed.
+    allowed(request is Request, url is UrlParts) is bool {
+        match RequestOrigin(request).site() {
+            case Maybe.some(site): sites.contains(site);
+            case _: false;
+        };
+    }
+}
+
+// Every request. For a public service without cookies, and for one that checks its clients in another way.
+object AnyOriginWebSockets does WebSocketAllowing {
+    // The policy.
+    AnyOriginWebSockets();
+
+    // true.
+    allowed(request is Request, url is UrlParts) is bool {
+        true;
+    }
+}
+
+// The Origin of a request.
+hidden object RequestOrigin {
+    has request is Request;
+
+    RequestOrigin(request is Request) {
+        self.request = request;
+    }
+
+    site() is Maybe<string> {
         let values = request::Head::headers.values("Origin");
-        if values.size() != 1 {
-            return false;
-        }
-        let origin = values.item(0);
-        if origin.length() == 0 || origin.length() > 8192 || origin == "null" {
-            return false;
-        }
+        if values.size() == 1: OriginText(values[0]).site() else: Maybe<string>.none;
+    }
+}
+
+// An origin as it is written: a scheme, a host and perhaps a port.
+hidden object OriginText {
+    has text is string;
+
+    OriginText(text is string) {
+        self.text = text;
+    }
+
+    // In one spelling, with the port.
+    site() is Maybe<string> {
         try {
-            let parsed = ParsedUrl(origin).parts();
-            let parts = parsed;
-            if parts::Parts::scheme != "http" && parts::Parts::scheme != "https" {
-                return false;
-            }
-            if parts::Parts::path != ""
-                || parts::Parts::query != Maybe<string>.none
-                || parts::Parts::fragment != Maybe<string>.none {
-                return false;
-            }
-            let left = WebSocketOriginCoordinates(parsed);
-            let right = WebSocketOriginCoordinates(destination);
-            left.scheme() == right.scheme()
-                && left.host() == right.host()
-                && left.port() == right.port();
+            let url = ParsedUrl(text).parts();
+            let scheme = url::Parts::scheme;
+            let written = (scheme == "https" || scheme == "http")
+                && (url::Parts::host else "") != ""
+                && url::Parts::userinfo == Maybe<string>.none
+                && url::Parts::path == ""
+                && url::Parts::query == Maybe<string>.none
+                && url::Parts::fragment == Maybe<string>.none;
+            if written: Maybe.some(UrlOrigin(url).string()) else: Maybe<string>.none;
         }
-        catch e is InvalidUrl {
-            false;
-        }
-        catch e is MissingUrlPort {
-            false;
-        }
+        catch _malformed is InvalidUrl {
+            Maybe<string>.none;
+        };
     }
 }
 
-hidden object WebSocketOriginCoordinates {
-    has scheme, host is string;
-    has port is int;
+hidden object OriginTesting {
+    OriginTesting();
 
-    WebSocketOriginCoordinates(origin is UrlParts) {
-        let parts = origin;
-        let supplied = parts::Parts::scheme;
-        confirm supplied == "https" || supplied == "http" || supplied == "wss" || supplied == "ws"
-            else throw InvalidUrl.located(0, "origin scheme");
-        confirm parts::Parts::host != Maybe<string>.none
-            && parts::Parts::userinfo == Maybe<string>.none
-            else throw InvalidUrl.located(0, "origin authority");
-        let kind = parts.host_kind();
-        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
-            else throw InvalidUrl.located(0, "origin host");
-        let secure = supplied == "https" || supplied == "wss";
-        scheme = if secure {
-            "https";
-        }
-        else {
-            "http";
-        };
-        host = parts::Parts::host else "";
-        let number = parts::Parts::port else if secure {
-            443;
-        }
-        else {
-            80;
-        };
-        confirm number > 0 else throw InvalidUrl.located(0, "origin port");
-        port = number;
-    }
-
-    scheme() is string {
-        scheme;
-    }
-
-    host() is string {
-        host;
-    }
-
-    port() is int {
-        port;
-    }
-}
-
-test "a WebSocket upgrade is allowed only from the same origin" {
-    let site = ParsedUrl("https://chat.example.com/socket").parts();
-    let policy = SameOriginWebSockets();
-    let from = (origin is string) is Request {
+    from(origin is string) is Request {
         Request(
             url: "https://chat.example.com/socket",
             headers: Headers(Header(name: "Origin", value: origin))
         );
-    };
-    test.is(policy.allowed(from("https://chat.example.com"), site), true);
-    test.is(policy.allowed(from("https://chat.example.com:443"), site), true);
-    test.is(policy.allowed(from("https://evil.example.com"), site), false);
-    test.is(policy.allowed(from("http://chat.example.com"), site), false);
-    test.is(policy.allowed(from("https://chat.example.com/path"), site), false);
-    test.is(policy.allowed(from("null"), site), false);
-    test.is(policy.allowed(Request(url: "https://chat.example.com/socket"), site), false);
+    }
+
+    site() is UrlParts {
+        ParsedUrl("https://chat.example.com/socket").parts();
+    }
+}
+
+test "a WebSocket opens only from the server's own site" {
+    let testing = OriginTesting();
+    let site = testing.site();
+    let policy = SameOriginWebSockets();
+    for [
+        "https://chat.example.com",
+        "https://chat.example.com:443",
+        "https://CHAT.example.com"
+    ] -> origin {
+        test.ok(policy.allowed(testing.from(origin), site));
+    }
+    for [
+        "https://evil.example.com",
+        "http://chat.example.com",
+        "https://chat.example.com:8443",
+        "https://chat.example.com/path",
+        "https://user@chat.example.com",
+        "null",
+        ""
+    ] -> origin {
+        test.ok(!policy.allowed(testing.from(origin), site));
+    }
+    test.ok(!policy.allowed(Request(url: "https://chat.example.com/socket"), site));
+    let twice = testing.from("https://chat.example.com") + Header(
+        name: "Origin",
+        value: "https://chat.example.com"
+    );
+    test.ok(!policy.allowed(twice, site));
+}
+
+test "other sites are listed, or all are let in" {
+    let testing = OriginTesting();
+    let listed = ListedOriginWebSockets("https://app.example.com", "http://localhost:3000");
+    test.ok(listed.allowed(testing.from("https://app.example.com:443"), testing.site()));
+    test.ok(listed.allowed(testing.from("http://localhost:3000"), testing.site()));
+    test.ok(!listed.allowed(testing.from("https://chat.example.com"), testing.site()));
+    test.ok(!listed.allowed(Request(url: "https://chat.example.com/"), testing.site()));
+    test.ok(
+        AnyOriginWebSockets().allowed(Request(url: "https://chat.example.com/"), testing.site())
+    );
+    for ["app.example.com", "https://app.example.com/", "ftp://example.com"] -> origin {
+        test.throws(InvalidArgument) {
+            ListedOriginWebSockets(origin);
+        };
+    }
 }

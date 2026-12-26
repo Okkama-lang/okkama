@@ -30,7 +30,6 @@
   "http/internal/selected_connection:HttpConversationAdopting.new": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/internal/selected_connection:HttpConversationAdopting.acquisition": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/websocket_client:WebSocketConnecting.connection": "Opens TCP/TLS and generates a SecureRandom handshake nonce; neither transport nor randomness is injectable.",
-  "http/websocket_client:WebSocketOpening.open": "Opens TCP/TLS and generates a SecureRandom handshake nonce; neither transport nor randomness is injectable.",
   "web/reply:FileReply.response": "Constructs StaticFiles with SystemClock internally and reads the current instant; no clock injection (StaticFiles itself is benchmarked with a fixed clock).",
   "mail/mailbox:Maildir.add": "MaildirDelivery internally uses SecureRandom for the published identifier; Maildir.add has no random-source injection.",
   "mail/mbox_store:MboxSession.new": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",

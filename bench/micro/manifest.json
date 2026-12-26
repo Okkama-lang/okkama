@@ -3286,11 +3286,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/websocket_handshake"
+      "http/websocket"
     ],
     "actions": [
-      "http/websocket_handshake:WebSocketProtocols.string",
-      "http/websocket_handshake:WebSocketProtocols.new"
+      "http/websocket:WebSocketProtocols.new",
+      "http/websocket:WebSocketProtocols.string"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3708,8 +3708,8 @@
       "http/websocket"
     ],
     "actions": [
-      "http/websocket:TextWebSocketMessage.text",
-      "http/websocket:TextWebSocketMessage.new"
+      "http/websocket:WebSocketMessage.new",
+      "http/websocket:WebSocketMessage.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3975,18 +3975,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/websocket_client",
-      "http/websocket",
-      "http/endpoint",
-      "time/duration"
+      "http/websocket"
     ],
     "actions": [
-      "http/websocket_client:WebSocketPolicy.limits",
-      "http/websocket_client:WebSocketPolicy.new",
-      "http/websocket:WebSocketLimits.new",
-      "http/websocket:WebSocketLimits.message_bytes",
-      "http/endpoint:LoopbackEndpoints.new",
-      "time/duration:Duration.new"
+      "http/websocket:WebSocketLimits.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4050,8 +4042,7 @@
       "http:ByteBodyInput.new",
       "http:ByteBodyInput.close",
       "http/internal/websocket_frame:WebSocketFrame.new",
-      "http/internal/websocket_frame:WebSocketFrame.bytes",
-      "http/internal/websocket_frame:WebSocketFrame.payload"
+      "http/internal/websocket_frame:WebSocketFrame.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4162,11 +4153,10 @@
       "http/websocket"
     ],
     "actions": [
-      "http/internal/websocket_messages:WebSocketMessageAssembly.accept",
+      "http/internal/websocket_messages:WebSocketMessageAssembly.completed",
       "http/internal/websocket_messages:WebSocketMessageAssembly.new",
       "http/internal/websocket_messages:WebSocketMessageAssembly.close",
       "http/internal/websocket_frame:WebSocketFrame.new",
-      "http/websocket:WebSocketLimits.new",
       "http/websocket:WebSocketMessage.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -4620,34 +4610,6 @@
       "http/internal/http2_output:Http2OutputTicket.size",
       "http/internal/http2_frame:Http2Frame.new",
       "http/internal/http2_frame:Http2FrameHeader.new",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "websocket-output-message": {
-    "path": "std/websocket-output-message.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/websocket_output",
-      "http/websocket",
-      "random/source",
-      "async/atomic",
-      "io/stream"
-    ],
-    "actions": [
-      "http/internal/websocket_output:WebSocketOutput.message",
-      "http/internal/websocket_output:WebSocketOutput.new",
-      "http/internal/websocket_output:WebSocketOutput.abort",
-      "http/internal/websocket_output:WebSocketOutputTicket.payload",
-      "http/internal/websocket_output:WebSocketOutputTicket.opcode",
-      "http/websocket:TextWebSocketMessage.new",
-      "http/websocket:WebSocketLimits.new",
-      "random/source:PcgRandom.new",
       "async/atomic:Atomic.new",
       "async/atomic:Atomic.replace",
       "async/atomic:Atomic.value",
@@ -7795,54 +7757,14 @@
       "http/websocket"
     ],
     "actions": [
-      "http/internal/websocket_frame:ParsedWebSocketFrameHeader.header",
-      "http/internal/websocket_frame:ParsedWebSocketFrameHeader.new",
-      "http/internal/websocket_frame:WebSocketFrameHeader.bytes",
-      "http/internal/websocket_frame:WebSocketFrameHeader.new",
-      "http/internal/websocket_frame:WebSocketHeaderPrefix.checked",
-      "http/internal/websocket_messages:ParsedWebSocketClose.closure",
-      "http/internal/websocket_messages:WebSocketMessageAssembly.closed",
-      "http/websocket:TextWebSocketMessage.json",
-      "http/websocket:WebSocketClose.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "websocket-output-frames": {
-    "path": "std/websocket-output-frames.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/websocket_output"
-    ],
-    "actions": [
-      "http/internal/websocket_output:WebSocketOutput.closing",
-      "http/internal/websocket_output:WebSocketOutput.control",
-      "http/internal/websocket_output:WebSocketOutput.emit",
-      "http/internal/websocket_output:WebSocketOutput.finish",
-      "http/internal/websocket_output:WebSocketOutput.frame",
-      "http/internal/websocket_output:WebSocketOutput.release",
-      "http/internal/websocket_output:WebSocketOutput.submit",
-      "http/internal/websocket_output:WebSocketOutput.take",
-      "http/internal/websocket_output:WebSocketOutputTicket.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "websocket-output-tickets": {
-    "path": "std/websocket-output-tickets.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/websocket_output"
-    ],
-    "actions": [
-      "http/internal/websocket_output:WebSocketOutput.run",
-      "http/internal/websocket_output:WebSocketOutputSettlement.close",
-      "http/internal/websocket_output:WebSocketOutputTicket.cancel",
-      "http/internal/websocket_output:WebSocketOutputTicket.delivered",
-      "http/internal/websocket_output:WebSocketOutputTicket.failed",
-      "http/internal/websocket_output:WebSocketOutputTicket.waiting"
+      "http/internal/websocket_frame:WebSocketFrameHead.new",
+      "http/internal/websocket_frame:WebSocketFrameHead.length",
+      "http/internal/websocket_frame:WebSocketFrame.bytes",
+      "http/internal/websocket_messages:WebSocketClose.new",
+      "http/internal/websocket_messages:WebSocketClose.bytes",
+      "http/internal/websocket_messages:ParsedWebSocketClose.error",
+      "http/internal/websocket_messages:WebSocketMessageAssembly.close",
+      "http/websocket:WebSocketMessage.json"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7852,21 +7774,18 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/websocket_upgrade",
-      "http/websocket_session"
+      "http/internal/websocket_session",
+      "http/websocket"
     ],
     "actions": [
-      "http/internal/websocket_upgrade:WebSocketOpeningCleanup.close",
-      "http/websocket_session:WebSocketSession.close",
-      "http/websocket_session:WebSocketSession.message",
-      "http/websocket_session:WebSocketSession.next",
-      "http/websocket_session:WebSocketSession.ping",
-      "http/websocket_session:WebSocketSession.send",
-      "http/websocket_session:WebSocketSession.send_bytes",
-      "http/websocket_session:WebSocketSession.send_json",
-      "http/websocket_session:WebSocketSession.send_text",
-      "http/websocket_session:WebSocketSession.settled",
-      "http/websocket_session:WebSocketSession.started"
+      "http/internal/websocket_session:WebSocketSession.new",
+      "http/internal/websocket_session:WebSocketSession.message",
+      "http/internal/websocket_session:WebSocketSession.next",
+      "http/internal/websocket_session:WebSocketSession.send",
+      "http/internal/websocket_session:WebSocketSession.ping",
+      "http/internal/websocket_session:WebSocketSession.abort",
+      "http/internal/websocket_session:WebSocketSession.settled",
+      "http/websocket:WebSocketMessage.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7876,15 +7795,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/websocket_client",
-      "http/websocket_handshake"
+      "http/internal/websocket_handshake"
     ],
     "actions": [
-      "http/websocket_client:WebSocketConnecting.new",
-      "http/websocket_handshake:WebSocketClientHandshake.new",
-      "http/websocket_handshake:WebSocketClientHandshake.selected",
-      "http/websocket_handshake:WebSocketServerHandshake.new",
-      "http/websocket_handshake:WebSocketServerHandshake.response"
+      "http/internal/websocket_handshake:WebSocketClientHandshake.new",
+      "http/internal/websocket_handshake:WebSocketClientHandshake.protocol",
+      "http/internal/websocket_handshake:WebSocketServerHandshake.new",
+      "http/internal/websocket_handshake:WebSocketServerHandshake.refusal",
+      "http/internal/websocket_handshake:WebSocketServerHandshake.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7910,10 +7828,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/websocket_client"
+      "http/internal/websocket_upgrade"
     ],
     "actions": [
-      "http/websocket_client:WebSocketOpening.upgrade"
+      "http/internal/websocket_upgrade:WebSocketOpening.answer"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A WebSocket has one task that writes, and one error (#1761, 2026-12-27)
+
+The session of `http/internal/websocket_session` runs two tasks, one that reads and one that writes; `send` puts its message into a
+channel and waits. Not a task per message: a `FutureGroup` keeps finished children until it closes, and a `DiscardingFutureGroup`
+keeps those that somebody awaited. A sender that is cancelled before its turn sends nothing, one whose message has begun does not
+stop it. `WebSocketError` has a variant for each thing a program can do something about: `closed`, `violation`, `refused`,
+`handshake`, `binary`. A request that opens no connection gets an HTTP answer.
+
 ## A form is a stream of parts, and its errors are those of a message (#1759, 2026-12-27)
 
 `MultipartForm` has `next()`, so `for await` walks it, and there is no error for "the end". A part left unread is skipped: the

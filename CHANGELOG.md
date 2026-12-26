@@ -181,6 +181,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `RoutePattern.names()`. What a program does not read of a part is skipped, and closing one part no longer closes the form. A
   field without a charset is UTF-8, as browsers send it. A file of 8 MB in a form is read in 1.2 ms, before in 23.6.
 
+- **WebSocket: one message, one error, and every part has a default (#1761).**
+
+  ```okkama
+  let connection = await WebSocketConnecting("wss://example.com/chat").connection();
+  await connection.send("hello");                       // also bytes, Json and a message that came
+  for await connection -> message {
+      out.writeln(message.text());
+  }
+  await connection.close();
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `TextWebSocketMessage(text)`, `BinaryWebSocketMessage(bytes)` | `WebSocketMessage(text)`, `WebSocketMessage(bytes)` |
+  | `message.kind()` | `message::Message::kind` |
+  | `send_text(text)`, `send_bytes(bytes)`, `send_json(value)`, `send(message)`, each giving the connection | `send(…)` for all four, giving nothing |
+  | `ping(bytes)`, `close(code, reason)` | also `ping()` and `close()`, which is 1000 |
+  | `WebSocketFailure`, `WebSocketClosed`, `WebSocketMessageIsNotText`, `WebSocketMessageIsNotBinary` | `WebSocketError.violation(code, reason)`, `closed(code, reason)`, `binary`; `bytes()` of a text message is its UTF-8 |
+  | a refusal of the server as `WebSocketFailure` | `WebSocketError.refused(status)`, and `handshake(reason)` for a wrong 101 |
+  | `WebSocketFailure` for a wrong argument | `InvalidArgument` |
+  | `WebSocketLimits()` or all three, `limits.message_bytes()` | `WebSocketLimits(message_bytes: 1048576)`, `limits::Limits::message_bytes` |
+  | `WebSocketConnecting(url: ParsedUrl(url).parts(), …, policy: WebSocketPolicy(limits:, opening:, closing:, access:))` | `WebSocketConnecting(url: url, …, limits:, opening:, closing:, endpoints:)`; `WebSocketPolicy` is gone |
+  | `connection()` gives the same connection each time | opens a new one each time |
+  | `protocols: ["v2", "v1"]`, and the choice was not told | `protocols: WebSocketProtocols("v2", "v1")`, `connection.protocol()` |
+  | `WebSocketUpgrade(…, deadline:)` | `WebSocketUpgrade(…, opening:, closing:)` |
+
+  `http/websocket_origin` has two more policies: `ListedOriginWebSockets("https://app.example.com")` and
+  `AnyOriginWebSockets()`. `WebSocket(path:, application:)` of `web/routing` takes `protocols:`, `limits:` and `access:`.
+  A request that opens no connection is answered: 426, 400, or 403 for its origin. A connection is closed with 1007 for text that
+  is not UTF-8, 1009 for a message that is too long, 1011 when the application fails. A short message to a server and back takes
+  46 µs instead of 71, one of a stream of them 24 µs instead of 60. `http/websocket_session` and `http/websocket_handshake` are
+  internal now.
 - **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
 
   ```okkama

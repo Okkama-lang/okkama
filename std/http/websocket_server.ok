@@ -1,6 +1,6 @@
 module http/websocket_server v1.0.0;
 
-// Accepting WebSocket upgrades on a server.
+// Accepting WebSocket connections on a server.
 //
 //     object Echo does Handling, WebSocketHandling {
 //         Echo();
@@ -10,40 +10,44 @@ module http/websocket_server v1.0.0;
 //         }
 //
 //         async handle(connection is WebSocketConnection, request is Request, context is HttpRequestContext) is void {
-//             for await connection -> message { await connection.send(message); }
+//             for await connection -> message {
+//                 await connection.send(message);
+//             }
 //         }
 //     }
 //
-// The server must be built with url: so that the Origin can be checked. Of the subprotocols the server names the first
-// that the client offers is chosen; no extensions are negotiated.
+// The server is given its own address with url:, which the Origin of a request is checked against. A request that opens no
+// connection is answered with the reason: 426 when it asks for no WebSocket or for another version of it, 400 when it is
+// malformed, 403 when its Origin is refused; the application is not called then.
 
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
 import "async/timeout" take Within;
 import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
 import "http" take Answering, EmptyBody, HttpVersion, Request, Response, Status, UpgradedConnection,
     Upgrading;
 import "http/exchange" take ExchangeDetails;
 import "http/handler" take WebSocketHandling;
 import "http/http1_head" take Http1ResponseHead;
+import "http/http1_message_writing" take Http1ResponseWriting;
 import "http/http1_reading" take Http1RequestHeadReading;
 import "http/http1_writing" take Http1ResponseHeadWriting;
 import "http/internal/websocket_frame" take WebSocketFrame;
-import "http/internal/websocket_upgrade" take WebSocketOpeningCleanup, WebSocketPrefixedInput;
+import "http/internal/websocket_handshake" take WebSocketRefusal, WebSocketServerHandshake;
+import "http/internal/websocket_session" take WebSocketSession;
+import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, HttpRequestContext;
-import "http/websocket" take WebSocketConnection, WebSocketFailure, WebSocketLimits;
-import "http/websocket_handshake" take WebSocketProtocols, WebSocketServerHandshake;
+import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimits,
+    WebSocketProtocols;
 import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
-import "http/websocket_session" take WebSocketSession;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "random/source" take SecureRandom;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/value" take ParsedUrl;
@@ -55,29 +59,33 @@ object WebSocketUpgrade does Answering, Upgrading {
     has protocols is WebSocketProtocols;
     has limits is WebSocketLimits;
     has access is WebSocketAllowing;
-    has deadline is Duration;
+    has opening, closing is Duration;
     has clock is Timing;
 
-    // Gives the connection of the request in context to application. protocols are the subprotocols it speaks, preferred
-    // first; limits bound the messages; access says from which Origin an upgrade may come; deadline bounds the handshake,
-    // and later the wait for the client's answer to a close.
+    // Gives the connection of the request in context to application. protocols are the subprotocols it speaks: the first that the
+    // client offers too is chosen, see WebSocketConnection.protocol(). access says from which pages a browser may come. opening
+    // is how long the 101 may take to go out, closing how long the client may take to answer a close; both are over 0.
     WebSocketUpgrade(
         application is WebSocketHandling,
         context is HttpRequestContext,
-        protocols is @string = [],
+        protocols is WebSocketProtocols = WebSocketProtocols(),
         limits is WebSocketLimits = WebSocketLimits(),
         access is WebSocketAllowing = SameOriginWebSockets(),
-        deadline is Duration = Duration(seconds: 5.rat()),
+        opening is Duration = Duration(seconds: 5.rat()),
+        closing is Duration = Duration(seconds: 5.rat()),
         clock is Timing = SystemClock()
     ) {
-        confirm deadline::Span::seconds > 0.rat()
-            else throw WebSocketFailure.because("positive server upgrade deadline required");
+        confirm opening::Span::seconds > 0.rat() && closing::Span::seconds > 0.rat()
+            else throw InvalidArgument.because(
+                "a WebSocket has more than 0 seconds to open and to close"
+            );
         self.application = application;
         self.context = context;
-        self.protocols = WebSocketProtocols(protocols);
+        self.protocols = protocols;
         self.limits = limits;
         self.access = access;
-        self.deadline = deadline;
+        self.opening = opening;
+        self.closing = closing;
         self.clock = clock;
     }
 
@@ -92,103 +100,83 @@ object WebSocketUpgrade does Answering, Upgrading {
         Maybe.some(taking);
     }
 
-    // Checks the Origin, answers 101, runs the application and closes the connection. WebSocketFailure when the request is
-    // no upgrade or its Origin is denied: then nothing is written and the connection is closed.
+    // Answers the request: with 101, and then runs the application and closes the connection, or with the reason why not. An
+    // application that ends with an error closes with 1011, and the error is thrown; one that ends because the client has gone,
+    // with WebSocketError.closed, has simply ended.
     async upgraded(connection is UpgradedConnection) is void {
-        let socket = await self.opened(connection);
+        let owner = connection::Connection::owner;
+        defer owner.close();
+        let request = connection::Connection::request;
+        let handshake = WebSocketServerHandshake(request: request, protocols: protocols);
+        match self.refusal(handshake, connection) {
+            case Maybe.some(refusal) {
+                await self.refused(refusal.response(), connection);
+                return;
+            }
+            case _ {}
+        }
+        await self.answered(handshake.response(), connection);
         context.report(ExchangeEnd.answered(Status.switching_protocols));
-        await application.handle(socket, connection::Connection::request, context);
-        await socket.close(1000, "");
-    }
-
-    hidden async opened(connection is UpgradedConnection) is WebSocketSession {
-        let opening is Within<WebSocketSession> = Within(
-            origin: WebSocketServerOpening(
-                connection: connection,
-                protocols: protocols.values(),
-                limits: limits,
-                access: access,
-                deadline: deadline,
-                clock: clock
-            ).open(),
-            limit: deadline,
+        let session = WebSocketSession(
+            input: connection::Connection::input,
+            output: connection::Connection::output,
+            owner: owner,
+            client: false,
+            protocol: handshake.protocol(),
+            limits: limits,
+            closing: closing,
             clock: clock
         );
-        let waiting = opening.outcome();
-        let group is FutureGroup<WebSocketSession> = FutureGroup();
-        let taken = Event();
-        let cleanup = WebSocketOpeningCleanup(group: group, waiting: waiting, taken: taken);
-        defer await cleanup.close();
-        group.start(waiting);
-        let session = await waiting;
-        taken.set();
-        await session.started();
-        session;
+        session.start();
+        try {
+            await application.handle(session, request, context);
+        }
+        catch WebSocketError.closed(_, _) {}
+        catch _failed is Error {
+            await session.close(1011, "");
+            throw;
+        }
+        await session.close();
     }
-}
 
-hidden object WebSocketServerOpening {
-    has connection is UpgradedConnection;
-    has protocols is @string;
-    has limits is WebSocketLimits;
-    has access is WebSocketAllowing;
-    has deadline is Duration;
-    has clock is Timing;
+    hidden refusal(
+        handshake is WebSocketServerHandshake,
+        connection is UpgradedConnection
+    ) is Maybe<WebSocketRefusal> {
+        let refusal = handshake.refusal();
+        if refusal != Maybe<WebSocketRefusal>.none {
+            return refusal;
+        }
+        if access.allowed(connection::Connection::request, connection::Connection::site) {
+            return Maybe<WebSocketRefusal>.none;
+        }
+        Maybe.some(WebSocketRefusal(
+            status: Status.forbidden,
+            text: "A page of this origin may not open a WebSocket here."
+        ));
+    }
 
-    WebSocketServerOpening(:connection, :protocols, :limits, :access, :deadline, :clock);
-
-    async open() is WebSocketSession {
-        let owner = connection::Connection::owner;
-        let output = connection::Connection::output;
-        let request = connection::Connection::request;
-        let published = Event();
-        let cleanup = WebSocketServerUnpublished(owner: owner, published: published);
-        defer cleanup.close();
-        let handshake = WebSocketServerHandshake(request);
-        confirm access.allowed(request, connection::Connection::site)
-            else throw WebSocketFailure.because("Origin denied");
-        let offered = handshake.protocols();
-        let common = protocols.filter() -> name {
-            offered.contains(name);
-        };
-        let response = handshake.response(if common.size() == 0: "" else: common[0]);
-        await Http1ResponseHeadWriting(
-            origin: output,
+    hidden async answered(response is Response, connection is UpgradedConnection) is void {
+        let writing = Http1ResponseHeadWriting(
+            origin: connection::Connection::output,
             head: Http1ResponseHead(
                 status: response::Head::status,
                 headers: response::Head::headers,
                 version: response::Head::version
             ),
-            method: request::Head::method
-        ).output();
-        let session = WebSocketSession(
-            input: connection::Connection::input,
-            output: output,
-            owner: owner,
-            client: false,
-            random: SecureRandom(),
-            limits: limits,
-            close_timeout: deadline,
-            clock: clock
+            method: connection::Connection::request::Head::method
         );
-        published.set();
-        session;
-    }
-}
-
-hidden object WebSocketServerUnpublished {
-    has owner is Closing;
-    has published is Event;
-
-    WebSocketServerUnpublished(owner is Closing, published is Event) {
-        self.owner = owner;
-        self.published = published;
+        await Within(origin: writing.output(), limit: opening, clock: clock).outcome();
     }
 
-    close() is void {
-        if !published.ready() {
-            owner.close();
-        }
+    hidden async refused(response is Response, connection is UpgradedConnection) is void {
+        let writing = Http1ResponseWriting(
+            origin: connection::Connection::output,
+            response: response,
+            method: connection::Connection::request::Head::method
+        );
+        await Within(origin: writing.output(), limit: opening, clock: clock).outcome();
+        context.report(ExchangeEnd.answered(response::Head::status));
     }
 }
 
@@ -268,11 +256,13 @@ hidden object UpgradeTestRequest {
     }
 }
 
-// Keeps the first message, and what the server reported.
+// Keeps the first message, then fails or waits for another.
 hidden object UpgradeTestApplication does WebSocketHandling {
+    has failing is bool;
     has first is Atomic<string>;
 
-    UpgradeTestApplication() {
+    UpgradeTestApplication(failing is bool) {
+        self.failing = failing;
         first = Atomic("");
     }
 
@@ -281,7 +271,11 @@ hidden object UpgradeTestApplication does WebSocketHandling {
         request is Request,
         context is HttpRequestContext
     ) is void {
-        first.replace((await connection.message()).text());
+        first.replace(
+            (connection.protocol() else "none") + " " + (await connection.message()).text()
+        );
+        confirm !failing else throw InvalidArgument.because("a failure of the application");
+        await connection.message();
     }
 
     text() is string {
@@ -291,16 +285,16 @@ hidden object UpgradeTestApplication does WebSocketHandling {
 
 // An upgrade request over memory, answered by an application.
 hidden object UpgradeTestExchange {
-    has origin is string;
+    has request is @byte;
     has output is UpgradeTestOutput;
     has input is UpgradeHolding;
     has application is UpgradeTestApplication;
 
-    UpgradeTestExchange(origin is string) {
-        self.origin = origin;
+    UpgradeTestExchange(request is @byte, failing is bool = false) {
+        self.request = request;
         output = UpgradeTestOutput();
-        input = UpgradeHolding(UpgradeTestRequest(origin).wire());
-        application = UpgradeTestApplication();
+        input = UpgradeHolding(request);
+        application = UpgradeTestApplication(failing);
     }
 
     context() is HttpRequestContext {
@@ -314,13 +308,13 @@ hidden object UpgradeTestExchange {
         );
     }
 
-    async run(protocols is @string) is void {
+    async run(protocols is WebSocketProtocols) is void {
         let read = await Http1RequestHeadReading(input).head();
         let upgrade = WebSocketUpgrade(
             application: application,
             context: self.context(),
             protocols: protocols,
-            deadline: Duration(seconds: rat(1, 5))
+            closing: Duration(seconds: rat(1, 5))
         );
         await upgrade.upgraded(UpgradedConnection(
             request: read.head().request(EmptyBody()),
@@ -342,17 +336,12 @@ hidden object UpgradeTestExchange {
     closed() is bool {
         input.closed();
     }
-
-    close() is void {
-        input.close();
-    }
 }
 
-test "an upgrade answers with 101 and takes the connection; its deadline is positive" {
-    let exchange = UpgradeTestExchange("");
-    defer exchange.close();
+test "an upgrade answers with 101 and takes the connection; its times are over 0" {
+    let exchange = UpgradeTestExchange([]);
     let upgrade = WebSocketUpgrade(
-        application: UpgradeTestApplication(),
+        application: UpgradeTestApplication(false),
         context: exchange.context()
     );
     test.is(upgrade.response()::Head::status, Status.switching_protocols);
@@ -360,30 +349,51 @@ test "an upgrade answers with 101 and takes the connection; its deadline is posi
         case Maybe.some(_): true;
         case _: false;
     });
-    test.throws(WebSocketFailure) {
+    test.throws(InvalidArgument) {
         WebSocketUpgrade(
-            application: UpgradeTestApplication(),
+            application: UpgradeTestApplication(false),
             context: exchange.context(),
-            deadline: Duration(seconds: 0.rat())
+            opening: Duration(seconds: 0.rat())
         );
     };
 }
 
-async test "an accepted upgrade answers 101 with the first offered protocol and reads the first frame" {
-    let exchange = UpgradeTestExchange("Origin: http://example.test\r\n");
-    defer exchange.close();
-    await exchange.run(["v2", "chat"]);
-    test.is(exchange.message(), "hi");
+async test "a connection opens with the first protocol that both know, and ends when the client closes" {
+    let exchange = UpgradeTestExchange(
+        UpgradeTestRequest("Origin: http://example.test\r\n").wire()
+    );
+    await exchange.run(WebSocketProtocols("v3", "v2", "chat"));
+    test.is(exchange.message(), "v2 hi");
     test.ok(exchange.written().contains("HTTP/1.1 101"));
     test.ok(exchange.written().contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
     test.ok(exchange.written().contains("Sec-WebSocket-Protocol: v2"));
+    test.ok(exchange.written().ends_with("\u{88}\u{2}\u{3}\u{e8}"));
+    test.ok(exchange.closed());
 }
 
-async test "an upgrade from another origin is refused and its transport closed" {
-    let exchange = UpgradeTestExchange("Origin: http://evil.test\r\n");
-    test.throws(WebSocketFailure) {
-        await exchange.run([]);
+async test "an application that fails closes with 1011" {
+    let exchange = UpgradeTestExchange(
+        request: UpgradeTestRequest("Origin: http://example.test\r\n").wire(),
+        failing: true
+    );
+    test.throws(InvalidArgument) {
+        await exchange.run(WebSocketProtocols());
     };
+    test.is(exchange.message(), "none hi");
     test.ok(exchange.closed());
-    test.is(exchange.written(), "");
+}
+
+async test "a request that opens no connection is answered, and the connection closed" {
+    let foreign = UpgradeTestExchange(UpgradeTestRequest("Origin: http://evil.test\r\n").wire());
+    await foreign.run(WebSocketProtocols());
+    test.ok(foreign.written().starts_with("HTTP/1.1 403 "));
+    test.is(foreign.message(), "");
+    test.ok(foreign.closed());
+    let plain = UpgradeTestExchange(
+        Utf8Encoded("GET /chat HTTP/1.1\r\nHost: example.test\r\n\r\n").bytes()
+    );
+    await plain.run(WebSocketProtocols());
+    test.ok(plain.written().starts_with("HTTP/1.1 426 "));
+    test.ok(plain.written().contains("Upgrade: websocket\r\n"));
+    test.ok(plain.closed());
 }

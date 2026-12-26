@@ -105,7 +105,7 @@ HTTP244_PROGRAMS = frozenset({
     'web-internal-reply-response', 'web-reply-response', 'web-request-link', 'web-routing-routes',
     'web-session-text', 'web-testing-get', 'websocket-client-limits', 'websocket-frame-bytes',
     'websocket-handshake-string', 'websocket-messages-accept', 'websocket-origin-allowed',
-    'websocket-output-message', 'websocket-reading-frame', 'websocket-server-protocols', 'websocket-text',
+    'websocket-reading-frame', 'websocket-server-protocols', 'websocket-text',
     'websocket-upgrade-bytes',
 })
 # The RSA-2048 key of the rsa-pkcs1-sign benchmark (its PKCS#8 PEM is in that program).
@@ -854,7 +854,6 @@ def http244_contribution(name, i):
     # Очередь frame group и byte accounting
     if name == 'http2-output-submit': return 11
     # Подготовка WebSocket output ticket с seeded random
-    if name == 'websocket-output-message': return len("data"+x)+1
     # HTTP/2 client preface и SETTINGS ACK на памяти
     if name == 'http2-preface-settings': return v
     # CONNECT exchange с заданным ответом в памяти
@@ -980,8 +979,6 @@ WORK244_ORACLES = {
     'http-cookie-files': lambda i, v, x: 1,
     'http-static-files': lambda i, v, x: 216,
     'websocket-frame-headers': lambda i, v, x: 4001+3*v,
-    'websocket-output-frames': lambda i, v, x: 3*v+400,
-    'websocket-output-tickets': lambda i, v, x: 2*v+263,
     'websocket-session-memory': lambda i, v, x: 3*v+sum(map(ord,x))*2+4*len(x)+sum(map(ord,'{"n":}'))+6+130*2+129*2+137+1+3,
     'websocket-handshake-pair': lambda i, v, x: 102+len(x),
     'websocket-server-memory': lambda i, v, x: v,

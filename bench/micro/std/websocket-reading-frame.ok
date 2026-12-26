@@ -20,7 +20,7 @@ object Bench {
             let x = v.string();
             let input = ByteBodyInput(WebSocketFrame(2,true,[byte(v%256)]).bytes([]));
             let frame = await WebSocketFrameReading(input,false,1024).frame();
-            let contribution = frame.payload()[0].int();
+            let contribution = frame::Frame::payload[0].int();
             input.close();
             sum = sum.add(contribution);
         }

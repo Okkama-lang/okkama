@@ -5288,7 +5288,7 @@ SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, where a
 `FileReply(request:, root:, path:)` one file from an endpoint, both with ranges
 and validators, dated on the system's clock unless `clock:` is given. `WebSocket(path:, application:)` routes a WebSocket, whose application walks
 the connection with `for await connection -> message` and answers with
-`send_text`, `send_bytes` or `send_json`.
+`send`, which takes text, bytes, `Json` or a message.
 `Resource("/notes", Get(notes.list), Post(notes.add))` writes a path once for
 several methods; `Route(method: Method.options, path:, endpoint:)` routes any
 one method and `Any(path:, endpoint:)` every method. A route takes `name:`,

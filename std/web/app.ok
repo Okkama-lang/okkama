@@ -17,15 +17,14 @@ import "http/http1_head" take Http1LimitExceeded;
 import "http/request_context" take HttpRequestContext;
 import "http/server" take HttpServer, HttpServerBodyTimedOut;
 import "http/server_policy" take ServerPolicy;
-import "http/websocket" take TextWebSocketMessage, WebSocketConnection, WebSocketLimits;
-import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
+import "http/websocket" take WebSocketConnection;
+import "http/websocket_client" take WebSocketConnecting;
 import "json" take Json, JsonField;
 import "logging/level" take LogLevel;
 import "logging/logger" take Logger;
 import "logging/name" take LogName;
 import "logging/record" take LogRecord;
 import "logging/write" take CollectedLogs, DiscardingLogs, LogWriting;
-import "net/dns" take FixedResolution;
 import "net/ip" take IpAddress, IpVersion;
 import "net/tcp" take TcpListening;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
@@ -717,12 +716,12 @@ hidden object Shouting does WebSocketHandling {
     ) is void {
         for await connection -> message {
             if message.text().starts_with("{") {
-                await connection.send_json(
+                await connection.send(
                     Json(JsonField("shout", message.json().text("say").upper()))
                 );
             }
             else {
-                await connection.send_text(message.text().upper());
+                await connection.send(message.text().upper());
             }
         }
     }
@@ -750,19 +749,13 @@ async test "a web application routes requests over loopback and drains" {
     test.is(lost::Head::status, Status.not_found);
     test.is(await lost.text(), "no GET here");
     let socket = await WebSocketConnecting(
-        url: ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/shout").parts(),
+        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
         headers: Headers(Header(name: "Origin", value: base)),
-        resolver: FixedResolution(),
-        policy: WebSocketPolicy(
-            limits: WebSocketLimits(),
-            opening: Duration(seconds: 5.rat()),
-            closing: Duration(seconds: 2.rat()),
-            access: LoopbackEndpoints(),
-        ),
+        endpoints: LoopbackEndpoints()
     ).connection();
-    await socket.send(TextWebSocketMessage("hey"));
+    await socket.send("hey");
     test.is((await socket.message()).text(), "HEY");
-    await socket.send_json(Json(JsonField("say", "hi")));
+    await socket.send(Json(JsonField("say", "hi")));
     let answer = await socket.next();
     test.is(
         match answer {
@@ -775,7 +768,7 @@ async test "a web application routes requests over loopback and drains" {
         },
         "HI"
     );
-    await socket.close(1000, "bye");
+    await socket.close();
     client.close();
     await server.drain(limit: Duration(seconds: 5.rat()));
 }

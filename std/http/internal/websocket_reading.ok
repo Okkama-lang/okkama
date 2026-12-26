@@ -1,148 +1,229 @@
 module http/internal/websocket_reading v1.0.0;
 
-// Reading WebSocket frames from a stream, one at a time.
+// Reading WebSocket frames from a stream.
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/websocket_frame" take ParsedWebSocketFrameHeader, WebSocketFrame,
-    WebSocketMaskedBytes, WebSocketHeaderPrefix;
-import "http/websocket" take WebSocketFailure, WebSocketClosed;
-
-import "io/stream" take AsyncReading;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take InvalidReading;
-import "http/internal/wire_bytes" take HttpWireBytes;
-import "http" take ByteBodyInput;
+import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;
+import "http" take ByteBodyInput;
+import "http/internal/websocket_frame" take WebSocketFrame, WebSocketFrameHead,
+    WebSocketMaskedBytes;
+import "http/websocket" take WebSocketError;
+import "io/buffer" take ByteBuffer;
+import "io/stream" take AsyncReading;
+import "runtime/bytes" take bytes_join;
 
-// Memoized one-frame consumption, borrowed input and one supervised child per
-// physical read. No completed-read history survives to the next operation.
+// The frames that come over a stream, one after another. One read takes what the stream has, up to 64 KiB, and the frames
+// are cut from it: small ones do not cost reads of their own.
 object WebSocketFrameReading {
-    has waiting is Future<WebSocketFrame>;
-
-    // Reads from origin, expecting masking or not, payloads up to maximum
-    // bytes.
-    WebSocketFrameReading(origin is AsyncReading, masked is bool, maximum is int) {
-        let input = WebSocketFrameInput(origin: origin, masked: masked, maximum: maximum);
-        waiting = input.reading();
-    }
-
-    // The frame, unmasked; WebSocketFailure for an invalid one.
-    async frame() is WebSocketFrame {
-        await waiting;
-    }
-}
-
-hidden object WebSocketFrameInput {
     has origin is AsyncReading;
     has masked is bool;
     has maximum is int;
+    has held is Atomic<@byte>;
+    has offset is Atomic<int>;
 
-    WebSocketFrameInput(origin is AsyncReading, masked is bool, maximum is int) {
+    // The frames of origin; masked says whether the other side must mask them. A payload has at most maximum bytes.
+    WebSocketFrameReading(origin is AsyncReading, masked is bool, maximum is int) {
         self.origin = origin;
         self.masked = masked;
         self.maximum = maximum;
+        let empty is @byte = [];
+        held = Atomic(empty);
+        offset = Atomic(0);
     }
 
-    async chunk(limit is int) is @byte {
-        let waiting = origin.bytes(limit);
-        await waiting;
+    // The next frame, unmasked. WebSocketError.violation for one that breaks the rules; WebSocketError.closed with the code
+    // 1006 when the stream ends.
+    async frame() is WebSocketFrame {
+        if self.available() < 2 {
+            await self.hold(2);
+        }
+        let head = WebSocketFrameHead(
+            first: held.value()[offset.value()].int(),
+            second: held.value()[offset.value() + 1].int(),
+            masked: masked
+        );
+        let size = head::Head::size;
+        if self.available() < size {
+            await self.hold(size);
+        }
+        let bytes = held.value();
+        let start = offset.value();
+        let length = head.length(bytes, start, maximum);
+        let mask is @byte = if masked {
+            bytes.slice(start + head::Head::mask, start + size);
+        }
+        else {
+            [];
+        };
+        let whole = bytes.size() - start - size >= length;
+        let payload = if whole {
+            self.taken(start + size, length, mask);
+        }
+        else {
+            let rest = await self.gathered(start + size, length);
+            if masked: WebSocketMaskedBytes(rest, mask, 0, length).bytes() else: rest;
+        };
+        WebSocketFrame(
+            opcode: head::Head::opcode,
+            final: head::Head::final,
+            payload: payload
+        );
     }
 
-    async exact(amount is int, between_frames is bool) is @byte {
-        let buffer = ByteBuffer();
-        defer buffer.closing().close();
+    hidden available() is int {
+        held.value().size() - offset.value();
+    }
+
+    // Reads until size bytes are held.
+    hidden async hold(size is int) is void {
         loop {
-            let remaining = amount - buffer.content().size();
-            last if remaining == 0;
-            let limit = if remaining <= 65536 {
-                remaining;
+            last if self.available() >= size;
+            let chunk = await origin.bytes(65536);
+            confirm chunk.size() > 0 else throw WebSocketError.closed(1006, "");
+            let fresh = if self.available() == 0 {
+                chunk;
             }
             else {
-                65536;
+                bytes_join(held.value(), offset.value(), chunk);
             };
-            let chunk = await self.chunk(limit);
-            confirm chunk.size() <= limit
-                else throw InvalidReading.because("WebSocket source exceeded requested limit");
-            if chunk.size() == 0 {
-                if between_frames && buffer.content().size() == 0 {
-                    throw WebSocketClosed.detailed(1006, "");
-                }
-                throw WebSocketFailure.because("truncated frame");
+            held.replace(fresh);
+            offset.replace(0);
+        }
+    }
+
+    // A payload held whole.
+    hidden taken(start is int, length is int, mask is @byte) is @byte {
+        let bytes = held.value();
+        if bytes.size() == start + length {
+            self.clear();
+        }
+        else {
+            offset.replace(start + length);
+        }
+        if masked: WebSocketMaskedBytes(bytes, mask, start, length).bytes() else: bytes.slice(
+            start,
+            start + length
+        );
+    }
+
+    // A payload of which only the beginning is held.
+    hidden async gathered(start is int, length is int) is @byte {
+        let buffer = ByteBuffer();
+        defer buffer.closing().close();
+        let writing = buffer.writing();
+        let bytes = held.value();
+        writing.write(bytes.slice(start, bytes.size()));
+        self.clear();
+        loop {
+            let left = length - buffer.content().size();
+            last if left == 0;
+            let chunk = await origin.bytes(65536);
+            confirm chunk.size() > 0 else throw WebSocketError.closed(1006, "");
+            if chunk.size() > left {
+                // The next frame has begun.
+                writing.write(chunk.slice(0, left));
+                held.replace(chunk);
+                offset.replace(left);
             }
-            buffer.writing().write(chunk);
+            else {
+                writing.write(chunk);
+            }
         }
         buffer.content().bytes();
     }
 
-    async reading() is WebSocketFrame {
-        let prefix = await self.exact(2, true);
-        WebSocketHeaderPrefix(origin: prefix, masked: masked).checked();
-        let indicator = prefix[1].int() & 127;
-        let width = if indicator == 126 {
-            2;
-        }
-        else {
-            if indicator == 127 {
-                8;
-            }
-            else {
-                0;
-            }
-        };
-        let extended = await self.exact(width, false);
-        let header = ParsedWebSocketFrameHeader(
-            origin: HttpWireBytes([prefix, extended], 10).bytes(),
-            masked: masked,
-            maximum: maximum
-        ).header();
-        let mask is @byte = if masked {
-            await self.exact(4, false);
-        }
-        else {
-            let empty is @byte = [];
-            empty;
-        };
-        let bytes = await self.exact(header.length(), false);
-        let payload = if masked {
-            WebSocketMaskedBytes(origin: bytes, mask: mask, offset: 0).bytes();
-        }
-        else {
-            bytes;
-        };
-        WebSocketFrame(opcode: header.opcode(), final: header.final(), payload: payload);
+    hidden clear() is void {
+        let empty is @byte = [];
+        held.replace(empty);
+        offset.replace(0);
     }
 }
 
-test "a frame reading is built over an input without reading it" {
-    let input = ByteBodyInput([]);
-    WebSocketFrameReading(origin: input, masked: true, maximum: 16);
-    test.ok(!input.closed());
+// Gives its bytes a few at a time.
+hidden object SlowInput does AsyncReading {
+    has rest is Atomic<@byte>;
+    has portion is int;
+
+    SlowInput(bytes is @byte, portion is int) {
+        rest = Atomic(bytes);
+        self.portion = portion;
+    }
+
+    async bytes(limit is int) is @byte {
+        let left = rest.value();
+        let most = if limit < portion: limit else: portion;
+        let size = if left.size() < most: left.size() else: most;
+        rest.replace(left.slice(size, left.size()));
+        left.slice(0, size);
+    }
 }
 
-async test "a masked frame is read unmasked, in order, and a frame breaking the rules is refused" {
+async test "frames are cut from the stream however it comes, and unmasked" {
     let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
-    let input = ByteBodyInput(
-        WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes(mask) +
-            WebSocketFrame(2, false, [5.byte(), 6.byte()]).bytes(mask)
-    );
-    defer input.close();
-    let first = await WebSocketFrameReading(origin: input, masked: true, maximum: 16).frame();
-    test.is(first.opcode(), 1);
-    test.ok(first.final());
-    test.is(first.payload(), Utf8Encoded("hi").bytes());
-    let second = await WebSocketFrameReading(origin: input, masked: true, maximum: 16).frame();
-    test.is(second.opcode(), 2);
-    test.ok(!second.final());
-    test.is(second.payload(), [5.byte(), 6.byte()]);
-    let plain = ByteBodyInput(WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes([]));
-    test.throws(WebSocketFailure) {
-        await WebSocketFrameReading(origin: plain, masked: true, maximum: 16).frame();
+    let long is @byte = (0..70000).map() -> index {
+        (index % 251).byte();
     };
-    let large = ByteBodyInput(
-        WebSocketFrame(1, true, Utf8Encoded("0123456789").bytes()).bytes(mask)
+    let sent = WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes(mask) +
+        WebSocketFrame(2, false, long.slice(0, 300)).bytes(mask) +
+        WebSocketFrame(0, true, long).bytes(mask) + WebSocketFrame(9, true, []).bytes(mask);
+    for [1000, 65536, 100000] -> portion {
+        let reading = WebSocketFrameReading(
+            origin: SlowInput(bytes: sent, portion: portion),
+            masked: true,
+            maximum: 70000
+        );
+        let first = await reading.frame();
+        test.is(first::Frame::opcode, 1);
+        test.is(first::Frame::payload, Utf8Encoded("hi").bytes());
+        let second = await reading.frame();
+        test.ok(!second::Frame::final);
+        test.is(second::Frame::payload, long.slice(0, 300));
+        test.is((await reading.frame())::Frame::payload, long);
+        test.is((await reading.frame())::Frame::opcode, 9);
+        test.is(
+            try {
+                await reading.frame();
+                0;
+            }
+            catch WebSocketError.closed(code, _) {
+                code;
+            },
+            1006
+        );
+    }
+    let bytes = WebSocketFrameReading(
+        origin: SlowInput(bytes: sent.slice(0, 316), portion: 1),
+        masked: true,
+        maximum: 300
     );
-    test.throws(WebSocketFailure) {
-        await WebSocketFrameReading(origin: large, masked: true, maximum: 4).frame();
+    test.is((await bytes.frame())::Frame::payload, Utf8Encoded("hi").bytes());
+    test.is((await bytes.frame())::Frame::payload, long.slice(0, 300));
+}
+
+async test "a frame that breaks the rules or the limit is refused, and a cut one is a broken connection" {
+    let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
+    let ten = WebSocketFrame(1, true, Utf8Encoded("0123456789").bytes());
+    let code = async (sent is @byte, maximum is int) is int {
+        try {
+            await WebSocketFrameReading(
+                origin: ByteBodyInput(sent),
+                masked: true,
+                maximum: maximum
+            ).frame();
+            0;
+        }
+        catch WebSocketError.violation(code, _) {
+            code;
+        }
+        catch WebSocketError.closed(code, _) {
+            code;
+        };
     };
+    test.is(await code(ten.bytes(mask), 10), 0);
+    test.is(await code(ten.bytes([]), 10), 1002);
+    test.is(await code(ten.bytes(mask), 9), 1009);
+    test.is(await code(ten.bytes(mask).slice(0, 12), 10), 1006);
+    test.is(await code([], 10), 1006);
 }

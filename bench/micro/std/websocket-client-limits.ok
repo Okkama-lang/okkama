@@ -1,12 +1,9 @@
-// #244: Валидация WebSocket client limits без подключения.
+// #244: Проверка пределов WebSocket.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/websocket_client" take WebSocketPolicy;
 import "http/websocket" take WebSocketLimits;
-import "http/endpoint" take LoopbackEndpoints;
-import "time/duration" take Duration;
 
 
 
@@ -16,8 +13,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = WebSocketPolicy(WebSocketLimits(1024+v,512,16),Duration(seconds: 3.rat()),Duration(seconds: 2.rat()),LoopbackEndpoints());
-        let contribution = value.limits().message_bytes();
+        let value = WebSocketLimits(message_bytes: 1024 + v, frame_bytes: 512);
+        let contribution = value::Limits::message_bytes;
         self.run(i + 1, n, acc + contribution);
     }
 }

@@ -18609,6 +18609,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP.INTERNAL.SETTLEMENT",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/settlement.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/settlement public contract (GroupSettlement)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.INTERNAL.TRAILERS",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -18761,7 +18797,43 @@
     "std/http/internal/websocket_frame.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/websocket_frame public contract (ParsedWebSocketFrameHeader, WebSocketFrame, WebSocketFrameHeader, WebSocketHeaderPrefix, WebSocketMaskedBytes)"
+   "title": "std http/internal/websocket_frame public contract (WebSocketFrame, WebSocketFrameHead, WebSocketMaskedBytes)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/websocket_handshake.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/websocket_handshake public contract (WebSocketClientHandshake, WebSocketRefusal, WebSocketServerHandshake)"
   },
   {
    "aspects": {
@@ -18797,43 +18869,7 @@
     "std/http/internal/websocket_messages.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/websocket_messages public contract (ParsedWebSocketClose, WebSocketMessageAssembly)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/websocket_output.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/websocket_output public contract (WebSocketOutput, WebSocketOutputCancelled, WebSocketOutputSettlement, WebSocketOutputTicket)"
+   "title": "std http/internal/websocket_messages public contract (ParsedWebSocketClose, WebSocketClose, WebSocketMessageAssembly)"
   },
   {
    "aspects": {
@@ -18897,6 +18933,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP.INTERNAL.WEBSOCKET_SESSION",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/websocket_session.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/websocket_session public contract (WebSocketSession)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -18905,7 +18977,7 @@
     "std/http/internal/websocket_upgrade.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/websocket_upgrade public contract (WebSocketOpeningCleanup, WebSocketPrefixedInput)"
+   "title": "std http/internal/websocket_upgrade public contract (WebSocketOpened, WebSocketOpening, WebSocketPrefixedInput)"
   },
   {
    "aspects": {
@@ -19337,7 +19409,7 @@
     "std/http/websocket.ok"
    ],
    "status": "mandatory",
-   "title": "std http/websocket public contract (BinaryWebSocketMessage, TextWebSocketMessage, WebSocketClose, WebSocketClosed, WebSocketConnection, WebSocketFailure, WebSocketLimits, WebSocketMessage, WebSocketMessageIsNotBinary, WebSocketMessageIsNotText, WebSocketMessageKind)"
+   "title": "std http/websocket public contract (WebSocketConnection, WebSocketError, WebSocketLimits, WebSocketMessage, WebSocketMessageKind, WebSocketProtocols)"
   },
   {
    "aspects": {
@@ -19373,43 +19445,7 @@
     "std/http/websocket_client.ok"
    ],
    "status": "mandatory",
-   "title": "std http/websocket_client public contract (WebSocketConnecting, WebSocketOpening, WebSocketPolicy)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.WEBSOCKET_HANDSHAKE",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/websocket_handshake.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/websocket_handshake public contract (WebSocketClientHandshake, WebSocketProtocols, WebSocketServerHandshake)"
+   "title": "std http/websocket_client public contract (WebSocketConnecting)"
   },
   {
    "aspects": {
@@ -19445,7 +19481,7 @@
     "std/http/websocket_origin.ok"
    ],
    "status": "mandatory",
-   "title": "std http/websocket_origin public contract (SameOriginWebSockets, WebSocketAllowing)"
+   "title": "std http/websocket_origin public contract (AnyOriginWebSockets, ListedOriginWebSockets, SameOriginWebSockets, WebSocketAllowing)"
   },
   {
    "aspects": {
@@ -19482,42 +19518,6 @@
    ],
    "status": "mandatory",
    "title": "std http/websocket_server public contract (WebSocketUpgrade)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.WEBSOCKET_SESSION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/websocket_session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/websocket_session public contract (WebSocketSession)"
   },
   {
    "aspects": {
@@ -33928,6 +33928,9 @@
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [normal]",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [boundary]",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION [invalid]",
+   "STD.HTTP.INTERNAL.SETTLEMENT [normal]",
+   "STD.HTTP.INTERNAL.SETTLEMENT [boundary]",
+   "STD.HTTP.INTERNAL.SETTLEMENT [invalid]",
    "STD.HTTP.INTERNAL.TRAILERS [normal]",
    "STD.HTTP.INTERNAL.TRAILERS [boundary]",
    "STD.HTTP.INTERNAL.TRAILERS [invalid]",
@@ -33943,15 +33946,18 @@
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [normal]",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [boundary]",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [invalid]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE [normal]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE [boundary]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE [invalid]",
    "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES [normal]",
    "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES [boundary]",
    "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES [invalid]",
-   "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT [normal]",
-   "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT [boundary]",
-   "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT [invalid]",
    "STD.HTTP.INTERNAL.WEBSOCKET_READING [normal]",
    "STD.HTTP.INTERNAL.WEBSOCKET_READING [boundary]",
    "STD.HTTP.INTERNAL.WEBSOCKET_READING [invalid]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_SESSION [normal]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_SESSION [boundary]",
+   "STD.HTTP.INTERNAL.WEBSOCKET_SESSION [invalid]",
    "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE [normal]",
    "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE [boundary]",
    "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE [invalid]",
@@ -33994,18 +34000,12 @@
    "STD.HTTP.WEBSOCKET_CLIENT [normal]",
    "STD.HTTP.WEBSOCKET_CLIENT [boundary]",
    "STD.HTTP.WEBSOCKET_CLIENT [invalid]",
-   "STD.HTTP.WEBSOCKET_HANDSHAKE [normal]",
-   "STD.HTTP.WEBSOCKET_HANDSHAKE [boundary]",
-   "STD.HTTP.WEBSOCKET_HANDSHAKE [invalid]",
    "STD.HTTP.WEBSOCKET_ORIGIN [normal]",
    "STD.HTTP.WEBSOCKET_ORIGIN [boundary]",
    "STD.HTTP.WEBSOCKET_ORIGIN [invalid]",
    "STD.HTTP.WEBSOCKET_SERVER [normal]",
    "STD.HTTP.WEBSOCKET_SERVER [boundary]",
    "STD.HTTP.WEBSOCKET_SERVER [invalid]",
-   "STD.HTTP.WEBSOCKET_SESSION [normal]",
-   "STD.HTTP.WEBSOCKET_SESSION [boundary]",
-   "STD.HTTP.WEBSOCKET_SESSION [invalid]",
    "STD.HTTP.XMLRPC [normal]",
    "STD.HTTP.XMLRPC [boundary]",
    "STD.HTTP.XMLRPC [invalid]",
@@ -34617,14 +34617,16 @@
    "STD.HTTP.INTERNAL.PROXY_REQUEST",
    "STD.HTTP.INTERNAL.PROXY_TUNNEL",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION",
+   "STD.HTTP.INTERNAL.SETTLEMENT",
    "STD.HTTP.INTERNAL.TRAILERS",
    "STD.HTTP.INTERNAL.TRANSPORT_OBSERVATION",
    "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE",
    "STD.HTTP.INTERNAL.URL_ORIGIN",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME",
+   "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE",
    "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES",
-   "STD.HTTP.INTERNAL.WEBSOCKET_OUTPUT",
    "STD.HTTP.INTERNAL.WEBSOCKET_READING",
+   "STD.HTTP.INTERNAL.WEBSOCKET_SESSION",
    "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE",
    "STD.HTTP.INTERNAL.WIRE_BYTES",
    "STD.HTTP.NEGOTIATION",
@@ -34639,10 +34641,8 @@
    "STD.HTTP.STATIC",
    "STD.HTTP.WEBSOCKET",
    "STD.HTTP.WEBSOCKET_CLIENT",
-   "STD.HTTP.WEBSOCKET_HANDSHAKE",
    "STD.HTTP.WEBSOCKET_ORIGIN",
    "STD.HTTP.WEBSOCKET_SERVER",
-   "STD.HTTP.WEBSOCKET_SESSION",
    "STD.HTTP.XMLRPC",
    "STD.I18N.CATALOG",
    "STD.I18N.GETTEXT",
@@ -34807,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "15afe983e84c3efc31f8b3f3163a096f4adcaf421c02624fb391ebd6306e5843"
+ "suite_tree_sha256": "4f2154f167b31103756296267c1b8e736ca26117a7d201818f8fe313960dcb00"
 }
