@@ -239,20 +239,16 @@ object Cookie {
     has name, value is string;
     has attributes is CookieAttributes;
 
-    // The cookie; InvalidCookie for a name or value Set-Cookie cannot carry.
+    // The cookie; InvalidCookie for a control or a semicolon in the name or the value, and for a prefix that attributes do
+    // not allow.
     Cookie(name is string, value is string, attributes is CookieAttributes) {
         confirm name.length() + value.length() <= 4096
             else throw InvalidCookie.because("cookie pair source limit exceeded");
         confirm name != "" || value != "" else throw InvalidCookie.because("empty cookie pair");
-        if name != "" {
-            try {
-                HttpToken(name);
-            }
-            catch failure is InvalidToken {
-                throw InvalidCookie.because("cookie name token required");
-            }
-        }
-        confirm CookieValueWire(value).valid()
+        // What a client may have received (RFC 6265bis 5.6), which is more than a server may write: see SetCookie.
+        confirm name =~ m/^[\x{20}-\x{3a}\x{3c}\x{3e}-\x{7e}\x{80}-\x{ff}]*$/
+            else throw InvalidCookie.because("invalid cookie name octets");
+        confirm value =~ m/^[\x{20}-\x{3a}\x{3c}-\x{7e}\x{80}-\x{ff}]*$/
             else throw InvalidCookie.because("invalid cookie value octets");
         let candidate = HttpAsciiLowercase(if name == "" {
             value;
@@ -311,6 +307,30 @@ object Cookie {
     // `cookie name=<redacted>`, for logs.
     diagnostic() is string {
         "cookie " + name + "=<redacted>";
+    }
+}
+
+// The grammar that a server keeps to when it writes a cookie (RFC 6265bis 4.1.1): the name is a token, the value has no
+// spaces, quotes inside, commas or backslashes.
+hidden object WrittenCookie {
+    has origin is Cookie;
+
+    WrittenCookie(origin is Cookie) {
+        self.origin = origin;
+    }
+
+    cookie() is Cookie {
+        if origin.name() != "" {
+            try {
+                HttpToken(origin.name());
+            }
+            catch failure is InvalidToken {
+                throw InvalidCookie.because("cookie name token required");
+            }
+        }
+        confirm CookieValueWire(origin.value()).valid()
+            else throw InvalidCookie.because("invalid cookie value octets");
+        origin;
     }
 }
 
@@ -460,7 +480,9 @@ object SetCookie does HeaderField {
 
     // A session cookie with Path=/, Secure, HttpOnly and SameSite=Lax.
     SetCookie(name is string, value is string) {
-        cookie = Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes());
+        cookie = WrittenCookie(
+            Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes())
+        ).cookie();
         seconds = [];
     }
 
@@ -468,13 +490,15 @@ object SetCookie does HeaderField {
     SetCookie(name is string, value is string, max_age is Duration) {
         let whole = max_age::Span::seconds.int();
         confirm whole >= 0 else throw InvalidCookie.because("Max-Age cannot be negative");
-        cookie = Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes());
+        cookie = WrittenCookie(
+            Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes())
+        ).cookie();
         seconds = [whole];
     }
 
-    // cookie as it is.
+    // cookie as it is; InvalidCookie for a name or value that a server may not write.
     SetCookie(cookie is Cookie) {
-        self.cookie = cookie;
+        self.cookie = WrittenCookie(cookie).cookie();
         seconds = [];
     }
 
@@ -498,7 +522,9 @@ object ExpiredCookie does HeaderField {
     // Removes the cookie name; InvalidCookie for an empty name.
     ExpiredCookie(name is string) {
         confirm name != "" else throw InvalidCookie.because("an expired cookie needs its name");
-        cookie = Cookie(name: name, value: "", attributes: SafeCookieAttributes().attributes());
+        cookie = WrittenCookie(
+            Cookie(name: name, value: "", attributes: SafeCookieAttributes().attributes())
+        ).cookie();
     }
 
     // The Set-Cookie field.
@@ -712,6 +738,27 @@ test "cookie prefix and wire policy" {
     catch e is InvalidCookie {
         true;
     });
+}
+
+test "a received cookie may hold what a server may not write (#1746)" {
+    for ["two words", "1,2", "{\"id\":7}", "\"x y\"", "c:\\d", "caf\u{e9}"] -> value {
+        let received = Cookie(name: "user[id]", value: value, attributes: CookieAttributes());
+        test.is(received.pair(), "user[id]=" + value);
+        test.throws(InvalidCookie) {
+            SetCookie(received);
+        };
+        test.throws(InvalidCookie) {
+            SetCookie(name: "id", value: value);
+        };
+    }
+    for ["a;b", "a\nb", "a\tb", "a\u{7f}", "\u{100}"] -> value {
+        test.throws(InvalidCookie) {
+            Cookie(name: "id", value: value, attributes: CookieAttributes());
+        };
+    }
+    test.throws(InvalidCookie) {
+        Cookie(name: "a=b", value: "", attributes: CookieAttributes());
+    };
 }
 
 test "set-cookie fields carry safe defaults, Max-Age and expiry" {

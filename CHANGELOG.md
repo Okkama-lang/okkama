@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- A client's jar keeps the cookies that servers set in practice: with a space, a comma, a quote, a backslash or a character
+  beyond ASCII in the value, and with brackets in the name, as `user[id]=7`. It dropped them without a word, and a login did
+  not last (#1746). What a program writes with `SetCookie` keeps the strict grammar of a server.
+
 ## [0.12.4] — 2026-12-26
 
 A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the

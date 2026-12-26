@@ -249,11 +249,8 @@ object ParsedSetCookie {
     cookie() is Cookie {
         confirm origin.length() <= 8192
             else throw InvalidCookie.because("Set-Cookie source limit exceeded");
-        confirm Utf8Encoded(origin).bytes().reduce(true) -> valid, octet {
-            let code = octet.int();
-            valid && (code == 9 || (code >= 32 && code <= 126));
-        }
-            else throw InvalidCookie.because("ASCII Set-Cookie source required");
+        confirm origin =~ m/^[\t\x{20}-\x{7e}\x{80}-\x{ff}]*$/
+            else throw InvalidCookie.because("Set-Cookie has a control");
         let endpoint = CookieOrigin(url);
         let fields = origin.split(";");
         confirm fields.size() <= 129
