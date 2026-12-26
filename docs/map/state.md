@@ -38,6 +38,14 @@ UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own opt
 `bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
 `okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
 
+## #1730, #1732, #1733 — `okkama agents`: idioms, design v0.6, layout v0.4 (2026-12-26)
+
+- `docs/agents/idioms/OI-NNN.md`: our guidance, a marker line, the accepted text byte for byte; `manifest.json` pins the
+  revision and the SHA-256; `snapshot.py --check`, `--refresh DIR`; the procedure is in its `README.md`.
+  `okkama-cli/src/agents/idioms.rs` makes every view from the records.
+- `design.md` and `layout.md` are ports of the owner's Russian texts v0.6 and v0.4. Tests: `okkama-cli/tests/agents.rs`;
+  examples: `docs/agents/check.py`.
+
 ## #1680 — `okkama agents`: audit, `design`, `layout` (2026-12-25)
 
 Branch `feature/1680-agents-guides`. `docs/agents/{design,layout}.md`; `okkama-cli/src/agents.rs` reads the

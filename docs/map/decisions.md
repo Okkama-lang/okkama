@@ -163,6 +163,13 @@ drains what it waits for.
 - Collectors take `...Future<T>` or a named `Sequencing`; `AllFutures.results()` is `@T`, without an adapter object.
 - Everything else: `docs/std-revision-log.md`.
 
+## An idiom is quoted, not retold (#1730, 2026-12-26)
+
+- The accepted text of an idiom is kept byte for byte under its hash. What we add (trigger, question, limit, example) stands
+  before it and is marked as derived. The catalogue is changed in its own repository, then refreshed here.
+- The catalogue is MIT, this repository GPL-3.0-only: the notice stays with the records and in `THIRD-PARTY-NOTICES`.
+- `init --check` compares the whole generated text, not only the version, because builds of one version differ.
+
 ## What `okkama agents` says is checked against the toolchain and the accepted idioms (#1680, 2026-12-25)
 
 - The guides describe the toolchain of this build. Where an accepted idiom (okkama-idioms) and the draft style guide
