@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 329),
+        let expected = [((AbiKind::Sync, Transport::Data), 215), ((AbiKind::Sync, Transport::Handle), 336),
             ((AbiKind::Sync, Transport::Opaque), 7), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 43)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -279,15 +279,16 @@ mod tests {
         // #601 N1: the 51 async natives are admitted too (all host; #638 added one, #1006 dropped signal_wait).
         // #1082, #1689: the 44 natives of runtime/cbor use (26) or publish (18) its value handles, all pure.
         // #1714: the 12 natives of runtime/csv: 7 use its handles, 4 publish them, 1 writes rows of data.
+        // #1719: the seven natives of runtime/diff: 5 use its handle, 2 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 241), (HandleRole::Publishes, 108),
+        let roles_expected = [(HandleRole::None, 221), (HandleRole::Uses, 246), (HandleRole::Publishes, 110),
             (HandleRole::Closes, 23)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
         // #1133: 23 natives that compute without the host (input_state, net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
-        let effects_expected = [(Effect::Pure, 329), (Effect::Stdio, 7), (Effect::Host, 258)];
+        let effects_expected = [(Effect::Pure, 335), (Effect::Stdio, 7), (Effect::Host, 258)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

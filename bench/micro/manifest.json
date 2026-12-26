@@ -2616,7 +2616,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "diff:Diff.edits",
+      "diff:Diff.lines",
       "diff:Diff.new",
       "diff:Diff.ratio"
     ]

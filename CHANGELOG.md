@@ -24,6 +24,31 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`diff` compares texts of any size and writes a patch (#1719).**
+
+  ```okkama
+  import "diff" take Diff, DiffLine;
+
+  let changes = Diff(before, after);          // two texts, or two arrays of lines
+  changes.unified();                          // as `diff -u`, "" when nothing changed
+  Diff(before: old, after: new, from: "a/app.ok", to: "b/app.ok").unified();   // for `git apply`
+
+  for changes.lines() -> line {
+      match line {
+          case DiffLine.kept(text, before, after) { … }
+          case DiffLine.removed(text, before) { … }
+          case DiffLine.added(text, after) { … }
+      }
+  }
+  ```
+
+  It refused more than 512 lines or a line over 4096 characters, always had `left` and `right` in the header, and could
+  not tell a text without a last line feed. 500 lines with 50 changes take 54 µs (was 148), 10,000 lines with 100 changes
+  0.9 ms. A new block among like ones is shown whole, from its first line to its last. Breaking: `Diff(left:, right:)` is
+  `Diff(before, after)`; `edits()` is `lines()`, `DiffEdit` and `DiffEditKind` are `DiffLine`, whose numbers begin with 1;
+  `InvalidDiff`, `DiffLimitExceeded` and `UnavailableDiff` are gone, a negative context is `InvalidArgument`.
+  `okkama fmt --check` compares files the same way. A failed `TextEquals` of `testing/check` shows the changed lines of a
+  text of any size, under `--- expected` and `+++ actual`.
 - **`debug`: `Dump` shows any value, on one line where it fits (#1717).**
 
   ```okkama

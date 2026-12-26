@@ -5282,12 +5282,15 @@ QuantileMethod.inclusive)`. `Population(values:)` отвечает на `varianc
 частые значения в порядке появления. Слишком мало значений —
 `StatisticsError`. `examples/statistics/` показывает каждое.
 
-`diff` сравнивает две последовательности строк один раз. `Diff(left:,
-right:)` отвечает на `unified()` или `unified(context)`, `contextual()`
-(старый контекстный формат), `ratio()` (от 0.0 до 1.0, как считает difflib)
-и `edits()`. Каждая правка показывает `edit::Line::kind` (equal, removed
-или added), `::text` и свой индекс с каждой стороны. `examples/diff/`
-показывает каждое.
+`diff` сравнивает два текста или два массива строк любого размера.
+`Diff(before, after)` отвечает на `unified()`, как пишет `diff -u`,
+`contextual()` (старый контекстный формат), `ratio()` (от 0.0 до 1.0) и
+`lines()`. Оба текста принимают, сколько равных строк показать вокруг
+изменения, без указания — 3: `unified(0)`. С именами файлов,
+`Diff(before: old, after: new, from: "a/app.ok", to: "b/app.ok")`,
+получается патч для `git apply`. Строка — это `DiffLine.kept(text, before,
+after)`, `removed(text, before)` или `added(text, after)` с её номером в
+каждом тексте, считая от 1. `examples/diff/` показывает каждое.
 
 `uuid` делает UUID, и каждый способ сам является `Uuid`, отвечающим на
 `string()`, `bytes()`, `version()`, `variant()` и `order()`.

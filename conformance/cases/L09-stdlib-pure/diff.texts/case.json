@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.diff.texts",
+  "title": "What changed between two texts",
+  "purpose": "Unified and context forms, a missing last line feed, names of files, lines one by one, a wrong context.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.DIFF",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "--- before\n+++ after\n@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n-e\n\\ No newline at end of file\n+e\n*** before\n--- after\n***************\n*** 1,5 ****\n  a\n! b\n  c\n  d\n! e\n\\ No newline at end of file\n--- 1,5 ----\n  a\n! B\n  c\n  d\n! e\n  1 1 a\n- 2 b\n+ 2 B\n  3 3 c\n  4 4 d\n- 5 e\n+ 5 e\n0.6\n--- /dev/null\n+++ b/a file\t\n@@ -0,0 +1 @@\n+x\n*** /dev/null\n--- b/a file\t\n***************\n*** 0 ****\n--- 1 ----\n+ x\n+ 1 x\n0\n--- before\n+++ after\n@@ -1,2 +1 @@\n-one\n two\n*** before\n--- after\n***************\n*** 1,2 ****\n- one\n  two\n--- 1 ----\n- 1 one\n  2 1 two\n0.6666666666666666\n[] 1\nrefused\n"
+    }
+  },
+  "spec_refs": [
+    "std/diff.ok",
+    "docs/OkkamaBook.md"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1719",
+    "expected_basis": "The formats of `diff -u` and `diff -c` applied by hand; the texts are those of the program."
+  },
+  "status": "mandatory"
+}

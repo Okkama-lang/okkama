@@ -56,7 +56,7 @@
    ],
    [
     "diff",
-    "The differences between two lists of lines, as unified or context diffs."
+    "What changed between two texts, line by line."
    ],
    [
     "error",
@@ -1348,7 +1348,7 @@
    ],
    [
     "runtime/diff",
-    "The native layer under diff: the calls those modules make into the host runtime."
+    "The native layer under diff (#1719): the calls that module makes into the host runtime."
    ],
    [
     "runtime/environment",

@@ -115,7 +115,6 @@ natives! {
     DatabaseSqliteReplyExecutions = 138, "runtime/database@1::sqlite_reply_executions/1", "(runtime.database::SqliteReplyState) -> @string";
     DatabaseSqliteControl = 139, "runtime/database@1::sqlite_control/2", "async (runtime.database::SqliteState, @byte) -> runtime.database::SqliteReplyState";
     DebugDataDump = 140, "runtime/debug@1::data_dump/1", "(any) -> string";
-    DiffDiffScript = 141, "runtime/diff@1::diff_script/2", "(@string, @string) -> @int";
     EnvironmentEnvironmentSnapshot = 142, "runtime/environment@1::environment_snapshot/0", "() -> %string:string";
     EnvironmentEnvironmentNormalize = 143, "runtime/environment@1::environment_normalize/1", "(%string:string) -> %string:string";
     EnvironmentEnvironmentAdd = 144, "runtime/environment@1::environment_add/3", "(%string:string, string, string) -> %string:string";
@@ -602,5 +601,12 @@ natives! {
     CsvCsvField = 766, "runtime/csv@1::csv_field/3", "(runtime.csv::CsvTableState, int, int) -> string";
     CsvCsvWritten = 767, "runtime/csv@1::csv_written/4", "(@@string, string, string, string) -> string";
     DebugDataText = 768, "runtime/debug@1::data_text/4", "(any, int, int, bool) -> string";
+    DiffDiffOfTexts = 769, "runtime/diff@1::diff_of_texts/2", "(string, string) -> runtime.diff::DiffState";
+    DiffDiffOfLines = 770, "runtime/diff@1::diff_of_lines/2", "(@string, @string) -> runtime.diff::DiffState";
+    DiffDiffUnified = 771, "runtime/diff@1::diff_unified/4", "(runtime.diff::DiffState, string, string, int) -> string";
+    DiffDiffContextual = 772, "runtime/diff@1::diff_contextual/4", "(runtime.diff::DiffState, string, string, int) -> string";
+    DiffDiffSizes = 773, "runtime/diff@1::diff_sizes/1", "(runtime.diff::DiffState) -> @int";
+    DiffDiffPlaces = 774, "runtime/diff@1::diff_places/1", "(runtime.diff::DiffState) -> @int";
+    DiffDiffTexts = 775, "runtime/diff@1::diff_texts/1", "(runtime.diff::DiffState) -> @string";
 }
-// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

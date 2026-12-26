@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## One comparison of lines for std and the tools (#1719, 2026-12-26)
+
+- `okkama-runtime-core/src/lines.rs` compares lines for `diff` and for `okkama fmt --check`. A second one is not written.
+- A diff is a shortest one up to 1024 changes in one stretch, then a good one: time is to grow with the change, not with its
+  square. No limits on the size of a text.
+- The output is what `git apply` takes; where a block can stand in several places, the least indent decides.
+
 ## A value is shown by one walk of the runtime (#1717, 2026-12-26)
 
 - `Dump` asks for the whole text at once. The walk reads the core's words in place and no more of them than it shows; parts

@@ -2,7 +2,7 @@
 
 2970 of 6510 public action targets measured across 409 non-runtime modules.
 
-Work actions: 2478 of 3116 measured, 356 excluded (they need a server, a socket, a terminal, a test context or a host resource; reasons in excluded.json). 3394 accessors, one-call wrappers and signatures without a body are covered through the benchmarks of their callers (#244, owner 2026-11-22); `--todo` lists the work actions still to measure.
+Work actions: 2479 of 3117 measured, 356 excluded (they need a server, a socket, a terminal, a test context or a host resource; reasons in excluded.json). 3393 accessors, one-call wrappers and signatures without a body are covered through the benchmarks of their callers (#244, owner 2026-11-22); `--todo` lists the work actions still to measure.
 
 Targets group overloads by name; a measured target does not imply all overloads are measured. Object constructors use `Object.new`; payload enum constructors use `Enum.case`. Role signatures are listed separately from implementations. Hidden declarations, caps, enum constants and runtime modules are excluded. Builtin targets stay in manifest.json.
 
@@ -1629,18 +1629,18 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `debug:Dump.string` | wrapper | `Dump.string() is string` | debug-dumper-work |
 | `debug:Dump.type` | wrapper | `Dump.type() is string` | via callers |
 
-## diff — 5/8 measured, work 4/4
+## diff — 5/8 measured, work 5/5
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
-| `diff:Diff.contextual` | work | `Diff.contextual() is string`<br>`Diff.contextual(context is int) is string` | diff-render-work |
-| `diff:Diff.edits` | work | `Diff.edits() is @DiffEdit` | diff-edits |
-| `diff:Diff.new` | accessor | `Diff.new(left is Sequencing<string>, right is Sequencing<string>) is Diff` | diff-edits |
+| `diff:Diff.contextual` | work | `Diff.contextual(context is int) is string` | diff-render-work |
+| `diff:Diff.lines` | work | `Diff.lines() is @DiffLine` | diff-edits |
+| `diff:Diff.new` | work | `Diff.new(before is @string, after is @string, from is string, to is string) is Diff`<br>`Diff.new(before is string, after is string, from is string, to is string) is Diff` | diff-edits |
 | `diff:Diff.ratio` | work | `Diff.ratio() is float` | diff-edits |
-| `diff:Diff.unified` | work | `Diff.unified() is string`<br>`Diff.unified(context is int) is string` | diff-render-work |
-| `diff:DiffEdit.new` | accessor | `DiffEdit.new(kind is DiffEditKind, text is string, left is int, right is int) is DiffEdit` | via callers |
-| `diff:InvalidDiff.because` | signature | `InvalidDiff.because(reason is string) is InvalidDiff` | via callers |
-| `diff:UnavailableDiff.because` | signature | `UnavailableDiff.because(reason is string) is UnavailableDiff` | via callers |
+| `diff:Diff.unified` | work | `Diff.unified(context is int) is string` | diff-render-work |
+| `diff:DiffLine.added` | signature | `DiffLine.added(text is string, after is int) is DiffLine` | via callers |
+| `diff:DiffLine.kept` | signature | `DiffLine.kept(text is string, before is int, after is int) is DiffLine` | via callers |
+| `diff:DiffLine.removed` | signature | `DiffLine.removed(text is string, before is int) is DiffLine` | via callers |
 
 ## digest/blake2 — 13/17 measured, work 12/12
 

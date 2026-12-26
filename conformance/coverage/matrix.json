@@ -15363,9 +15363,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.diff.texts"
+     ],
+     "mandatory_cases": [
+      "L09.diff.texts"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -15374,15 +15377,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.diff.texts"
+     ],
+     "mandatory_cases": [
+      "L09.diff.texts"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.diff.texts"
+     ],
+     "mandatory_cases": [
+      "L09.diff.texts"
+     ],
      "requirement": "required"
     }
    },
@@ -15394,7 +15403,7 @@
     "std/diff.ok"
    ],
    "status": "mandatory",
-   "title": "std diff public contract (Diff, DiffEdit, DiffEditKind, DiffLimitExceeded, InvalidDiff, UnavailableDiff)"
+   "title": "std diff public contract (Diff, DiffLine)"
   },
   {
    "aspects": {
@@ -34654,9 +34663,6 @@
    "STD.DB.POSTGRES [normal]",
    "STD.DB.POSTGRES [boundary]",
    "STD.DB.POSTGRES [invalid]",
-   "STD.DIFF [normal]",
-   "STD.DIFF [boundary]",
-   "STD.DIFF [invalid]",
    "STD.DIGEST.BLAKE2 [normal]",
    "STD.DIGEST.BLAKE2 [boundary]",
    "STD.DIGEST.BLAKE2 [invalid]",
@@ -35579,7 +35585,6 @@
    "STD.DB.INTERNAL.POSTGRES_WIRE",
    "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
-   "STD.DIFF",
    "STD.DIGEST.BLAKE2",
    "STD.DIGEST.BLOCKS",
    "STD.DIGEST.HOST",
@@ -35867,5 +35872,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "637aa95be0bdf9bcabec594f9eff3b044f9faad70ed170558c3f294de18f9014"
+ "suite_tree_sha256": "63c9271989bc0cf43e3f22ecc47b3e108cc3768a23c4d663ef17108ddf309de5"
 }

@@ -203,7 +203,6 @@ compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
 crypto/key/PublicKey
 crypto/key/VerifyingKey
-diff/DiffEdit
 digest/read/AsyncReadDigest
 html/events/ContainingHtmlComment
 html/events/ContainingHtmlText

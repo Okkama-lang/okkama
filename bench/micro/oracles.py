@@ -2732,7 +2732,7 @@ TAIL244_ORACLES = {
     'csv-record-next': lambda i, v, x: len(x),
     'csv-field-render': lambda i, v, x: 3*len(x)+11,
     'csv-dialect-work': lambda i, v, x: 2*len(x)+10,
-    'diff-render-work': lambda i, v, x: len("".join(difflib.unified_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1)))+len("".join(difflib.context_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1))),
+    'diff-render-work': lambda i, v, x: len("".join(difflib.unified_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="before",tofile="after",n=1)))+len("".join(difflib.context_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="before",tofile="after",n=1))),
 }
 # END #244 TAIL WORK
 

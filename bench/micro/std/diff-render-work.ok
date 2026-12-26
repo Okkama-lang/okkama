@@ -13,7 +13,7 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let diff = Diff(left: ["start", "old" + x, "end"], right: ["start", "new" + x, "end"]);
+        let diff = Diff(["start", "old" + x, "end"], ["start", "new" + x, "end"]);
         let result = diff.unified(1).length() + diff.contextual(1).length();
         self.run(i + 1, n, acc + result);
     }

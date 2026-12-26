@@ -214,7 +214,7 @@
     },
     {
       "id": "STD.DIFF",
-      "title": "std diff public contract (Diff, DiffEdit, DiffEditKind, DiffLimitExceeded, InvalidDiff, UnavailableDiff)",
+      "title": "std diff public contract (Diff, DiffLine)",
       "family": "Standard library: diff",
       "spec_refs": [
         "std/diff.ok"

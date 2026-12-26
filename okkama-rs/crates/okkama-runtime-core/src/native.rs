@@ -189,7 +189,7 @@ fn route(native: Native) -> Option<Provider> {
     Some(match native.module() {
         #[cfg(feature = "crypto")]
         "runtime/crypto" => Provider::Misc,
-        "runtime/diff" | "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
+        "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
         "runtime/format" | "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,

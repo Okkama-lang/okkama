@@ -8,6 +8,56 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `diff`: #1719. Done 2026-12-26
+
+**What was wrong.** Unusable for files: at most 512 lines a side, 4096 characters a line. Only lists of lines, so a text
+without a last line feed looked like one with it. The header was always `left` and `right`, so `patch` and `git apply` could
+not take the result. Three error enums for a computation that cannot fail. The indexes of an edit began with 0 and were
+given for both sides, also where only one had the line.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `Diff(left: lines, right: lines)` | `Diff(before, after)`: two texts or two arrays of lines |
+| | `from:` and `to:`, the names in the header; a tab after a name with spaces, as git writes it |
+| `unified()`, `unified(context)`, 0 to 64 | the same, any number that is not negative |
+| `contextual()`, `contextual(context)` | the same |
+| `edits() is @DiffEdit`, `edit::Line::kind`, `text`, `left`, `right` | `lines() is @DiffLine`: `kept(text, before, after)`, `removed(text, before)`, `added(text, after)`, numbers from 1 |
+| `ratio()` | the same |
+| `InvalidDiff`, `DiffLimitExceeded`, `UnavailableDiff` | `InvalidArgument` for a negative context or a name of two lines |
+
+**Behaves differently.** `\ No newline at end of file` is written. Where a block of added or removed lines can stand in
+several places, it goes where it begins and ends with the least indent, so a new function is shown whole. In
+`testing/check`, `TextEquals` has no bound on the text it compares; the message still ends at 8192 characters.
+
+**Speed**, release build, µs, `unified()`; Python is `difflib.unified_diff`.
+
+| | Before | After | Python |
+|---|---|---|---|
+| 5 lines | 2.7 | 1.5 | 8.6 |
+| 100 lines, 10 changed | 33 | 13 | 113 |
+| 500 lines, 50 changed | 148 | 54 | 1972 |
+| 500 lines, all changed | 178 | 43 | 156 |
+| 10,000 lines, 100 changed | refused | 909 | 86,525 |
+| 10,000 lines, all changed | refused | 889 | 3300 |
+| 100,000 lines, 10 changed | refused | 9616 | |
+
+The worst case, 100,000 random lines a side of eight different ones, takes 0.55 s.
+
+**Decided.**
+- Myers' algorithm in linear space, shared with `okkama fmt --check`. Past 1024 changes in one stretch it settles for a good
+  answer, as git does; below that the diff is a shortest one.
+- A line is an enum, not an object: the numbers it has depend on what it is.
+- A list of lines is a text whose every line ends with a line feed; a line feed inside a line makes two.
+
+**Tests.** Inline; `okkama-runtime-core/src/lines.rs` (4000 random pairs against the definition of the longest common
+subsequence); OCS `L09.diff.texts`. By hand: 5000 random pairs, each unified and context diff applied by a strict reader and
+counted against a shortest one, and 250 with `git apply`. `patch` of macOS is no judge: it fails on the output of `diff`
+itself for context diffs and for texts without a last line feed.
+
+**Left for later.** Nothing.
+
 ## `debug`: #1717. Done 2026-12-26
 
 **What was wrong.** An enum with data, `Maybe` above all, a range and an array of such values were `<native>`: the values a

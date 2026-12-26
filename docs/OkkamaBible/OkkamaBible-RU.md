@@ -30394,7 +30394,7 @@ is a role`, раздел 4.7).
 | `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |
 | `runtime/debug` | The native layer under debug and testing/check: the calls those modules make into the host runtime. |
 | `runtime/decimal` | The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime. |
-| `runtime/diff` | The native layer under diff: the calls those modules make into the host runtime. |
+| `runtime/diff` | The native layer under diff (#1719): the calls that module makes into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
 | `runtime/format` | The native layer under numbers/float: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
@@ -30581,7 +30581,7 @@ is a role`, раздел 4.7).
 | `csv` | CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written. |
 | `db` | Databases: statements with bound values, rows read by column, transactions. |
 | `debug` | What a value holds, for a look while debugging: its type and everything inside, private fields too. |
-| `diff` | The differences between two lists of lines, as unified or context diffs. |
+| `diff` | What changed between two texts, line by line. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |

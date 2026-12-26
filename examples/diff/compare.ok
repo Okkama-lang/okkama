@@ -1,30 +1,33 @@
 module examples/diff/compare v1.0.0;
 
-import "diff" take Diff, DiffEditKind;
+import "diff" take Diff, DiffLine;
 import "io/stdout" take Stdout;
 
 // Compare two versions of a text line by line, once, and show the result in
 // the forms people read: a unified patch, the older context format, a
-// similarity ratio and the list of edits.
+// similarity ratio and the lines one by one.
 
 main() is int {
     let out = Stdout();
     let before = ["[server]", "port = 80", "host = example.org", "workers = 4"];
     let after = ["[server]", "port = 8080", "host = example.org", "workers = 4", "tls = on"];
-    let changes = Diff(left: before, right: after);
+    let changes = Diff(before: before, after: after, from: "server.ini", to: "server.ini.new");
 
     out.write(changes.unified());
     out.write(changes.contextual(1));
     out.writeln("similarity: ", changes.ratio());
 
-    for changes.edits() -> edit {
-        if edit::Line::kind == DiffEditKind.removed {
-            out.writeln("line ", edit::Line::left + 1, " removed: ", edit::Line::text);
-        }
-        else if edit::Line::kind == DiffEditKind.added {
-            out.writeln("line ", edit::Line::right + 1, " added: ", edit::Line::text);
+    for changes.lines() -> line {
+        match line {
+            case DiffLine.removed(text, place) {
+                out.writeln("line ", place, " removed: ", text);
+            }
+            case DiffLine.added(text, place) {
+                out.writeln("line ", place, " added: ", text);
+            }
+            else {}
         }
     }
-    out.writeln("unchanged prints nothing: ", Diff(left: before, right: before).unified() == "");
+    out.writeln("unchanged prints nothing: ", Diff(before, before).unified() == "");
     0;
 }

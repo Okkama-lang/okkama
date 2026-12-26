@@ -15,6 +15,7 @@ use crate::lowering::{self, CheckError, LinkError, LoadedModule, LoweringError, 
 use crate::source::{SourceFile, Span};
 use crate::syntax::print::{Format, PrintOptions, print_program, tokens_json, tokens_text};
 use crate::syntax::{self, ParseMode, ParseOptions, ast, lexer, prune};
+use okkama_runtime_core::lines;
 
 pub mod locations;
 pub mod regex;
@@ -336,73 +337,27 @@ pub fn format_diff(name: &str, original: &str, formatted: &str) -> String {
     if original == formatted {
         return String::new();
     }
-    let old: Vec<String> = original.split_inclusive('\n').map(str::to_string).collect();
-    let new: Vec<String> = formatted.split_inclusive('\n').map(str::to_string).collect();
-    let matched = okkama_runtime_core::lines::lcs(&old, &new);
-    // The edit script: (kind, old index, new index), kind ' ' kept, '-' removed, '+' added.
-    let mut script: Vec<(char, usize, usize)> = Vec::new();
-    let (mut x, mut y) = (0, 0);
-    for (index, found) in matched.iter().enumerate() {
-        let Some(next) = *found else { continue };
-        while x < index {
-            script.push(('-', x, y));
-            x += 1;
-        }
-        while y < next {
-            script.push(('+', x, y));
-            y += 1;
-        }
-        script.push((' ', x, y));
-        x += 1;
-        y += 1;
-    }
-    while x < old.len() {
-        script.push(('-', x, y));
-        x += 1;
-    }
-    while y < new.len() {
-        script.push(('+', x, y));
-        y += 1;
-    }
-    const CONTEXT: usize = 3;
-    let changes: Vec<usize> = (0..script.len()).filter(|&at| script[at].0 != ' ').collect();
+    let old: Vec<&str> = original.split_inclusive('\n').collect();
+    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
+    let changes = lines::changes(&old, &new);
     let mut out = format!("--- {name}\n+++ {name}\t(formatted)\n");
-    let mut at = 0;
-    while at < changes.len() {
-        // A hunk: changes whose kept lines between them are at most twice the context.
-        let mut last = at;
-        while last + 1 < changes.len() && changes[last + 1] - changes[last] - 1 <= 2 * CONTEXT {
-            last += 1;
-        }
-        let start = changes[at].saturating_sub(CONTEXT);
-        let end = (changes[last] + CONTEXT + 1).min(script.len());
-        let lines = &script[start..end];
-        let removed = lines.iter().filter(|line| line.0 != '+').count();
-        let added = lines.iter().filter(|line| line.0 != '-').count();
-        let (old_at, new_at) = (script[start].1, script[start].2);
-        out.push_str(&format!("@@ -{} +{} @@\n", hunk_range(old_at, removed), hunk_range(new_at, added)));
-        for &(kind, i, j) in lines {
-            let line = if kind == '+' { &new[j] } else { &old[i] };
-            out.push(kind);
-            out.push_str(&diff_line(line, kind != ' '));
+    for hunk in lines::hunks(&changes, old.len(), 3) {
+        out.push_str(&format!("@@ -{} +{} @@\n", lines::unified_range(&hunk.old), lines::unified_range(&hunk.new)));
+        for edit in lines::edits(hunk.changes, hunk.old.clone(), hunk.new.clone()) {
+            let (mark, line) = match edit {
+                lines::Edit::Kept(x, _) => (' ', old[x]),
+                lines::Edit::Removed(x) => ('-', old[x]),
+                lines::Edit::Added(y) => ('+', new[y]),
+            };
+            out.push(mark);
+            out.push_str(&diff_line(line, mark != ' '));
             out.push('\n');
             if !line.ends_with('\n') {
                 out.push_str("\\ No newline at end of file\n");
             }
         }
-        at = last + 1;
     }
     out
-}
-
-/// A hunk's `start,count` (GNU and git): the count left out when it is 1, and an empty range starts at the line
-/// before it.
-fn hunk_range(at: usize, count: usize) -> String {
-    match count {
-        0 => format!("{at},0"),
-        1 => format!("{}", at + 1),
-        _ => format!("{},{count}", at + 1),
-    }
 }
 
 /// One line of the diff without its newline; a changed line shows its trailing whitespace and carriage returns.

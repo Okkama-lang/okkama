@@ -5082,11 +5082,15 @@ a `FittedLine` with `prediction(at:)` and `fit::Line::slope`. `Modes(values:)`
 lists the most frequent values in first-seen order. Too few values throw
 `StatisticsError`. `examples/statistics/` shows each.
 
-`diff` compares two sequences of lines once. `Diff(left:, right:)` answers
-`unified()` or `unified(context)`, `contextual()` (the older context format),
-`ratio()` (0.0 to 1.0, as difflib computes it) and `edits()`. Each edit
-shows `edit::Line::kind` (equal, removed or added), `::text`, and its index
-on each side. `examples/diff/` shows each.
+`diff` compares two texts, or two arrays of lines, of any size.
+`Diff(before, after)` answers `unified()` as `diff -u` writes it, `contextual()`
+(the older context format), `ratio()` (0.0 to 1.0) and `lines()`. Both texts
+take how many equal lines to show around a change, 3 unless told:
+`unified(0)`. With the names of the files, `Diff(before: old, after: new,
+from: "a/app.ok", to: "b/app.ok")`, the result is a patch for `git apply`.
+A line is `DiffLine.kept(text, before, after)`, `removed(text, before)` or
+`added(text, after)`, with its number in each text, from 1. `examples/diff/`
+shows each.
 
 `uuid` makes UUIDs, and each maker is a `Uuid` that answers `string()`,
 `bytes()`, `version()`, `variant()` and `order()`. `UuidText(origin:)`

@@ -26,6 +26,7 @@ pub(crate) mod native_crypto;
 pub(crate) mod native_data;
 pub(crate) mod native_db;
 pub(crate) mod native_debug;
+pub(crate) mod native_diff;
 #[cfg(feature = "host")]
 pub(crate) mod native_directory;
 #[cfg(feature = "host")]
@@ -662,6 +663,7 @@ enum Provider {
     Cbor,
     Csv,
     Debug,
+    Diff,
     Regex,
     Idna,
     Net,
@@ -723,6 +725,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Csv
     } else if native_debug::handles(native) {
         Provider::Debug
+    } else if native_diff::handles(native) {
+        Provider::Diff
     } else if native_regex::handles(native) {
         Provider::Regex
     } else if native_idna::handles(native) {
@@ -825,6 +829,7 @@ impl Heap {
             Some(Provider::Cbor) => return self.native_cbor(native, args),
             Some(Provider::Csv) => return self.native_csv(native, args),
             Some(Provider::Debug) => return self.native_debug(native, args),
+            Some(Provider::Diff) => return self.native_diff(native, args),
             Some(Provider::Regex) => return self.native_regex(native, args),
             Some(Provider::Idna) => return self.native_idna(native, args),
             Some(Provider::Net) => return self.native_net(native, args),

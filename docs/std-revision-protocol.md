@@ -69,7 +69,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `csv` | 3 | 3502 | #1714 | done 2026-12-25 |
 | `db` | 18 | 11750 | #1715 | done 2026-12-26 |
 | `debug` | 1 | 230 | #1717 | done 2026-12-26 |
-| `diff` | 1 | 697 |  |  |
+| `diff` | 1 | 697 | #1719 | done 2026-12-26 |
 | `digest` | 9 | 1856 |  |  |
 | `encoding` | 10 | 1855 |  |  |
 | `error` | 1 | 20 |  |  |

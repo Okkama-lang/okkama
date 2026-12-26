@@ -1,12 +1,10 @@
 //! Small std natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/crypto` (digest, secure_equal), `runtime/diff`,
-//! `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
+//! `runtime/crypto` (digest, secure_equal), `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
 //! provider. `runtime/secret` is Sparrow's own provider.
-use super::support::{failure, float, int, int_value, items, string, text};
+use super::support::{failure, float, int, string, text};
 #[cfg(feature = "crypto")]
 use super::support::{byte_array, bytes};
 use super::Error;
-use crate::lines::lcs;
 use crate::{Value, abi::Native};
 
 fn operation(native: Native) -> &'static str {
@@ -27,65 +25,6 @@ fn digest_with(native: Native, algorithm: &str, data: &[u8]) -> Result<Vec<u8>, 
     let mut hasher = okkama_native::Hasher::new(algorithm, &[], 0).map_err(|_| unsupported())?;
     hasher.update(data);
     hasher.finish(0).map_err(|_| unsupported())
-}
-
-// ---- runtime/diff (the LCS itself is `crate::lines`) ----
-
-fn diff_lines(native: Native, value: &Value) -> Result<Vec<String>, Error> {
-    let values = items(value)?;
-    let invalid = |message: &str| failure("core.diff", "invalid_data", native, message);
-    if values.len() > 512 {
-        return Err(invalid("Diff requires at most 512 lines"));
-    }
-    let mut out = Vec::new();
-    let mut scalars = 0;
-    for value in values.iter() {
-        let line = value.as_string()?;
-        let size = length(line);
-        if size > 4096 || line.contains('\n') {
-            return Err(invalid("Invalid diff line"));
-        }
-        scalars += size;
-        out.push(line.to_string());
-    }
-    if scalars > 1_048_576 {
-        return Err(invalid("Diff input exceeds 1048576 scalars"));
-    }
-    Ok(out)
-}
-
-fn diff_script(left: &[String], right: &[String]) -> Vec<Value> {
-    let matched = lcs(left, right);
-    let mut script = Vec::new();
-    let mut add = |kind: i64, x: usize, y: usize| {
-        script.extend([int_value(kind), int_value(x as i64), int_value(y as i64)]);
-    };
-    let (mut x, mut y) = (0, 0);
-    for (index, found) in matched.iter().enumerate() {
-        let Some(next_y) = *found else {
-            continue;
-        };
-        while x < index {
-            add(1, x, y);
-            x += 1;
-        }
-        while y < next_y {
-            add(2, x, y);
-            y += 1;
-        }
-        add(0, x, y);
-        x += 1;
-        y += 1;
-    }
-    while x < left.len() {
-        add(1, x, y);
-        x += 1;
-    }
-    while y < right.len() {
-        add(2, x, y);
-        y += 1;
-    }
-    script
 }
 
 // ---- runtime/layout ----
@@ -216,11 +155,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
                 difference |= usize::from(a ^ b);
             }
             Ok(Value::Bool(difference == 0))
-        }
-        ("runtime/diff", "diff_script") => {
-            let left = diff_lines(native, &args[0])?;
-            let right = diff_lines(native, &args[1])?;
-            Ok(super::support::array(diff_script(&left, &right)))
         }
         ("runtime/math_aggregate", "aggregate_square_root") => {
             let value = float(&args[0])?;

@@ -30,6 +30,7 @@ pub(crate) enum Handle {
     Json(crate::host::native_json::JsonHandle),
     Cbor(crate::host::native_cbor::CborHandle),
     Csv(crate::host::native_csv::CsvHandle),
+    Diff(std::rc::Rc<crate::host::native_diff::DiffState>),
     Regex(crate::host::native_regex::RegexHandle),
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
@@ -64,6 +65,7 @@ impl Handle {
             | Self::Origin(_)
             | Self::Cbor(_)
             | Self::Csv(_)
+            | Self::Diff(_)
             | Self::PgPage(_) => {}
             #[cfg(feature = "host")]
             Self::TemporaryDirectory(_)
