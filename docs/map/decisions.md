@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A scope owns its result while its defers run (#1752, 2026-12-27; 0.12.5)
+
+- `return made();` binds nothing, so its value was only tracked (free) while the defers of the scope ran. A deferred call
+  that reached it through an `Atomic` adopted it and destroyed it. `exit_from` (lowering/body/scopes.rs) now adopts the
+  payload into the scope's region before the first defer, as a `let` would; the close keeps it and sets it free, and the
+  next scope out adopts it again if it has defers. It is the lowering's half of #1253, which covers the destroys of a close.
+- An argument computed before another argument has the same hole (#1753, open): there the callee has to adopt it, so
+  owning it in the caller would change when it is destroyed.
+- `Caching` (#1749): one flight for a request, and whoever needs the body reads it on, in a spawned step that a cancelled
+  waiter does not cancel (it waits for an `Event`, not for the step). A `FutureGroup` kept for the steps would hold each
+  finished one until it closes; `spawn` does not.
+
 ## The roots of macOS come from the system itself (#1713, 2026-12-26)
 
 - `SSL_CERT_FILE` and `SSL_CERT_DIR` first, then `SecTrustCopyAnchorCertificates`, then the files. The keychain file is read

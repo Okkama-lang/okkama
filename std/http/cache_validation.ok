@@ -122,9 +122,6 @@ object CacheValidation {
             }
                 else throw InvalidCacheRevalidation.invalid;
         }
-        else {
-            confirm tags.size() == 0 else throw InvalidCacheRevalidation.invalid;
-        }
         if tags.size() == 0 && modified.size() == 1 {
             let dates = updated.values(HeaderName("Last-Modified"));
             confirm dates.size() <= 1 else throw InvalidCacheRevalidation.invalid;

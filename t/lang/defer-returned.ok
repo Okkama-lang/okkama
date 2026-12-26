@@ -1,0 +1,180 @@
+module t v1.0.0;
+
+// t/lang: the value an action returns belongs to it until its defers have
+// ended (#1752). A defer that reaches the value through an Atomic, and calls
+// an action that reads the Atomic, does not let that action take and destroy
+// it: a call's result returned without a name, by `return`, from a branch or a
+// `match`, inside an array or a Maybe, made by an await. The value dies once,
+// when its caller is done with it.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Thing {
+    has log is Atomic<string>;
+    has name is string;
+
+    Thing(log is Atomic<string>, name is string) {
+        self.log = log;
+        self.name = name;
+    }
+
+    // What has been destroyed so far.
+    seen() is string {
+        log.value();
+    }
+
+    destroy {
+        log.replace(log.value() + name + " ");
+    }
+}
+
+object Board {
+    has named is Atomic<@Thing>;
+
+    Board() {
+        let empty is @Thing = [];
+        named = Atomic(empty);
+    }
+
+    put(thing is Thing) is void {
+        named.replace([thing]);
+    }
+
+    size() is int {
+        named.value().size();
+    }
+}
+
+object Maker {
+    has log is Atomic<string>;
+    has board is Board;
+
+    Maker(log is Atomic<string>) {
+        self.log = log;
+        board = Board();
+    }
+
+    made(name is string) is Thing {
+        let thing = Thing(log, name);
+        board.put(thing);
+        thing;
+    }
+
+    async made_later(name is string) is Thing {
+        self.made(name);
+    }
+
+    plain() is Thing {
+        defer board.size();
+        self.made("plain");
+    }
+
+    returned() is Thing {
+        defer board.size();
+        return self.made("returned");
+    }
+
+    named() is Thing {
+        defer board.size();
+        let thing = self.made("named");
+        thing;
+    }
+
+    branch(yes is bool) is Thing {
+        defer board.size();
+        if yes {
+            self.made("yes");
+        }
+        else {
+            self.made("no");
+        }
+    }
+
+    matched(number is int) is Thing {
+        defer board.size();
+        match number {
+            case 0: self.made("zero");
+            case _: self.made("other");
+        }
+    }
+
+    listed() is @Thing {
+        defer board.size();
+        [self.made("first"), self.made("second")];
+    }
+
+    perhaps() is Maybe<Thing> {
+        defer board.size();
+        Maybe.some(self.made("perhaps"));
+    }
+
+    twice() is Thing {
+        defer board.size();
+        defer board.size();
+        self.plain();
+    }
+
+    // The defer of an outer block, when the value leaves an inner one first.
+    nested(yes is bool) is Thing {
+        defer board.size();
+        if yes {
+            defer board.size();
+            return self.made("nested");
+        }
+        self.made("outside");
+    }
+
+    async later() is Thing {
+        defer board.size();
+        await self.made_later("later");
+    }
+
+    async deferred_later() is Thing {
+        defer await self.look();
+        await self.made_later("deferred");
+    }
+
+    async look() is void {
+        board.size();
+    }
+}
+
+async main() is int {
+    let t = Tap(6);
+    let log = Atomic("");
+    let maker = Maker(log);
+    if true {
+        let a = maker.plain();
+        let b = maker.returned();
+        let c = maker.named();
+        let d = maker.branch(true);
+        let e = maker.matched(1);
+        let f = maker.listed();
+        let g = maker.perhaps();
+        let h = maker.twice();
+        let i = maker.nested(true);
+        let j = await maker.later();
+        let k = await maker.deferred_later();
+        t = t.is(a.seen(), "", "nothing is destroyed while its caller has it");
+        t = t.is(
+            b.seen() + c.seen() + d.seen() + e.seen() + h.seen() + i.seen(),
+            "",
+            "in any form"
+        );
+        t = t.is(f.size(), 2, "in an array");
+        t = t.ok(
+            match g {
+                case Maybe.some(thing): thing.seen() == "";
+                case _: false;
+            },
+            "in a Maybe"
+        );
+        t = t.is(j.seen() + k.seen(), "", "after an await");
+    }
+    t = t.is(
+        log.value(),
+        "deferred later nested plain perhaps second first other yes named returned plain ",
+        "each once, newest first"
+    );
+    t.done();
+}

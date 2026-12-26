@@ -453,6 +453,15 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for index in (from..self.cleanups.len()).rev() {
             let region = self.cleanups[index].region;
             if let Some(slot) = self.cleanups[index].slot {
+                // The result may be free (`return made();` binds nothing), and a defer may reach it through an Atomic:
+                // the scope owns it while its defers run, or what they call would destroy it (#1752).
+                if !self.cleanups[index].defers.is_empty()
+                    && let Some(value) = payload
+                    && let Some(home) = self.region_below(index)
+                    && !self.b.adopt_just_tracked(home, value.value)
+                {
+                    self.adopt(home, value, span);
+                }
                 for k in (1..=self.cleanups[index].defers.len()).rev() {
                     self.tries.truncate(slot);
                     let ctx = self.cleanups[index].fails[k - 1].ctx();
