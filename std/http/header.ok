@@ -473,6 +473,23 @@ hidden object HeaderInteger {
     }
 }
 
+// A piece of a field value without the spaces and tabs around it. A value has a character for each byte, so trim() would take
+// the last byte of a UTF-8 letter that ends in A0 or 85, which are spaces in Unicode (#1748).
+hidden object HeaderMember {
+    has origin is string;
+
+    HeaderMember(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        if !origin.contains("\u{a0}") && !origin.contains("\u{85}") {
+            return origin.trim();
+        }
+        origin =~ s/^[ \t]+|[ \t]+$//g;
+    }
+}
+
 // The members of one list field value. Quoted strings are split around: the
 // escaped quotes inside them are set aside first as a character no field value
 // holds (one above Latin-1), then the value alternates between text outside and
@@ -510,7 +527,7 @@ hidden object HeaderListMembers {
 
     hidden kept(members is @string) is @string {
         let trimmed is @string = members.map() -> member {
-            member.trim();
+            HeaderMember(member).string();
         };
         trimmed.filter() -> member {
             member != "";
@@ -671,4 +688,12 @@ test "headers are read by name in the json style" {
     test.throws(InvalidHeader) {
         headers.maybe("X-Count").int();
     };
+}
+
+test "a list member keeps its last byte (#1748)" {
+    // UTF-8 of `х`, `Р` and `à`, a character for each byte.
+    for ["\u{d1}\u{85}", "\u{d0}\u{a0}", "\u{c3}\u{a0}"] -> letter {
+        let fields = Headers([Header(name: "X-Words", value: "a, " + letter + " ,\t" + letter)]);
+        test.is(fields.list("X-Words"), ["a", letter, letter]);
+    }
 }

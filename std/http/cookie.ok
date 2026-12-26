@@ -674,8 +674,8 @@ hidden object CookieFieldPairs {
             let parts = SplitFirst(origin: piece, separator: "=");
             match parts.right() {
                 case Maybe.some(rest) {
-                    let name = parts.left().trim();
-                    let raw = rest.trim();
+                    let name = CookieText(parts.left()).string();
+                    let raw = CookieText(rest).string();
                     let quoted = raw.length() >= 2 && raw.starts_with("\"") && raw.ends_with("\"");
                     let value = if quoted {
                         raw.slice(1, raw.length() - 1);
@@ -695,6 +695,23 @@ hidden object CookieFieldPairs {
                 }
             };
         };
+    }
+}
+
+// A piece of a field value without the spaces and tabs around it. A value has a character for each byte, so trim() would take
+// the last byte of a UTF-8 letter that ends in A0 or 85, which are spaces in Unicode (#1748).
+hidden object CookieText {
+    has origin is string;
+
+    CookieText(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        if !origin.contains("\u{a0}") && !origin.contains("\u{85}") {
+            return origin.trim();
+        }
+        origin =~ s/^[ \t]+|[ \t]+$//g;
     }
 }
 
@@ -806,4 +823,16 @@ test "request cookies are read by name" {
     };
     let bare = RequestCookies(Request(target: OriginTarget(path: "/", query: Maybe<string>.none)));
     test.is(bare.list("sid").size(), 0);
+}
+
+test "a cookie keeps the last byte of its value (#1748)" {
+    // UTF-8 of `х`, `Р` and `à`, a character for each byte.
+    for ["\u{d1}\u{85}", "\u{d0}\u{a0}", "\u{c3}\u{a0}"] -> letter {
+        let request = Request(
+            url: "http://example.test/",
+            headers: Headers([Header(name: "Cookie", value: "a= " + letter + "\t; b=" + letter)])
+        );
+        test.is(RequestCookies(request).text("a"), letter);
+        test.is(RequestCookies(request).text("b"), letter);
+    }
 }
