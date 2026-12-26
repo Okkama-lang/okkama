@@ -164,6 +164,59 @@ fn the_design_guide_names_every_accepted_idiom() {
     assert_eq!(json(&["design", "--checklist"])["markdown"], lists.as_str());
 }
 
+/// #1733: Project Layout v0.4. Eight checklists with 31 items, each section with its own one and with references to
+/// idioms and design checklists that exist.
+#[test]
+fn the_layout_guide_has_eight_checklists_31_items_and_real_references() {
+    const IDIOMS: [&str; 18] = [
+        "001", "002", "003", "004", "007", "009", "013", "014", "028", "029", "033", "036", "038", "055", "060", "061", "064", "065",
+    ];
+    /// The numbers written after `prefix`, without the placeholder of a command (`OI-NNN`).
+    fn numbers<'a>(text: &'a str, prefix: &str) -> Vec<&'a str> {
+        text.split(prefix)
+            .skip(1)
+            .map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
+            .filter(|number| !number.starts_with('N'))
+            .collect()
+    }
+    let items = |text: &str| text.lines().filter(|line| line.starts_with("- [ ] ")).map(str::to_string).collect::<Vec<_>>();
+    let design = ids("AD", 9);
+    let (_, full, _) = agents(&["layout"]);
+    assert!(full.starts_with("# Okkama project layout (v0.4)\n"), "{full}");
+    let (_, lists, _) = agents(&["layout", "--checklist"]);
+    let headings = |text: &str| {
+        let lines = text.lines().filter_map(|line| line.strip_prefix("### Checklist "));
+        lines.map(|rest| rest.split(' ').next().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(headings(&full), ids("PL", 8));
+    assert_eq!(headings(&lists), ids("PL", 8));
+    assert_eq!(items(&full).len(), 31);
+    assert_eq!(items(&lists), items(&full));
+    let mut seen = Vec::new();
+    for (id, count) in ids("PL", 8).iter().zip([3, 3, 4, 3, 4, 4, 6, 4]) {
+        let (_, section, _) = agents(&["layout", id]);
+        assert_eq!(headings(&section), [id.as_str()], "{id} holds its own checklist alone");
+        assert_eq!(items(&section).len(), count, "{id}");
+        assert_eq!(json(&["layout", id])["markdown"], section.as_str());
+        // The definitions are named at the head of the section, with the commands that print them.
+        let head = section.split("\n\n").nth(2).unwrap();
+        assert!(head.starts_with("Definitions: OI-") && head.contains("(`okkama agents idioms OI-NNN`)"), "{id}: {head}");
+        assert!(head.contains("(`okkama agents design AD-NN`)") && !numbers(head, "AD-").is_empty(), "{id}: {head}");
+        seen.extend(items(&section));
+    }
+    assert_eq!(seen, items(&full), "the sections together hold every item once");
+    for number in numbers(&full, "OI-") {
+        assert!(IDIOMS.contains(&number), "OI-{number} is not an accepted idiom");
+    }
+    for number in numbers(&full, "AD-") {
+        assert!(design.contains(&format!("AD-{number}")), "AD-{number} is not a design checklist");
+    }
+    for number in numbers(&full, "PL-") {
+        assert!(ids("PL", 8).contains(&format!("PL-{number}")), "PL-{number} is not a layout checklist");
+    }
+    assert_eq!(json(&["layout", "--checklist"])["checklists"], serde_json::json!(ids("PL", 8)));
+}
+
 #[test]
 fn a_wrong_checklist_request_says_what_to_run() {
     for (args, message) in [
