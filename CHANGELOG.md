@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `FormText` reads a field of a multipart form that names no charset as UTF-8, which is what browsers send. A field with any
+  letter beyond ASCII failed with `InvalidAsciiByte` (#1758).
+
 ## [0.12.5] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.4 compiles with 0.12.5 and needs no change. The fixes are

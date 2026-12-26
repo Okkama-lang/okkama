@@ -19,7 +19,7 @@ module http/form v1.0.0;
 import "http/body" take BodyReading, BodyClosed, ByteBody;
 import "http/header" take Headers, Header, HeaderName, HeaderLimits, HttpAsciiLowercase;
 import "mime/media_type" take MediaType, MediaTypeLimits, MimeToken, MimeCharacter;
-import "encoding/single_byte" take Latin1Decoded, Latin1Encoded, AsciiDecoded;
+import "encoding/single_byte" take Latin1Decoded, Latin1Encoded, AsciiDecoded, InvalidAsciiByte;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "strings/parse" take Number;
 import "compare" take Order;
@@ -1050,7 +1050,7 @@ object FormText {
     has charset is string;
     has maximum is int;
 
-    // part in the charset its Content-Type names (US-ASCII otherwise), at most
+    // part in the charset its Content-Type names (UTF-8 otherwise, as browsers send it), at most
     // 1 MiB.
     FormText(part is FormPart) {
         self.part = part;
@@ -1116,11 +1116,11 @@ hidden object FormTextCharset {
                 charsets.item(0);
             }
             else {
-                "US-ASCII";
+                "UTF-8";
             }
         }
         else {
-            "US-ASCII";
+            "UTF-8";
         };
         FormCharset(selected);
         value = selected;
@@ -1445,4 +1445,25 @@ async test "a multipart form reads parts after padded boundaries and quoted para
             true;
         }
     );
+}
+
+async test "a text field without a charset is UTF-8, in its name as well" {
+    let wire = "--b\r\nContent-Disposition: form-data; name=\"имя\"\r\n\r\nПривет\r\n" +
+        "--b\r\nContent-Disposition: form-data; name=\"old\"\r\n" +
+        "Content-Type: text/plain; charset=us-ascii\r\n\r\nПривет\r\n--b--\r\n";
+    let parts = ParsedMultipartForm(
+        origin: ByteBody(Utf8Encoded(wire).bytes()).reading(),
+        boundary: "b",
+        limits: FormLimits()
+    ).parts();
+    let first = await parts.part();
+    test.is(first.name() + " = " + (await FormText(first).text()), "имя = Привет");
+    let second = await parts.part();
+    test.ok(try {
+        await FormText(second).text();
+        false;
+    }
+    catch _late is InvalidAsciiByte {
+        true;
+    });
 }
