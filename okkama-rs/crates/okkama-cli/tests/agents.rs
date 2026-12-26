@@ -29,14 +29,14 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
         assert!(page.contains(needle), "{needle}: {page}");
     }
     assert!(page.contains(&tree::std_dir().display().to_string()), "the std directory: {page}");
-    for section in ["language", "style", "workflow", "std", "design", "layout", "init"] {
+    for section in ["language", "style", "workflow", "std", "design", "layout", "idioms", "init"] {
         assert!(page.contains(&format!("okkama agents {section}")), "{section}: {page}");
     }
     let (code, json, _) = agents(&["--format", "json"]);
     assert_eq!(code, Some(0));
     assert!(json.starts_with(&format!("{{\"okkama\":\"{}\"", env!("CARGO_PKG_VERSION"))), "{json}");
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout"]));
+    assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout", "idioms"]));
     assert_eq!(json["checklists"]["design"], serde_json::json!(ids("AD", 9)));
     assert_eq!(json["checklists"]["layout"], serde_json::json!(ids("PL", 8)));
     // Every section the list names, and every checklist, is there to be read.
@@ -333,4 +333,224 @@ fn wrong_use_is_a_usage_error() {
         let (code, _, err) = agents(args);
         assert_eq!(code, Some(2), "{args:?}: {err}");
     }
+}
+
+/// #1730: the accepted idioms of the pinned catalogue revision, in order.
+const IDIOMS: [&str; 18] = [
+    "OI-001", "OI-002", "OI-003", "OI-004", "OI-007", "OI-009", "OI-013", "OI-014", "OI-028", "OI-029", "OI-033", "OI-036",
+    "OI-038", "OI-055", "OI-060", "OI-061", "OI-064", "OI-065",
+];
+const IDIOM_REVISION: &str = "def8999ff293188b3502cf0826d7185a6bbb0fe5";
+
+fn idiom_manifest() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../../docs/agents/idioms/manifest.json")).unwrap()
+}
+
+/// The accepted text at the end of a record of `docs/agents/idioms/`.
+fn accepted_text(id: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../docs/agents/idioms/{id}.md"));
+    let record = std::fs::read_to_string(path).unwrap();
+    record.split_once("replaces everything below this line -->\n").expect("the marker").1.to_string()
+}
+
+#[test]
+fn the_idioms_are_the_accepted_set_in_one_short_pass() {
+    let (code, list, err) = agents(&["idioms"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(list.len() <= 12 * 1024, "the list is {} bytes", list.len());
+    assert!(list.starts_with("# The accepted Okkama idioms (18/18)\n") && list.ends_with("End of the list: 18/18.\n"), "{list}");
+    assert!(list.contains(IDIOM_REVISION));
+    let headings: Vec<&str> = list.lines().filter_map(|line| line.strip_prefix("## ")).collect();
+    assert_eq!(headings.iter().map(|line| line.split_once(" · ").unwrap().0).collect::<Vec<_>>(), IDIOMS);
+    // Each entry is a definition, a trigger, a question and a limit.
+    for entry in list.split("\n## ").skip(1) {
+        let lines: Vec<&str> = entry.lines().filter(|line| line.starts_with("- **")).collect();
+        for (line, label) in lines.iter().zip(["In short", "When", "Ask", "Limit"]) {
+            assert!(line.starts_with(&format!("- **{label}:** ")) && line.len() > 60, "{entry}");
+        }
+        assert_eq!(lines.len(), 4, "{entry}");
+        assert!(lines[2].ends_with('?'), "{entry}");
+    }
+    // The checklist has the same idioms with the same questions.
+    let (code, checklist, _) = agents(&["idioms", "--checklist"]);
+    assert_eq!(code, Some(0));
+    assert!(checklist.contains("(18/18)") && checklist.contains(IDIOM_REVISION), "{checklist}");
+    let asked = list.lines().filter_map(|line| line.strip_prefix("- **Ask:** "));
+    let expected: Vec<String> = headings.iter().zip(asked).map(|(name, question)| format!("- [ ] **{name}:** {question}")).collect();
+    assert_eq!(checklist.lines().filter(|line| line.starts_with("- [ ] ")).collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn an_idiom_page_has_its_guidance_and_the_accepted_text() {
+    let (_, list, _) = agents(&["idioms"]);
+    let language = include_str!("../../../../docs/agents/language.md");
+    let style = include_str!("../../../../docs/agents/style.md");
+    for id in IDIOMS {
+        let (code, page, err) = agents(&["idioms", id]);
+        assert_eq!(code, Some(0), "{id}: {err}");
+        // The page starts with the entry of the list and ends with the accepted text.
+        let entry = list.split("\n## ").find(|entry| entry.starts_with(id)).unwrap();
+        let entry = entry.split("\nEnd of the list").next().unwrap().trim_end();
+        assert!(page.starts_with(&format!("# {entry}\n")), "{id}: {page}");
+        let accepted = accepted_text(id);
+        assert!(page.trim_end().ends_with(accepted.trim_end()), "{id} has the accepted text whole");
+        assert!(page.contains(IDIOM_REVISION) && page.contains("MIT License"), "{id}");
+        for part in ["## Worked example", "## Counterexample", "## Justified exception", "## Related", "## Accepted text"] {
+            assert_eq!(page.matches(&format!("\n{part}\n")).count(), 1, "{id}: {part}");
+        }
+        // The page says from which line the accepted text can be read when a tool clips it.
+        let hint = page.split_once(&format!("`okkama agents idioms {id} | sed -n '")).expect("a hint").1;
+        let start: usize = hint.split_once(",$p'").unwrap().0.parse().unwrap();
+        assert_eq!(page.lines().nth(start - 1), accepted.lines().next(), "{id}: line {start}");
+        assert!(page.contains(&format!("line {start} of {};", page.lines().count())), "{id}");
+        // What it refers to exists.
+        let row = json(&["idioms", id])["idioms"][0].clone();
+        let named = |field: &str| -> Vec<String> {
+            let values = row["references"][field].as_array().unwrap_or_else(|| panic!("{id}: {field}"));
+            values.iter().map(|value| value.as_str().unwrap().to_string()).collect()
+        };
+        for (field, known) in [("idioms", IDIOMS.map(String::from).to_vec()), ("checklists", [ids("AD", 9), ids("PL", 8)].concat())] {
+            let found = named(field);
+            assert!(!found.is_empty() && found.iter().all(|other| known.contains(other) && other != id), "{id}: {found:?}");
+        }
+        for (field, guide) in [("language", language), ("style", style)] {
+            let found = named(field);
+            assert!(!found.is_empty(), "{id}: {field}");
+            for number in found {
+                let headings = [format!("### {number} "), format!("## {number}. ")];
+                assert!(guide.lines().any(|line| headings.iter().any(|start| line.starts_with(start))), "{id}: {field} {number}");
+            }
+        }
+        for word in page.split(&accepted).next().unwrap().split(|c: char| !c.is_ascii_alphanumeric() && c != '-') {
+            let idiom = word.strip_prefix("OI-").is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()));
+            assert!(!idiom || IDIOMS.contains(&word), "{id} names {word}");
+        }
+    }
+}
+
+#[test]
+fn the_accepted_texts_are_those_of_the_manifest() {
+    use sha2::Digest;
+    let manifest = idiom_manifest();
+    assert_eq!(manifest["revision"], IDIOM_REVISION);
+    assert_eq!(manifest["reserved"], serde_json::json!(["OI-048"]));
+    let rows = manifest["idioms"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|row| row["id"].as_str().unwrap()).collect::<Vec<_>>(), IDIOMS);
+    for row in rows {
+        let id = row["id"].as_str().unwrap();
+        let digest: String = sha2::Sha256::digest(accepted_text(id)).iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(row["sha256"], digest.as_str(), "{id}: edited by hand? docs/agents/idioms/README.md");
+        assert!(accepted_text(id).starts_with(&format!("# {id} — {}\n", row["title"].as_str().unwrap())), "{id}");
+        assert_eq!(row["source"], format!("idioms/{id}.md"));
+        assert!(row["decision"].as_str().unwrap().starts_with("decisions/DEC-"), "{id}");
+        assert_eq!(json(&["idioms", id])["idioms"][0]["sha256"], digest.as_str());
+    }
+}
+
+#[test]
+fn the_json_of_the_idioms_agrees_with_the_markdown() {
+    let entry = json(&[]);
+    assert_eq!(entry["idioms"], serde_json::json!({"revision": IDIOM_REVISION, "ids": IDIOMS}));
+    for (args, view) in [(&["idioms"][..], "summary"), (&["idioms", "--checklist"], "checklist"), (&["idioms", "OI-064"], "idiom")] {
+        let found = json(args);
+        let (_, text, _) = agents(args);
+        assert_eq!((found["section"].as_str(), found["view"].as_str()), (Some("idioms"), Some(view)));
+        assert_eq!(found["markdown"], text.as_str(), "{args:?}");
+        assert_eq!((&found["revision"], &found["ids"]), (&entry["idioms"]["revision"], &entry["idioms"]["ids"]));
+        let shown: Vec<&str> = found["idioms"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+        assert_eq!(shown, if view == "idiom" { vec!["OI-064"] } else { IDIOMS.to_vec() });
+        for row in found["idioms"].as_array().unwrap() {
+            assert!(text.contains(&format!("{} · {}", row["id"].as_str().unwrap(), row["title"].as_str().unwrap())), "{row}");
+            assert!(text.contains(row["ask"].as_str().unwrap()), "{row}");
+        }
+    }
+    assert_eq!(json(&["idioms", "OI-064"])["id"], "OI-064");
+}
+
+#[test]
+fn a_wrong_idiom_request_says_what_to_run() {
+    for (args, message) in [
+        (&["idioms", "OI-999"][..], "unknown idiom `OI-999`: `okkama agents idioms` has OI-001, OI-002"),
+        (&["idioms", "oi-013"], "run `okkama agents idioms OI-013`"),
+        (&["idioms", "OI-048"], "`OI-048` is a reserved number of the catalogue, not an accepted idiom"),
+        (&["OI-048"], "is a reserved number"),
+        (&["design", "OI-048"], "is a reserved number"),
+        (&["idioms", "AD-02"], "run `okkama agents design AD-02`"),
+        (&["idioms", "PL-03"], "run `okkama agents layout PL-03`"),
+        (&["design", "OI-013"], "run `okkama agents idioms OI-013`"),
+        (&["layout", "OI-060"], "run `okkama agents idioms OI-060`"),
+        (&["style", "OI-001"], "run `okkama agents idioms OI-001`"),
+        (&["OI-001"], "`OI-001` is an idiom, not a section: run `okkama agents idioms OI-001`"),
+        (&["idioms", "OI-001", "--checklist"], "drop the ID or --checklist"),
+        (&["idioms", "OI-001", "OI-002"], "one section"),
+        (&["idioms", "--claude"], "go with `okkama agents init`"),
+    ] {
+        let (code, out, err) = agents(args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+}
+
+#[test]
+fn every_entry_point_leads_to_the_idioms() {
+    let help = tree::okkama().arg("--help").output().unwrap();
+    let help = String::from_utf8_lossy(&help.stdout).into_owned();
+    assert!(help.lines().take(5).any(|line| line.contains("read `okkama agents idioms` in full")), "{help}");
+    let (_, usage, _) = agents(&["--help"]);
+    assert!(usage.contains("read `okkama agents idioms` in full"), "{usage}");
+    let (_, page, _) = agents(&[]);
+    assert!(page.contains("all accepted idioms (18/18)") && page.contains("okkama agents idioms --checklist"), "{page}");
+    // The idioms come before the guides that are chosen by task.
+    assert!(page.find("okkama agents idioms") < page.find("## Then by task"), "{page}");
+    for section in ["style", "workflow"] {
+        let (_, text, _) = agents(&[section]);
+        let start: String = text.lines().take(30).collect::<Vec<_>>().join("\n");
+        assert!(start.contains("`okkama agents idioms` in full"), "{section}: {start}");
+    }
+    let dir = std::env::temp_dir().join(format!("okkama-agents-route-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(agents(&["init", dir.to_str().unwrap(), "--claude"]).0, Some(0));
+    for (file, routes) in [
+        ("AGENTS.md", &["`okkama agents idioms` in full", "okkama agents idioms OI-NNN", "okkama agents idioms --checklist"][..]),
+        ("CLAUDE.md", &["`okkama agents idioms` in full"]),
+    ] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        for route in routes {
+            assert!(text.contains(route), "{file}: {route}: {text}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn init_check_finds_a_file_of_an_earlier_build_of_the_same_version() {
+    let dir = std::env::temp_dir().join(format!("okkama-agents-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.to_str().unwrap();
+    assert_eq!(agents(&["init", path, "--claude"]).0, Some(0));
+    assert_eq!(agents(&["init", path, "--check"]).0, Some(0));
+    for (name, refresh) in [("AGENTS.md", "okkama agents init --force"), ("CLAUDE.md", "okkama agents init --claude --force")] {
+        let file = dir.join(name);
+        let fresh = std::fs::read_to_string(&file).unwrap();
+        // The same stamp over another text, as a build before the idioms wrote it.
+        let older: String = fresh.lines().filter(|line| !line.contains("okkama agents idioms")).map(|line| format!("{line}\n")).collect();
+        assert_eq!(older.lines().next(), fresh.lines().next());
+        std::fs::write(&file, &older).unwrap();
+        let (code, _, err) = agents(&["init", path, "--check"]);
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains(&format!("{name}: stamped okkama")) && err.contains("or it was edited"), "{err}");
+        assert!(err.contains(&format!("save lines of your own, then run `{refresh}`")), "{err}");
+        // Nothing is replaced without --force.
+        assert_eq!(agents(&["init", path, "--claude"]).0, Some(1));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+        // The user's own lines after the text, and CRLF line ends, leave it current.
+        std::fs::write(&file, format!("{fresh}\n## Ours\n\nRun make first.\n").replace('\n', "\r\n")).unwrap();
+        let (code, out, err) = agents(&["init", path, "--check"]);
+        assert_eq!(code, Some(0), "{out}{err}");
+        std::fs::write(&file, fresh).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
