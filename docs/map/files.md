@@ -51,7 +51,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
-## lower — 16 files, 14037 lines
+## lower — 16 files, 14044 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
 - `okkama-compiler/src/lowering/ctx.rs` 1628 — Контекст lowering из THIR: специализации, функции, объявления OIR.
@@ -68,7 +68,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/body/collections.rs` 2153 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
 - `okkama-compiler/src/lowering/body/matching.rs` 1350 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
 - `okkama-compiler/src/lowering/body/mod.rs` 3230 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
-- `okkama-compiler/src/lowering/body/scopes.rs` 473 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
+- `okkama-compiler/src/lowering/body/scopes.rs` 480 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
 
 ## ir — 15 files, 8363 lines
 

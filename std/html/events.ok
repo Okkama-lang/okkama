@@ -366,11 +366,20 @@ hidden object HtmlReader {
     has size is int;
     has position is Atomic<int>;
     has raw is Atomic<string>;
+    // What the searches for the end of a tag that found none have learned, so that none is made twice (#1738): there
+    // is no `>` from here on; a start tag that begins before this place has no end; nor has one whose first quote is
+    // one of these.
+    has unclosed is Atomic<bool>;
+    has endless is Atomic<int>;
+    has open is Atomic<%int:bool>;
 
     HtmlReader(:origin, :codes) {
         size = codes.size();
         position = Atomic(0);
         raw = Atomic("");
+        unclosed = Atomic(false);
+        endless = Atomic(0);
+        open = Atomic([:]);
     }
 
     events() is @HtmlEvent {
@@ -668,8 +677,12 @@ hidden object HtmlReader {
             return Maybe.some(HtmlDeclaration(value: origin.slice(at + 2, end).trim()));
         }
         if c == 47 {
+            if unclosed.value() {
+                return Maybe.none;
+            }
             let end = self.find(at + 2, 62);
             if end == size {
+                unclosed.replace(true);
                 return Maybe.none;
             }
             let begin = Atomic(at + 2);
@@ -688,28 +701,7 @@ hidden object HtmlReader {
         if !self.letter(c) {
             return Maybe.none;
         }
-        let quote = Atomic(0);
-        let finish = Atomic(size);
-        for (at + 1)..size -> i {
-            let point = codes[i].code();
-            if quote.value() != 0 {
-                if point == quote.value() {
-                    quote.replace(0);
-                }
-            }
-            else {
-                if point == 34 || point == 39 {
-                    quote.replace(point);
-                }
-                else {
-                    if point == 62 {
-                        finish.replace(i);
-                        last;
-                    }
-                }
-            }
-        }
-        let end = finish.value();
+        let end = self.tag_end(at + 1);
         if end == size {
             return Maybe.none;
         }
@@ -733,6 +725,43 @@ hidden object HtmlReader {
         }
         position.replace(end + 1);
         Maybe.some(HtmlStartTag(name: name, attributes: attributes, self_closing: closing));
+    }
+
+    // The first `>` outside of quotes, or the size of the text.
+    hidden tag_end(from is int) is int {
+        if unclosed.value() || from < endless.value() {
+            return size;
+        }
+        let empty is @int = [];
+        let quotes = Atomic(empty);
+        let quote = Atomic(0);
+        let first = Atomic(size);
+        for from..size -> i {
+            let point = codes[i].code();
+            if quote.value() != 0 {
+                if point == quote.value() {
+                    quote.replace(0);
+                }
+            }
+            else {
+                if point == 62 {
+                    return i;
+                }
+                if point == 34 || point == 39 {
+                    if first.value() == size {
+                        first.replace(i);
+                    }
+                    last if open.value().has(i);
+                    quotes.replace(quotes.value() + [i]);
+                    quote.replace(point);
+                }
+            }
+        }
+        endless.replace(first.value());
+        for quotes.value() -> i {
+            open.replace(open.value() + [i: true]);
+        }
+        size;
     }
 
     hidden attributes(from is int, end is int) is @HtmlAttribute {
@@ -3344,6 +3373,22 @@ test "HTML malformed markup and empty instructions merge adjacent text" {
         e.dispatch(quoted);
     }
     test.is(quoted.events(), ["<a[x=>,y=<]>", "text:x", "</a>", "text:'>"]);
+}
+
+test "HTML without the ends of its tags is text, however long" {
+    for ["<a ", "</a ", "<a '", "<a \"<a '", "</a <b \""] -> part {
+        let text = part.repeat(1000);
+        let log = EventLog();
+        for HtmlEvents(text) -> e {
+            e.dispatch(log);
+        }
+        test.is(log.events(), ["text:" + text]);
+    }
+    let log = EventLog();
+    for HtmlEvents("<a \"<a '<b c='>'>x<a <i>") -> e {
+        e.dispatch(log);
+    }
+    test.is(log.events(), ["text:<a \"", "<a['<b,c=]>", "text:'>x", "<a[<i]>"]);
 }
 
 test "HTML lexical declarations and ordinary title content" {

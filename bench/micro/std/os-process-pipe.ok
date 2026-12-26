@@ -22,6 +22,7 @@ object Bench {
         let shut = if child.input_closed() { 4; } else { 0; };
         let out = child.output_bytes(100);
         let exit = await child.exit();
+        child.close();
         let total = pid + open + shut + 10 * out.size() + 1000 * exit.code() + (if exit.success() { 100; } else { 0; });
         await self.run(i + 1, n, acc + total % 7);
     }

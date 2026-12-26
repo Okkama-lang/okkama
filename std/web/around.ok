@@ -6,7 +6,7 @@ import "http/routing" take Route, RoutePattern, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
 import "http/body_coding" take GzipEncodedBody, BrotliEncodedBody;
 import "http/body" take ByteBody, UnknownBodyLength, BodyOpening, OneShotBody;
-import "http/negotiation" take AcceptedContentCodings;
+import "http/negotiation" take AcceptedContentCodings, InvalidNegotiation, NegotiationLimitExceeded;
 import "http/content_coding" take ContentCoding;
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecompressed;
@@ -405,7 +405,19 @@ object Compression does Surrounding {
         if !compressible || accepted.size() == 0 {
             return "";
         }
-        let codings = AcceptedContentCodings(accepted.join(", "));
+        // A field that cannot be read asks for nothing (#1740).
+        try {
+            self.accepted(AcceptedContentCodings(accepted.join(", ")));
+        }
+        catch e is InvalidNegotiation {
+            "";
+        }
+        catch e is NegotiationLimitExceeded {
+            "";
+        };
+    }
+
+    hidden accepted(codings is AcceptedContentCodings) is string {
         let gzip = codings.quality(ContentCoding("gzip"));
         let br = codings.quality(ContentCoding("br"));
         if brotli && br.acceptable() && br.order(gzip) != Order.less {
@@ -792,6 +804,31 @@ async test "replies are compressed for clients that accept it" {
         context
     )).response();
     test.ok(!none_wanted::Head::headers.membership(HeaderName("Content-Encoding")));
+    // A field that cannot be read asks for nothing: the page goes out as it is
+    // (#1740).
+    let unreadable = [
+        "gzip;q=high",
+        "gzip;q=2",
+        "gzip;level=9",
+        "gzip, gzip",
+        "g zip",
+        "@",
+        "\"gzip\"",
+        "gzip;",
+        "a, ".repeat(3000) + "gzip",
+        "x".repeat(9000)
+    ];
+    for unreadable -> asked {
+        let whole = (await routes.handling(
+            Request(
+                target: OriginTarget(path: "/long", query: Maybe<string>.none),
+                headers: Headers(Header(name: "Accept-Encoding", value: asked))
+            ),
+            context
+        )).response();
+        test.is(whole::Head::code, 200);
+        test.ok(!whole::Head::headers.membership(HeaderName("Content-Encoding")));
+    }
     // A browser lists gzip first and br later at the same weight: br wins
     // where the engine has it (#184).
     let browser = Headers(Header(name: "Accept-Encoding", value: "gzip, deflate, br, zstd"));

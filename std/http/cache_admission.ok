@@ -1,7 +1,8 @@
 module http/cache_admission v1.0.0;
 
 // One request at a time per cache key: concurrent misses for one URL wait for
-// the first to fill the cache. Caching uses it; programs do not.
+// the first to fill the cache. Nothing in std uses it since 0.12.5, where Caching
+// shares a request by itself; 0.13 does not have it.
 
 import "http/method" take MethodName;
 import "http/message" take Request;
