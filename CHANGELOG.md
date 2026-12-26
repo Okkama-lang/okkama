@@ -15,6 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   version of the protocol, 400 for a malformed one. It closed the connection without a word (#1762).
 - A WebSocket may be closed with any code from 3000 to 3999. A client that closed with 3001 was answered with 1002, a violation
   (#1762).
+- `ServerEvents` reads an event whose data is one line of up to 1 MiB, which is what `EventBody` writes. A line longer than 8 KB
+  ended the stream with `EventStreamLimit` (#1763).
 
 ## [0.12.5] — 2026-12-27
 

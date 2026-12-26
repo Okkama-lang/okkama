@@ -27,7 +27,7 @@ import "strings/parse" take Number;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/channel" take Receiving, ChannelClosed;
+import "async/channel" take Channel, Receiving, ChannelClosed;
 import "async/scope" take FutureGroup;
 import "io/stream" take InvalidReadLimit;
 import "io/decorators" take InvalidReading;
@@ -490,7 +490,7 @@ object ServerEvents {
         }
     }
 
-    // The next line, without its ending.
+    // The next line, without its ending. It may be as long as the data of an event, 1 MiB, with the name of the field.
     async line() is string {
         loop {
             let text = tail.value();
@@ -510,7 +510,7 @@ object ServerEvents {
                 lf;
             };
             if at < text.length() {
-                confirm at <= 8192 else throw EventStreamLimit.kind("line_bytes");
+                confirm at <= 1048584 else throw EventStreamLimit.kind("line_bytes");
                 let raw = text.slice(0, at);
                 skip_lf.replace(text.slice(at, at + 1) == "\r");
                 tail.replace(text.slice(at + 1, text.length()));
@@ -523,7 +523,7 @@ object ServerEvents {
                 }
                 return decoded;
             }
-            confirm text.length() <= 8192 else throw EventStreamLimit.kind("line_bytes");
+            confirm text.length() <= 1048584 else throw EventStreamLimit.kind("line_bytes");
             let pending = input.bytes(4096);
             let bytes = await pending;
             confirm bytes.size() <= 4096
@@ -804,6 +804,25 @@ async test "an event stream reads retry digits and replaces ill-formed UTF-8" {
     test.is(EventRetry(first.retry()).milliseconds(), 2500);
     let second = await events.event();
     test.is(second::Event::data, "h�i�");
+}
+
+async test "an event is read whatever the length of its line, up to the limit of its data" {
+    for [8186, 8200, 100000, 1048576] -> size {
+        let channel is Channel<ServerEvent> = Channel(1);
+        let text = Latin1Decoded((0..size).map() -> _index {
+            120.byte();
+        }).string();
+        await channel.sending().send(ServerEvent(text));
+        channel.sending().close();
+        let events = ServerEvents(EventBody(channel.receiving()).reading());
+        test.is((await events.event())::Event::data.length(), size);
+    }
+    let wire = Utf8Encoded("data: ").bytes() + (0..1048580).map() -> _index {
+        120.byte();
+    };
+    test.throws(EventStreamLimit) {
+        await ServerEvents(ByteBody(wire).reading()).event();
+    };
 }
 
 async test "an event stream ends lines at CR, LF or CRLF, whichever comes first (#260)" {
