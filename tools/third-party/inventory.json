@@ -182,6 +182,14 @@
       "source": "https://www.rfc-editor.org/rfc/rfc7541.html#appendix-A (tools/generate-hpack-static.py)",
       "in": "std/http/internal/hpack_static.ok",
       "text": null
+    },
+    {
+      "name": "Accepted texts of the Okkama idiom catalogue",
+      "version": "commit def8999ff293188b3502cf0826d7185a6bbb0fe5",
+      "license": "MIT",
+      "source": "https://github.com/Okkama-lang/okkama-idioms (docs/agents/idioms/manifest.json, SHA-256 pinned)",
+      "in": "okkama (`okkama agents idioms`)",
+      "text": "docs/agents/idioms/LICENSE"
     }
   ],
   "open_questions": [
