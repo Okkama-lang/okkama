@@ -34,10 +34,13 @@ import "encoding/hex" take HexEncoded, HexDecoded, InvalidHex;
 import "runtime/crypto" as native_crypto;
 import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
-import "http/exchange" take ClientResponse, Exchanging;
+import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
 import "random/source" take SecureRandom;
 import "async/event" take Event;
-import "url/value" take UrlParts;
+import "url/value" take ParsedUrl, UrlParts;
 import "http/version" take HttpVersion;
 import "http/body" take BodyOpening, BodyReading;
 
@@ -530,11 +533,6 @@ hidden object DigestNonces {
             else throw InvalidAuthentication.because("digest nonce size");
         loop {
             let previous = entries.value();
-            let found = previous.reduce(false) -> found, entry {
-                found || entry.nonce() == nonce;
-            };
-            confirm found || previous.size() < maximum
-                else throw InvalidAuthentication.because("digest nonce history limit");
             let count = previous.reduce(1) -> count, entry {
                 if entry.nonce() == nonce {
                     entry.count() + 1;
@@ -545,19 +543,19 @@ hidden object DigestNonces {
             };
             confirm count <= 4294967295
                 else throw InvalidAuthentication.because("digest nonce count exhausted");
-            let following is @DigestNonce = (0..previous.size() + if found {
-                0;
+            // The nonce used last stays last, and a full ledger forgets the first: a server that comes back to a forgotten
+            // nonce gets the count 1 and answers with a stale one.
+            let others is @DigestNonce = previous.filter() -> entry {
+                entry.nonce() != nonce;
+            };
+            let start = if others.size() == maximum {
+                1;
             }
             else {
-                1;
-            }).map() -> index {
-                if index == previous.size() || previous[index].nonce() == nonce {
-                    DigestNonce(nonce: nonce, count: count);
-                }
-                else {
-                    previous[index];
-                }
+                0;
             };
+            let following is @DigestNonce = others.slice(start, others.size()) +
+                [DigestNonce(nonce: nonce, count: count)];
             if entries.compare_and_replace(previous, following) {
                 return count;
             }
@@ -803,10 +801,13 @@ object DigestServerProof {
         confirm parsed.size() == 1 && parsed[0]::Challenge::token68 == ""
             else throw InvalidAuthentication.because("digest server proof syntax");
         let info = parsed[0];
+        // The field may only name the next nonce (RFC 7616 3.5); then it proves nothing.
+        if !info.present("rspauth") {
+            return;
+        }
         confirm info.present("qop")
             && info.present("cnonce")
             && info.present("nc")
-            && info.present("rspauth")
             else throw InvalidAuthentication.because("digest server proof components");
         confirm HttpAsciiLowercase(info.parameter("qop")).string() == "auth"
             && info.parameter("cnonce") == cnonce
@@ -923,4 +924,80 @@ hidden object DigestText {
     bytes() is @byte {
         Utf8Encoded(self.string()).bytes();
     }
+}
+
+// A server that asks every request without credentials to answer a nonce of its own, as nginx does.
+hidden object FreshNonces does Exchanging {
+    has details is ExchangeDetails;
+    has fields is Headers;
+    has asked is Atomic<int>;
+
+    FreshNonces(fields is Headers) {
+        self.fields = fields;
+        asked = Atomic(0);
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 443)
+        );
+        details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
+    }
+
+    async response(request is Request) is ClientResponse {
+        if request::Head::headers.membership(HeaderName("Authorization")) {
+            return ClientResponse(
+                request: request,
+                response: Response(status: Status.ok, headers: fields),
+                details: details
+            );
+        }
+        asked.replace(asked.value() + 1);
+        let challenge = "Digest realm=\"r\", nonce=\"n" + asked.value().string() +
+            "\", algorithm=SHA-256, qop=\"auth\"";
+        ClientResponse(
+            request: request,
+            response: Response(
+                status: Status.unauthorized,
+                headers: Headers(Header(name: "WWW-Authenticate", value: challenge))
+            ),
+            details: details
+        );
+    }
+}
+
+hidden object DigestTesting {
+    DigestTesting();
+
+    client(fields is Headers) is DigestExchanging {
+        DigestExchanging(
+            origin: FreshNonces(fields),
+            scope: ParsedUrl("https://example.test/").parts(),
+            credentials: DigestCredentials(username: "ann", password: SecretBytes("pw")),
+            random: SecureRandom()
+        );
+    }
+}
+
+async test "a Digest client goes on when the server has given more nonces than it remembers (#1743)" {
+    let client = DigestTesting().client(Headers());
+    for 0..200 -> index {
+        let reply = await client.response(Request(url: "https://example.test/a"));
+        test.is(reply::Head::status, Status.ok);
+    }
+}
+
+async test "an Authentication-Info without rspauth proves nothing and is no failure (#1744)" {
+    let info = Header(name: "Authentication-Info", value: "nextnonce=\"next\"");
+    let reply = await DigestTesting().client(Headers(info))
+        .response(Request(url: "https://example.test/a"));
+    test.is(reply::Head::status, Status.ok);
+}
+
+test "the nonce a full ledger forgets is the oldest" {
+    let counts = DigestNonces(2);
+    counts.ticket("a");
+    counts.ticket("b");
+    counts.ticket("c");
+    test.is(counts.ticket("b"), 2);
+    test.is(counts.ticket("c"), 2);
+    test.is(counts.ticket("a"), 1);
 }

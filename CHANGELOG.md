@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `DigestExchanging` keeps working with a server that gives a new nonce to every request, as nginx does. After 128 of them
+  every further request failed with `InvalidAuthentication`: "digest nonce history limit" (#1743).
+- `DigestExchanging` takes an `Authentication-Info` without `rspauth`, such as `nextnonce="…"`. It was an
+  `InvalidAuthentication`, though the field is allowed and the answer was fine (#1744).
+
 ## [0.12.4] — 2026-12-26
 
 A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the
