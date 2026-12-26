@@ -1654,7 +1654,7 @@
     },
     {
       "id": "STD.HTTP.CONDITIONAL",
-      "title": "std http/conditional public contract (ByteRange, ByteRanges, ConditionalItems, ConditionalLimitExceeded, ConditionalLimits, EntityTag, EntityTags, InvalidEntityTag, InvalidRange, ParsedEntityTags)",
+      "title": "std http/conditional public contract (ByteRange, ByteRanges, EntityTag, EntityTags, Preconditions)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/conditional.ok"

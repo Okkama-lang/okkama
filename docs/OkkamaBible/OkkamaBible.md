@@ -29847,7 +29847,7 @@ documented.
 | `http/client` | An HTTP client. |
 | `http/client_policy` | What a client allows itself: limits, timeouts, protocols. |
 | `http/coding` | A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing. |
-| `http/conditional` | Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges. |
+| `http/conditional` | Entity tags, preconditions and byte ranges (RFC 9110 8.8.3, 13, 14): the answer that is not sent again, the change that does not overwrite another one, and a part of a file. |
 | `http/cookie` | Cookies (RFC 6265bis). |
 | `http/cookie_context` | What a jar needs to know about a request before it gives or takes cookies: where it goes, and on whose behalf. |
 | `http/cookie_jar` | The cookies that a client keeps between its requests. |

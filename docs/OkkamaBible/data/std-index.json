@@ -406,7 +406,7 @@
    ],
    [
     "http/conditional",
-    "Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges."
+    "Entity tags, preconditions and byte ranges (RFC 9110 8.8.3, 13, 14): the answer that is not sent again, the change that does not overwrite another one, and a part of a file."
    ],
    [
     "http/cookie",

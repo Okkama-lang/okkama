@@ -8,7 +8,7 @@ import "http/date" take HttpDate;
 import "http/cache_memory" take CachedHttpEntry, CacheStoredHeaders;
 import "http/cache_freshness" take CacheResponseTiming;
 import "http/exchange" take ClientResponse;
-import "http/conditional" take ParsedEntityTags, EntityTag;
+import "http/conditional" take EntityTag;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "time/clock" take MonotonicInstant;
 import "compare" take Order;
@@ -35,10 +35,7 @@ object CacheValidation {
         let etags = fields.values("ETag");
         let parsed is @EntityTag = try {
             confirm etags.size() == 1 else throw InvalidCacheRevalidation.invalid;
-            let value = ParsedEntityTags(etags.item(0)).tags();
-            confirm !value.wildcard() && value.values().size() == 1
-                else throw InvalidCacheRevalidation.invalid;
-            [value.values().item(0)];
+            [EntityTag(fields)];
         }
         catch e is Error {
             let empty is @EntityTag = [];
@@ -103,10 +100,8 @@ object CacheValidation {
         let etags = updated.values("ETag");
         confirm etags.size() <= 1 else throw InvalidCacheRevalidation.invalid;
         if etags.size() == 1 {
-            let value = ParsedEntityTags(etags.item(0)).tags();
-            confirm !value.wildcard() && value.values().size() == 1 && tags.size() == 1
-                else throw InvalidCacheRevalidation.invalid;
-            let tag = value.values().item(0);
+            confirm tags.size() == 1 else throw InvalidCacheRevalidation.invalid;
+            let tag = EntityTag(updated);
             confirm if tag::Tag::weak {
                 tag.weak_matches(tags[0]);
             }

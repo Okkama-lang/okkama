@@ -1,7 +1,7 @@
 // #244: http-conditional-ranges; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/conditional" take ByteRange, ByteRanges, ConditionalLimits;
+import "http/conditional" take ByteRange, ByteRanges;
 
 object Bench {
     Bench();
@@ -10,9 +10,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let range = ByteRange(v,v+2);
-        let ranges = ByteRanges("bytes="+range.string()+", -1",ConditionalLimits(bytes:128,entries:8));
-        let materialized = ranges.ranges(v+10);
-        let contribution = ranges.string().length()+materialized.size()+materialized.item(0).size()
+        let ranges = ByteRanges("bytes="+range.string()+", -1",8);
+        let materialized = ranges.within(v+10);
+        let contribution = ranges.string().length()+materialized.size()+materialized[0]::Bounds::size
          + (if ranges.satisfiable(v+10) { v; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }

@@ -117,7 +117,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   is `http/internal/client_pool`, the opening `http/internal/selected_connection`. Part 4 (#1745): `http/auth` (`Authorizing`,
   challenges), `http/digest` over `http/internal/digest_answer`, `http/proxy`; `HttpClient(proxy:)`. Part 5 (#1747):
   `http/cookie` (what is written and read by name), `http/cookie_context`, `http/cookie_jar` over
-  `http/internal/{cookie_shelves,kept_cookie,cookie_date}`. The next parts are listed in the std revision log.
+  `http/internal/{cookie_shelves,kept_cookie,cookie_date}`. Part 6 (#1755): `http/conditional`
+  (`EntityTag`, `EntityTags`, `ByteRanges`, `Preconditions`), which `http/static` uses. The next parts are listed in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

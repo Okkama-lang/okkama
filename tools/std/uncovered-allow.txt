@@ -17,9 +17,6 @@ http/cache_admission/CacheValidatedEntry
 http/cache_control/CacheDeltaSeconds
 http/cache_memory/CacheStoredHeaders
 http/cache_memory/ResponseCaching
-http/conditional/ByteRange
-http/conditional/ConditionalItems
-http/conditional/ConditionalLimits
 http/cookie/CookieMaybeReader
 http/cookie_jar/CookieStoring
 http/endpoint/EndpointAllowing

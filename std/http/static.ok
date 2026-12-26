@@ -13,7 +13,7 @@ module http/static v1.0.0;
 // 1024 names per directory. web/routing's Files is the usual way in.
 
 import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError, HttpVersion,
-    Method, MethodName, Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
+    Method, MethodName, Request, RequestTarget, RequestTargetKind, Response, Status;
 import "http/negotiation" take AcceptedCodings;
 import "http/date" take HttpDate;
 import "error" take InvalidState;
@@ -23,15 +23,13 @@ import "fs/path" take Path;
 import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
-import "http/conditional" take EntityTag, ParsedEntityTags, ByteRanges, ByteRange,
-    ConditionalLimits, ConditionalItems, InvalidRange, InvalidEntityTag, ConditionalLimitExceeded;
+import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
 import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidPercentEncoding;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/hex" take HexEncoded;
 import "html" take EscapedHtml;
 import "collections/sequence" take Sequencing;
-import "strings/parse" take Number;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -369,12 +367,6 @@ object StaticFiles does Handling {
         catch e is InvalidStaticPath {
             Response(status: Status.bad_request);
         }
-        catch e is InvalidEntityTag {
-            Response(status: Status.bad_request);
-        }
-        catch e is ConditionalLimitExceeded {
-            Response(status: Status.bad_request);
-        }
         catch StaticRefusal.unreadable {
             Response(status: Status.bad_request);
         }
@@ -511,7 +503,7 @@ object StaticFiles does Handling {
             Headers(
                 Header(name: "Content-Type", value: type),
                 Header(name: "Content-Length", value: size.string()),
-                Header(name: "ETag", value: tag.string()),
+                tag,
                 Header(name: "Last-Modified", value: date.string()),
                 Header(name: "Accept-Ranges", value: "bytes")
             )
@@ -531,95 +523,73 @@ object StaticFiles does Handling {
                 headers.value().replaced(Header(name: "Content-Encoding", value: owned.coding()))
             );
         }
-        let decision = StaticPreconditions(
-            head: request::Head::headers,
-            tag: tag,
-            date: date,
-            reference: now
-        ).status();
-        if decision == 304 {
-            return Response(status: Status.not_modified, headers: headers.value());
-        }
-        if decision == 412 {
-            return Response(
-                status: Status.precondition_failed,
-                headers: Headers(Header(name: "ETag", value: tag.string()))
-            );
+        let preconditions = Preconditions(request);
+        match preconditions.status(tag, date.instant()) {
+            case Maybe.some(Status.not_modified) {
+                return Response(status: Status.not_modified, headers: headers.value());
+            }
+            case Maybe.some(status) {
+                return Response(status: status, headers: Headers(tag));
+            }
+            else {}
         }
         if request::Head::method == Method.head {
             return Response(status: Status.ok, headers: headers.value());
         }
-        let range = StaticRanges(
-            head: request::Head::headers,
-            size: size,
-            maximum: policy::Settings::ranges
-        );
-        let ranges = range.values();
-        let apply = range.present()
-            && StaticIfRange(head: request::Head::headers, tag: tag, date: date).allowed();
+        let asked = if preconditions.ranged(tag) {
+            StaticRanges(
+                headers: request::Head::headers,
+                size: size,
+                maximum: policy::Settings::ranges
+            ).ranges();
+        }
+        else {
+            Maybe<@ByteRange>.none;
+        };
+        let apply = asked != Maybe<@ByteRange>.none;
+        let whole is @ByteRange = [];
+        let ranges = asked else whole;
         if apply && ranges.size() == 0 {
             return Response(
                 status: Status.range_not_satisfiable,
                 headers: Headers(
                     Header(name: "Content-Range", value: "bytes */" + size.string()),
-                    Header(name: "ETag", value: tag.string())
+                    tag
                 )
             );
         }
-        let pieces is ConditionalItems<StaticPiece> = ConditionalItems();
-        let status = if apply {
-            206;
-        }
-        else {
-            200;
-        };
-        if apply {
-            if ranges.size() == 1 {
-                let part = ranges[0];
-                headers.replace(
-                    headers.value().replaced(Header(
-                        "Content-Range",
-                        "bytes " + part.string() + "/" + size.string()
-                    ))
-                );
-                pieces = pieces.following(
+        let status = if apply: Status.partial_content else: Status.ok;
+        let parts is @StaticPiece = if ranges.size() > 1 {
+            let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
+            headers.replace(
+                headers.value().replaced(
+                    Header("Content-Type", "multipart/byteranges; boundary=" + boundary)
+                )
+            );
+            let empty is @StaticPiece = [];
+            ranges.reduce(empty) -> pieces, range {
+                pieces + [
                     StaticPiece(
-                        start: part.start(),
-                        size: part.size()
-                    )
-                );
-            }
-            else {
-                let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
-                headers.replace(
-                    headers.value().replaced(Header(
-                        "Content-Type",
-                        "multipart/byteranges; boundary=" + boundary
-                    ))
-                );
-                for ranges -> part {
-                    pieces = pieces.following(
-                        StaticPiece(
-                            "--" + boundary + "\r\nContent-Type: " + type +
-                                "\r\nContent-Range: bytes " + part.string() + "/" + size.string() +
-                                "\r\n\r\n"
-                        )
-                    );
-                    pieces = pieces.following(
-                        StaticPiece(
-                            start: part.start(),
-                            size: part.size()
-                        )
-                    );
-                    pieces = pieces.following(StaticPiece("\r\n"));
-                }
-                pieces = pieces.following(StaticPiece("--" + boundary + "--\r\n"));
-            }
+                        "--" + boundary + "\r\nContent-Type: " + type +
+                            "\r\nContent-Range: bytes " + range.string() + "/" + size.string() +
+                            "\r\n\r\n"
+                    ),
+                    StaticPiece(range::Bounds::start, range::Bounds::size),
+                    StaticPiece("\r\n")
+                ];
+            } + [StaticPiece("--" + boundary + "--\r\n")];
+        }
+        else if ranges.size() == 1 {
+            headers.replace(
+                headers.value().replaced(
+                    Header("Content-Range", "bytes " + ranges[0].string() + "/" + size.string())
+                )
+            );
+            [StaticPiece(ranges[0]::Bounds::start, ranges[0]::Bounds::size)];
         }
         else {
-            pieces = pieces.following(StaticPiece(start: 0, size: size));
-        }
-        let parts = pieces.values();
+            [StaticPiece(0, size)];
+        };
         let length = parts.reduce(0) -> used, piece {
             used + piece.size();
         };
@@ -628,7 +598,7 @@ object StaticFiles does Handling {
             headers.value().replaced(Header(name: "Content-Length", value: length.string()))
         );
         owned.claim();
-        Response(status: StatusCode(status).status(), headers: headers.value(), body: body);
+        Response(status: status, headers: headers.value(), body: body);
     }
 
     // A strong ETag from the bytes of the file, the same on every replica
@@ -638,7 +608,7 @@ object StaticFiles does Handling {
         let version = StaticValidator(facts: facts, coding: coding).tag().string();
         let known = tagged.value();
         if known.has(version) {
-            return EntityTag(value: known[version], weak: false);
+            return EntityTag(known[version]);
         }
         let digest = StaticDigest(entry: file, size: facts::Shape::size).hex().slice(0, 32);
         let value = if coding == "" {
@@ -654,7 +624,7 @@ object StaticFiles does Handling {
             known;
         };
         tagged.replace(kept + [version: value]);
-        EntityTag(value: value, weak: false);
+        EntityTag(value);
     }
 
     // The index files of a directory at coordinates.
@@ -736,13 +706,7 @@ object StaticFiles does Handling {
             let empty is @StaticRepresentation = [];
             empty;
         };
-        let result is ConditionalItems<StaticRepresentation> = ConditionalItems();
-        for groups -> group {
-            for group -> row {
-                result = result.following(row);
-            }
-        }
-        result.values();
+        groups[0] + groups[1];
     }
 
     // An HTML listing of directory.
@@ -911,128 +875,34 @@ hidden object StaticValidator {
     }
 }
 
-hidden object StaticPreconditions {
-    has head is Headers;
-    has tag is EntityTag;
-    has date is HttpDate;
-    has reference is Instant;
-
-    StaticPreconditions(head is Headers, tag is EntityTag, date is HttpDate, reference is Instant) {
-        self.head = head;
-        self.tag = tag;
-        self.date = date;
-        self.reference = reference;
-    }
-
-    status() is int {
-        let matches = head.values("If-Match");
-        if matches.size() > 0 {
-            let strings is @string = matches.map() -> field {
-                field;
-            };
-            if !ParsedEntityTags(strings.join(",")).tags().strong_matches(tag) {
-                return 412;
-            }
-        }
-        else {
-            let fields = head.values("If-Unmodified-Since");
-            if fields.size() == 1 {
-                let valid is @HttpDate = try {
-                    [
-                        HttpDate(fields[0], reference)
-                    ];
-                }
-                catch HttpError.date(_) {
-                    [];
-                };
-                if valid.size() == 1 && date.order(valid[0]) == Order.greater {
-                    return 412;
-                }
-            }
-        }
-        let none_matches = head.values("If-None-Match");
-        if none_matches.size() > 0 {
-            let strings is @string = none_matches.map() -> field {
-                field;
-            };
-            if ParsedEntityTags(strings.join(",")).tags().weak_matches(tag) {
-                return 304;
-            }
-        }
-        else {
-            let fields = head.values("If-Modified-Since");
-            if fields.size() == 1 {
-                let valid is @HttpDate = try {
-                    [
-                        HttpDate(fields[0], reference)
-                    ];
-                }
-                catch HttpError.date(_) {
-                    [];
-                };
-                if valid.size() == 1 && date.order(valid[0]) != Order.greater {
-                    return 304;
-                }
-            }
-        }
-        200;
-    }
-}
-
-// Metadata validators are weak; no date-only or tag If-Range can certify byte
-// identity under in-place filesystem mutation. Such requests receive full 200.
-hidden object StaticIfRange {
-    has head is Headers;
-
-    StaticIfRange(head is Headers, tag is EntityTag, date is HttpDate) {
-        self.head = head;
-    }
-
-    allowed() is bool {
-        head.values("If-Range").size() == 0;
-    }
-}
-
+// The ranges that a request asks for in a file of size bytes.
 hidden object StaticRanges {
-    has ranges is @ByteRange;
-    has present is bool;
+    has headers is Headers;
+    has size, maximum is int;
 
-    StaticRanges(head is Headers, size is int, maximum is int) {
-        let fields = head.values("Range");
-        let empty is @ByteRange = [];
-        let selected = Atomic(empty);
-        let accepted = Atomic(false);
-        if fields.size() == 1 && maximum > 0 {
-            let parsed is @ByteRange = try {
-                let entries = ByteRanges(
-                    origin: fields.item(0),
-                    limits: ConditionalLimits(8192, maximum)
-                ).ranges(
-                    size
-                );
-                accepted.replace(true);
-                (0..entries.size()).map() -> index {
-                    entries.item(index);
-                };
-            }
-            catch e is InvalidRange {
-                [];
-            }
-            catch e is ConditionalLimitExceeded {
-                [];
-            };
-            selected.replace(parsed);
+    StaticRanges(headers is Headers, size is int, maximum is int) {
+        self.headers = headers;
+        self.size = size;
+        self.maximum = maximum;
+    }
+
+    // None for the whole file: no Range, one that cannot be read or has too many, or the last bytes of an empty file. No ranges
+    // when the file has none of them.
+    ranges() is Maybe<@ByteRange> {
+        let fields = headers.values("Range");
+        if fields.size() != 1 || maximum == 0 {
+            return Maybe<@ByteRange>.none;
         }
-        ranges = selected.value();
-        present = accepted.value();
-    }
-
-    values() is @ByteRange {
-        ranges;
-    }
-
-    present() is bool {
-        present;
+        let asked = try {
+            ByteRanges(fields[0], maximum);
+        }
+        catch e is HttpError {
+            return Maybe<@ByteRange>.none;
+        };
+        if size == 0 && asked.satisfiable(size) {
+            return Maybe<@ByteRange>.none;
+        }
+        Maybe.some(asked.within(size));
     }
 }
 
@@ -1392,4 +1262,111 @@ test "static files date their answers on the clock they are given" {
     test.is(answer::Head::headers.text("Last-Modified"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();
     scratch.close();
+}
+
+// A directory with page.txt of ten bytes and an empty file, asked with fields.
+hidden object StaticAsking {
+    has scratch is TemporaryDirectory;
+    has root is FileRoot;
+    has tags is FileTags;
+
+    StaticAsking(tags is FileTags) {
+        let folder = TemporaryDirectory(prefix: "http-static-ranges-");
+        File(folder.path().child("page.txt")).write("0123456789");
+        File(folder.path().child("empty.txt")).write("");
+        root = FileRoot(Directory(folder.path()));
+        scratch = folder;
+        self.tags = tags;
+    }
+
+    answer(name is string, headers is Headers) is Response {
+        let files = StaticFiles(
+            root: root,
+            media: StandardMediaTypes(),
+            policy: StaticPolicy(
+                indexes: [],
+                listing: false,
+                precompressed: false,
+                ranges: 2,
+                names: 16,
+                tags: tags
+            )
+        );
+        files.file_response(Request(target: RequestTarget("/" + name), headers: headers), name);
+    }
+
+    async text(name is string, headers is Headers) is string {
+        let body = self.answer(name, headers).body().reading();
+        defer body.close();
+        Utf8Decoded(await body.bytes(1000)).string();
+    }
+
+    close() is void {
+        root.close();
+        scratch.close();
+    }
+}
+
+async test "a range of a file is a part of it, several are parts of one body, and too many are the whole file" {
+    let asking = StaticAsking(FileTags.content);
+    defer asking.close();
+    let ranged = (text is string) is Headers {
+        Headers(Header("Range", text));
+    };
+    let one = asking.answer("page.txt", ranged("bytes=2-4"));
+    test.is(one::Head::status, Status.partial_content);
+    test.is(one::Head::headers.text("Content-Range"), "bytes 2-4/10");
+    test.is(one::Head::headers.text("Content-Length"), "3");
+    test.is(await asking.text("page.txt", ranged("bytes=2-4")), "234");
+    test.is(await asking.text("page.txt", ranged("bytes=-3")), "789");
+    let two = asking.answer("page.txt", ranged("bytes=0-1, 5-6"));
+    test.ok(two::Head::headers.text("Content-Type").starts_with("multipart/byteranges; boundary="));
+    let whole = ["bytes=0-0,2-2,4-4", "bytes=x", "lines=1-2"];
+    for whole -> text {
+        test.is(asking.answer("page.txt", ranged(text))::Head::status, Status.ok);
+    }
+    let beyond = asking.answer("page.txt", ranged("bytes=10-"));
+    test.is(beyond::Head::status, Status.range_not_satisfiable);
+    test.is(beyond::Head::headers.text("Content-Range"), "bytes */10");
+    test.is(asking.answer("empty.txt", ranged("bytes=-5"))::Head::status, Status.ok);
+    test.is(
+        asking.answer("empty.txt", ranged("bytes=0-"))::Head::status,
+        Status.range_not_satisfiable
+    );
+}
+
+test "a file that the client has is not sent again, and If-Range keeps the ranges of the same content" {
+    let asking = StaticAsking(FileTags.content);
+    defer asking.close();
+    let tag = EntityTag(asking.answer("page.txt", Headers())::Head::headers);
+    let known = asking.answer("page.txt", Headers(Header("If-None-Match", tag.string())));
+    test.is(known::Head::status, Status.not_modified);
+    test.is(known::Head::headers.text("ETag"), tag.string());
+    test.is(
+        asking.answer("page.txt", Headers(Header("If-None-Match", "no quotes")))::Head::status,
+        Status.ok
+    );
+    test.is(
+        asking.answer("page.txt", Headers(Header("If-Match", "\"other\"")))::Head::status,
+        Status.precondition_failed
+    );
+    let part = (condition is string) is Status {
+        asking.answer(
+            "page.txt",
+            Headers(Header("Range", "bytes=0-1"), Header("If-Range", condition))
+        )::Head::status;
+    };
+    test.is(part(tag.string()), Status.partial_content);
+    test.is(part("\"other\""), Status.ok);
+    // The tag of the metadata is weak: it does not prove that the bytes are the same.
+    let plain = StaticAsking(FileTags.metadata);
+    defer plain.close();
+    let weak = EntityTag(plain.answer("page.txt", Headers())::Head::headers);
+    test.is(
+        plain.answer(
+            "page.txt",
+            Headers(Header("Range", "bytes=0-1"), Header("If-Range", weak.string()))
+        )::Head::status,
+        Status.ok
+    );
 }

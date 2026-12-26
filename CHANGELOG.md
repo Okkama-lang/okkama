@@ -144,6 +144,37 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
   against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
 
+- **A handler can answer 304 and 412: the preconditions of a request (#1755).**
+
+  ```okkama
+  import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
+
+  let tag = EntityTag("v42");
+  match Preconditions(request).status(tag) {
+      case Maybe.some(status) { Response(status: status, headers: Headers(tag)); }      // 304 or 412
+      else { Response(status: Status.ok, headers: Headers(tag), body: body); }
+  }
+  ByteRanges("bytes=0-99, -100").within(1000);
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `EntityTag(value: "v42", weak: false)` | `EntityTag("v42")`; `EntityTag(value: "v42", weak: true)`; `EntityTag(headers)` reads the field ETag |
+  | `Header(name: "ETag", value: tag.string())` | the tag is a field: `Headers(tag)` |
+  | `tag::Tag::opaque` | `tag::Tag::value` |
+  | `ParsedEntityTags(text).tags()`, `EntityTags(values)`, `EntityTags()` for `*` | `EntityTags(text)`, `EntityTags(tag, other)`, `EntityTags("*")` |
+  | `tags.values()`, a `Sequencing`; `wildcard()` | `items()`; `any()` |
+  | `ByteRanges(text, ConditionalLimits(bytes:, entries:))` | `ByteRanges(text: text, maximum: 16)` |
+  | `ranges.ranges(size)`, a `Sequencing<ByteRange>` | `ranges.within(size)` |
+  | no ranges to send | `Headers(ByteRanges(ByteRange(0, 99)))` |
+  | `range.start()`, `end()`, `size()` | `range::Bounds::start`, `end`, `size` |
+  | conditions only inside `StaticFiles` | `Preconditions(request).status(tag, modified)`, `status()` when there is nothing yet, `ranged(tag)` |
+  | `InvalidEntityTag`, `InvalidRange`, `ConditionalLimitExceeded` | `HttpError.field`, `HttpError.too_many`; `InvalidArgument` for a wrong argument |
+  | `ConditionalLimits`, `ConditionalItems` | gone: the limits of `Headers` bound the text |
+
+  `StaticFiles` sends a range for an `If-Range` with the tag of the same content, answers `bytes=-5` of an empty file with the
+  empty file and not 416, and takes a list of tags that it cannot read for one that matches nothing, not for a 400.
+
 - **Cookies by name, in a jar that is asked with a URL (#1747).**
 
   ```okkama

@@ -2551,11 +2551,10 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
+      "http/conditional:EntityTags.items",
+      "http/conditional:EntityTags.new",
       "http/conditional:EntityTags.strong_matches",
-      "http/conditional:EntityTags.values",
-      "http/conditional:EntityTags.weak_matches",
-      "http/conditional:ParsedEntityTags.new",
-      "http/conditional:ParsedEntityTags.tags"
+      "http/conditional:EntityTags.weak_matches"
     ]
   },
   "http-request-target": {
@@ -6364,9 +6363,6 @@
       "http/conditional"
     ],
     "actions": [
-      "http/conditional:ConditionalItems.new",
-      "http/conditional:ConditionalItems.values",
-      "http/conditional:ConditionalLimits.new",
       "http/conditional:EntityTag.new",
       "http/conditional:EntityTag.string",
       "http/conditional:EntityTag.strong_matches",
@@ -6388,9 +6384,9 @@
       "http/conditional:ByteRange.new",
       "http/conditional:ByteRange.string",
       "http/conditional:ByteRanges.new",
-      "http/conditional:ByteRanges.ranges",
       "http/conditional:ByteRanges.satisfiable",
-      "http/conditional:ByteRanges.string"
+      "http/conditional:ByteRanges.string",
+      "http/conditional:ByteRanges.within"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

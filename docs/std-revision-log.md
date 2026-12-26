@@ -8,6 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 6, conditional and range requests: #1755. Done 2026-12-27
+
+`conditional`, and what `static` does with it.
+
+**What was wrong.** The usual tag took two named arguments and was not a field. Reading and writing a list were two objects, and
+`EntityTags()` meant `*`. The rules of RFC 9110 13.2.2 (which of four fields goes first, 304 or 412) were hidden in `StaticFiles`,
+so no handler could answer `If-None-Match` without writing them again. Limits of bytes repeated those of `Headers`; a list builder
+was public. Three error enums.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `EntityTag(value: "v42", weak: false)` | `EntityTag("v42")`; `EntityTag(value: "v42", weak: true)`; `EntityTag(headers)` reads the field ETag |
+| `Header(name: "ETag", value: tag.string())` | the tag is a field: `Headers(tag)` |
+| `tag::Tag::opaque` | `tag::Tag::value` |
+| `ParsedEntityTags(text).tags()`, `EntityTags(values)`, `EntityTags()` for `*` | `EntityTags(text)`, `EntityTags(tag, other)`, `EntityTags("*")` |
+| `tags.values()`, a `Sequencing`; `wildcard()` | `items()`; `any()` |
+| `ByteRanges(text, ConditionalLimits(bytes:, entries:))` | `ByteRanges(text: text, maximum: 16)` |
+| `ranges.ranges(size)`, a `Sequencing<ByteRange>` | `ranges.within(size)` |
+| no ranges to send | `Headers(ByteRanges(ByteRange(0, 99)))` |
+| `range.start()`, `end()`, `size()` | `range::Bounds::start`, `end`, `size` |
+| conditions only inside `StaticFiles` | `Preconditions(request).status(tag, modified)`, `status()` when there is nothing yet, `ranged(tag)` |
+| `InvalidEntityTag`, `InvalidRange`, `ConditionalLimitExceeded` | `HttpError.field`, `HttpError.too_many`; `InvalidArgument` for a wrong argument |
+| `ConditionalLimits`, `ConditionalItems` | gone: the limits of `Headers` bound the text |
+
+**Behaves differently.** `StaticFiles` obeys `If-Range` with the strong tag of the same content (`FileTags.content`); every other
+one gives the whole file, as before. The last bytes of an empty file are the empty file, not 416. A list of tags that cannot be
+read matches nothing: the file for `If-None-Match`, 412 for `If-Match`; it was 400.
+
+**Speed**, release build, µs: `http-conditional-tags` 0.79 → 0.41, `http-conditional-ranges` 2.70 → 1.81, `http-entity-tags`
+0.82 → 0.79, `http-static-files` the same.
+
+**Decided.**
+- `Preconditions` never throws: what a client sent wrong is no reason for a 500 in a handler that forgot to catch it.
+- A date in `If-Range` is never enough: two changes in one second have the same date.
+- A year of two digits in a condition is read as the one near the time of the content, so `Preconditions` needs no clock.
+- A tag that is weak never passes `If-Match`, as the RFC says. So a writer needs tags made from the content.
+
+**Tests.** Inline in `conditional` and `static`; the ranges and conditions of `StaticFiles` had none.
+
 ## `http`, part 5, cookies: #1747. Done 2026-12-27
 
 `cookie`, `cookie_date`, `cookie_policy`, `cookie_jar`, `cookie_client`.
