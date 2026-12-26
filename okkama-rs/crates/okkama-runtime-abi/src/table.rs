@@ -15,9 +15,6 @@ natives! {
     StdinRead = 12, "runtime/stdio@1::stdin_read/1", "(int) -> @byte";
     StdinReadLine = 13, "runtime/stdio@1::stdin_read_line/0", "() -> @byte";
     HostCrypto = 14, "runtime/host_crypto@1::crypto/2", "(string, @@byte) -> @byte";
-    DigestCreate = 15, "runtime/host_crypto@1::digest_create/3", "(string, @byte, int) -> runtime.host_crypto::DigestState";
-    DigestUpdate = 16, "runtime/host_crypto@1::digest_update/2", "(runtime.host_crypto::DigestState, @byte) -> runtime.host_crypto::DigestState";
-    DigestBytes = 17, "runtime/host_crypto@1::digest_bytes/2", "(runtime.host_crypto::DigestState, int) -> @byte";
     HexEncode = 18, "runtime/hex@1::hex_encode/1", "(@byte) -> string";
     HexValidPrefix = 19, "runtime/hex@1::hex_valid_prefix/1", "(string) -> int";
     HexDecode = 20, "runtime/hex@1::hex_decode/1", "(string) -> @byte";
@@ -608,5 +605,11 @@ natives! {
     DiffDiffSizes = 773, "runtime/diff@1::diff_sizes/1", "(runtime.diff::DiffState) -> @int";
     DiffDiffPlaces = 774, "runtime/diff@1::diff_places/1", "(runtime.diff::DiffState) -> @int";
     DiffDiffTexts = 775, "runtime/diff@1::diff_texts/1", "(runtime.diff::DiffState) -> @string";
+    DigestDigestOf = 776, "runtime/digest@1::digest_of/4", "(string, @byte, int, @byte) -> runtime.digest::DigestState";
+    DigestDigestOfText = 777, "runtime/digest@1::digest_of_text/4", "(string, @byte, int, string) -> runtime.digest::DigestState";
+    DigestDigestAfter = 778, "runtime/digest@1::digest_after/2", "(runtime.digest::DigestState, @byte) -> runtime.digest::DigestState";
+    DigestDigestAfterText = 779, "runtime/digest@1::digest_after_text/2", "(runtime.digest::DigestState, string) -> runtime.digest::DigestState";
+    DigestDigestValue = 780, "runtime/digest@1::digest_value/1", "(runtime.digest::DigestState) -> @byte";
+    DigestDigestHex = 781, "runtime/digest@1::digest_hex/1", "(runtime.digest::DigestState) -> string";
 }
-// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 15, 16, 17, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-362 of 409 non-runtime module files have an explicitly declared measured action.
+356 of 402 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -52,6 +52,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `config/environment` | layered-settings |
 | `config/ini` | ini-parse, config-ini-write |
 | `crypto` | constant-time-equal, hkdf-sha256, pbkdf2-sha256, x25519-public-key, http-auth-authorization, smtp-session-response, http-digest-response-digest, crypto-hmac-secret, crypto-host-nonce |
+| `crypto/blake2` | digest-blake2b, digest-blake2s |
 | `crypto/cipher` | aes-gcm-round-trip, chacha20-round-trip, counter-nonce, crypto-aead-text, crypto-xchacha |
 | `crypto/hmac` | hmac-sha256, crypto-hmac-secret |
 | `crypto/internal/host` | — |
@@ -73,15 +74,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `db/sqlite` | sqlite-memory-aggregate, db-query-forms, sqlite-transaction, sqlite-prepared-blob, sqlite-failures, sqlite-file-pool |
 | `debug` | dumper-shape, debug-dumper-work |
 | `diff` | diff-edits, diff-render-work |
-| `digest/blake2` | blake2b, digest-blake2b, digest-blake2s |
-| `digest/blocks` | digest-legacy-blocks |
-| `digest/host` | host-digest |
-| `digest/legacy` | md5, sha1, digest-legacy-blocks |
-| `digest/read` | read-digest, digest-read |
-| `digest/sha2` | sha256, sha512, digest-sha2-small, digest-sha2-wide |
-| `digest/sha3` | sha3-256, digest-sha3-small, digest-sha3-wide |
-| `digest/shake` | shake128, digest-shake |
-| `digest/state` | — |
+| `digest` | sha256, sha512, sha3-256, md5, sha1, blake2b, shake128, read-digest, digest-blake2b, digest-blake2s, digest-legacy, digest-sha2-small, digest-sha2-wide, digest-sha3-small, digest-sha3-wide, digest-shake, digest-read |
 | `encoding/base32` | base32-encode, encoding-base-decode |
 | `encoding/base64` | base64-encode, encoding-base-decode |
 | `encoding/base85` | base85-encode, base85-decode |

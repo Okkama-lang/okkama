@@ -67,6 +67,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `inspect.rs` and its `Context` are gone. The REPL shows results with it. Benchmarks `dumper-shape`, `debug-dumper-work`.
 - `diff` (#1719): `std/diff.ok` over `runtime/diff`; the comparison and both texts are `okkama-runtime-core/src/lines.rs`,
   which `okkama fmt --check` uses too; handle in `sparrow-core/src/host/native_diff.rs`.
+- `digest` (#1720): `std/digest.ok`, `std/crypto/blake2.ok` and `std/crypto/hmac.ok` over `runtime/digest`; the states are
+  `Hasher` of `okkama-native/src/ops.rs`, the handle is in `sparrow-core/src/host/native_crypto.rs`. Benchmarks `digest-*`.
 - `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
   time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
   through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,

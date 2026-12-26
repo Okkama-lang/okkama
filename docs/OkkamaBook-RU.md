@@ -5345,9 +5345,11 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 `ManualSignals` (`testing/signal`): `Interruption(source: signals)`.
 
 `digest` и `crypto` работают с байтами через проверенные реализации хоста.
-- Дайджест — это бегущее состояние: `Sha256(bytes).bytes()` или
-  `Sha256().state(part).state(part)`, который продолжает, не меняя
-  исходного. Есть SHA-2, SHA-3, SHAKE, BLAKE2, MD5 и SHA-1.
+- `Sha256("hello").hex()` — дайджест текста или байтов, а
+  `Sha256().state(part).state(part)` — того, что приходит кусками; каждое
+  состояние остаётся прежним. `ReadDigest(file.binary(), Sha256()).hex()`
+  читает файл или поток. В `digest` есть SHA-2, SHA-3, SHAKE и BLAKE2, а для
+  старых форматов — MD5 и SHA-1.
 - Ключи хранятся в `SecretBytes`, который сравнивает себя за постоянное
   время: `stored.matches(supplied)`. `SecretBytes(32)` — новый случайный ключ.
 - `Hmac(key, message)` отвечает на `hex()`, `bytes()` и `matches(tag)` за

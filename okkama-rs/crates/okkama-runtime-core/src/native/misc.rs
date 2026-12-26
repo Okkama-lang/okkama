@@ -17,7 +17,7 @@ fn length(text: &str) -> usize {
 
 // ---- runtime/crypto ----
 
-/// HMAC is std code over `digest/host` (`crypto/hmac`); no ABI symbol reaches a
+/// HMAC (`crypto/hmac`) is of `runtime/digest`; no ABI symbol reaches a
 /// keyed provider here (#990).
 #[cfg(feature = "crypto")]
 fn digest_with(native: Native, algorithm: &str, data: &[u8]) -> Result<Vec<u8>, Error> {

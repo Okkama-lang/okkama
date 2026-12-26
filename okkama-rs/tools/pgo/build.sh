@@ -36,9 +36,9 @@ for main in "$rs"/tools/pgo/workloads/[0-9][0-9]-*/main.ok; do
     SPARROW_CORE_TIER=0 "$okkama" run "$main" > /dev/null
 done
 for module in json runtime/json strings/parse \
-    url/form url/percent template template/filter template2/html toml/parse plist/parse csv csv/input \
+    url/form url/percent template template/filter template2/html toml/parse plist/parse csv \
     encoding/utf encoding/pem numbers/float config/ini xml/node message/header mime/transfer \
-    checksum digest/blocks compression compression/gzip i18n/plural web/request web/reply http/auth; do
+    checksum digest crypto/hmac compression compression/gzip i18n/plural web/request web/reply http/auth; do
     "$okkama" run -t "$root/std/$module.ok" > /dev/null
 done
 

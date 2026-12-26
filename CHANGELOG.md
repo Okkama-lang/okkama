@@ -24,6 +24,27 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`digest` is one module, and all of it runs in the runtime (#1720).**
+
+  ```okkama
+  import "digest" take Sha256, Blake2b, ReadDigest;
+
+  Sha256("hello world").hex();
+  Sha256().state(head).state(rest).bytes();
+  ReadDigest(file.binary(), Sha256()).hex();       // a file or a stream
+  Blake2b(origin: data, length: 20).hex();         // any length up to 64, 64 unless given
+  ```
+
+  MD5 and SHA-1 were computed in Okkama: SHA-1 of 64 KB takes 68 µs (was 37 ms), MD5 0.24 ms (was 5.2 ms). SHA-256 of a
+  short text takes 0.55 µs (was 1.4). Breaking:
+  - `digest/sha2`, `sha3`, `shake`, `blake2`, `legacy`, `read` and `state` are `digest`; `digest/host` and `digest/blocks`,
+    which were insides, are gone;
+  - `Blake2b(length, text)` is `Blake2b(text, length)`, `Blake2s` the same;
+  - `Blake2bMac` and `Blake2sMac` are in `crypto/blake2`, next to `crypto/hmac`, and have `matches(tag)`;
+  - `AsyncReadDigest.result()` is `digest()`; `ReadDigest` has `bytes()` and `hex()` and reads its source once;
+    `continued(digest)` is the argument `digest`;
+  - `InvalidShakeLength` and `InvalidBlake2Length` are `InvalidArgument`; `DigestInputTooLong`, `InvalidDigestBlock` and
+    `InvalidDigestPadding` are gone.
 - **`diff` compares texts of any size and writes a patch (#1719).**
 
   ```okkama

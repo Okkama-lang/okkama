@@ -229,6 +229,22 @@
       }
     },
     {
+      "id": "STD.DIGEST",
+      "title": "std digest public contract (AsyncReadDigest, Blake2b, Blake2s, Digesting, Md5, ReadDigest, Sha1, Sha224, Sha256, Sha384, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha512, Sha512_256, Shake128, Shake256)",
+      "family": "Standard library: digest",
+      "spec_refs": [
+        "std/digest.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ERROR",
       "title": "std error public contract (InvalidArgument, InvalidState, OutOfRange, UnsupportedOperation)",
       "family": "Standard library: error",
@@ -933,6 +949,22 @@
       }
     },
     {
+      "id": "STD.CRYPTO.BLAKE2",
+      "title": "std crypto/blake2 public contract (Blake2bMac, Blake2sMac)",
+      "family": "Standard library: crypto",
+      "spec_refs": [
+        "std/crypto/blake2.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CRYPTO.CIPHER",
       "title": "std crypto/cipher public contract (AesGcm, ChaCha20Poly1305, Cipher, CounterNonce, XChaCha20Poly1305)",
       "family": "Standard library: crypto",
@@ -1194,150 +1226,6 @@
       "family": "Standard library: db",
       "spec_refs": [
         "std/db/internal/sqlite.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.BLAKE2",
-      "title": "std digest/blake2 public contract (Blake2b, Blake2bMac, Blake2s, Blake2sMac, InvalidBlake2Length)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/blake2.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.BLOCKS",
-      "title": "std digest/blocks public contract (DigestBlocks64, DigestCompression64, DigestInputTooLong, InvalidDigestBlock, InvalidDigestPadding)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/blocks.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.HOST",
-      "title": "std digest/host public contract (HostDigest)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/host.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.LEGACY",
-      "title": "std digest/legacy public contract (Md5, Sha1)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/legacy.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.READ",
-      "title": "std digest/read public contract (AsyncReadDigest, ReadDigest)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/read.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.SHA2",
-      "title": "std digest/sha2 public contract (Sha224, Sha256, Sha384, Sha512, Sha512_256)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/sha2.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.SHA3",
-      "title": "std digest/sha3 public contract (Sha3_224, Sha3_256, Sha3_384, Sha3_512)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/sha3.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.SHAKE",
-      "title": "std digest/shake public contract (InvalidShakeLength, Shake128, Shake256)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/shake.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DIGEST.STATE",
-      "title": "std digest/state public contract (Digesting)",
-      "family": "Standard library: digest",
-      "spec_refs": [
-        "std/digest/state.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5887,6 +5775,23 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/diff.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
+      "id": "STD.RUNTIME.DIGEST",
+      "title": "std runtime/digest public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/digest.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

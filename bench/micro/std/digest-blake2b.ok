@@ -3,7 +3,8 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "crypto" take SecretBytes;
-import "digest/blake2" take Blake2b, Blake2bMac;
+import "crypto/blake2" take Blake2bMac;
+import "digest" take Blake2b;
 
 // The first hex digit of a digest.
 hidden object First {
@@ -22,7 +23,7 @@ object Bench {
         let text = "a" + x;
         let f = First();
         let key = SecretBytes("key" + x);
-        let total = f.digit(Blake2b(32, text).state("b").hex()) + f.digit(Blake2bMac(key, text).state("b").hex());
+        let total = f.digit(Blake2b(text, 32).state("b").hex()) + f.digit(Blake2bMac(key, text).state("b").hex());
         self.run(i + 1, n, acc + total % 7);
     }
 }

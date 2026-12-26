@@ -605,12 +605,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha2"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha2:Sha256.bytes",
-      "digest/sha2:Sha256.new"
+      "digest:Sha256.bytes",
+      "digest:Sha256.new"
     ]
   },
   "sorted": {
@@ -743,12 +743,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha2"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha2:Sha512.bytes",
-      "digest/sha2:Sha512.new"
+      "digest:Sha512.bytes",
+      "digest:Sha512.new"
     ]
   },
   "percent-encode": {
@@ -900,12 +900,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha3"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha3:Sha3_256.bytes",
-      "digest/sha3:Sha3_256.new"
+      "digest:Sha3_256.bytes",
+      "digest:Sha3_256.new"
     ]
   },
   "gzip-round-trip": {
@@ -1164,12 +1164,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/legacy"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/legacy:Md5.bytes",
-      "digest/legacy:Md5.new"
+      "digest:Md5.bytes",
+      "digest:Md5.new"
     ]
   },
   "sha1": {
@@ -1178,12 +1178,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/legacy"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/legacy:Sha1.bytes",
-      "digest/legacy:Sha1.new"
+      "digest:Sha1.bytes",
+      "digest:Sha1.new"
     ]
   },
   "blake2b": {
@@ -1192,12 +1192,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/blake2"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/blake2:Blake2b.bytes",
-      "digest/blake2:Blake2b.new"
+      "digest:Blake2b.bytes",
+      "digest:Blake2b.new"
     ]
   },
   "shake128": {
@@ -1206,12 +1206,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/shake"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/shake:Shake128.bytes",
-      "digest/shake:Shake128.new"
+      "digest:Shake128.bytes",
+      "digest:Shake128.new"
     ]
   },
   "zlib-round-trip": {
@@ -5710,13 +5710,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/read",
+      "digest",
       "io/buffer"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/read:ReadDigest.digest",
-      "digest/read:ReadDigest.new",
+      "digest:ReadDigest.digest",
+      "digest:ReadDigest.new",
       "io/buffer:ByteBuffer.new",
       "io/buffer:ByteBuffer.reading"
     ]
@@ -5996,21 +5996,6 @@
     "actions": [
       "os/command:Command.new",
       "os/command:Command.string"
-    ]
-  },
-  "host-digest": {
-    "path": "std/host-digest.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "digest/host"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "digest/host:HostDigest.appended",
-      "digest/host:HostDigest.bytes",
-      "digest/host:HostDigest.new"
     ]
   },
   "sqlite-memory-aggregate": {
@@ -8758,15 +8743,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/blake2"
+      "crypto/blake2",
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/blake2:Blake2b.hex",
-      "digest/blake2:Blake2b.state",
-      "digest/blake2:Blake2bMac.hex",
-      "digest/blake2:Blake2bMac.new",
-      "digest/blake2:Blake2bMac.state"
+      "digest:Blake2b.hex",
+      "digest:Blake2b.state",
+      "crypto/blake2:Blake2bMac.hex",
+      "crypto/blake2:Blake2bMac.new",
+      "crypto/blake2:Blake2bMac.state"
     ]
   },
   "digest-blake2s": {
@@ -8775,36 +8761,33 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/blake2"
+      "crypto/blake2",
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/blake2:Blake2s.hex",
-      "digest/blake2:Blake2s.new",
-      "digest/blake2:Blake2s.state",
-      "digest/blake2:Blake2sMac.hex",
-      "digest/blake2:Blake2sMac.new",
-      "digest/blake2:Blake2sMac.state"
+      "digest:Blake2s.hex",
+      "digest:Blake2s.new",
+      "digest:Blake2s.state",
+      "crypto/blake2:Blake2sMac.hex",
+      "crypto/blake2:Blake2sMac.new",
+      "crypto/blake2:Blake2sMac.state"
     ]
   },
-  "digest-legacy-blocks": {
-    "path": "std/digest-legacy-blocks.ok",
+  "digest-legacy": {
+    "path": "std/digest-legacy.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/blocks",
-      "digest/legacy"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/blocks:DigestBlocks64.bytes",
-      "digest/blocks:DigestBlocks64.new",
-      "digest/blocks:DigestBlocks64.state",
-      "digest/legacy:Md5.hex",
-      "digest/legacy:Md5.state",
-      "digest/legacy:Sha1.hex",
-      "digest/legacy:Sha1.state"
+      "digest:Md5.hex",
+      "digest:Md5.state",
+      "digest:Sha1.hex",
+      "digest:Sha1.state"
     ]
   },
   "digest-sha2-small": {
@@ -8813,15 +8796,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha2"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha2:Sha224.hex",
-      "digest/sha2:Sha224.new",
-      "digest/sha2:Sha224.state",
-      "digest/sha2:Sha256.hex",
-      "digest/sha2:Sha256.state"
+      "digest:Sha224.hex",
+      "digest:Sha224.new",
+      "digest:Sha224.state",
+      "digest:Sha256.hex",
+      "digest:Sha256.state"
     ]
   },
   "digest-sha2-wide": {
@@ -8830,18 +8813,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha2"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha2:Sha384.hex",
-      "digest/sha2:Sha384.new",
-      "digest/sha2:Sha384.state",
-      "digest/sha2:Sha512.hex",
-      "digest/sha2:Sha512.state",
-      "digest/sha2:Sha512_256.hex",
-      "digest/sha2:Sha512_256.new",
-      "digest/sha2:Sha512_256.state"
+      "digest:Sha384.hex",
+      "digest:Sha384.new",
+      "digest:Sha384.state",
+      "digest:Sha512.hex",
+      "digest:Sha512.state",
+      "digest:Sha512_256.hex",
+      "digest:Sha512_256.new",
+      "digest:Sha512_256.state"
     ]
   },
   "digest-sha3-small": {
@@ -8850,15 +8833,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha3"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha3:Sha3_224.hex",
-      "digest/sha3:Sha3_224.new",
-      "digest/sha3:Sha3_224.state",
-      "digest/sha3:Sha3_256.hex",
-      "digest/sha3:Sha3_256.state"
+      "digest:Sha3_224.hex",
+      "digest:Sha3_224.new",
+      "digest:Sha3_224.state",
+      "digest:Sha3_256.hex",
+      "digest:Sha3_256.state"
     ]
   },
   "digest-sha3-wide": {
@@ -8867,16 +8850,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/sha3"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/sha3:Sha3_384.hex",
-      "digest/sha3:Sha3_384.new",
-      "digest/sha3:Sha3_384.state",
-      "digest/sha3:Sha3_512.hex",
-      "digest/sha3:Sha3_512.new",
-      "digest/sha3:Sha3_512.state"
+      "digest:Sha3_384.hex",
+      "digest:Sha3_384.new",
+      "digest:Sha3_384.state",
+      "digest:Sha3_512.hex",
+      "digest:Sha3_512.new",
+      "digest:Sha3_512.state"
     ]
   },
   "digest-shake": {
@@ -8885,15 +8868,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/shake"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/shake:Shake128.hex",
-      "digest/shake:Shake128.state",
-      "digest/shake:Shake256.hex",
-      "digest/shake:Shake256.new",
-      "digest/shake:Shake256.state"
+      "digest:Shake128.hex",
+      "digest:Shake128.state",
+      "digest:Shake256.hex",
+      "digest:Shake256.new",
+      "digest:Shake256.state"
     ]
   },
   "digest-read": {
@@ -8902,14 +8885,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "digest/read"
+      "digest"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "digest/read:AsyncReadDigest.continued",
-      "digest/read:AsyncReadDigest.new",
-      "digest/read:AsyncReadDigest.result",
-      "digest/read:ReadDigest.continued"
+      "digest:AsyncReadDigest.new",
+      "digest:AsyncReadDigest.digest"
     ]
   },
   "regex-pattern-queries": {

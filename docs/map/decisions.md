@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A digest is computed by the runtime, in one module (#1720, 2026-12-26)
+
+- `digest` has one object for an algorithm, and every state is `Hasher` of `okkama-native`: no algorithm in Okkama itself.
+- Whatever takes a key belongs to `crypto` (`crypto/hmac`, `crypto/blake2`) and can check a tag; `digest` knows no secrets.
+
 ## One comparison of lines for std and the tools (#1719, 2026-12-26)
 
 - `okkama-runtime-core/src/lines.rs` compares lines for `diff` and for `okkama fmt --check`. A second one is not written.

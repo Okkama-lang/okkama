@@ -59,6 +59,10 @@
     "What changed between two texts, line by line."
    ],
    [
+    "digest",
+    "Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others."
+   ],
+   [
     "error",
     "Common argument and state failures."
    ],
@@ -241,6 +245,10 @@
   ],
   "crypto": [
    [
+    "crypto/blake2",
+    "BLAKE2 with a key (RFC 7693): a tag that only the holders of the key can make, as crypto/hmac, and faster."
+   ],
+   [
     "crypto/cipher",
     "Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305."
    ],
@@ -285,44 +293,6 @@
    [
     "db/sqlite",
     "SQLite databases, in a file or in memory."
-   ]
-  ],
-  "digest": [
-   [
-    "digest/blake2",
-    "BLAKE2 digests (RFC 7693), plain and keyed."
-   ],
-   [
-    "digest/blocks",
-    "Infrastructure for digests of 64-byte blocks with a 64-bit length trailer, as MD5 and SHA-1 are built."
-   ],
-   [
-    "digest/host",
-    "Infrastructure: the runtime digest state behind digest/sha2, sha3, shake, blake2 and legacy."
-   ],
-   [
-    "digest/legacy",
-    "MD5 (RFC 1321) and SHA-1 (RFC 3174), for legacy interoperability only."
-   ],
-   [
-    "digest/read",
-    "Digests of byte streams."
-   ],
-   [
-    "digest/sha2",
-    "SHA-2 (FIPS 180-4) over the host provider."
-   ],
-   [
-    "digest/sha3",
-    "SHA-3 digests (FIPS 202) of 28, 32, 48 or 64 bytes."
-   ],
-   [
-    "digest/shake",
-    "SHAKE128 and SHAKE256 extendable-output functions (FIPS 202) over the host provider."
-   ],
-   [
-    "digest/state",
-    "An immutable digest of an ordered byte history."
    ]
   ],
   "encoding": [
@@ -1351,6 +1321,10 @@
     "The native layer under diff (#1719): the calls that module makes into the host runtime."
    ],
    [
+    "runtime/digest",
+    "The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime."
+   ],
+   [
     "runtime/environment",
     "The native layer under os/environment: the calls those modules make into the host runtime."
    ],
@@ -1372,7 +1346,7 @@
    ],
    [
     "runtime/host_crypto",
-    "The native layer under crypto, digest/host: the calls those modules make into the host runtime."
+    "The native layer under crypto: the calls its modules make into the host runtime."
    ],
    [
     "runtime/hpack",

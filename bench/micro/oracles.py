@@ -565,9 +565,6 @@ def contribution(name, i):
         arguments=['--name','a "quoted" '+str(i),'tab\there']
         text='Command(program: '+quoted('/usr/bin/tool')+', arguments: ['+', '.join(quoted(a) for a in arguments)+'], directory: '+quoted('/srv/work')+')'
         return (len(text)+ord(text[20]))%7
-    if name=='host-digest':
-        digest=hashlib.sha256(bytes((i*3+k)%256 for k in range(24))).digest()
-        return (digest[0]+digest[31])%7
     # #244, the remaining measurable std modules.
     if name=='sqlite-memory-aggregate':
         import sqlite3
@@ -1292,17 +1289,14 @@ def _w244_digest_blake2s(i):
     return first(hashlib.blake2s(m, digest_size=32).hexdigest()) + first(hashlib.blake2s(m, key=key).hexdigest())
 
 
-def _w244_digest_legacy_blocks(i):
-    """digest-legacy-blocks"""
+def _w244_digest_legacy(i):
+    """digest-legacy"""
     x = str(i % 251 + 1).encode()
     m = b"a" + x + b"b"
     key = b"key" + x
     first = lambda h: int(h[0], 16)
 
-    size = i % 100 + 1
-    # Merkle-Damgard padding: 0x80, zeros, an 8-byte length; blocks of 64 bytes.
-    blocks = ((2 * size + 9 + 63) // 64) % 256
-    return first(hashlib.md5(m).hexdigest()) + first(hashlib.sha1(m).hexdigest()) + blocks
+    return first(hashlib.md5(m).hexdigest()) + first(hashlib.sha1(m).hexdigest())
 
 
 def _w244_digest_sha2_small(i):
@@ -2516,7 +2510,7 @@ WORK244 = {
     'collections-frequencies': _w244_collections_frequencies,
     'digest-blake2b': _w244_digest_blake2b,
     'digest-blake2s': _w244_digest_blake2s,
-    'digest-legacy-blocks': _w244_digest_legacy_blocks,
+    'digest-legacy': _w244_digest_legacy,
     'digest-sha2-small': _w244_digest_sha2_small,
     'digest-sha2-wide': _w244_digest_sha2_wide,
     'digest-sha3-small': _w244_digest_sha3_small,

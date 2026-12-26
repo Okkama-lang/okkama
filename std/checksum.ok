@@ -9,14 +9,14 @@ module checksum v1.0.0;
 // The constructor takes the bytes, or text as UTF-8. state(more) is the checksum of everything so far and then more; the
 // one it was made from stays as it was, so one beginning may have many ends. Empty bytes change nothing.
 //
-// Each is a digest of digest/state as well, so digest/read counts the checksum of a file or a stream:
+// Each is Digesting as well, so ReadDigest of digest counts the checksum of a file or a stream:
 //
-//     ReadDigest(origin: file, digest: Crc32()).digest().hex();
+//     ReadDigest(file.binary(), Crc32()).hex();
 //
 // A checksum tells damage, not forgery: anyone can make other bytes with the same one. Against forgery take
-// digest/sha2 or crypto/hmac.
+// digest or crypto/hmac.
 
-import "digest/state" take Digesting;
+import "digest" take Digesting;
 import "error" take InvalidArgument;
 import "runtime/checksum" take checksum_crc32, checksum_crc16, checksum_adler32;
 import "runtime/hex" take hex_encode;

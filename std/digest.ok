@@ -1,0 +1,805 @@
+module digest v1.0.0;
+
+// Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others.
+//
+//     Sha256("hello world").hex();                      // "b94d27b9…"
+//     Sha256(bytes).bytes();                            // 32 bytes
+//     Sha256().state(head).state(rest).hex();           // piece by piece
+//     ReadDigest(file.binary(), Sha256()).hex();        // a file or a stream of any length
+//
+// The constructor takes bytes, or text as UTF-8. state(more) is the digest of everything so far and then more; the one it
+// was made from stays as it was, so one beginning may have many ends.
+//
+// Sha256 is the usual choice, Blake2b the fastest without help of the processor. Sha3_* are another construction, for
+// where SHA-2 is not wanted. Shake128 and Shake256 give as many bytes as asked for. Md5 and Sha1 are broken: they serve
+// old formats, not security.
+//
+// A digest says that bytes are the same, not who made them: for that take crypto/hmac. Passwords go to crypto/password.
+
+import "error" take InvalidArgument;
+import "io/stream" take Reading, AsyncReading;
+import "io/buffer" take ByteBuffer;
+import "async/atomic" take Atomic;
+import "runtime/hex" take hex_encode;
+import "runtime/digest" take DigestState, digest_of, digest_of_text, digest_after,
+    digest_after_text, digest_value, digest_hex;
+
+// A digest of any algorithm, fed piece by piece. Checksums of checksum and tags of crypto/hmac are Digesting too.
+role Digesting {
+    // The digest continued with origin.
+    state(origin is @byte) is ^Digesting;
+    // The digest of everything fed.
+    bytes() is @byte;
+    // The digest as lowercase hex.
+    hex() is string;
+
+    // It gives back the bytes it was fed.
+    fake {
+        has origin is @byte = [];
+
+        bytes() is @byte {
+            origin;
+        }
+
+        hex() is string {
+            hex_encode(origin);
+        }
+
+        state(origin is @byte) is ^Digesting {
+            let before = self.origin;
+            let appended is @byte = before + origin;
+            ^origin = appended;
+        }
+    }
+}
+
+// The length asked of a digest, checked.
+hidden object DigestLength {
+    has length is int;
+
+    DigestLength(length is int, most is int) {
+        confirm length >= 1 && length <= most
+            else throw InvalidArgument.because(
+                "this digest has 1 to " + most.string() + " bytes, not " + length.string()
+            );
+        self.length = length;
+    }
+
+    int() is int {
+        length;
+    }
+}
+
+// SHA-224 (FIPS 180-4), 28 bytes.
+object Sha224 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha224(origin is @byte = []) {
+        fed = digest_of("sha224", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha224(text is string) {
+        fed = digest_of_text("sha224", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha224 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha224 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA-256 (FIPS 180-4), 32 bytes: the usual choice.
+object Sha256 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha256(origin is @byte = []) {
+        fed = digest_of("sha256", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha256(text is string) {
+        fed = digest_of_text("sha256", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha256 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha256 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA-384 (FIPS 180-4), 48 bytes.
+object Sha384 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha384(origin is @byte = []) {
+        fed = digest_of("sha384", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha384(text is string) {
+        fed = digest_of_text("sha384", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha384 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha384 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA-512 (FIPS 180-4), 64 bytes.
+object Sha512 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha512(origin is @byte = []) {
+        fed = digest_of("sha512", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha512(text is string) {
+        fed = digest_of_text("sha512", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha512 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha512 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA-512/256 (FIPS 180-4), 32 bytes: SHA-512 with its own start, cut.
+object Sha512_256 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha512_256(origin is @byte = []) {
+        fed = digest_of("sha512-256", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha512_256(text is string) {
+        fed = digest_of_text("sha512-256", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha512_256 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha512_256 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA3-224 (FIPS 202), 28 bytes.
+object Sha3_224 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha3_224(origin is @byte = []) {
+        fed = digest_of("sha3-224", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha3_224(text is string) {
+        fed = digest_of_text("sha3-224", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha3_224 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha3_224 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA3-256 (FIPS 202), 32 bytes.
+object Sha3_256 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha3_256(origin is @byte = []) {
+        fed = digest_of("sha3-256", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha3_256(text is string) {
+        fed = digest_of_text("sha3-256", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha3_256 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha3_256 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA3-384 (FIPS 202), 48 bytes.
+object Sha3_384 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha3_384(origin is @byte = []) {
+        fed = digest_of("sha3-384", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha3_384(text is string) {
+        fed = digest_of_text("sha3-384", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha3_384 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha3_384 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA3-512 (FIPS 202), 64 bytes.
+object Sha3_512 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha3_512(origin is @byte = []) {
+        fed = digest_of("sha3-512", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha3_512(text is string) {
+        fed = digest_of_text("sha3-512", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha3_512 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha3_512 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHAKE128 (FIPS 202): as many bytes as asked for. A longer output begins with the shorter one.
+object Shake128 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, length bytes long: 1 to 2147483647.
+    Shake128(length is int, origin is @byte = []) {
+        fed = digest_of("shake128", [], DigestLength(length, 2147483647).int(), origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Shake128(length is int, text is string) {
+        fed = digest_of_text("shake128", [], DigestLength(length, 2147483647).int(), text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Shake128 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Shake128 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHAKE256 (FIPS 202): as many bytes as asked for. A longer output begins with the shorter one.
+object Shake256 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, length bytes long: 1 to 2147483647.
+    Shake256(length is int, origin is @byte = []) {
+        fed = digest_of("shake256", [], DigestLength(length, 2147483647).int(), origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Shake256(length is int, text is string) {
+        fed = digest_of_text("shake256", [], DigestLength(length, 2147483647).int(), text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Shake256 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Shake256 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// BLAKE2b (RFC 7693), for 64-bit machines. The length is a part of it: a shorter digest is not the beginning of a longer one.
+object Blake2b does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, length bytes long: 1 to 64, 64 unless given.
+    Blake2b(origin is @byte = [], length is int = 64) {
+        fed = digest_of("blake2b", [], DigestLength(length, 64).int(), origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Blake2b(text is string, length is int = 64) {
+        fed = digest_of_text("blake2b", [], DigestLength(length, 64).int(), text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Blake2b {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Blake2b {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// BLAKE2s (RFC 7693), for small machines.
+object Blake2s does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, length bytes long: 1 to 32, 32 unless given.
+    Blake2s(origin is @byte = [], length is int = 32) {
+        fed = digest_of("blake2s", [], DigestLength(length, 32).int(), origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Blake2s(text is string, length is int = 32) {
+        fed = digest_of_text("blake2s", [], DigestLength(length, 32).int(), text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Blake2s {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Blake2s {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// MD5 (RFC 1321), 16 bytes, for old formats only: anyone can make two inputs with one digest.
+object Md5 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Md5(origin is @byte = []) {
+        fed = digest_of("md5", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Md5(text is string) {
+        fed = digest_of_text("md5", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Md5 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Md5 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// SHA-1 (FIPS 180-4), 20 bytes, for old formats only: two inputs with one digest can be made.
+object Sha1 does Digesting {
+    has fed is DigestState;
+
+    // The digest of these bytes, of none unless given.
+    Sha1(origin is @byte = []) {
+        fed = digest_of("sha1", [], 0, origin);
+    }
+
+    // The digest of text, as UTF-8.
+    Sha1(text is string) {
+        fed = digest_of_text("sha1", [], 0, text);
+    }
+
+    // The digest.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The digest as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // The digest of everything fed so far and then origin.
+    state(origin is @byte) is ^Sha1 {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text, as UTF-8.
+    state(text is string) is ^Sha1 {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// The digest of everything a Reading gives: a file, a buffer, a pipe. The source is read once, at the first question, and
+// is not closed.
+//
+//     ReadDigest(file.binary(), Sha256()).hex();
+object ReadDigest {
+    has origin is Reading;
+    has start is Digesting;
+    has chunk is int;
+
+    // What origin gives, chunk bytes at a time, goes into digest.
+    ReadDigest(origin is Reading, digest is Digesting, chunk is int = 65536) {
+        confirm chunk > 0
+            else throw InvalidArgument.because("a digest reads at least a byte at a time");
+        self.origin = origin;
+        start = digest;
+        self.chunk = chunk;
+    }
+
+    // The digest after the last byte.
+    digest() is Digesting {
+        once let read = self.continued(start);
+        read;
+    }
+
+    // Its bytes.
+    bytes() is @byte {
+        self.digest().bytes();
+    }
+
+    // The same as lowercase hex.
+    hex() is string {
+        self.digest().hex();
+    }
+
+    hidden continued(current is Digesting) is Digesting {
+        let piece = origin.bytes(chunk);
+        if piece.size() == 0 {
+            current;
+        }
+        else {
+            self.continued(current.state(piece));
+        }
+    }
+}
+
+// The same for a source that is waited for: an upload, a reply, a socket. `(await AsyncReadDigest(body, Sha256()).digest()).hex()`.
+object AsyncReadDigest {
+    has origin is AsyncReading;
+    has start is Digesting;
+    has chunk is int;
+
+    // What origin gives, chunk bytes at a time, goes into digest.
+    AsyncReadDigest(origin is AsyncReading, digest is Digesting, chunk is int = 65536) {
+        confirm chunk > 0
+            else throw InvalidArgument.because("a digest reads at least a byte at a time");
+        self.origin = origin;
+        start = digest;
+        self.chunk = chunk;
+    }
+
+    // Reads to the end and gives the digest.
+    async digest() is Digesting {
+        let current is Atomic<Digesting> = Atomic(start);
+        loop {
+            let piece = await origin.bytes(chunk);
+            last if piece.size() == 0;
+            current.replace(current.value().state(piece));
+        }
+        current.value();
+    }
+}
+
+test "SHA-2 matches the examples of FIPS 180-4" {
+    test.is(Sha224("abc").hex(), "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7");
+    test.is(
+        Sha256("abc").hex(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    test.is(
+        Sha384("abc").hex(),
+        "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
+    );
+    test.is(
+        Sha512("abc").hex(),
+        "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+    );
+    test.is(
+        Sha512_256("abc").hex(),
+        "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
+    );
+    test.is(
+        Sha256().hex(),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+}
+
+test "SHA-3 and SHAKE match the examples of FIPS 202" {
+    test.is(Sha3_224("abc").hex(), "e642824c3f8cf24ad09234ee7d3c766fc9a3a5168d0c94ad73b46fdf");
+    test.is(
+        Sha3_256("abc").hex(),
+        "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
+    );
+    test.is(
+        Sha3_384("abc").hex(),
+        "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25"
+    );
+    test.is(
+        Sha3_512().hex(),
+        "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26"
+    );
+    test.is(
+        Shake128(length: 32).hex(),
+        "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"
+    );
+    test.is(
+        Shake256(length: 32).hex(),
+        "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f"
+    );
+    test.is(
+        Shake128(length: 64, text: "x").bytes().slice(0, 32),
+        Shake128(length: 32, text: "x").bytes()
+    );
+}
+
+test "BLAKE2 matches RFC 7693 and has every length" {
+    test.is(
+        Blake2b("abc").hex(),
+        "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+    );
+    test.is(
+        Blake2s("abc").hex(),
+        "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982"
+    );
+    test.is(Blake2b(text: "abc", length: 7).bytes().size(), 7);
+    test.ok(Blake2b(text: "abc", length: 32).bytes() != Blake2b("abc").bytes().slice(0, 32));
+}
+
+test "MD5 and SHA-1 match their RFCs" {
+    test.is(Md5("abc").hex(), "900150983cd24fb0d6963f7d28e17f72");
+    test.is(Md5().hex(), "d41d8cd98f00b204e9800998ecf8427e");
+    test.is(Sha1("abc").hex(), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    test.is(Sha1().hex(), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+}
+
+test "a digest is fed in pieces and branches" {
+    let start = Sha256().state("ab");
+    test.is(start.state([99.byte()]).hex(), Sha256("abc").hex());
+    test.is(start.state("d").bytes(), Sha256("abd").bytes());
+    test.is(start.hex(), Sha256([97.byte(), 98.byte()]).hex());
+    test.is(start.state("").hex(), start.hex());
+    test.is(Sha256("é").hex(), Sha256([195.byte(), 169.byte()]).hex());
+    test.is(Md5("a").state("bc").hex(), Md5("abc").hex());
+    test.is(Blake2b(length: 20).state("abc").hex(), Blake2b(text: "abc", length: 20).hex());
+}
+
+test "a wrong length is refused" {
+    test.throws(InvalidArgument) {
+        Shake256(length: 0);
+    };
+    test.throws(InvalidArgument) {
+        Blake2b(text: "abc", length: 65);
+    };
+    test.throws(InvalidArgument) {
+        Blake2s(length: 33);
+    };
+}
+
+hidden object DigestTestPieces does AsyncReading {
+    has origin is Reading;
+
+    DigestTestPieces(origin is @byte) {
+        self.origin = ByteBuffer(origin).reading();
+    }
+
+    async bytes(limit is int) is @byte {
+        origin.bytes(limit);
+    }
+}
+
+test "a reading is digested once, whatever the pieces" {
+    let input is @byte = (0..1000).map() -> i {
+        (i % 256).byte();
+    };
+    let read = ReadDigest(origin: ByteBuffer(input).reading(), digest: Sha256(), chunk: 7);
+    test.is(read.hex(), Sha256(input).hex());
+    test.is(read.bytes(), Sha256(input).bytes());
+    test.is(ReadDigest(ByteBuffer().reading(), Md5()).hex(), Md5().hex());
+    test.is(ReadDigest(ByteBuffer("ab").reading(), Digesting.fake()).hex(), "6162");
+    test.throws(InvalidArgument) {
+        ReadDigest(origin: ByteBuffer().reading(), digest: Sha256(), chunk: 0);
+    };
+}
+
+async test "a source that is waited for is digested to its end" {
+    let input is @byte = (0..1000).map() -> i {
+        (i % 256).byte();
+    };
+    let read = await AsyncReadDigest(
+        origin: DigestTestPieces(input),
+        digest: Blake2s(),
+        chunk: 64
+    ).digest();
+    test.is(read.hex(), Blake2s(input).hex());
+    test.is(
+        (await AsyncReadDigest(DigestTestPieces(@byte()), Sha1()).digest()).hex(),
+        Sha1().hex()
+    );
+}

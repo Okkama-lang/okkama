@@ -1,0 +1,70 @@
+module ocs/case v1.0.0;
+
+import "crypto" take SecretBytes;
+import "crypto/blake2" take Blake2bMac, Blake2sMac;
+import "digest" take Digesting, Sha224, Sha256, Sha384, Sha512, Sha512_256, Sha3_224, Sha3_256,
+    Sha3_384, Sha3_512, Shake128, Shake256, Blake2b, Blake2s, Md5, Sha1;
+import "error" take InvalidArgument;
+import "io/stdout" take Stdout;
+
+// #1720: every algorithm at lengths around its block, whole and in two pieces. The digests of
+// an algorithm are themselves digested, so a line stands for all of them.
+object Checked {
+    has name is string;
+    has start is Digesting;
+
+    Checked(name is string, start is Digesting) {
+        self.name = name;
+        self.start = start;
+    }
+
+    print() is void {
+        let sizes = [0, 1, 55, 56, 64, 65, 111, 112, 128, 129, 136, 137, 200];
+        let all = sizes.reduce(Sha256()) -> sum, size {
+            let data is @byte = (0..size).map() -> i {
+                ((i * 7 + 3) % 256).byte();
+            };
+            let whole = start.state(data).bytes();
+            let half = (size / 2).int();
+            let pieces = start.state(data.slice(0, half)).state(data.slice(half, size)).bytes();
+            confirm pieces == whole else panic "pieces differ";
+            sum.state(whole);
+        };
+        Stdout().writeln(name, " ", all.hex());
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    Checked("Sha224", Sha224()).print();
+    Checked("Sha256", Sha256()).print();
+    Checked("Sha384", Sha384()).print();
+    Checked("Sha512", Sha512()).print();
+    Checked("Sha512_256", Sha512_256()).print();
+    Checked("Sha3_224", Sha3_224()).print();
+    Checked("Sha3_256", Sha3_256()).print();
+    Checked("Sha3_384", Sha3_384()).print();
+    Checked("Sha3_512", Sha3_512()).print();
+    Checked("Md5", Md5()).print();
+    Checked("Sha1", Sha1()).print();
+    Checked("Blake2b", Blake2b()).print();
+    Checked("Blake2s", Blake2s()).print();
+    Checked("Shake128", Shake128(length: 200)).print();
+    Checked("Shake256", Shake256(length: 200)).print();
+    out.writeln("Blake2b lengths ", (1..=64).reduce(Sha256()) -> sum, size {
+        sum.state(Blake2b(text: "length", length: size).bytes());
+    }.hex());
+    out.writeln("Blake2s lengths ", (1..=32).reduce(Sha256()) -> sum, size {
+        sum.state(Blake2s(text: "length", length: size).bytes());
+    }.hex());
+    let key = SecretBytes("a key");
+    out.writeln("Blake2bMac ", Blake2bMac(key, "message").hex());
+    out.writeln("Blake2sMac ", Blake2sMac(key, "message").hex());
+    try {
+        Blake2b(text: "length", length: 65);
+    }
+    catch InvalidArgument.because(reason) {
+        out.writeln(reason);
+    }
+    0;
+}

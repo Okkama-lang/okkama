@@ -55,8 +55,7 @@ import "async/cancellation" take Cancellation;
 import "fs/temp" take TemporaryDirectory;
 import "fs/directory" take Directory;
 import "fs/file" take File, FileMode;
-import "digest/sha2" take Sha256;
-import "digest/state" take Digesting;
+import "digest" take Digesting, Sha256;
 
 // Policy is immutable; the supplied root is borrowed. Every selected response
 // owns an independent descriptor. No joined request path or stat/open pair.

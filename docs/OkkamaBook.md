@@ -5145,9 +5145,11 @@ process at once. Tests raise signals with `ManualSignals` (`testing/signal`):
 
 `digest` and `crypto` work on bytes, through the host's vetted
 implementations.
-- A digest is a running state: `Sha256(bytes).bytes()`, or
-  `Sha256().state(part).state(part)`, which continues without changing the
-  original. SHA-2, SHA-3, SHAKE, BLAKE2, MD5 and SHA-1 are there.
+- `Sha256("hello").hex()` is a digest of text or bytes, and
+  `Sha256().state(part).state(part)` of what comes in pieces; each state stays
+  as it was. `ReadDigest(file.binary(), Sha256()).hex()` reads a file or a
+  stream. SHA-2, SHA-3, SHAKE and BLAKE2 are in `digest`, with MD5 and SHA-1 for
+  old formats.
 - Keys live in `SecretBytes`, which compares itself in constant time:
   `stored.matches(supplied)`. `SecretBytes(32)` is a new random key.
 - `Hmac(key, message)` answers `hex()`, `bytes()` and `matches(tag)`, in

@@ -35,7 +35,7 @@ pub(crate) enum Handle {
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
     TextBuffer(String),
-    Digest(Box<okkama_native::Hasher>),
+    Digest(Box<crate::host::native_crypto::Digest>),
     TestState {
         limit: i64,
         size: i64,

@@ -8,7 +8,7 @@
 use std::fmt;
 
 use aes_gcm::aead::{Aead, AeadInOut, KeyInit, Payload};
-use blake2::digest::consts::{U16, U20, U28, U32, U48, U64};
+use blake2::digest::block_api::{Buffer, BufferKindUser, OutputSizeUser, UpdateCore, VariableOutputCore};
 use hmac::Mac;
 use sha2::Digest;
 use subtle::ConstantTimeEq;
@@ -104,16 +104,10 @@ pub enum Hasher {
     Sha3_512(sha3::Sha3_512),
     Shake128(shake::Shake128),
     Shake256(shake::Shake256),
-    Blake2b16(blake2::Blake2b<U16>),
-    Blake2b20(blake2::Blake2b<U20>),
-    Blake2b28(blake2::Blake2b<U28>),
-    Blake2b32(blake2::Blake2b<U32>),
-    Blake2b48(blake2::Blake2b<U48>),
-    Blake2b64(blake2::Blake2b<U64>),
-    Blake2s16(blake2::Blake2s<U16>),
-    Blake2s20(blake2::Blake2s<U20>),
-    Blake2s28(blake2::Blake2s<U28>),
-    Blake2s32(blake2::Blake2s<U32>),
+    Blake2b(Blake2<blake2::Blake2bVarCore>),
+    Blake2s(Blake2<blake2::Blake2sVarCore>),
+    Md5(md5::Md5),
+    Sha1(sha1::Sha1),
     Blake2bMac(blake2::Blake2bMac512),
     Blake2sMac(blake2::Blake2sMac256),
     HmacSha224(hmac::Hmac<sha2::Sha224>),
@@ -127,6 +121,42 @@ pub enum Hasher {
 impl fmt::Debug for Hasher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Hasher")
+    }
+}
+
+/// BLAKE2 with an output length chosen at run time: the crate's own types fix it at compile time.
+#[derive(Clone)]
+pub struct Blake2<C: BufferKindUser> {
+    core: C,
+    buffer: Buffer<C>,
+    length: usize,
+}
+
+impl<C: BufferKindUser> fmt::Debug for Blake2<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Blake2")
+    }
+}
+
+impl<C: BufferKindUser + UpdateCore + VariableOutputCore> Blake2<C> {
+    fn new(length: usize) -> Result<Self> {
+        let most = <C as OutputSizeUser>::output_size();
+        if !(1..=most).contains(&length) {
+            return Err(invalid(format!("a BLAKE2 digest here has 1 to {most} bytes")));
+        }
+        let core = C::new(length).map_err(|_| invalid("a BLAKE2 digest of this length is not possible"))?;
+        Ok(Self { core, buffer: Buffer::<C>::default(), length })
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        let core = &mut self.core;
+        self.buffer.digest_blocks(data, |blocks| core.update_blocks(blocks));
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        let mut out = Default::default();
+        self.core.finalize_variable_core(&mut self.buffer, &mut out);
+        out[..self.length].to_vec()
     }
 }
 
@@ -157,26 +187,11 @@ impl Hasher {
             "sha3-512" => keyless(Hasher::Sha3_512(sha3::Sha3_512::new())),
             "shake128" => keyless(Hasher::Shake128(shake::Shake128::default())),
             "shake256" => keyless(Hasher::Shake256(shake::Shake256::default())),
-            "blake2b" => keyless(match length {
-                16 => Hasher::Blake2b16(Default::default()),
-                20 => Hasher::Blake2b20(Default::default()),
-                28 => Hasher::Blake2b28(Default::default()),
-                32 => Hasher::Blake2b32(Default::default()),
-                48 => Hasher::Blake2b48(Default::default()),
-                64 => Hasher::Blake2b64(Default::default()),
-                _ => {
-                    return Err(invalid(
-                        "BLAKE2b output length must be 16, 20, 28, 32, 48 or 64",
-                    ));
-                }
-            }),
-            "blake2s" => keyless(match length {
-                16 => Hasher::Blake2s16(Default::default()),
-                20 => Hasher::Blake2s20(Default::default()),
-                28 => Hasher::Blake2s28(Default::default()),
-                32 => Hasher::Blake2s32(Default::default()),
-                _ => return Err(invalid("BLAKE2s output length must be 16, 20, 28 or 32")),
-            }),
+            "blake2b" => keyless(Hasher::Blake2b(Blake2::new(length)?)),
+            "blake2s" => keyless(Hasher::Blake2s(Blake2::new(length)?)),
+            // For old formats only.
+            "md5" => keyless(Hasher::Md5(md5::Md5::new())),
+            "sha1" => keyless(Hasher::Sha1(sha1::Sha1::new())),
             "blake2b-mac" => {
                 if key.is_empty() || key.len() > 64 {
                     return Err(invalid("BLAKE2b key must be 1..64 bytes"));
@@ -215,16 +230,10 @@ impl Hasher {
             Hasher::Sha3_512(state) => Digest::update(state, data),
             Hasher::Shake128(state) => Update::update(state, data),
             Hasher::Shake256(state) => Update::update(state, data),
-            Hasher::Blake2b16(state) => Digest::update(state, data),
-            Hasher::Blake2b20(state) => Digest::update(state, data),
-            Hasher::Blake2b28(state) => Digest::update(state, data),
-            Hasher::Blake2b32(state) => Digest::update(state, data),
-            Hasher::Blake2b48(state) => Digest::update(state, data),
-            Hasher::Blake2b64(state) => Digest::update(state, data),
-            Hasher::Blake2s16(state) => Digest::update(state, data),
-            Hasher::Blake2s20(state) => Digest::update(state, data),
-            Hasher::Blake2s28(state) => Digest::update(state, data),
-            Hasher::Blake2s32(state) => Digest::update(state, data),
+            Hasher::Blake2b(state) => state.update(data),
+            Hasher::Blake2s(state) => state.update(data),
+            Hasher::Md5(state) => Digest::update(state, data),
+            Hasher::Sha1(state) => Digest::update(state, data),
             Hasher::Blake2bMac(state) => Mac::update(state, data),
             Hasher::Blake2sMac(state) => Mac::update(state, data),
             Hasher::HmacSha224(state) => Mac::update(state, data),
@@ -262,16 +271,10 @@ impl Hasher {
                 state.finalize_xof().read(&mut out);
                 out
             }
-            Hasher::Blake2b16(state) => state.finalize().to_vec(),
-            Hasher::Blake2b20(state) => state.finalize().to_vec(),
-            Hasher::Blake2b28(state) => state.finalize().to_vec(),
-            Hasher::Blake2b32(state) => state.finalize().to_vec(),
-            Hasher::Blake2b48(state) => state.finalize().to_vec(),
-            Hasher::Blake2b64(state) => state.finalize().to_vec(),
-            Hasher::Blake2s16(state) => state.finalize().to_vec(),
-            Hasher::Blake2s20(state) => state.finalize().to_vec(),
-            Hasher::Blake2s28(state) => state.finalize().to_vec(),
-            Hasher::Blake2s32(state) => state.finalize().to_vec(),
+            Hasher::Blake2b(state) => state.finish(),
+            Hasher::Blake2s(state) => state.finish(),
+            Hasher::Md5(state) => state.finalize().to_vec(),
+            Hasher::Sha1(state) => state.finalize().to_vec(),
             Hasher::Blake2bMac(state) => state.finalize().into_bytes().to_vec(),
             Hasher::Blake2sMac(state) => state.finalize().into_bytes().to_vec(),
             Hasher::HmacSha224(state) => state.finalize().into_bytes().to_vec(),
@@ -285,10 +288,10 @@ impl Hasher {
 }
 
 fn xof_length(length: usize) -> Result<()> {
-    if (1..=1 << 20).contains(&length) {
+    if (1..=i32::MAX as usize).contains(&length) {
         Ok(())
     } else {
-        Err(invalid("XOF output length must be 1..1048576"))
+        Err(invalid("XOF output length must be 1..2147483647"))
     }
 }
 

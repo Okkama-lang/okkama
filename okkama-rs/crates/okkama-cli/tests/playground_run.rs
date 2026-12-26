@@ -320,8 +320,8 @@ fn the_playground_runs_tests_as_okkama_run_t() {
     let root = canonical(&tree::root());
     let modules = [
         "json", "csv", "diff", "statistics", "calendar", "cell", "strings/join", "strings/format", "strings/buffer", "toml/parse",
-        "toml/value", "plist/parse", "crypto/hmac", "crypto/kdf", "crypto", "digest/sha2", "digest/sha3",
-        "digest/blake2", "digest/legacy", "digest/host", "uuid/value", "uuid/generation", "checksum", "parallel/map",
+        "toml/value", "plist/parse", "crypto/hmac", "crypto/kdf", "crypto", "crypto/blake2", "digest",
+        "uuid/value", "uuid/generation", "checksum", "parallel/map",
     ];
     for module in modules {
         cases.push((Case { dir: root.clone(), name: format!("std/{module}.ok") }, "std".to_string()));
@@ -343,7 +343,8 @@ fn the_playground_runs_tests_as_okkama_run_t() {
     }
     eprintln!("playground tests: {compared} compared ({failing} failing), {} refused: {refused:?}", refused.len());
     assert!(differences.is_empty(), "{} of {compared} differ:\n{}", differences.len(), differences.join("\n"));
-    assert!(compared >= 36, "only {compared} test suites ran in the playground");
+    // Workers are outside the profile; everything else must run there.
+    assert_eq!(refused, ["std/parallel/map.ok"], "{compared} test suites ran in the playground");
 }
 
 

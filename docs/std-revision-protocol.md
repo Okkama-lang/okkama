@@ -70,7 +70,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `db` | 18 | 11750 | #1715 | done 2026-12-26 |
 | `debug` | 1 | 230 | #1717 | done 2026-12-26 |
 | `diff` | 1 | 697 | #1719 | done 2026-12-26 |
-| `digest` | 9 | 1856 |  |  |
+| `digest` | 9 | 1856 | #1720 | done 2026-12-26 |
 | `encoding` | 10 | 1855 |  |  |
 | `error` | 1 | 20 |  |  |
 | `fs` | 12 | 4233 |  |  |

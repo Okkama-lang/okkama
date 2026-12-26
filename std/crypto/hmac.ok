@@ -12,45 +12,42 @@ module crypto/hmac v1.0.0;
 
 import "crypto" take SecretBytes, SecureHash, ConstantTimeEqual;
 import "crypto/internal/host" take HostHash;
-import "digest/state" take Digesting;
-import "digest/host" take HostDigest;
-import "encoding/utf" take Utf8Encoded;
-import "encoding/hex" take HexEncoded;
+import "digest" take Digesting;
+import "runtime/digest" take DigestState, digest_of, digest_of_text, digest_after,
+    digest_after_text, digest_value, digest_hex;
 
 // The tag of a message under a key.
 object Hmac does Digesting {
-    has digest is HostDigest;
+    has fed is DigestState;
 
     // The tag of a message that state() gives piece by piece.
     Hmac(key is SecretBytes, hash is SecureHash = SecureHash.sha256) {
-        digest = HostDigest("hmac-" + HostHash(hash).name(), key.bytes(), 0);
+        fed = digest_of("hmac-" + HostHash(hash).name(), key.bytes(), 0, []);
     }
 
     // The tag of these bytes.
     Hmac(key is SecretBytes, message is @byte, hash is SecureHash = SecureHash.sha256) {
-        digest = HostDigest("hmac-" + HostHash(hash).name(), key.bytes(), 0).appended(message);
+        fed = digest_of("hmac-" + HostHash(hash).name(), key.bytes(), 0, message);
     }
 
     // The tag of a text, as UTF-8.
     Hmac(key is SecretBytes, message is string, hash is SecureHash = SecureHash.sha256) {
-        digest = HostDigest("hmac-" + HostHash(hash).name(), key.bytes(), 0).appended(
-            Utf8Encoded(message).bytes()
-        );
+        fed = digest_of_text("hmac-" + HostHash(hash).name(), key.bytes(), 0, message);
     }
 
     // The tag.
     bytes() is @byte {
-        digest.bytes();
+        digest_value(fed);
     }
 
     // The tag as lowercase hex.
     hex() is string {
-        HexEncoded(self.bytes()).string();
+        digest_hex(fed);
     }
 
     // Whether tag is the right one.
     matches(tag is @byte) is bool {
-        ConstantTimeEqual(digest.bytes(), tag).matches();
+        ConstantTimeEqual(self.bytes(), tag).matches();
     }
 
     // The same with a tag in lowercase hex, as webhooks send it.
@@ -60,14 +57,12 @@ object Hmac does Digesting {
 
     // The tag of the message so far and then origin; this one stays as it is.
     state(origin is @byte) is ^Hmac {
-        let continued = digest.appended(origin);
-        ^digest = continued;
+        ^fed = digest_after(fed, origin);
     }
 
     // The same with text.
     state(text is string) is ^Hmac {
-        let continued = digest.appended(Utf8Encoded(text).bytes());
-        ^digest = continued;
+        ^fed = digest_after_text(fed, text);
     }
 }
 

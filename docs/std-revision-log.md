@@ -8,6 +8,59 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `digest`: #1720. Done 2026-12-26
+
+**What was wrong.** Nine modules for one idea, two of them insides. MD5 and SHA-1 were computed in Okkama, block by block. A
+short digest made two native states and two wrapper objects, and `hex()` was a second pass. `ReadDigest(…).digest()` but
+`AsyncReadDigest(…).result()`; asked twice, both read the stream again and gave the digest of nothing more. BLAKE2 had six
+lengths of the 64 it has. A keyed BLAKE2 stood with the plain digests and could not check a tag.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `digest/sha2`, `sha3`, `shake`, `blake2`, `legacy`, `read`, `state` | `digest` |
+| `digest/host` `HostDigest` | gone; `runtime/digest` for std itself |
+| `digest/blocks` `DigestBlocks64`, `DigestCompression64` | gone: they were the frame of MD5 and SHA-1 in Okkama |
+| `Blake2b(length, origin)`, `Blake2s(length, origin)` | `Blake2b(origin, length)`, any length, the full one unless given |
+| `Shake128(length, origin)`, up to 1 MiB | the same, up to 2,147,483,647 bytes |
+| `Blake2bMac(key:, origin:)`, `Blake2sMac` in `digest/blake2` | `Blake2bMac(key, message)` in `crypto/blake2`, with `matches(tag)` |
+| `ReadDigest(…).digest().hex()` | also `ReadDigest(…).hex()`, `bytes()` |
+| `await AsyncReadDigest(…).result()` | `await AsyncReadDigest(…).digest()` |
+| `read.continued(digest)` | `ReadDigest(source, digest)` |
+| `InvalidShakeLength`, `InvalidBlake2Length`, a wrong key length | `InvalidArgument` |
+| `DigestInputTooLong`, `InvalidDigestBlock`, `InvalidDigestPadding` | gone |
+
+**Speed**, release build.
+
+| | Before | After | Python |
+|---|---|---|---|
+| SHA-256 of a short text, hex | 1.4 µs | 0.55 µs | 1.4 µs |
+| the same in two pieces | 1.8 µs | 1.1 µs | |
+| SHA3-256 of a short text, hex | 1.8 µs | 0.9 µs | 2.3 µs |
+| MD5 of a short text, hex | 6.1 µs | 0.75 µs | 1.5 µs |
+| SHA-1 of a short text, hex | 35 µs | 0.61 µs | 1.2 µs |
+| MD5, 64 KB | 5155 µs | 239 µs | 401 µs |
+| SHA-1, 64 KB | 37,342 µs | 68 µs | 115 µs |
+
+Long inputs to the other algorithms take what they took: SHA-256 1.1 to 1.4 ms for 1 MB.
+
+**Decided.**
+- One object for an algorithm, not `Digest(algorithm, …)`: the name says what is computed, and a role takes any of them.
+- A tag under a key belongs to `crypto`; `digest` knows no secrets and does not import `crypto`.
+- `state(…)` keeps its name: `checksum` and `crypto/hmac` have it too.
+- MD5 and SHA-1 come from the crates that the UUIDs and certificates use; `md-5` and `sha1` have one version now, and seven old
+  crates left the build.
+
+**Found on the way.** The profile build named `csv/input`, which #1714 removed: a release build would have stopped.
+`okkama-rs/tools/pgo/test_build.py` checks the names on every change.
+
+**Tests.** Inline; OCS `L09.digest.block-boundaries`: every algorithm at 13 lengths around its block, whole and in pieces, and
+every BLAKE2 length, against Python's `hashlib`.
+
+**Left for later.** For `http`: `runtime/crypto` `digest` is a second way to a digest, used by `http/digest` and
+`http/cache_admission`.
+
 ## `diff`: #1719. Done 2026-12-26
 
 **What was wrong.** Unusable for files: at most 512 lines a side, 4096 characters a line. Only lists of lines, so a text

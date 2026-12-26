@@ -4,7 +4,7 @@ module digests v1.0.0;
 // run in the playground prints what `okkama run` prints (tests/playground_run.rs, tools/playground/smoke.mjs).
 
 import "io/stdout" take Stdout;
-import "digest/sha2" take Sha256;
+import "digest" take Sha256;
 import "crypto" take SecretBytes;
 import "crypto/hmac" take Hmac;
 import "crypto/kdf" take Hkdf;

@@ -23748,7 +23748,7 @@ module bible/bytes v1.0.0;
 
 // A digest is a value of an ordered byte history: hashing in pieces gives the
 // digest of the whole. Encodings carry bytes as text and back.
-import "digest/sha2" take Sha256;
+import "digest" take Sha256;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "encoding/hex" take HexEncoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -30014,6 +30014,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
+| `crypto/blake2` | BLAKE2 with a key (RFC 7693): a tag that only the holders of the key can make, as crypto/hmac, and faster. |
 | `crypto/cipher` | Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305. |
 | `crypto/hmac` | HMAC (RFC 2104): a tag that only the holders of a shared key can make, so that a message can be trusted. |
 | `crypto/jwt` | JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another. |
@@ -30030,20 +30031,6 @@ is a role`, раздел 4.7).
 | `db/pool` | A pool of database connections, of any database. |
 | `db/postgres` | PostgreSQL, over its own protocol 3.0 written in Okkama: |
 | `db/sqlite` | SQLite databases, in a file or in memory. |
-
-### `digest`
-
-| Модуль | Для чего |
-|---|---|
-| `digest/blake2` | BLAKE2 digests (RFC 7693), plain and keyed. |
-| `digest/blocks` | Infrastructure for digests of 64-byte blocks with a 64-bit length trailer, as MD5 and SHA-1 are built. |
-| `digest/host` | Infrastructure: the runtime digest state behind digest/sha2, sha3, shake, blake2 and legacy. |
-| `digest/legacy` | MD5 (RFC 1321) and SHA-1 (RFC 3174), for legacy interoperability only. |
-| `digest/read` | Digests of byte streams. |
-| `digest/sha2` | SHA-2 (FIPS 180-4) over the host provider. |
-| `digest/sha3` | SHA-3 digests (FIPS 202) of 28, 32, 48 or 64 bytes. |
-| `digest/shake` | SHAKE128 and SHAKE256 extendable-output functions (FIPS 202) over the host provider. |
-| `digest/state` | An immutable digest of an ordered byte history. |
 
 ### `encoding`
 
@@ -30395,12 +30382,13 @@ is a role`, раздел 4.7).
 | `runtime/debug` | The native layer under debug and testing/check: the calls those modules make into the host runtime. |
 | `runtime/decimal` | The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime. |
 | `runtime/diff` | The native layer under diff (#1719): the calls that module makes into the host runtime. |
+| `runtime/digest` | The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
 | `runtime/format` | The native layer under numbers/float: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex: the calls those modules make into the host runtime. |
-| `runtime/host_crypto` | The native layer under crypto, digest/host: the calls those modules make into the host runtime. |
+| `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/input_state` | The native layer under io/stdin: the calls those modules make into the host runtime. |
@@ -30582,6 +30570,7 @@ is a role`, раздел 4.7).
 | `db` | Databases: statements with bound values, rows read by column, transactions. |
 | `debug` | What a value holds, for a look while debugging: its type and everything inside, private fields too. |
 | `diff` | What changed between two texts, line by line. |
+| `digest` | Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |

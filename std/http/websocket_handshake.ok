@@ -15,7 +15,7 @@ import "http/http1_head" take Http1RequestHead;
 import "url/value" take UrlParts, UrlHostKind;
 import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
 import "encoding/single_byte" take AsciiEncoded;
-import "digest/legacy" take Sha1;
+import "digest" take Sha1;
 
 // The nonce is checked canonical standard Base64, exactly sixteen bytes.
 // SHA-1 is mandated solely for protocol interoperability, not authentication.

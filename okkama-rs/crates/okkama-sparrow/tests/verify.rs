@@ -334,7 +334,7 @@ fn a_rotation_needs_a_count_and_only_rotations_take_one() {
     assert!(refusal.contains("only rotations take a count"), "{refusal}");
 }
 
-/// #1083: native ABI types name a handle with its module (`runtime.host_crypto::DigestState`), as SPB does, so two
+/// #1083: native ABI types name a handle with its module (`runtime.digest::DigestState`), as SPB does, so two
 /// modules may each have a handle of one short name; a native is typed against the handle of its own module only.
 #[test]
 fn handles_are_matched_by_their_full_name() {
@@ -350,9 +350,9 @@ type t1 handle 0
 type t2 byte
 type t3 array t2
 handle "{handle}"
-function f0 "digest_bytes" native "runtime/host_crypto@1::digest_bytes/2" {{
- registers [t1, t0, t3]
- params [r0, r1]
+function f0 "digest_value" native "runtime/digest@1::digest_value/1" {{
+ registers [t1, t3]
+ params [r0]
  result t3
 }}
 function f1 "main" {{
@@ -368,10 +368,10 @@ entry f1
     };
     // Assembling verifies: the handle of the native's own module passes, another module's of the same short name
     // (and the bare short name, as tables before #1083 spelled it) is refused.
-    assert_eq!(digest("runtime.host_crypto::DigestState").expect("its own module's handle").verify(), Ok(()));
+    assert_eq!(digest("runtime.digest::DigestState").expect("its own module's handle").verify(), Ok(()));
     for handle in ["runtime.other::DigestState", "DigestState"] {
         let refusal = digest(handle).expect_err("another handle").to_string();
-        assert!(refusal.contains("does not match the signature of native runtime/host_crypto@1::digest_bytes/2"), "{handle}: {refusal}");
+        assert!(refusal.contains("does not match the signature of native runtime/digest@1::digest_value/1"), "{handle}: {refusal}");
     }
 }
 

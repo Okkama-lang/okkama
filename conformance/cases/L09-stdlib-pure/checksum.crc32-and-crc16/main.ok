@@ -2,7 +2,7 @@ module app v1.0.0;
 
 import "conformance/check" take Checks;
 import "checksum" take Crc16Ccitt, Crc32;
-import "digest/read" take ReadDigest;
+import "digest" take ReadDigest;
 import "error" take InvalidArgument;
 import "encoding/utf" take Utf8Encoded;
 import "io/buffer" take ByteBuffer;
@@ -19,6 +19,6 @@ main() is int {
     c = c.same_text("crc32 hex", Crc32("123456789").hex(), "cbf43926");
     c = c.same_text("crc16 hex keeps its zeros", Crc16Ccitt(0).hex(), "0000");
     c = c.same_int("crc32 first byte", Crc32(digits).bytes()[0].int(), 203);
-    c = c.same_text("crc32 of a stream", ReadDigest(origin: ByteBuffer(digits).reading(), digest: Crc32(), chunk: 4).digest().hex(), "cbf43926");
+    c = c.same_text("crc32 of a stream", ReadDigest(origin: ByteBuffer(digits).reading(), digest: Crc32(), chunk: 4).hex(), "cbf43926");
     c.done();
 }

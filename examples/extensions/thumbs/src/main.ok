@@ -3,7 +3,7 @@ module thumbs;
 import "pkg/imagekit/src/image" take Png;
 import "async/scope" take FutureGroup;
 import "cli/arguments" take ProcessArguments;
-import "digest/sha2" take Sha256;
+import "digest" take Sha256;
 import "fs/directory" take Directory, DirectoryEntries;
 import "fs/file" take File, FileMode;
 import "fs/path" take Path;

@@ -76,18 +76,18 @@ fn bigint_and_decimal_are_exact() {
 #[test]
 fn host_crypto_digests_preserve_branches() {
     let natives = "native object DigestState;
-        native digest_create(algorithm is string, key is @byte, length is int) is DigestState;
-        native digest_update(origin is DigestState, bytes is @byte) is DigestState;
-        native digest_bytes(origin is DigestState, length is int) is @byte;";
+        native digest_of(algorithm is string, key is @byte, length is int, origin is @byte) is DigestState;
+        native digest_after(state is DigestState, origin is @byte) is DigestState;
+        native digest_value(state is DigestState) is @byte;";
     // SHA-256("abc"): ba7816bf…; ветвь с другим продолжением не меняет исходную.
     let body = r#"let empty is @byte = [];
-        let base = digest_create("sha256", empty, 32);
-        let abc = digest_update(base, [97.byte(), 98.byte(), 99.byte()]);
-        let other = digest_update(base, [120.byte()]);
-        let first = digest_bytes(abc, 32);
-        let again = digest_bytes(digest_update(base, [97.byte(), 98.byte(), 99.byte()]), 32);
-        if first[0] == 186.byte() && first[31] == 173.byte() && again == first && digest_bytes(other, 32) != first { 42; } else { 0; }"#;
-    expect("runtime/host_crypto", natives, body, "42");
+        let base = digest_of("sha256", empty, 0, empty);
+        let abc = digest_after(base, [97.byte(), 98.byte(), 99.byte()]);
+        let other = digest_after(base, [120.byte()]);
+        let first = digest_value(abc);
+        let again = digest_value(digest_of("sha256", empty, 0, [97.byte(), 98.byte(), 99.byte()]));
+        if first[0] == 186.byte() && first[31] == 173.byte() && again == first && digest_value(other) != first { 42; } else { 0; }"#;
+    expect("runtime/digest", natives, body, "42");
 }
 
 #[test]

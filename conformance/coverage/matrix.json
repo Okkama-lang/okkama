@@ -14546,6 +14546,45 @@
      "requirement": "required"
     },
     "normal": {
+     "cases": [
+      "L09.digest.block-boundaries"
+     ],
+     "mandatory_cases": [
+      "L09.digest.block-boundaries"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.CRYPTO.BLAKE2",
+   "discrepancies": [],
+   "family": "Standard library: crypto",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/crypto/blake2.ok"
+   ],
+   "status": "mandatory",
+   "title": "std crypto/blake2 public contract (Blake2bMac, Blake2sMac)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
      "cases": [],
      "gap": true,
      "mandatory_cases": [],
@@ -15408,118 +15447,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.BLAKE2",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/blake2.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/blake2 public contract (Blake2b, Blake2bMac, Blake2s, Blake2sMac, InvalidBlake2Length)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.BLOCKS",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/blocks.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/blocks public contract (DigestBlocks64, DigestCompression64, DigestInputTooLong, InvalidDigestBlock, InvalidDigestPadding)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.HOST",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/host.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/host public contract (HostDigest)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
+      "L09.digest.block-boundaries",
       "L09.digest.md5-sha1-vectors"
      ],
      "mandatory_cases": [
+      "L09.digest.block-boundaries",
       "L09.digest.md5-sha1-vectors"
      ],
      "requirement": "required"
@@ -15530,213 +15463,35 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.digest.block-boundaries"
+     ],
+     "mandatory_cases": [
+      "L09.digest.block-boundaries"
+     ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L09.digest.block-boundaries",
       "L09.digest.md5-sha1-vectors"
      ],
      "mandatory_cases": [
+      "L09.digest.block-boundaries",
       "L09.digest.md5-sha1-vectors"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.DIGEST.LEGACY",
+   "contract": "STD.DIGEST",
    "discrepancies": [],
    "family": "Standard library: digest",
    "scope": "stdlib",
    "spec_refs": [
-    "std/digest/legacy.ok"
+    "std/digest.ok"
    ],
    "status": "mandatory",
-   "title": "std digest/legacy public contract (Md5, Sha1)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.READ",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/read.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/read public contract (AsyncReadDigest, ReadDigest)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.SHA2",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/sha2.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/sha2 public contract (Sha224, Sha256, Sha384, Sha512, Sha512_256)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.SHA3",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/sha3.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/sha3 public contract (Sha3_224, Sha3_256, Sha3_384, Sha3_512)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.SHAKE",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/shake.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/shake public contract (InvalidShakeLength, Shake128, Shake256)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.digest.md5-sha1-vectors"
-     ],
-     "mandatory_cases": [
-      "L09.digest.md5-sha1-vectors"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DIGEST.STATE",
-   "discrepancies": [],
-   "family": "Standard library: digest",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/digest/state.ok"
-   ],
-   "status": "mandatory",
-   "title": "std digest/state public contract (Digesting)"
+   "title": "std digest public contract (AsyncReadDigest, Blake2b, Blake2s, Digesting, Md5, ReadDigest, Sha1, Sha224, Sha256, Sha384, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha512, Sha512_256, Shake128, Shake256)"
   },
   {
    "aspects": {
@@ -26397,6 +26152,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.DIGEST",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/digest.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/digest public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.ENVIRONMENT",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -34621,6 +34409,8 @@
    "STD.CRYPTO [normal]",
    "STD.CRYPTO [boundary]",
    "STD.CRYPTO [invalid]",
+   "STD.CRYPTO.BLAKE2 [boundary]",
+   "STD.CRYPTO.BLAKE2 [invalid]",
    "STD.CRYPTO.CIPHER [normal]",
    "STD.CRYPTO.CIPHER [boundary]",
    "STD.CRYPTO.CIPHER [invalid]",
@@ -34663,30 +34453,6 @@
    "STD.DB.POSTGRES [normal]",
    "STD.DB.POSTGRES [boundary]",
    "STD.DB.POSTGRES [invalid]",
-   "STD.DIGEST.BLAKE2 [normal]",
-   "STD.DIGEST.BLAKE2 [boundary]",
-   "STD.DIGEST.BLAKE2 [invalid]",
-   "STD.DIGEST.BLOCKS [normal]",
-   "STD.DIGEST.BLOCKS [boundary]",
-   "STD.DIGEST.BLOCKS [invalid]",
-   "STD.DIGEST.HOST [normal]",
-   "STD.DIGEST.HOST [boundary]",
-   "STD.DIGEST.HOST [invalid]",
-   "STD.DIGEST.LEGACY [invalid]",
-   "STD.DIGEST.READ [normal]",
-   "STD.DIGEST.READ [boundary]",
-   "STD.DIGEST.READ [invalid]",
-   "STD.DIGEST.SHA2 [normal]",
-   "STD.DIGEST.SHA2 [boundary]",
-   "STD.DIGEST.SHA2 [invalid]",
-   "STD.DIGEST.SHA3 [normal]",
-   "STD.DIGEST.SHA3 [boundary]",
-   "STD.DIGEST.SHA3 [invalid]",
-   "STD.DIGEST.SHAKE [normal]",
-   "STD.DIGEST.SHAKE [boundary]",
-   "STD.DIGEST.SHAKE [invalid]",
-   "STD.DIGEST.STATE [boundary]",
-   "STD.DIGEST.STATE [invalid]",
    "STD.ENCODING.BINARY [normal]",
    "STD.ENCODING.BINARY [boundary]",
    "STD.ENCODING.BINARY [invalid]",
@@ -35585,13 +35351,6 @@
    "STD.DB.INTERNAL.POSTGRES_WIRE",
    "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
-   "STD.DIGEST.BLAKE2",
-   "STD.DIGEST.BLOCKS",
-   "STD.DIGEST.HOST",
-   "STD.DIGEST.READ",
-   "STD.DIGEST.SHA2",
-   "STD.DIGEST.SHA3",
-   "STD.DIGEST.SHAKE",
    "STD.ENCODING.BINARY",
    "STD.ENCODING.BYTES",
    "STD.ENCODING.PEM",
@@ -35872,5 +35631,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "63c9271989bc0cf43e3f22ecc47b3e108cc3768a23c4d663ef17108ddf309de5"
+ "suite_tree_sha256": "272bdadbf07b5455ae26efe667cb96fb0aaeb01ba6162fecc479a46da9962b25"
 }
