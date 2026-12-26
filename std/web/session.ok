@@ -4,17 +4,12 @@ import "web/request" take WebRequest, RequestMaybeValue;
 import "web/routing" take Surrounding, WebRoutes, Around, Get, Post;
 import "web/exception" take Exception, ProblemReply;
 import "web/reply" take TextReply, RedirectReply;
-import "http/message" take Request, Responding;
-import "http/method" take Method;
-import "http/status" take Status;
-import "http/header" take Headers, Header, HeaderField;
+import "http" take ByteBody, Header, HeaderField, Headers, HttpVersion, Method, Request,
+    RequestTarget, Responding, Status;
 import "http/cookie" take SetCookie, ExpiredCookie;
-import "http/target" take OriginTarget;
-import "http/body" take ByteBody;
 import "http/handler" take HandlingResult;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -456,7 +451,7 @@ hidden object SessionDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             method: method,
             headers: headers,
             body: ByteBody(Utf8Encoded(body).bytes())

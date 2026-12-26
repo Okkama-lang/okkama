@@ -6,8 +6,8 @@ module t v1.0.0;
 // subject evaluated once; the two spellings mix in one match.
 import "tap" take Tap;
 import "async/atomic" take Atomic;
-import "http/status" take Status;
-import "http/status" as codes;
+import "http" take Status;
+import "http" as codes;
 
 enum Direction = (north, south, east, west);
 

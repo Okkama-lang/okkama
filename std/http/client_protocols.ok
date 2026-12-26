@@ -4,7 +4,7 @@ module http/client_protocols v1.0.0;
 // TLS, or the configured one on cleartext. HttpTransport uses it.
 
 import "http/client_policy" take ClientPolicy;
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
+import "http" take HttpError, HttpVersion;
 import "net/tls" take TlsClientPolicy;
 import "http/client_policy" take HttpLimits, ClientTimeouts;
 import "http/endpoint" take PublicEndpoints;
@@ -33,28 +33,35 @@ object HttpClientProtocols {
             0;
         });
         confirm count > 0 && policy.protocols().size() == count
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the policy must allow HTTP/1.1, HTTP/2 or both");
         for tls.protocols() -> protocol {
             if protocol == "h2" {
-                confirm two else throw UnsupportedHttpVersion.unsupported;
+                confirm two
+                    else throw HttpError.version(
+                        "TLS offers HTTP/2, which the policy does not allow"
+                    );
             }
             else {
-                confirm protocol == "http/1.1" && one else throw UnsupportedHttpVersion.unsupported;
+                confirm protocol == "http/1.1" && one
+                    else throw HttpError.version("TLS offers a protocol the policy does not allow");
             }
         }
         h1 = one;
         h2 = two;
     }
 
-    // The version for the ALPN protocol ("" when none); UnsupportedHttpVersion
+    // The version for the ALPN protocol ("" when none); HttpError.version
     // for one not enabled.
     selected(protocol is string) is HttpVersion {
         if protocol == "h2" {
-            confirm h2 else throw UnsupportedHttpVersion.unsupported;
+            confirm h2
+                else throw HttpError.version(
+                    "the peer chose HTTP/2, which the policy does not allow"
+                );
             return HttpVersion.http_2;
         }
         confirm h1 && (protocol == "" || protocol == "http/1.1")
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the peer chose a protocol the policy does not allow");
         HttpVersion.http_1_1;
     }
 
@@ -76,7 +83,7 @@ test "the client agrees protocols with TLS and maps ALPN to a version" {
     let plain = HttpClientProtocols(policy: ClientPolicy(), tls: TlsClientPolicy(trust));
     test.is(plain.clear() == HttpVersion.http_1_1, true);
     test.is(plain.selected("") == HttpVersion.http_1_1, true);
-    test.throws(UnsupportedHttpVersion) {
+    test.throws(HttpError) {
         plain.selected("h2");
     };
     let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
@@ -93,7 +100,7 @@ test "the client agrees protocols with TLS and maps ALPN to a version" {
     );
     test.is(modern.selected("h2") == HttpVersion.http_2, true);
     test.is(modern.selected("http/1.1") == HttpVersion.http_1_1, true);
-    test.throws(UnsupportedHttpVersion) {
+    test.throws(HttpError) {
         HttpClientProtocols(
             policy: ClientPolicy(),
             tls: TlsClientPolicy(trust: trust, versions: versions, protocols: ["h2"])

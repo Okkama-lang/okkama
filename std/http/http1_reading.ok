@@ -8,13 +8,11 @@ module http/http1_reading v1.0.0;
 //
 // A failure part way may have consumed input: the connection is then discarded.
 
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput, HttpError, Status;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/charset" take Latin1Decoded;
-import "http/status" take Status;
 import "http/http1_head" take Http1Limits, Http1LimitExceeded, Http1RequestHead, Http1ResponseHead,
     ParsedHttp1RequestHead, ParsedHttp1ResponseHead;
-import "http/message" take InvalidHttpMessage;
 import "io/stream" take AsyncReading;
 import "io/decorators" take InvalidReading;
 import "async/atomic" take Atomic;
@@ -184,7 +182,7 @@ hidden object Http1HeadInput<T> {
         decode is (string, @byte, int, Http1Limits) is T
     ) {
         confirm chunk_bytes > 0 && chunk_bytes <= 65536
-            else throw InvalidHttpMessage.because("HTTP1 read chunk must be 1..65536");
+            else throw HttpError.message("HTTP1 read chunk must be 1..65536");
         confirm prefix.size() <= limits::Limits::head_bytes + chunk_bytes
             else throw Http1LimitExceeded.kind("prefix_bytes");
         self.origin = origin;
@@ -241,7 +239,7 @@ hidden object Http1HeadInput<T> {
             confirm chunk.size() <= requested
                 else throw InvalidReading.because("HTTP1 source exceeded requested bytes");
             confirm chunk.size() > 0
-                else throw InvalidHttpMessage.because("EOF before complete HTTP1 head");
+                else throw HttpError.message("EOF before complete HTTP1 head");
             let boundary = Http1HeadBoundary(prefix: state.string(), chunk: chunk);
             let after = boundary.after();
             if after >= 0 {
@@ -326,7 +324,7 @@ hidden object Http1HeadBoundary {
 
     Http1HeadBoundary(prefix is string, chunk is @byte) {
         confirm prefix.length() <= 3
-            else throw InvalidHttpMessage.because("HTTP1 delimiter boundary width");
+            else throw HttpError.message("HTTP1 delimiter boundary width");
         let text = prefix + Latin1Decoded(chunk).string();
         // A position, not the pieces around it (#503).
         let found = text.find("\r\n\r\n") else -1;
@@ -391,7 +389,7 @@ async test "fragmented response head preserves prefix fields and tunnel bytes" {
     }
     let truncated = ByteBodyInput(Utf8Encoded("HTTP/1.1 200 OK\r\n").bytes());
     defer truncated.close();
-    test.throws(InvalidHttpMessage) {
+    test.throws(HttpError) {
         await Http1ResponseHeadReading(truncated).head();
     };
 }

@@ -3,20 +3,16 @@ module http/cache_validation v1.0.0;
 // Revalidating a stale cached response (RFC 9111 §4.3): the conditional
 // request, and the entry a 304 refreshes. Caching uses it.
 
-import "http/status" take StatusCode, Status;
+import "http" take ByteBody, Header, Headers, HttpVersion, Request, Response, Status;
 import "http/cache_memory" take CachedHttpEntry, CacheStoredHeaders;
 import "http/cache_freshness" take CacheResponseTiming;
-import "http/message" take Request, Response;
 import "http/exchange" take ClientResponse;
-import "http/header" take Headers, Header, HeaderName, HeadersWithout, ReplacedHeader;
 import "http/conditional" take ParsedEntityTags, EntityTag;
 import "http/date" take ParsedHttpDate, HttpDate;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "time/clock" take MonotonicInstant;
 import "compare" take Order;
 import "http/media_type" take HttpMediaItems;
-import "http/body" take ByteBody;
-import "http/version" take HttpVersion;
 import "http/exchange" take ExchangeDetails;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -37,7 +33,7 @@ object CacheValidation {
         self.original = original;
         self.entry = entry;
         let fields = entry.response()::Head::headers;
-        let etags = fields.values(HeaderName("ETag"));
+        let etags = fields.values("ETag");
         let parsed is @EntityTag = try {
             confirm etags.size() == 1 else throw InvalidCacheRevalidation.invalid;
             let value = ParsedEntityTags(etags.item(0)).tags();
@@ -50,7 +46,7 @@ object CacheValidation {
             empty;
         };
         tags = parsed;
-        let dates = fields.values(HeaderName("Last-Modified"));
+        let dates = fields.values("Last-Modified");
         let dates_checked is @string = try {
             confirm dates.size() == 1 else throw InvalidCacheRevalidation.invalid;
             ParsedHttpDate(origin: dates.item(0), reference: entry.timing().received()).instant();
@@ -62,17 +58,15 @@ object CacheValidation {
         };
         modified = dates_checked;
         let conditional = if parsed.size() == 1 {
-            ReplacedHeader(
-                origin: original::Head::headers,
-                entry: Header(name: HeaderName("If-None-Match"), value: parsed[0].string())
-            ).headers();
+            original::Head::headers.replaced(
+                Header(name: "If-None-Match", value: parsed[0].string())
+            );
         }
         else {
             if dates_checked.size() == 1 {
-                ReplacedHeader(
-                    origin: original::Head::headers,
-                    entry: Header(name: HeaderName("If-Modified-Since"), value: dates_checked[0])
-                ).headers();
+                original::Head::headers.replaced(
+                    Header(name: "If-Modified-Since", value: dates_checked[0])
+                );
             }
             else {
                 original::Head::headers;
@@ -107,7 +101,7 @@ object CacheValidation {
             && result::Exchange::request::Head::target.string() == request::Head::target.string()
             else throw InvalidCacheRevalidation.invalid;
         let updated = result::Head::headers;
-        let etags = updated.values(HeaderName("ETag"));
+        let etags = updated.values("ETag");
         confirm etags.size() <= 1 else throw InvalidCacheRevalidation.invalid;
         if etags.size() == 1 {
             let value = ParsedEntityTags(etags.item(0)).tags();
@@ -126,7 +120,7 @@ object CacheValidation {
             confirm tags.size() == 0 else throw InvalidCacheRevalidation.invalid;
         }
         if tags.size() == 0 && modified.size() == 1 {
-            let dates = updated.values(HeaderName("Last-Modified"));
+            let dates = updated.values("Last-Modified");
             confirm dates.size() <= 1 else throw InvalidCacheRevalidation.invalid;
             if dates.size() == 1 {
                 let changed = try {
@@ -144,13 +138,13 @@ object CacheValidation {
             }
         }
         let old = entry.response()::Exchange::response;
-        if updated.membership(HeaderName("Content-Encoding")) {
-            confirm updated.values(HeaderName("Content-Encoding")).size() ==
+        if updated.has("Content-Encoding") {
+            confirm updated.values("Content-Encoding").size() ==
                 old::Head::headers.values(
-                    HeaderName("Content-Encoding")
+                    "Content-Encoding"
                 ).size()
-                && updated.first(HeaderName("Content-Encoding")) == old::Head::headers.first(
-                    HeaderName("Content-Encoding")
+                && updated.text("Content-Encoding") == old::Head::headers.text(
+                    "Content-Encoding"
                 )
                 else throw InvalidCacheRevalidation.invalid;
         }
@@ -181,32 +175,27 @@ hidden object Cache304Fields {
 
     Cache304Fields(stored is Headers, updated is Headers, timing is CacheResponseTiming) {
         let sanitized = CacheStoredHeaders(updated).headers();
-        let replacements = if sanitized.membership(HeaderName("Content-Length")) {
-            HeadersWithout(origin: sanitized, names: [HeaderName("Content-Length")]).headers();
+        let replacements = if sanitized.has("Content-Length") {
+            sanitized - "Content-Length";
         }
         else {
             sanitized;
         };
-        let names is @HeaderName = (0..replacements.entries().size()).map() -> index {
-            replacements.entries().item(index).name();
+        let initial = replacements.items().reduce(stored) -> kept, field {
+            kept - field.name();
         };
-        let initial = HeadersWithout(origin: stored, names: names).headers();
         let fields = CacheMergedFields(stored: initial, updated: replacements).headers();
-        let dated = if updated.membership(HeaderName("Date")) {
+        let dated = if updated.has("Date") {
             fields;
         }
         else {
-            ReplacedHeader(
-                origin: fields,
-                entry: Header(name: HeaderName("Date"), value: HttpDate(timing.received()).string())
-            ).headers();
+            fields.replaced(Header(name: "Date", value: HttpDate(timing.received()).string()));
         };
-        result = if updated.membership(HeaderName("Age")) {
+        result = if updated.has("Age") {
             dated;
         }
         else {
-            ReplacedHeader(origin: dated, entry: Header(name: HeaderName("Age"), value: "0"))
-                .headers();
+            dated.replaced(Header(name: "Age", value: "0"));
         };
     }
 
@@ -220,8 +209,8 @@ hidden object CacheMergedFields {
 
     // Stored fields, then the updated ones, made into one Headers (#112).
     CacheMergedFields(stored is Headers, updated is Headers) {
-        let kept = stored.entries();
-        let added = updated.entries();
+        let kept = stored.items();
+        let added = updated.items();
         let all is @Header = (0..kept.size() + added.size()).map() -> index {
             if index < kept.size() {
                 kept.item(index);
@@ -230,7 +219,7 @@ hidden object CacheMergedFields {
                 added.item(index - kept.size());
             }
         };
-        result = Headers(entries: all, limits: stored.limits());
+        result = Headers(fields: all, limits: stored.limits());
     }
 
     headers() is Headers {
@@ -357,26 +346,26 @@ test "a stored validator makes the request conditional, and none leaves it as it
     let testing = ValidationTesting();
     let tagged = CacheValidation(
         Request(url: testing.address()),
-        testing.entry(Headers(Header(name: HeaderName("ETag"), value: "\"v1\"")))
+        testing.entry(Headers(Header(name: "ETag", value: "\"v1\"")))
     );
     test.ok(tagged.conditional());
-    test.is(tagged.request()::Head::headers.first(HeaderName("If-None-Match")), "\"v1\"");
+    test.is(tagged.request()::Head::headers.text("If-None-Match"), "\"v1\"");
     let dated = CacheValidation(
         Request(url: testing.address()),
         testing.entry(
             Headers(
-                Header(name: HeaderName("Last-Modified"), value: "Tue, 15 Nov 1994 12:45:26 GMT")
+                Header(name: "Last-Modified", value: "Tue, 15 Nov 1994 12:45:26 GMT")
             )
         )
     );
     test.ok(dated.conditional());
     test.is(
-        dated.request()::Head::headers.first(HeaderName("If-Modified-Since")),
+        dated.request()::Head::headers.text("If-Modified-Since"),
         "Tue, 15 Nov 1994 12:45:26 GMT"
     );
     let plain = CacheValidation(Request(url: testing.address()), testing.entry(Headers()));
     test.ok(!plain.conditional());
-    test.ok(!plain.request()::Head::headers.membership(HeaderName("If-None-Match")));
+    test.ok(!plain.request()::Head::headers.has("If-None-Match"));
 }
 
 test "a 304 refreshes the entry with its new fields and keeps the body; another answer is refused" {
@@ -385,8 +374,8 @@ test "a 304 refreshes the entry with its new fields and keeps the body; another 
         Request(url: testing.address()),
         testing.entry(
             Headers(
-                Header(name: HeaderName("ETag"), value: "\"v1\""),
-                Header(name: HeaderName("X-Old"), value: "kept")
+                Header(name: "ETag", value: "\"v1\""),
+                Header(name: "X-Old", value: "kept")
             )
         )
     );
@@ -395,16 +384,16 @@ test "a 304 refreshes the entry with its new fields and keeps the body; another 
             validation.request(),
             Status.not_modified,
             Headers(
-                Header(name: HeaderName("ETag"), value: "\"v1\""),
-                Header(name: HeaderName("Cache-Control"), value: "max-age=120")
+                Header(name: "ETag", value: "\"v1\""),
+                Header(name: "Cache-Control", value: "max-age=120")
             )
         ),
         testing.timing()
     );
     test.is(fresh.bytes(), Utf8Encoded("old").bytes());
     test.is(fresh.response()::Head::status, Status.ok);
-    test.is(fresh.response()::Head::headers.first(HeaderName("X-Old")), "kept");
-    test.is(fresh.response()::Head::headers.first(HeaderName("Cache-Control")), "max-age=120");
+    test.is(fresh.response()::Head::headers.text("X-Old"), "kept");
+    test.is(fresh.response()::Head::headers.text("Cache-Control"), "max-age=120");
     test.throws(InvalidCacheRevalidation) {
         validation.refreshed(
             testing.answer(validation.request(), Status.ok, Headers()),
@@ -416,7 +405,7 @@ test "a 304 refreshes the entry with its new fields and keeps the body; another 
             testing.answer(
                 validation.request(),
                 Status.not_modified,
-                Headers(Header(name: HeaderName("ETag"), value: "\"other\""))
+                Headers(Header(name: "ETag", value: "\"other\""))
             ),
             testing.timing()
         );
@@ -426,13 +415,13 @@ test "a 304 refreshes the entry with its new fields and keeps the body; another 
 test "a request's own cache directives decide whether a stored entry may answer it" {
     let testing = ValidationTesting();
     let entry = testing.entry(
-        Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60"))
+        Headers(Header(name: "Cache-Control", value: "max-age=60"))
     );
     let now = testing.now();
     let asked = (control is string) is Request {
         Request(
             url: testing.address(),
-            headers: Headers(Header(name: HeaderName("Cache-Control"), value: control))
+            headers: Headers(Header(name: "Cache-Control", value: control))
         );
     };
     test.ok(CacheRequestFreshness(Request(url: testing.address()), entry).usable(now));

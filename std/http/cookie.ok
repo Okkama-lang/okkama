@@ -20,9 +20,7 @@ import "time/clock" take Instant;
 import "encoding/utf" take Utf8Encoded;
 import "net/endpoint" take HostName, InvalidHostName;
 import "http/token" take HttpToken, InvalidToken;
-import "http/header" take HttpAsciiLowercase, Header, HeaderField, HeaderName, Headers;
-import "http/message" take Request;
-import "http/target" take OriginTarget;
+import "http" take Header, HeaderField, Headers, Request, RequestTarget;
 import "strings/parse" take Number, InvalidInteger;
 import "strings/split" take SplitFirst;
 import "time/duration" take Duration;
@@ -254,12 +252,12 @@ object Cookie {
         }
         confirm CookieValueWire(value).valid()
             else throw InvalidCookie.because("invalid cookie value octets");
-        let candidate = HttpAsciiLowercase(if name == "" {
+        let candidate = (if name == "" {
             value;
         }
         else {
             name;
-        }).string();
+        }).lower();
         let flags = attributes.flags();
         if candidate.starts_with("__secure-") {
             confirm flags.membership(CookieFlag.secure)
@@ -576,7 +574,7 @@ object RequestCookies {
 
     // Names and values in turn, parsed once.
     hidden pairs() is @string {
-        once let parsed = CookieFieldPairs(request::Head::headers.values(HeaderName("Cookie")))
+        once let parsed = CookieFieldPairs(request::Head::headers.values("Cookie"))
             .pairs();
         parsed;
     }
@@ -729,7 +727,7 @@ test "set-cookie fields carry safe defaults, Max-Age and expiry" {
         ExpiredCookie("sid").header().value(),
         "sid=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"
     );
-    test.is(SetCookie(name: "sid", value: "abc").header().name().string(), "Set-Cookie");
+    test.is(SetCookie(name: "sid", value: "abc").header().name(), "Set-Cookie");
     test.throws(InvalidCookie) {
         SetCookie(name: "bad name", value: "x");
     };
@@ -737,7 +735,7 @@ test "set-cookie fields carry safe defaults, Max-Age and expiry" {
 
 test "request cookies are read by name" {
     let request = Request(
-        target: OriginTarget(path: "/", query: Maybe<string>.none),
+        target: RequestTarget("/"),
         headers: Headers(
             Header(name: "Cookie", value: "sid=abc123; theme=\"dark\"; flag; count=7"),
             Header(name: "cookie", value: "sid=older; =nameless"),
@@ -757,6 +755,6 @@ test "request cookies are read by name" {
     test.throws(InvalidCookie) {
         cookies.int("theme");
     };
-    let bare = RequestCookies(Request(target: OriginTarget(path: "/", query: Maybe<string>.none)));
+    let bare = RequestCookies(Request(target: RequestTarget("/")));
     test.is(bare.list("sid").size(), 0);
 }

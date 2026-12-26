@@ -5,7 +5,7 @@ import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
+import "http" take Header, Headers, HttpVersion, Method, Request, Responding;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -13,9 +13,6 @@ import "async/cancellation" take Cancellation;
 import "web/session" take Sessions, SessionValue, MemorySessions, CsrfProtection;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
-import "http/message" take Request, Responding;
-import "http/header" take Headers, Header;
-import "http/method" take Method;
 import "random/source" take Randomizing;
 import "crypto" take SecretBytes;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }

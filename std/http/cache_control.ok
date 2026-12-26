@@ -9,7 +9,7 @@ module http/cache_control v1.0.0;
 // Directive names are case-insensitive. Fields are bounded (8192 bytes and 128
 // directives by default).
 
-import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
+import "http" take Header, Headers;
 import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;
@@ -20,7 +20,7 @@ hidden object CacheDirective {
     has arguments is @string;
 
     CacheDirective(name is string, arguments is @string) {
-        self.name = HttpAsciiLowercase(name).string();
+        self.name = name.lower();
         self.arguments = arguments;
     }
 
@@ -54,7 +54,7 @@ object CacheControl {
 
     // How many times it appears.
     count(name is string) is int {
-        let key = HttpAsciiLowercase(name).string();
+        let key = name.lower();
         directives.reduce(0) -> total, item {
             if item.name() == key {
                 total + 1;
@@ -67,7 +67,7 @@ object CacheControl {
 
     // The arguments it was given, in order.
     arguments(name is string) is @string {
-        let key = HttpAsciiLowercase(name).string();
+        let key = name.lower();
         let result is HttpMediaItems<string> = HttpMediaItems();
         for directives -> item {
             if item.name() == key {
@@ -128,7 +128,7 @@ hidden object CacheControlFields {
 
     CacheControlFields(headers is Headers, budget is int, entries is int) {
         confirm budget >= 0 && entries >= 0 else throw InvalidCacheControl.because("limits");
-        let fields = headers.values(HeaderName("Cache-Control"));
+        let fields = headers.values("Cache-Control");
         let used = fields.reduce(0) -> total, text {
             confirm text.length() <= budget - total
                 else throw InvalidCacheControl.because("byte limit");
@@ -268,7 +268,7 @@ enum InvalidCacheControl is Error = (because(reason is string));
 
 test "cache control keeps duplicate freshness directives" {
     let c = CacheControl(
-        Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60,max-age=60"))
+        Headers(Header(name: "Cache-Control", value: "max-age=60,max-age=60"))
     );
     test.is(c.count("max-age"), 2);
 }

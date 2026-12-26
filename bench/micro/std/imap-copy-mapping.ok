@@ -3,7 +3,6 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "http/body" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 import "mail/imap_session" take ImapSession, ImapSessionReply, SelectedMailbox, ImapSelectionToken, ImapSelectedState, ImapAssignedUids, ImapCopiedUids, SearchedMail, FetchedMail, ChangedMailFlags, CopiedMail, MovedMail, ExpungedMail, CreatedImapMailbox, RenamedImapMailbox, ImapMailboxDeletion, ImapSubscription, AppendedMail, MailboxEvent, MailboxEventKind, MailboxEvents, MailboxEventsClosed, ImapIdleTask, ImapEventObservation;
 import "mail/imap_exchange" take ImapCommandChannel, ImapLiteralWriting, ImapIdleContinuation;

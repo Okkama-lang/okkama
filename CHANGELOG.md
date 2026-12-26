@@ -24,6 +24,44 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`http` is one module for the words of every message: requests, responses, methods, statuses, fields, targets, bodies
+  (#1739).**
+
+  ```okkama
+  import "http" take Request, Response, Method, Status, Headers, Header, TextBody, JsonBody, RequestTarget;
+
+  let fields = Headers(Header("Accept", "text/html"), Header("Age", "0"));
+  if fields.has("accept") { fields.text("Accept"); }
+  (fields + Header("Vary", "Accept") - "Age").items();
+  RequestTarget("/search?q=okkama").path();
+  await request.json();                            // also text() and bytes(), at most 1 MiB unless told
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `http/header`, `http/method`, `http/status`, `http/target`, `http/version`, `http/body`, `http/message` | `http` |
+  | `HeaderName("Vary")` as an argument | `"Vary"` |
+  | `headers.first(name)`, `membership(name)`, `entries()`, `addition(field)` | `text(name)`, `has(name)`, `items()`, `headers + Header(…)` |
+  | `HeadersWithout(origin: headers, names: […]).headers()` | `headers - "Age" - "Vary"` |
+  | `ReplacedHeader(origin: headers, entry: field).headers()` | `headers.replaced(field)` |
+  | `field.name().string()`, `field.name().lowercase()` | `field.name()`, `field.lowercase()`; `field.named("vary")` compares |
+  | `ParsedRequestTarget(origin: text, method: m).target()` | `RequestTarget(text, m)`; the method is GET unless given |
+  | `OriginTarget(path:, query:)`, `AbsoluteTarget(parts)`, `AuthorityTarget(parts)`, `AsteriskTarget()` | `RequestTarget(path:, query:)`, `RequestTarget(url: parts)` for both, `RequestTarget("*", Method.options)` |
+  | `RequestTargetMethod(method, kind).valid()` | `target.suits(method)` |
+  | `MethodSemantics(method).safe()`, `idempotent()` | `MethodName(method).safe()`, `idempotent()` |
+  | `ParsedHttp1Version(text).version()`, `Http1VersionText(version).string()` | `VersionName(text).version()`, `VersionName(version).string()` |
+  | `body.length()` throwing `UnknownBodyLength` | `body.length() is Maybe<int>` |
+  | `request.bytes(limit)`, `request.text(limit)`, no JSON | the limit is 1 MiB unless given; `request.json()` |
+  | `InvalidHeader`, `MissingHeader`, `HeaderLimitExceeded` | `HttpError.field(name, reason)`, `missing_field(name)`, `too_many(what)` |
+  | `InvalidMethod`, `InvalidStatus`, `UnsupportedHttpVersion` | `HttpError.method(text)`, `status(code)`, `version(reason)` |
+  | `InvalidRequestTarget`, `WrongRequestTargetKind` | `HttpError.target(reason)`, `target_kind(expected, actual)` |
+  | `InvalidHttpMessage`, `ConflictingContentType`, `BodyLimitExceeded` | `HttpError.message(reason)`, `content_type(declared, content)`, `body_limit(limit)` |
+  | `BodyClosed`, `BodyAlreadyOpened`, `TrailersUnavailable` | `InvalidState` of `error` |
+  | `HttpAsciiLowercase(text).string()` | `text.lower()` |
+  | `RequestCoordinates`, `RequestTargetSnapshot`, `Http2Headers` | gone; they were steps of the constructors and of HTTP/2 |
+
+  Reading a request target takes 0.58 µs instead of 0.99, adding and removing fields 1.04 instead of 1.68, an answer from the
+  cache 29.5 instead of 37.8.
 - **`html` is one module, and it reads a page as a browser does (#1737).**
 
   ```okkama

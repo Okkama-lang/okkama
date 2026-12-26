@@ -10,18 +10,16 @@ module http/websocket_client v1.0.0;
 // roots and reaches public endpoints only; WebSocketPolicy changes that and the
 // timeouts (30 seconds to open, 5 to close).
 
-import "http/status" take StatusCode, Status, StatusClass;
+import "http" take EmptyBody, Headers, Request, Status, StatusClass, StatusCode;
 import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketFailure,
     TextWebSocketMessage, BinaryWebSocketMessage, WebSocketMessageKind, WebSocketClosed;
 import "http/websocket_handshake" take WebSocketClientHandshake;
 import "http/websocket_session" take WebSocketSession;
 import "http/internal/websocket_upgrade" take WebSocketOpeningCleanup, WebSocketPrefixedInput;
 import "http/endpoint" take HttpEndpointSelection, EndpointAllowing, PublicEndpoints, AllEndpoints;
-import "http/header" take Headers;
 import "http/http1_head" take Http1Limits;
 import "http/http1_reading" take Http1ResponseHeadReading;
 import "http/http1_message_writing" take Http1RequestWriting;
-import "http/body" take EmptyBody;
 import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
     HttpUnpublishedTcp, HttpUnpublishedTls;
 import "net/tcp" take TcpConnection, TcpOptions, TcpListening;
@@ -42,7 +40,6 @@ import "http/server" take HttpServer;
 import "http/server_policy" take ServerPolicy;
 import "http/handler" take Handling, HandlingResult, WebSocketHandling, WebSocketHandlingResult;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request;
 import "http/websocket_server" take WebSocketUpgrade;
 import "http/websocket_origin" take WebSocketAllowing;
 

@@ -19,13 +19,9 @@ module http/redirect v1.0.0;
 // - NonReplayableRedirect: the body cannot be sent again.
 // - UnsafeRedirect: a Location that may not be followed.
 
-import "http/status" take StatusCode, Status;
+import "http" take BodyOpening, EmptyBody, Method, MethodName, Request, RequestTarget,
+    RequestTargetKind, Response, Status;
 import "http/exchange" take ClientResponse, ExchangeHop, Exchanging, HttpClientKey;
-import "http/message" take Request, Response;
-import "http/header" take HeaderName, HeadersWithout;
-import "http/target" take AbsoluteTarget, RequestTargetKind;
-import "http/method" take Method, MethodName;
-import "http/body" take BodyOpening, EmptyBody;
 import "url/value" take ParsedUrl, UrlParts, InvalidUrl;
 import "async/event" take Event;
 import "error" take InvalidArgument;
@@ -83,7 +79,7 @@ object Redirecting does Exchanging {
             defer cleanup.close();
             let accumulated = RedirectHistory(previous: state.history(), result: result).items();
             let status = result::Head::status;
-            let candidates = result::Head::headers.values(HeaderName("Location"));
+            let candidates = result::Head::headers.values("Location");
             let redirects = status in [
                 Status.moved_permanently,
                 Status.found,
@@ -247,21 +243,10 @@ hidden object RedirectRequest {
             confirm origin.body().replayable() else throw NonReplayableRedirect.not_replayable;
             origin.body();
         };
-        let without_host = HeadersWithout(
-            origin: origin::Head::headers,
-            names: [HeaderName("Host")]
-        ).headers();
+        let without_host = origin::Head::headers - "Host";
         let payload_fields = if rewritten {
-            HeadersWithout(
-                origin: without_host,
-                names: [
-                    HeaderName("Content-Length"),
-                    HeaderName("Transfer-Encoding"),
-                    HeaderName("Content-Type"),
-                    HeaderName("Content-Encoding"),
-                    HeaderName("Expect")
-                ]
-            ).headers();
+            without_host - "Content-Length" - "Transfer-Encoding" - "Content-Type" -
+                "Content-Encoding" - "Expect";
         }
         else {
             without_host;
@@ -269,21 +254,14 @@ hidden object RedirectRequest {
         let fields = if HttpClientKey(origin::Head::target.url()).string() != HttpClientKey(
             destination
         ).string() {
-            HeadersWithout(
-                origin: payload_fields,
-                names: [
-                    HeaderName("Authorization"),
-                    HeaderName("Cookie"),
-                    HeaderName("Proxy-Authorization")
-                ]
-            ).headers();
+            payload_fields - "Authorization" - "Cookie" - "Proxy-Authorization";
         }
         else {
             payload_fields;
         };
         request = Request(
             method: changed,
-            target: AbsoluteTarget(destination),
+            target: RequestTarget(url: destination),
             headers: fields,
             body: body,
             version: origin::Head::version

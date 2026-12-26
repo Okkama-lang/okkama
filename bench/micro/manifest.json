@@ -2517,13 +2517,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "http/status"
+      "http"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/status:StatusCode.new",
-      "http/status:StatusCode.number",
-      "http/status:StatusCode.phrase"
+      "http:StatusCode.new",
+      "http:StatusCode.number",
+      "http:StatusCode.phrase"
     ]
   },
   "http-method-semantics": {
@@ -2532,15 +2532,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "http/method"
+      "http"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/method:MethodName.method",
-      "http/method:MethodName.new",
-      "http/method:MethodSemantics.idempotent",
-      "http/method:MethodSemantics.new",
-      "http/method:MethodSemantics.safe"
+      "http:MethodName.method",
+      "http:MethodName.new",
+      "http:MethodName.idempotent",
+      "http:MethodName.safe"
     ]
   },
   "http-entity-tags": {
@@ -2566,14 +2565,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "http/target"
+      "http"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/target:ParsedRequestTarget.new",
-      "http/target:ParsedRequestTarget.target",
-      "http/target:RequestTarget.path",
-      "http/target:RequestTarget.query"
+      "http:RequestTarget.new",
+      "http:RequestTarget.path",
+      "http:RequestTarget.query"
     ]
   },
   "http-quality": {
@@ -2762,14 +2760,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/auth",
-      "http/header",
+      "http",
       "crypto"
     ],
     "actions": [
       "crypto:SecretBytes.new",
       "http/auth:BasicCredentials.authorization",
       "http/auth:BasicCredentials.new",
-      "http/header:Header.value"
+      "http:Header.value"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2794,12 +2792,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body"
+      "http"
     ],
     "actions": [
-      "http/body:TextBody.opening",
-      "http/body:TextBody.new",
-      "http/body:BodyOpening.length"
+      "http:TextBody.opening",
+      "http:TextBody.new",
+      "http:BodyOpening.length"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2826,13 +2824,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cache_control",
-      "http/header"
+      "http"
     ],
     "actions": [
       "http/cache_control:CacheControl.seconds",
       "http/cache_control:CacheControl.new",
-      "http/header:Headers.new",
-      "http/header:Header.new"
+      "http:Headers.new",
+      "http:Header.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2843,14 +2841,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cache_memory",
-      "http/header"
+      "http"
     ],
     "actions": [
       "http/cache_memory:CacheStoredHeaders.headers",
       "http/cache_memory:CacheStoredHeaders.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
-      "http/header:Headers.text"
+      "http:Headers.new",
+      "http:Header.new",
+      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2875,14 +2873,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/client_request",
-      "http/message",
-      "http/target"
+      "http"
     ],
     "actions": [
       "http/client_request:HttpDirectRequest.request",
       "http/client_request:HttpDirectRequest.new",
-      "http/message:Request.new",
-      "http/target:RequestTarget.path"
+      "http:Request.new",
+      "http:RequestTarget.path"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2952,12 +2949,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/header"
+      "http"
     ],
     "actions": [
-      "http/header:Headers.int",
-      "http/header:Headers.new",
-      "http/header:Header.new"
+      "http:Headers.int",
+      "http:Headers.new",
+      "http:Header.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2982,13 +2979,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_head",
-      "http/target"
+      "http"
     ],
     "actions": [
       "http/http1_head:ParsedHttp1RequestHead.head",
       "http/http1_head:ParsedHttp1RequestHead.new",
       "http/http1_head:Http1RequestHead.target",
-      "http/target:RequestTarget.path"
+      "http:RequestTarget.path"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3077,13 +3074,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/http2_body",
-      "http/header"
+      "http"
     ],
     "actions": [
       "http/internal/http2_body:Http2BodyLength.known",
       "http/internal/http2_body:Http2BodyLength.new",
-      "http/header:Headers.new",
-      "http/header:Header.new"
+      "http:Headers.new",
+      "http:Header.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3196,14 +3193,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/message",
-      "http/body"
+      "http"
     ],
     "actions": [
-      "http/message:Response.new",
-      "http/body:TextBody.new",
-      "http/message:Response.body",
-      "http/body:BodyOpening.length"
+      "http:Response.new",
+      "http:TextBody.new",
+      "http:Response.body",
+      "http:BodyOpening.length"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3233,14 +3229,14 @@
     "targets": [
       "http/proxy_request",
       "url/value",
-      "http/header"
+      "http"
     ],
     "actions": [
       "http/proxy_request:HttpConnectRequest.request",
       "http/proxy_request:HttpConnectRequest.new",
       "url/value:ParsedUrl.new",
       "url/value:ParsedUrl.parts",
-      "http/header:Headers.text"
+      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3360,13 +3356,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/version"
+      "http"
     ],
     "actions": [
-      "http/version:ParsedHttp1Version.version",
-      "http/version:ParsedHttp1Version.new",
-      "http/version:Http1VersionText.new",
-      "http/version:Http1VersionText.string"
+      "http:VersionName.version",
+      "http:VersionName.new",
+      "http:VersionName.string"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3391,16 +3386,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/websocket_origin",
-      "http/message",
-      "http/header",
+      "http",
       "url/value"
     ],
     "actions": [
       "http/websocket_origin:SameOriginWebSockets.allowed",
       "http/websocket_origin:SameOriginWebSockets.new",
-      "http/message:Request.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
+      "http:Request.new",
+      "http:Headers.new",
+      "http:Header.new",
       "url/value:ParsedUrl.new",
       "url/value:ParsedUrl.parts"
     ],
@@ -3717,12 +3711,12 @@
     "allocation_sensitive": true,
     "targets": [
       "web/reply",
-      "http/header"
+      "http"
     ],
     "actions": [
       "web/reply:TextReply.response",
       "web/reply:TextReply.new",
-      "http/header:Headers.int"
+      "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3733,13 +3727,13 @@
     "allocation_sensitive": true,
     "targets": [
       "web/internal/reply",
-      "http/header"
+      "http"
     ],
     "actions": [
       "web/internal/reply:ReplyResponse.response",
       "web/internal/reply:ReplyResponse.new",
-      "http/header:Headers.new",
-      "http/header:Headers.int"
+      "http:Headers.new",
+      "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3750,12 +3744,12 @@
     "allocation_sensitive": true,
     "targets": [
       "web/exception",
-      "http/header"
+      "http"
     ],
     "actions": [
       "web/exception:ProblemReply.response",
       "web/exception:ProblemReply.new",
-      "http/header:Headers.int"
+      "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3825,7 +3819,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cache_freshness",
-      "http/header",
+      "http",
       "time/clock",
       "time/duration"
     ],
@@ -3833,8 +3827,8 @@
       "http/cache_freshness:CacheFreshness.age",
       "http/cache_freshness:CacheFreshness.new",
       "http/cache_freshness:CacheResponseTiming.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
+      "http:Headers.new",
+      "http:Header.new",
       "time/clock:Instant.new",
       "time/clock:MonotonicInstant.new",
       "time/duration:Duration.new"
@@ -3848,14 +3842,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cookie_client",
-      "http/message",
+      "http",
       "http/cookie_policy",
       "url/value"
     ],
     "actions": [
       "http/cookie_client:FirstPartyCookies.context",
       "http/cookie_client:FirstPartyCookies.new",
-      "http/message:Request.new",
+      "http:Request.new",
       "http/cookie_policy:CookieContext.site",
       "url/value:UrlParts.string"
     ],
@@ -3959,15 +3953,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/handler",
-      "http/message",
-      "http/status"
+      "http"
     ],
     "actions": [
       "http/handler:ResponseHandling.response",
       "http/handler:ResponseHandling.new",
-      "http/message:Response.new",
-      "http/status:StatusCode.new",
-      "http/status:StatusCode.status"
+      "http:Response.new",
+      "http:StatusCode.new",
+      "http:StatusCode.status"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3978,15 +3971,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_body_check",
-      "http/body",
+      "http",
       "http/http1_framing",
       "http/http1_head"
     ],
     "actions": [
       "http/http1_body_check:Http1BodyCheck.known",
       "http/http1_body_check:Http1BodyCheck.new",
-      "http/body:TextBody.new",
-      "http/body:TextBody.opening",
+      "http:TextBody.new",
+      "http:TextBody.opening",
       "http/http1_framing:Http1BodyPlan.new",
       "http/http1_head:Http1Limits.new"
     ],
@@ -4039,13 +4032,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/http2_fields",
-      "http/message",
+      "http",
       "http/internal/hpack_tables"
     ],
     "actions": [
       "http/internal/http2_fields:Http2RequestFields.fields",
       "http/internal/http2_fields:Http2RequestFields.new",
-      "http/message:Request.new",
+      "http:Request.new",
       "http/internal/hpack_tables:HpackField.name",
       "http/internal/hpack_tables:HpackField.value"
     ],
@@ -4078,13 +4071,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/trailers",
-      "http/header"
+      "http"
     ],
     "actions": [
       "http/internal/trailers:HttpTrailerRules.check",
       "http/internal/trailers:HttpTrailerRules.new",
-      "http/header:Header.new",
-      "http/header:Header.value"
+      "http:Header.new",
+      "http:Header.value"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4167,15 +4160,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_reading",
-      "http/body",
+      "http",
       "encoding/utf"
     ],
     "actions": [
       "http/http1_reading:Http1RequestHeadReading.head",
       "http/http1_reading:Http1RequestHeadReading.new",
       "http/http1_reading:Http1HeadRead.consumed",
-      "http/body:ByteBodyInput.close",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -4188,14 +4181,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/http2_reading",
-      "http/body",
+      "http",
       "http/internal/http2_frame"
     ],
     "actions": [
       "http/internal/http2_reading:Http2FrameReading.frame",
       "http/internal/http2_reading:Http2FrameReading.new",
-      "http/body:ByteBodyInput.new",
-      "http/body:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
       "http/internal/http2_frame:Http2FrameHeader.new",
       "http/internal/http2_frame:Http2FrameHeader.bytes",
       "http/internal/http2_frame:Http2Frame.header",
@@ -4211,14 +4204,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/websocket_reading",
-      "http/body",
+      "http",
       "http/internal/websocket_frame"
     ],
     "actions": [
       "http/internal/websocket_reading:WebSocketFrameReading.frame",
       "http/internal/websocket_reading:WebSocketFrameReading.new",
-      "http/body:ByteBodyInput.new",
-      "http/body:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
       "http/internal/websocket_frame:WebSocketFrame.new",
       "http/internal/websocket_frame:WebSocketFrame.bytes",
       "http/internal/websocket_frame:WebSocketFrame.payload"
@@ -4232,13 +4225,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/websocket_upgrade",
-      "http/body"
+      "http"
     ],
     "actions": [
       "http/internal/websocket_upgrade:WebSocketPrefixedInput.bytes",
       "http/internal/websocket_upgrade:WebSocketPrefixedInput.new",
-      "http/body:ByteBodyInput.new",
-      "http/body:ByteBodyInput.close"
+      "http:ByteBodyInput.new",
+      "http:ByteBodyInput.close"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4249,15 +4242,15 @@
     "allocation_sensitive": true,
     "targets": [
       "mail/imap_reading",
-      "http/body",
+      "http",
       "encoding/utf"
     ],
     "actions": [
       "mail/imap_reading:ImapResponseReading.read",
       "mail/imap_reading:ImapResponseReading.new",
       "mail/imap_reading:ImapResponseRead.consumed",
-      "http/body:ByteBodyInput.close",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -4270,15 +4263,15 @@
     "allocation_sensitive": true,
     "targets": [
       "mail/smtp_reading",
-      "http/body",
+      "http",
       "encoding/utf"
     ],
     "actions": [
       "mail/smtp_reading:SmtpReplyReading.read",
       "mail/smtp_reading:SmtpReplyReading.new",
       "mail/smtp_reading:SmtpReplyRead.consumed",
-      "http/body:ByteBodyInput.close",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -4291,15 +4284,15 @@
     "allocation_sensitive": true,
     "targets": [
       "mail/pop3_reading",
-      "http/body",
+      "http",
       "encoding/utf"
     ],
     "actions": [
       "mail/pop3_reading:PopReplyReading.read",
       "mail/pop3_reading:PopReplyReading.new",
       "mail/pop3_reading:PopReplyRead.consumed",
-      "http/body:ByteBodyInput.close",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -4312,7 +4305,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/form",
-      "http/body",
+      "http",
       "url/query"
     ],
     "actions": [
@@ -4320,9 +4313,9 @@
       "http/form:ParsedUrlEncodedForm.new",
       "http/form:ParsedUrlEncodedForm.close",
       "http/form:FormLimits.new",
-      "http/body:TextBody.new",
-      "http/body:TextBody.opening",
-      "http/body:BodyOpening.reading",
+      "http:TextBody.new",
+      "http:TextBody.opening",
+      "http:BodyOpening.reading",
       "url/query:QueryParameters.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -4354,14 +4347,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/body_coding",
-      "http/body",
+      "http",
       "compression/gzip"
     ],
     "actions": [
       "http/body_coding:GzipEncodedBody.contained",
       "http/body_coding:GzipEncodedBody.new",
-      "http/body:TextBody.new",
-      "http/body:TextBody.opening",
+      "http:TextBody.new",
+      "http:TextBody.opening",
       "compression/gzip:GzipDecompressed.new",
       "compression/gzip:GzipDecompressed.bytes"
     ],
@@ -4535,7 +4528,7 @@
     "targets": [
       "http/cookie_jar",
       "url/value",
-      "http/header",
+      "http",
       "http/cookie_policy",
       "collections/sequence",
       "http/cookie"
@@ -4547,8 +4540,8 @@
       "http/cookie_jar:MemoryCookieJar.close",
       "url/value:ParsedUrl.new",
       "url/value:ParsedUrl.parts",
-      "http/header:Headers.new",
-      "http/header:Header.new",
+      "http:Headers.new",
+      "http:Header.new",
       "http/cookie_policy:CookieContext.new",
       "collections/sequence:Sequencing.first",
       "http/cookie:Cookie.value"
@@ -4579,8 +4572,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_body_writing",
-      "http/body",
-      "http/header",
+      "http",
       "http/http1_framing",
       "async/atomic",
       "io/stream"
@@ -4588,9 +4580,9 @@
     "actions": [
       "http/http1_body_writing:Http1BodyWriting.output",
       "http/http1_body_writing:Http1BodyWriting.new",
-      "http/body:TextBody.new",
-      "http/body:TextBody.opening",
-      "http/header:Headers.new",
+      "http:TextBody.new",
+      "http:TextBody.opening",
+      "http:Headers.new",
       "http/http1_framing:Http1BodyPlan.new",
       "async/atomic:Atomic.new",
       "async/atomic:Atomic.replace",
@@ -4606,16 +4598,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_message_writing",
-      "http/message",
-      "http/body",
+      "http",
       "async/atomic",
       "io/stream"
     ],
     "actions": [
       "http/http1_message_writing:Http1ResponseWriting.output",
       "http/http1_message_writing:Http1ResponseWriting.new",
-      "http/message:Response.new",
-      "http/body:TextBody.new",
+      "http:Response.new",
+      "http:TextBody.new",
       "async/atomic:Atomic.new",
       "async/atomic:Atomic.replace",
       "async/atomic:Atomic.value",
@@ -4630,18 +4621,17 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_body",
-      "http/body",
+      "http",
       "http/http1_framing",
-      "http/header",
       "encoding/utf"
     ],
     "actions": [
       "http/http1_body:Http1BodyReading.bytes",
       "http/http1_body:Http1BodyReading.new",
       "http/http1_body:Http1BodyReading.close",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.new",
       "http/http1_framing:Http1BodyPlan.new",
-      "http/header:Headers.new",
+      "http:Headers.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -4679,16 +4669,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http1_session",
-      "http/message",
-      "http/status"
+      "http"
     ],
     "actions": [
       "http/http1_session:Http1Exchange.response",
       "http/http1_session:Http1Exchange.new",
-      "http/message:Request.new",
-      "http/message:Response.new",
-      "http/status:StatusCode.new",
-      "http/status:StatusCode.status"
+      "http:Request.new",
+      "http:Response.new",
+      "http:StatusCode.new",
+      "http:StatusCode.status"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4699,16 +4688,15 @@
     "allocation_sensitive": true,
     "targets": [
       "http/http2_session",
-      "http/message",
-      "http/status"
+      "http"
     ],
     "actions": [
       "http/http2_session:Http2Exchange.response",
       "http/http2_session:Http2Exchange.new",
-      "http/message:Request.new",
-      "http/message:Response.new",
-      "http/status:StatusCode.new",
-      "http/status:StatusCode.status"
+      "http:Request.new",
+      "http:Response.new",
+      "http:StatusCode.new",
+      "http:StatusCode.status"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4719,19 +4707,17 @@
     "allocation_sensitive": true,
     "targets": [
       "http/conversation",
-      "http/message",
-      "http/status",
-      "http/body"
+      "http"
     ],
     "actions": [
       "http/conversation:HttpConversationExchange.response",
       "http/conversation:HttpConversationExchange.new",
       "http/conversation:HttpConversationExchange.close",
-      "http/message:Request.new",
-      "http/message:Response.new",
-      "http/status:StatusCode.new",
-      "http/status:StatusCode.status",
-      "http/body:ByteBodyInput.new"
+      "http:Request.new",
+      "http:Response.new",
+      "http:StatusCode.new",
+      "http:StatusCode.status",
+      "http:ByteBodyInput.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4742,8 +4728,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/retry",
-      "http/message",
-      "http/header",
+      "http",
       "net/endpoint",
       "net/ip",
       "net/stream",
@@ -4752,17 +4737,17 @@
     "actions": [
       "http/retry:Retrying.response",
       "http/retry:Retrying.new",
-      "http/message:Request.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
-      "http/header:Headers.int",
+      "http:Request.new",
+      "http:Headers.new",
+      "http:Header.new",
+      "http:Headers.int",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
       "http/exchange:ClientResponse.new",
-      "http/message:Response.new",
-      "http/header:Headers.text"
+      "http:Response.new",
+      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4773,8 +4758,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/redirect",
-      "http/message",
-      "http/header",
+      "http",
       "net/endpoint",
       "net/ip",
       "net/stream",
@@ -4783,18 +4767,18 @@
     "actions": [
       "http/redirect:Redirecting.response",
       "http/redirect:Redirecting.new",
-      "http/message:Request.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
-      "http/header:Headers.int",
+      "http:Request.new",
+      "http:Headers.new",
+      "http:Header.new",
+      "http:Headers.int",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
       "http/redirect:Redirects.new",
       "http/exchange:ClientResponse.new",
-      "http/message:Response.new",
-      "http/header:Headers.text"
+      "http:Response.new",
+      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4805,8 +4789,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cache",
-      "http/message",
-      "http/header",
+      "http",
       "net/endpoint",
       "net/ip",
       "net/stream",
@@ -4816,10 +4799,10 @@
     "actions": [
       "http/cache:Caching.response",
       "http/cache:Caching.new",
-      "http/message:Request.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
-      "http/header:Headers.int",
+      "http:Request.new",
+      "http:Headers.new",
+      "http:Header.new",
+      "http:Headers.int",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
@@ -4827,8 +4810,8 @@
       "http/cache_memory:MemoryHttpCache.new",
       "http/cache_memory:MemoryHttpCache.close",
       "http/exchange:ClientResponse.new",
-      "http/message:Response.new",
-      "http/header:Headers.text"
+      "http:Response.new",
+      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4841,9 +4824,8 @@
       "http/cache_validation",
       "http/cache_memory",
       "http/cache_freshness",
-      "http/message",
+      "http",
       "http/exchange",
-      "http/header",
       "time/clock",
       "time/duration",
       "net/endpoint",
@@ -4855,12 +4837,12 @@
       "http/cache_validation:CacheValidation.new",
       "http/cache_memory:CachedHttpEntry.new",
       "http/cache_freshness:CacheResponseTiming.new",
-      "http/message:Request.new",
-      "http/message:Response.new",
+      "http:Request.new",
+      "http:Response.new",
       "http/exchange:ClientResponse.new",
-      "http/header:Headers.new",
-      "http/header:Header.new",
-      "http/header:Headers.text",
+      "http:Headers.new",
+      "http:Header.new",
+      "http:Headers.text",
       "time/clock:Instant.new",
       "time/clock:MonotonicInstant.new",
       "time/duration:Duration.new",
@@ -4932,7 +4914,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/http2_preface",
-      "http/body",
+      "http",
       "http/http2_settings",
       "http/internal/http2_frame",
       "http/internal/http2_settings",
@@ -4942,8 +4924,8 @@
     "actions": [
       "http/internal/http2_preface:Http2ClientPreface.settings",
       "http/internal/http2_preface:Http2ClientPreface.new",
-      "http/body:ByteBodyInput.new",
-      "http/body:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
       "http/http2_settings:Http2Settings.new",
       "http/internal/http2_frame:Http2Frame.new",
       "http/internal/http2_frame:Http2Frame.bytes",
@@ -4963,7 +4945,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/proxy_tunnel",
-      "http/body",
+      "http",
       "url/value",
       "encoding/utf",
       "async/atomic",
@@ -4972,10 +4954,10 @@
     "actions": [
       "http/proxy_tunnel:HttpProxyTunnel.ready",
       "http/proxy_tunnel:HttpProxyTunnel.new",
-      "http/body:ByteBodyInput.close",
+      "http:ByteBodyInput.close",
       "url/value:ParsedUrl.new",
       "url/value:ParsedUrl.parts",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes",
       "async/atomic:Atomic.new",
@@ -4995,7 +4977,7 @@
       "mail/imap_command",
       "mail/imap_name",
       "mail/imap_command_reading",
-      "http/body",
+      "http",
       "encoding/utf",
       "async/atomic",
       "io/stream"
@@ -5008,7 +4990,7 @@
       "mail/imap_name:ImapMailboxName.new",
       "mail/imap_command_reading:ImapCommandLimits.new",
       "mail/imap_command_reading:ImapCommandRead.successful",
-      "http/body:ByteBodyInput.new",
+      "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes",
       "async/atomic:Atomic.new",
@@ -5025,7 +5007,7 @@
     "allocation_sensitive": true,
     "targets": [
       "http/internal/http2_input",
-      "http/body",
+      "http",
       "http/http2_settings",
       "http/internal/http2_frame",
       "http/internal/http2_settings",
@@ -5034,8 +5016,8 @@
     "actions": [
       "http/internal/http2_input:Http2ConnectionInput.run",
       "http/internal/http2_input:Http2ConnectionInput.new",
-      "http/body:ByteBodyInput.new",
-      "http/body:ByteBodyInput.close",
+      "http:ByteBodyInput.new",
+      "http:ByteBodyInput.close",
       "http/http2_settings:Http2Settings.new",
       "http/internal/http2_frame:Http2Frame.new",
       "http/internal/http2_frame:Http2Frame.bytes",
@@ -6195,12 +6177,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/message",
+      "http",
       "web/request"
     ],
     "actions": [
-      "http/message:Request.bytes",
-      "http/message:Request.text",
+      "http:Request.bytes",
+      "http:Request.text",
       "web/request:WebRequest.bytes",
       "web/request:WebRequest.form",
       "web/request:WebRequest.json",
@@ -6357,17 +6339,17 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body"
+      "http"
     ],
     "actions": [
-      "http/body:ByteBodyInput.bytes",
-      "http/body:OneShotBody.new",
-      "http/body:OneShotBody.reading",
-      "http/body:StreamBodyReading.abort",
-      "http/body:StreamBodyReading.bytes",
-      "http/body:StreamBodyReading.close",
-      "http/body:StreamBodyReading.new",
-      "http/body:StreamBodyReading.trailers"
+      "http:ByteBodyInput.bytes",
+      "http:OneShotBody.new",
+      "http:OneShotBody.reading",
+      "http:StreamBodyReading.abort",
+      "http:StreamBodyReading.bytes",
+      "http:StreamBodyReading.close",
+      "http:StreamBodyReading.new",
+      "http:StreamBodyReading.trailers"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6377,13 +6359,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body"
+      "http"
     ],
     "actions": [
-      "http/body:EmptyBody.contained",
-      "http/body:EmptyBody.reading",
-      "http/body:FormBody.opening",
-      "http/body:JsonBody.opening"
+      "http:EmptyBody.contained",
+      "http:EmptyBody.reading",
+      "http:FormBody.opening",
+      "http:JsonBody.opening"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6558,20 +6540,18 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/header"
+      "http"
     ],
     "actions": [
-      "http/header:HeaderLimits.new",
-      "http/header:HeaderMaybeReader.int",
-      "http/header:HeaderName.new",
-      "http/header:HeaderName.order",
-      "http/header:Headers.addition",
-      "http/header:Headers.first",
-      "http/header:Headers.list",
-      "http/header:Headers.maybe",
-      "http/header:Headers.membership",
-      "http/header:Headers.values",
-      "http/header:HttpAsciiLowercase.string"
+      "http:HeaderLimits.new",
+      "http:HeaderMaybeReader.int",
+      "http:Header.new",
+      "http:Headers.plus",
+      "http:Headers.text",
+      "http:Headers.list",
+      "http:Headers.maybe",
+      "http:Headers.has",
+      "http:Headers.values"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6581,13 +6561,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/header"
+      "http"
     ],
     "actions": [
-      "http/header:HeadersWithout.headers",
-      "http/header:HeadersWithout.new",
-      "http/header:Http2Headers.headers",
-      "http/header:ReplacedHeader.headers"
+      "http:Headers.minus",
+      "http:Headers.items",
+      "http:Headers.replaced"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6829,17 +6808,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/target"
+      "http"
     ],
     "actions": [
-      "http/target:AbsoluteTarget.new",
-      "http/target:AbsoluteTarget.path",
-      "http/target:AbsoluteTarget.query",
-      "http/target:AuthorityTarget.new",
-      "http/target:OriginTarget.new",
-      "http/target:OriginTarget.string",
-      "http/target:RequestTargetMethod.valid",
-      "http/target:RequestTargetSnapshot.target"
+      "http:RequestTarget.new",
+      "http:RequestTarget.path",
+      "http:RequestTarget.query",
+      "http:RequestTarget.string",
+      "http:RequestTarget.suits"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6849,19 +6825,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/target"
+      "http"
     ],
     "actions": [
-      "http/target:AbsoluteTarget.authority",
-      "http/target:AsteriskTarget.authority",
-      "http/target:AsteriskTarget.path",
-      "http/target:AsteriskTarget.query",
-      "http/target:AsteriskTarget.url",
-      "http/target:AuthorityTarget.path",
-      "http/target:AuthorityTarget.query",
-      "http/target:AuthorityTarget.url",
-      "http/target:OriginTarget.authority",
-      "http/target:OriginTarget.url"
+      "http:RequestTarget.authority",
+      "http:RequestTarget.path",
+      "http:RequestTarget.query",
+      "http:RequestTarget.url"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7647,15 +7617,14 @@
     "allocation_sensitive": true,
     "targets": [
       "http/exchange",
-      "http/message"
+      "http"
     ],
     "actions": [
       "http/exchange:ClientResponse.bytes",
       "http/exchange:ClientResponse.json",
       "http/exchange:ClientResponse.reading",
       "http/exchange:ExchangeDetails.tls",
-      "http/message:RequestCoordinates.new",
-      "http/message:RequestHead.new"
+      "http:RequestHead.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -8317,13 +8286,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/status",
+      "http",
       "web/around",
       "web/exception",
       "web/routing"
     ],
     "actions": [
-      "http/status:StatusCode.class",
+      "http:StatusCode.class",
       "web/around:AccessLog.around",
       "web/exception:ProblemReply.title",
       "web/routing:WebRoutes.handling",

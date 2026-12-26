@@ -15,10 +15,9 @@ module http/handler v1.0.0;
 // handlers are handlers too.
 
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
+import "http" take Request, Response, Status;
 import "http/websocket" take WebSocketConnection;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/status" take Status;
 
 // What a handler answered: a response or a WebSocket upgrade.
 enum HandlingKind = (response, websocket);

@@ -3,20 +3,19 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/message" take Response;
-import "http/body" take BodyOpening, TextBody;
-import "http/status" take Status;
-
-
+import "http" take Response, Status, TextBody;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let response = Response(status: Status.ok, content: TextBody("body"+x));
-        let contribution = response.body().length();
+        let response = Response(status: Status.ok, content: TextBody("body" + x));
+        let contribution = (response.body().length() else 0);
         self.run(i + 1, n, acc + contribution);
     }
 }

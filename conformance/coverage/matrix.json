@@ -16305,6 +16305,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http public contract (BodyOpening, BodyReading, ByteBody, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody, Header, HeaderField, HeaderLimits, HeaderMaybeReader, Headers, HttpError, HttpVersion, JsonBody, Method, MethodName, OneShotBody, Request, RequestHead, RequestTarget, RequestTargetKind, Responding, Response, ResponseHead, Status, StatusClass, StatusCode, StreamBodyReading, TextBody, VersionName)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.AUTH",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -16350,42 +16386,6 @@
    ],
    "status": "mandatory",
    "title": "std http/auth_challenge public contract (AuthenticationChallenge, AuthenticationChallenges, AuthenticationParameter, InvalidAuthenticationChallenge)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.BODY",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/body.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/body public contract (BodyAlreadyOpened, BodyClosed, BodyOpening, BodyReading, ByteBody, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody, JsonBody, OneShotBody, StreamBodyReading, TextBody, TrailersUnavailable, UnknownBodyLength)"
   },
   {
    "aspects": {
@@ -17358,42 +17358,6 @@
    ],
    "status": "mandatory",
    "title": "std http/handler public contract (Handling, HandlingKind, HandlingResult, ResponseHandling, WebSocketHandling, WebSocketHandlingResult, WrongHandlingKind)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.HEADER",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/header.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/header public contract (Header, HeaderField, HeaderLimitExceeded, HeaderLimits, HeaderMaybeReader, HeaderName, Headers, HeadersWithout, Http2Headers, HttpAsciiLowercase, InvalidHeader, MissingHeader, ReplacedHeader)"
   },
   {
    "aspects": {
@@ -18969,78 +18933,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.MESSAGE",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/message.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/message public contract (BodyLimitExceeded, ConflictingContentType, InvalidHttpMessage, Request, RequestCoordinates, RequestHead, Responding, Response, ResponseHead)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.METHOD",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/method.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/method public contract (InvalidMethod, Method, MethodName, MethodSemantics)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.HTTP.NEGOTIATION",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -19617,78 +19509,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.STATUS",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/status.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/status public contract (InvalidStatus, Status, StatusClass, StatusCode)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.TARGET",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/target.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/target public contract (AbsoluteTarget, AsteriskTarget, AuthorityTarget, InvalidRequestTarget, OriginTarget, ParsedRequestTarget, RequestTarget, RequestTargetKind, RequestTargetMethod, RequestTargetSnapshot, WrongRequestTargetKind)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.HTTP.TLS_SESSION",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -19770,42 +19590,6 @@
    ],
    "status": "mandatory",
    "title": "std http/transport_observation public contract (HttpPeerGoneBeforeResponse, HttpResponseObservation)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.VERSION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/version.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/version public contract (Http1VersionText, HttpVersion, ParsedHttp1Version, UnsupportedHttpVersion)"
   },
   {
    "aspects": {
@@ -34273,15 +34057,15 @@
    "STD.FS.WATCH [normal]",
    "STD.FS.WATCH [boundary]",
    "STD.FS.WATCH [invalid]",
+   "STD.HTTP [normal]",
+   "STD.HTTP [boundary]",
+   "STD.HTTP [invalid]",
    "STD.HTTP.AUTH [normal]",
    "STD.HTTP.AUTH [boundary]",
    "STD.HTTP.AUTH [invalid]",
    "STD.HTTP.AUTH_CHALLENGE [normal]",
    "STD.HTTP.AUTH_CHALLENGE [boundary]",
    "STD.HTTP.AUTH_CHALLENGE [invalid]",
-   "STD.HTTP.BODY [normal]",
-   "STD.HTTP.BODY [boundary]",
-   "STD.HTTP.BODY [invalid]",
    "STD.HTTP.BODY_CODING [normal]",
    "STD.HTTP.BODY_CODING [boundary]",
    "STD.HTTP.BODY_CODING [invalid]",
@@ -34363,9 +34147,6 @@
    "STD.HTTP.HANDLER [normal]",
    "STD.HTTP.HANDLER [boundary]",
    "STD.HTTP.HANDLER [invalid]",
-   "STD.HTTP.HEADER [normal]",
-   "STD.HTTP.HEADER [boundary]",
-   "STD.HTTP.HEADER [invalid]",
    "STD.HTTP.HTTP1_BODY [normal]",
    "STD.HTTP.HTTP1_BODY [boundary]",
    "STD.HTTP.HTTP1_BODY [invalid]",
@@ -34495,12 +34276,6 @@
    "STD.HTTP.MEDIA_TYPE [normal]",
    "STD.HTTP.MEDIA_TYPE [boundary]",
    "STD.HTTP.MEDIA_TYPE [invalid]",
-   "STD.HTTP.MESSAGE [normal]",
-   "STD.HTTP.MESSAGE [boundary]",
-   "STD.HTTP.MESSAGE [invalid]",
-   "STD.HTTP.METHOD [normal]",
-   "STD.HTTP.METHOD [boundary]",
-   "STD.HTTP.METHOD [invalid]",
    "STD.HTTP.NEGOTIATION [normal]",
    "STD.HTTP.NEGOTIATION [boundary]",
    "STD.HTTP.NEGOTIATION [invalid]",
@@ -34549,12 +34324,6 @@
    "STD.HTTP.STATIC [normal]",
    "STD.HTTP.STATIC [boundary]",
    "STD.HTTP.STATIC [invalid]",
-   "STD.HTTP.STATUS [normal]",
-   "STD.HTTP.STATUS [boundary]",
-   "STD.HTTP.STATUS [invalid]",
-   "STD.HTTP.TARGET [normal]",
-   "STD.HTTP.TARGET [boundary]",
-   "STD.HTTP.TARGET [invalid]",
    "STD.HTTP.TLS_SESSION [normal]",
    "STD.HTTP.TLS_SESSION [boundary]",
    "STD.HTTP.TLS_SESSION [invalid]",
@@ -34564,9 +34333,6 @@
    "STD.HTTP.TRANSPORT_OBSERVATION [normal]",
    "STD.HTTP.TRANSPORT_OBSERVATION [boundary]",
    "STD.HTTP.TRANSPORT_OBSERVATION [invalid]",
-   "STD.HTTP.VERSION [normal]",
-   "STD.HTTP.VERSION [boundary]",
-   "STD.HTTP.VERSION [invalid]",
    "STD.HTTP.WEBSOCKET [normal]",
    "STD.HTTP.WEBSOCKET [boundary]",
    "STD.HTTP.WEBSOCKET [invalid]",
@@ -35132,9 +34898,9 @@
    "STD.ERROR",
    "STD.FS.ROOT",
    "STD.FS.WATCH",
+   "STD.HTTP",
    "STD.HTTP.AUTH",
    "STD.HTTP.AUTH_CHALLENGE",
-   "STD.HTTP.BODY",
    "STD.HTTP.BODY_CODING",
    "STD.HTTP.CACHE",
    "STD.HTTP.CACHE_ADMISSION",
@@ -35162,7 +34928,6 @@
    "STD.HTTP.EXCHANGE",
    "STD.HTTP.FORM",
    "STD.HTTP.HANDLER",
-   "STD.HTTP.HEADER",
    "STD.HTTP.HTTP1_BODY",
    "STD.HTTP.HTTP1_BODY_CHECK",
    "STD.HTTP.HTTP1_BODY_WRITING",
@@ -35206,8 +34971,6 @@
    "STD.HTTP.INTERNAL.WEBSOCKET_UPGRADE",
    "STD.HTTP.INTERNAL.WIRE_BYTES",
    "STD.HTTP.MEDIA_TYPE",
-   "STD.HTTP.MESSAGE",
-   "STD.HTTP.METHOD",
    "STD.HTTP.NEGOTIATION",
    "STD.HTTP.PROXY",
    "STD.HTTP.PROXY_CONNECTION",
@@ -35224,12 +34987,9 @@
    "STD.HTTP.SERVER_POLICY",
    "STD.HTTP.SSE",
    "STD.HTTP.STATIC",
-   "STD.HTTP.STATUS",
-   "STD.HTTP.TARGET",
    "STD.HTTP.TLS_SESSION",
    "STD.HTTP.TOKEN",
    "STD.HTTP.TRANSPORT_OBSERVATION",
-   "STD.HTTP.VERSION",
    "STD.HTTP.WEBSOCKET",
    "STD.HTTP.WEBSOCKET_CLIENT",
    "STD.HTTP.WEBSOCKET_HANDSHAKE",
@@ -35400,5 +35160,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "031d71cd0c60379504a9f737c2729c6fef35faa3335f6d26b68dd1e130b75a3c"
+ "suite_tree_sha256": "36df35f88dec7ed9d7b1bd050d169e4acb386652f1013e58f0c877fbdcec42df"
 }

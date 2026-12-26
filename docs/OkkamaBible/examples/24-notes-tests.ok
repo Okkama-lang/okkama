@@ -1,7 +1,7 @@
 module bible/notes_tests v1.0.0;
 
 import "json" take Json, JsonField;
-import "http/body" take JsonBody;
+import "http" take JsonBody;
 import "async/collect" take AllFutures;
 import "web/testing" take WebTestClient;
 import "notes/api" take NotesService, NotesApi, MemoryStore;

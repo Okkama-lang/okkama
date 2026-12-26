@@ -9,7 +9,7 @@ import "http/transport_observation" take HttpResponseObservation;
 import "http/http1_session" take Http1Session;
 import "http/http1_head" take Http1Limits;
 import "http/tls_session" take Http1TlsProtocol;
-import "http/version" take UnsupportedHttpVersion, HttpVersion;
+import "http" take ByteBody, HttpError, HttpVersion, Request;
 import "http/exchange" take ExchangeDetails;
 import "net/tcp" take TcpConnection, TcpOptions;
 import "net/tcp_racing" take TcpRacing;
@@ -29,8 +29,6 @@ import "collections/set" take Set, OrderedSet;
 import "net/tcp" take TcpListening, TcpListener;
 import "http/http1_session" take Http1Exchange;
 import "http/http1_head" take ParsedHttp1RequestHead;
-import "http/message" take Request;
-import "http/body" take ByteBody;
 import "async/timeout" take TimedOut;
 import "testing/time" take ManualClock;
 
@@ -50,7 +48,8 @@ object Http1Connecting {
         clock is Timing = SystemClock()
     ) {
         for policy.protocols() -> protocol {
-            confirm protocol == "http/1.1" else throw UnsupportedHttpVersion.unsupported;
+            confirm protocol == "http/1.1"
+                else throw HttpError.version("TLS offers a protocol that is not HTTP/1.1");
         }
         self.route = route;
         self.policy = policy;
@@ -355,7 +354,7 @@ test "HTTP1 opener rejects incompatible ALPN before acquisition" {
         Http1Connecting(route: route, policy: policy);
         false;
     }
-    catch e is UnsupportedHttpVersion {
+    catch e is HttpError {
         true;
     });
 }

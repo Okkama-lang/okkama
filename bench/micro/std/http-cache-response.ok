@@ -4,15 +4,12 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/cache" take Caching;
-import "http/message" take Request, Response;
-import "http/header" take Header, Headers;
+import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "http/cache_memory" take MemoryHttpCache;
-import "http/status" take Status;
-import "http/version" take HttpVersion;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
 

@@ -10,7 +10,6 @@ import "http/internal/hpack_tables" take HpackField, HpackStaticTable, HpackDyna
 import "http/internal/hpack_primitives" take HpackInteger, ParsedHpackInteger, HpackString,
     ParsedHpackString;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
-import "http/header" take HttpAsciiLowercase;
 import "collections/sequence" take Sequencing;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;
@@ -447,7 +446,7 @@ hidden object HpackSensitive {
     }
 
     bool() is bool {
-        let name = HttpAsciiLowercase(field.name()).string();
+        let name = field.name().lower();
         field.sensitive()
             || name == "authorization"
             || name == "proxy-authorization"

@@ -16,7 +16,7 @@ module http/server_policy v1.0.0;
 // seconds of keep-alive.
 
 import "http/client_policy" take HttpLimits;
-import "http/version" take HttpVersion;
+import "http" take HttpVersion;
 import "collections/set" take Set, OrderedSet;
 import "time/duration" take Duration;
 

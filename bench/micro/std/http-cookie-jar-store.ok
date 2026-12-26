@@ -5,13 +5,12 @@ import "../support/harness" take Measurement;
 
 import "http/cookie_jar" take MemoryCookieJar;
 import "url/value" take ParsedUrl;
-import "http/header" take Header, Headers;
+import "http" take Header, Headers, Method;
 import "http/cookie_policy" take CookieContext;
 import "collections/sequence" take Sequencing;
 import "http/cookie" take Cookie;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
-import "http/method" take Method;
 
 
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }

@@ -10,7 +10,7 @@ module http/cache_freshness v1.0.0;
 // the monotonic clock. no-cache and no-store make a response unusable without
 // revalidation.
 
-import "http/header" take Headers, HeaderName;
+import "http" take Headers;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "http/date" take ParsedHttpDate;
 import "time/clock" take Instant, MonotonicInstant;
@@ -159,7 +159,7 @@ hidden object CacheFreshnessObservations {
     }
 
     CacheFreshnessObservations(headers is Headers, received is Instant) {
-        let dates = headers.values(HeaderName("Date"));
+        let dates = headers.values("Date");
         confirm dates.size() <= 1 else throw InvalidCacheMetadata.invalid;
         let observed = if dates.size() == 1 {
             ParsedHttpDate(origin: dates.item(0), reference: received).instant();
@@ -168,7 +168,7 @@ hidden object CacheFreshnessObservations {
             received;
         };
         date = observed;
-        let ages = headers.values(HeaderName("Age"));
+        let ages = headers.values("Age");
         confirm ages.size() <= 1 else throw InvalidCacheMetadata.invalid;
         age = if ages.size() == 1 {
             CacheDeltaSeconds(ages.item(0)).seconds();
@@ -182,7 +182,7 @@ hidden object CacheFreshnessObservations {
             control.seconds("max-age").rat();
         }
         else {
-            let expires = headers.values(HeaderName("Expires"));
+            let expires = headers.values("Expires");
             confirm expires.size() <= 1 else throw InvalidCacheMetadata.invalid;
             if expires.size() == 1 {
                 let difference = ParsedHttpDate(origin: expires.item(0), reference: received)

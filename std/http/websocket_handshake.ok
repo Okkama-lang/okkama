@@ -3,14 +3,10 @@ module http/websocket_handshake v1.0.0;
 // The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request,
 // the server's 101, and subprotocols. The client and server modules use it.
 
-import "http/method" take Method;
+import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget, RequestTargetKind,
+    Response, Status;
 import "http/websocket" take WebSocketFailure;
-import "http/message" take Request, Response;
-import "http/header" take Header, HeaderName, Headers, HttpAsciiLowercase;
 import "http/token" take HttpToken, InvalidToken;
-import "http/status" take Status, StatusCode;
-import "http/target" take OriginTarget, RequestTargetKind;
-import "http/version" take HttpVersion;
 import "http/http1_head" take Http1RequestHead;
 import "url/value" take UrlParts, UrlHostKind;
 import "encoding/error" take EncodingError;
@@ -96,11 +92,11 @@ hidden object WebSocketHandshakeFields {
     has origin is Headers;
 
     WebSocketHandshakeFields(origin is Headers) {
-        confirm origin.entries().size() <= 128
+        confirm origin.items().size() <= 128
             else throw WebSocketFailure.because("handshake field count");
-        let size = (0..origin.entries().size()).reduce(0) -> used, index {
-            let field = origin.entries().item(index);
-            let width = field.name().string().length() + field.value().length() + 4;
+        let size = (0..origin.items().size()).reduce(0) -> used, index {
+            let field = origin.items().item(index);
+            let width = field.name().length() + field.value().length() + 4;
             confirm width <= 65536 - used
                 else throw WebSocketFailure.because("handshake field budget");
             used + width;
@@ -109,13 +105,13 @@ hidden object WebSocketHandshakeFields {
     }
 
     single(name is string) is string {
-        let values = origin.values(HeaderName(name));
+        let values = origin.values(name);
         confirm values.size() == 1 else throw WebSocketFailure.because("handshake singleton field");
         values.item(0);
     }
 
     tokens(name is string) is @string {
-        let values = origin.values(HeaderName(name));
+        let values = origin.values(name);
         let joined = (0..values.size()).reduce("") -> all, index {
             all + if index == 0 {
                 "";
@@ -131,7 +127,7 @@ hidden object WebSocketHandshakeFields {
         let parts = joined.split(",");
         confirm parts.size() <= 32 else throw WebSocketFailure.because("handshake token count");
         let tokens is @string = parts.map() -> part {
-            let value = Header(name: HeaderName(name), value: part).value();
+            let value = Header(name: name, value: part).value();
             confirm value != "" else throw WebSocketFailure.because("empty handshake token");
             try {
                 HttpToken(value);
@@ -145,15 +141,15 @@ hidden object WebSocketHandshakeFields {
     }
 
     upgrade() is void {
-        confirm HttpAsciiLowercase(self.single("Upgrade")).string() == "websocket"
+        confirm self.single("Upgrade").lower() == "websocket"
             else throw WebSocketFailure.because("WebSocket Upgrade required");
         let tokens = self.tokens("Connection");
         confirm (tokens.reduce(false) -> found, token {
-            found || HttpAsciiLowercase(token).string() == "upgrade";
+            found || token.lower() == "upgrade";
         })
             else throw WebSocketFailure.because("Connection Upgrade required");
         confirm !(tokens.reduce(false) -> found, token {
-            found || HttpAsciiLowercase(token).string() == "close";
+            found || token.lower() == "close";
         })
             else throw WebSocketFailure.because("conflicting Connection close");
     }
@@ -202,35 +198,31 @@ object WebSocketClientHandshake {
             "trailer",
             "proxy-authorization"
         ];
-        for (0..headers.entries().size()) -> index {
-            let name = headers.entries().item(index).name().lowercase();
+        for (0..headers.items().size()) -> index {
+            let name = headers.items().item(index).lowercase();
             confirm !(reserved.contains(name))
                 else throw WebSocketFailure.because("reserved handshake caller field");
         }
         confirm nonce.size() == 16 else throw WebSocketFailure.because("nonce width");
         let key = Base64Encoded(nonce).string();
         let checked = WebSocketProtocols(protocols);
-        let fields = headers.addition(Header(name: HeaderName("Host"), value: parts.authority()))
-            .addition(
-                Header(name: HeaderName("Upgrade"), value: "websocket")
-            )
-            .addition(Header(name: HeaderName("Connection"), value: "Upgrade"))
-            .addition(
-                Header(name: HeaderName("Sec-WebSocket-Key"), value: key)
-            )
-            .addition(Header(name: HeaderName("Sec-WebSocket-Version"), value: "13"));
+        let fields = headers + Header(name: "Host", value: parts.authority()) + Header(
+            name: "Upgrade",
+            value: "websocket"
+        ) + Header(name: "Connection", value: "Upgrade") + Header(
+            name: "Sec-WebSocket-Key",
+            value: key
+        ) + Header(name: "Sec-WebSocket-Version", value: "13");
         let complete = if protocols.size() == 0 {
             fields;
         }
         else {
-            fields.addition(
-                Header(name: HeaderName("Sec-WebSocket-Protocol"), value: checked.string())
-            );
+            fields + Header(name: "Sec-WebSocket-Protocol", value: checked.string());
         };
         WebSocketHandshakeFields(complete);
         request = Request(
             method: Method.get,
-            target: OriginTarget(
+            target: RequestTarget(
                 path: if parts::Parts::path == "" {
                     "/";
                 }
@@ -260,12 +252,12 @@ object WebSocketClientHandshake {
         fields.upgrade();
         confirm fields.single("Sec-WebSocket-Accept") == accept.string()
             else throw WebSocketFailure.because("WebSocket accept mismatch");
-        confirm !response::Head::headers.membership(HeaderName("Sec-WebSocket-Extensions"))
+        confirm !response::Head::headers.has("Sec-WebSocket-Extensions")
             else throw WebSocketFailure.because("unnegotiated extensions");
-        confirm !response::Head::headers.membership(HeaderName("Content-Length"))
-            && !response::Head::headers.membership(HeaderName("Transfer-Encoding"))
+        confirm !response::Head::headers.has("Content-Length")
+            && !response::Head::headers.has("Transfer-Encoding")
             else throw WebSocketFailure.because("switching response framing");
-        let values = response::Head::headers.values(HeaderName("Sec-WebSocket-Protocol"));
+        let values = response::Head::headers.values("Sec-WebSocket-Protocol");
         confirm values.size() <= 1
             else throw WebSocketFailure.because("multiple selected subprotocols");
         if values.size() == 0 {
@@ -293,9 +285,9 @@ object WebSocketServerHandshake {
         fields.upgrade();
         confirm fields.single("Sec-WebSocket-Version") == "13"
             else throw WebSocketFailure.because("WebSocket version 13 required");
-        confirm !request.headers().membership(HeaderName("Transfer-Encoding"))
+        confirm !request.headers().has("Transfer-Encoding")
             else throw WebSocketFailure.because("upgrade request transfer coding");
-        let lengths = request.headers().values(HeaderName("Content-Length"));
+        let lengths = request.headers().values("Content-Length");
         confirm lengths.size() == 0 || (lengths.size() == 1 && lengths.item(0) == "0")
             else throw WebSocketFailure.because("upgrade request body");
         accept = WebSocketAccept(fields.single("Sec-WebSocket-Key"));
@@ -312,9 +304,9 @@ object WebSocketServerHandshake {
         confirm protocol == "" || offered.contains(protocol)
             else throw WebSocketFailure.because("unoffered subprotocol");
         let fields = Headers(
-            Header(name: HeaderName("Upgrade"), value: "websocket"),
-            Header(name: HeaderName("Connection"), value: "Upgrade"),
-            Header(name: HeaderName("Sec-WebSocket-Accept"), value: accept.string())
+            Header(name: "Upgrade", value: "websocket"),
+            Header(name: "Connection", value: "Upgrade"),
+            Header(name: "Sec-WebSocket-Accept", value: accept.string())
         );
         Response(
             status: Status.switching_protocols,
@@ -322,9 +314,7 @@ object WebSocketServerHandshake {
                 fields;
             }
             else {
-                fields.addition(
-                    Header(name: HeaderName("Sec-WebSocket-Protocol"), value: protocol)
-                );
+                fields + Header(name: "Sec-WebSocket-Protocol", value: protocol);
             }
         );
     }

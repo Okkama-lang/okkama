@@ -13,13 +13,8 @@ module http/http1_head v1.0.0;
 // and a 1 GiB body by default. This is the wire level under HttpClient and
 // HttpServer; programs rarely need it.
 
-import "http/message" take Request, Response, RequestCoordinates, InvalidHttpMessage;
-import "http/method" take Method, MethodName, InvalidMethod;
-import "http/target" take RequestTarget, ParsedRequestTarget, InvalidRequestTarget;
-import "http/status" take Status, InvalidStatus, StatusCode;
-import "http/version" take HttpVersion, ParsedHttp1Version, UnsupportedHttpVersion;
-import "http/header" take Headers, Header, HeaderName, HeaderLimits, InvalidHeader;
-import "http/body" take BodyOpening, EmptyBody;
+import "http" take BodyOpening, EmptyBody, Header, HeaderLimits, Headers, HttpError, HttpVersion,
+    Method, MethodName, Request, RequestTarget, Response, Status, StatusCode, VersionName;
 import "url/value" take InvalidUrl, UrlParts;
 import "encoding/charset" take Latin1Encoded;
 import "runtime/single_byte" take latin1_representable_prefix, ascii_representable_prefix;
@@ -46,7 +41,7 @@ object Http1Limits {
             && fields <= 1024
             && body_bytes >= 0
             && body_bytes <= 9007199254740991
-            else throw InvalidHttpMessage.because("invalid HTTP1 budgets");
+            else throw HttpError.message("invalid HTTP1 budgets");
         self.head_bytes = head_bytes;
         self.line_bytes = line_bytes;
         self.fields = fields;
@@ -93,29 +88,29 @@ object ParsedHttp1RequestHead {
         self.limits = limits;
     }
 
-    // The head; InvalidHttpMessage for text that is not one.
+    // The head; HttpError.message for text that is not one.
     head() is Http1RequestHead {
         let head = Http1HeadLines(origin: origin, limits: limits);
         let words = head.start_line().split(" ");
         confirm words.size() == 3 && words[0] != "" && words[1] != "" && words[2] != ""
-            else throw InvalidHttpMessage.because("strict request-line spacing required");
+            else throw HttpError.message("strict request-line spacing required");
         let method = try {
             MethodName(words[0]).method();
         }
-        catch e is InvalidMethod {
-            throw InvalidHttpMessage.because("invalid request method token");
+        catch e is HttpError {
+            throw HttpError.message("invalid request method token");
         };
         let target = try {
-            ParsedRequestTarget(origin: words[1], method: method).target();
+            RequestTarget(words[1], method);
         }
-        catch e is InvalidRequestTarget {
-            throw InvalidHttpMessage.because("invalid request target");
+        catch e is HttpError {
+            throw HttpError.message("invalid request target");
         };
         let version = try {
-            ParsedHttp1Version(words[2]).version();
+            VersionName(words[2]).version();
         }
-        catch e is UnsupportedHttpVersion {
-            throw InvalidHttpMessage.because("unsupported request wire version");
+        catch e is HttpError {
+            throw HttpError.message("unsupported request wire version");
         };
         Http1RequestHead(method: method, target: target, headers: head.headers(), version: version);
     }
@@ -138,37 +133,37 @@ object ParsedHttp1ResponseHead {
         self.limits = limits;
     }
 
-    // The head; InvalidHttpMessage for text that is not one.
+    // The head; HttpError.message for text that is not one.
     head() is Http1ResponseHead {
         let head = Http1HeadLines(origin: origin, limits: limits);
         let line = head.start_line();
         confirm line.length() >= 13 && line.slice(8, 9) == " " && line.slice(12, 13) == " "
-            else throw InvalidHttpMessage.because("strict status-line spacing required");
+            else throw HttpError.message("strict status-line spacing required");
         let version = try {
-            ParsedHttp1Version(line.slice(0, 8)).version();
+            VersionName(line.slice(0, 8)).version();
         }
-        catch e is UnsupportedHttpVersion {
-            throw InvalidHttpMessage.because("unsupported response wire version");
+        catch e is HttpError {
+            throw HttpError.message("unsupported response wire version");
         };
         let digits = Latin1Encoded(line.slice(9, 12)).bytes();
         let code = digits.reduce(0) -> value, octet {
             let code = octet.int();
             confirm code >= 48 && code <= 57
-                else throw InvalidHttpMessage.because("three status digits required");
+                else throw HttpError.message("three status digits required");
             value * 10 + code - 48;
         };
         let status = try {
             StatusCode(code).status();
         }
-        catch e is InvalidStatus {
-            throw InvalidHttpMessage.because("status outside supported range");
+        catch e is HttpError {
+            throw HttpError.message("status outside supported range");
         };
         let reason = Latin1Encoded(line.slice(13, line.length())).bytes();
         confirm reason.reduce(true) -> valid, octet {
             let code = octet.int();
             valid && (code == 9 || (code >= 32 && code != 127));
         }
-            else throw InvalidHttpMessage.because("invalid reason phrase octets");
+            else throw HttpError.message("invalid reason phrase octets");
         Http1ResponseHead(status: status, headers: head.headers(), version: version);
     }
 }
@@ -183,11 +178,11 @@ hidden object Http1HeadLines {
         confirm origin.length() <= limits::Limits::head_bytes
             else throw Http1LimitExceeded.kind("head_bytes");
         confirm latin1_representable_prefix(origin) == origin.length()
-            else throw InvalidHttpMessage.because("octet head source required");
+            else throw HttpError.message("octet head source required");
         confirm origin.find("\r\n\r\n") == Maybe.some(origin.length() - 4)
-            else throw InvalidHttpMessage.because("exact CRLF head framing required");
+            else throw HttpError.message("exact CRLF head framing required");
         let values = origin.split("\r\n");
-        confirm values.size() >= 3 else throw InvalidHttpMessage.because("missing start line");
+        confirm values.size() >= 3 else throw HttpError.message("missing start line");
         confirm values.size() - 3 <= limits::Limits::fields
             else throw Http1LimitExceeded.kind("fields");
         // Every CR and LF belongs to a CRLF when there are as many of each as
@@ -199,7 +194,7 @@ hidden object Http1HeadLines {
             confirm line.length() <= limits::Limits::line_bytes
                 else throw Http1LimitExceeded.kind("line_bytes");
             confirm clean || (!line.contains("\r") && !line.contains("\n"))
-                else throw InvalidHttpMessage.because("bare CR/LF in head");
+                else throw HttpError.message("bare CR/LF in head");
         }
         lines = values;
         self.limits = limits;
@@ -209,24 +204,18 @@ hidden object Http1HeadLines {
         let entries is @Header = (1..lines.size() - 2).map() -> index {
             let line = lines[index];
             let colon = line.find(":") else 0;
-            confirm colon > 0 else throw InvalidHttpMessage.because("field colon required");
-            let name = try {
-                HeaderName(line.slice(0, colon));
-            }
-            catch e is InvalidHeader {
-                throw InvalidHttpMessage.because("invalid field name or obsolete folding");
-            };
+            confirm colon > 0 else throw HttpError.message("field colon required");
             try {
-                Header(name: name, value: line.slice(colon + 1, line.length()));
+                Header(name: line.slice(0, colon), value: line.slice(colon + 1, line.length()));
             }
-            catch e is InvalidHeader {
-                throw InvalidHttpMessage.because("invalid field value octets");
+            catch HttpError.field(_, reason) {
+                throw HttpError.message("invalid field line: " + reason);
             }
         };
         // Logical fields budget canonical ': ' even if the peer omitted that
         // optional space. Wire head bytes were already checked independently.
         Headers(
-            entries: entries,
+            fields: entries,
             limits: HeaderLimits(
                 limits::Limits::fields,
                 limits::Limits::head_bytes + limits::Limits::fields
@@ -247,7 +236,7 @@ object Http1RequestHead {
     has version is HttpVersion;
     has host is @UrlParts;
 
-    // The head; InvalidHttpMessage when they do not fit together.
+    // The head; HttpError.message when they do not fit together.
     Http1RequestHead(
         method is Method,
         target is RequestTarget,
@@ -255,11 +244,13 @@ object Http1RequestHead {
         version is HttpVersion
     ) {
         confirm version != HttpVersion.http_2
-            else throw InvalidHttpMessage.because("HTTP1 head requires HTTP1 wire version");
-        let canonical = RequestCoordinates(method: method, target: target).target();
-        let fields = headers.values(HeaderName("Host"));
+            else throw HttpError.message("HTTP1 head requires HTTP1 wire version");
+        confirm target.suits(method)
+            else throw HttpError.message("method does not permit target form");
+        let canonical = target;
+        let fields = headers.values("Host");
         confirm fields.size() <= 1 && (version != HttpVersion.http_1_1 || fields.size() == 1)
-            else throw InvalidHttpMessage.because("exactly one HTTP1.1 Host required");
+            else throw HttpError.message("exactly one HTTP1.1 Host required");
         let authorities is @UrlParts = if fields.size() == 0 {
             let empty is @UrlParts = [];
             empty;
@@ -267,18 +258,18 @@ object Http1RequestHead {
         else {
             let value = fields.item(0);
             confirm ascii_representable_prefix(value) == value.length()
-                else throw InvalidHttpMessage.because("ASCII Host required");
+                else throw HttpError.message("ASCII Host required");
             let checked = try {
                 Http1HostAuthority(value).parts();
             }
             catch e is InvalidUrl {
-                throw InvalidHttpMessage.because("invalid Host authority");
+                throw HttpError.message("invalid Host authority");
             };
             confirm checked::Parts::path == "" && checked::Parts::query == Maybe<string>.none
-                else throw InvalidHttpMessage.because("invalid Host authority");
+                else throw HttpError.message("invalid Host authority");
             confirm (checked::Parts::host else "") != ""
                 && checked::Parts::userinfo == Maybe<string>.none
-                else throw InvalidHttpMessage.because("nonempty Host without userinfo required");
+                else throw HttpError.message("nonempty Host without userinfo required");
             [checked];
         };
         self.method = method;
@@ -330,7 +321,7 @@ object Http1ResponseHead {
     // The head.
     Http1ResponseHead(status is Status, headers is Headers, version is HttpVersion) {
         confirm version != HttpVersion.http_2
-            else throw InvalidHttpMessage.because("HTTP1 head requires HTTP1 wire version");
+            else throw HttpError.message("HTTP1 head requires HTTP1 wire version");
         self.status = status;
         self.headers = headers;
         self.version = version;
@@ -419,13 +410,13 @@ test "strict HTTP1 head preserves extension status and duplicate fields" {
     let head = ParsedHttp1ResponseHead("HTTP/1.1 299 phrase\r\nX: 1\r\nX: 2\r\n\r\n").head();
     test.ok(
         head::Head::status == Status.other(299)
-            && head.headers().values(HeaderName("X")).size() == 2
+            && head.headers().values("X").size() == 2
     );
     test.ok(try {
         ParsedHttp1RequestHead("GET / HTTP/1.1\r\n\r\n").head();
         false;
     }
-    catch e is InvalidHttpMessage {
+    catch e is HttpError {
         true;
     });
 }
@@ -457,7 +448,7 @@ test "a Host field is one authority: a host and an optional port" {
         ":80",
         ""
     ] -> bad {
-        test.throws(InvalidHttpMessage) {
+        test.throws(HttpError) {
             ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: " + bad + "\r\n\r\n").head();
         };
     }
@@ -472,7 +463,7 @@ test "an HTTP/1 request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
             ParsedHttp1RequestHead("GET / " + text + "\r\nHost: example.com\r\n\r\n").head();
             false;
         }
-        catch e is InvalidHttpMessage {
+        catch e is HttpError {
             true;
         };
         test.ok(refused);
@@ -481,7 +472,7 @@ test "an HTTP/1 request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
         ParsedHttp1RequestHead("PRI * HTTP/2.0\r\n\r\n").head();
         false;
     }
-    catch e is InvalidHttpMessage {
+    catch e is HttpError {
         true;
     };
     test.ok(preface);

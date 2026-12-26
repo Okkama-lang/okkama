@@ -4,12 +4,9 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/http1_message_writing" take Http1ResponseWriting;
-import "http/message" take Response;
-import "http/body" take TextBody;
+import "http" take Method, Response, Status, TextBody;
 import "async/atomic" take Atomic;
 import "io/stream" take AsyncWriting, ByteSource;
-import "http/status" take Status;
-import "http/method" take Method;
 
 
 object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }

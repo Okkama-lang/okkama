@@ -28,16 +28,14 @@ module http/server v1.0.0;
 // - HttpServerBodyTimedOut: a request body paused longer than the policy
 //   allows.
 
+import "error" take InvalidState;
 import "http/http2_server" take Http2ServerSession;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
 import "http/request_context" take HttpRequestContext, ExchangeEnd, ExchangeWatching;
-import "http/message" take Response, InvalidHttpMessage, Request;
-import "http/status" take Status, StatusCode;
-import "http/method" take Method, MethodName;
-import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase, ReplacedHeader,
-    HeadersWithout;
-import "http/version" take HttpVersion, UnsupportedHttpVersion, Http1VersionText;
+import "http" take BodyOpening, BodyReading, EmptyBody, Header, Headers, HttpError, HttpVersion,
+    Method, MethodName, OneShotBody, Request, RequestTargetKind, Response, Status, StatusCode,
+    TextBody, VersionName;
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1LimitExceeded;
 import "http/http1_reading" take Http1RequestHeadReading, Http1HeadRead;
@@ -45,7 +43,6 @@ import "http/http1_framing" take Http1RequestFraming, Http1BodyKind;
 import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
 import "http/http1_message_writing" take Http1ResponseWriting;
 import "http/http1_writing" take Http1ResponseHeadWriting;
-import "http/target" take RequestTargetKind;
 import "http/websocket_server" take WebSocketAccepting;
 import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/websocket_output" take WebSocketOutputSettlement;
@@ -69,8 +66,6 @@ import "async/cancellation" take Cancellation;
 import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing, SystemClock;
 import "time/duration" take Duration;
-import "http/body" take TextBody, EmptyBody, BodyOpening, BodyReading, OneShotBody,
-    UnknownBodyLength;
 import "http/client" take HttpClient, HttpTimeout;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/ip" take IpAddress;
@@ -95,7 +90,7 @@ object HttpServer does Closing {
         confirm policy.protocols().size() == 1
             && (policy.protocols().membership(HttpVersion.http_1_1)
             || policy.protocols().membership(HttpVersion.http_2))
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the policy must allow HTTP/1.1 or HTTP/2 alone");
         state = HttpServerState(
             origin: listener,
             handling: handling,
@@ -120,7 +115,7 @@ object HttpServer does Closing {
             && policy.protocols().filter() -> version {
                 version != HttpVersion.http_1_1 && version != HttpVersion.http_2;
             }.size() == 0
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("a server speaks HTTP/1.1 and HTTP/2");
         state = HttpServerState(
             origin: listener,
             handling: handling,
@@ -146,7 +141,7 @@ object HttpServer does Closing {
             && policy.protocols().filter() -> version {
                 version != HttpVersion.http_1_1 && version != HttpVersion.http_2;
             }.size() == 0
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("a server speaks HTTP/1.1 and HTTP/2");
         let parts = destination;
         confirm parts::Parts::scheme == "https"
             && parts::Parts::host != Maybe<string>.none
@@ -178,7 +173,7 @@ object HttpServer does Closing {
         confirm policy.protocols().size() == 1
             && (policy.protocols().membership(HttpVersion.http_1_1)
             || policy.protocols().membership(HttpVersion.http_2))
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the policy must allow HTTP/1.1 or HTTP/2 alone");
         let parts = destination;
         confirm parts::Parts::scheme == "http"
             && parts::Parts::host != Maybe<string>.none
@@ -891,15 +886,15 @@ hidden object HttpServerPeer {
                 || head.target().kind() == RequestTargetKind.asterisk
                 else throw BadRequest.because("origin, absolute or asterisk target required");
             let plan = Http1RequestFraming(head: head, limits: limits).plan();
-            let expectations = head.headers().values(HeaderName("Expect"));
+            let expectations = head.headers().values("Expect");
             let expected = expectations.size() > 0;
             if expected
                 && (expectations.size() != 1
-                || HttpAsciiLowercase(expectations.item(0)).string() != "100-continue"
+                || expectations.item(0).lower() != "100-continue"
                 || head::Head::version != HttpVersion.http_1_1) {
                 let response = Response(
                     status: Status.expectation_failed,
-                    headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
+                    headers: Headers(Header(name: "Connection", value: "close"))
                 );
                 let pending = Http1ResponseWriting(
                     origin: stream.output(),
@@ -970,7 +965,7 @@ hidden object HttpServerPeer {
             catch e is HttpServerBodyTimedOut {
                 throw;
             }
-            catch e is InvalidHttpMessage {
+            catch HttpError.message(_) {
                 throw;
             }
             catch e is Http1LimitExceeded {
@@ -981,7 +976,7 @@ hidden object HttpServerPeer {
             };
             if result.kind() == HandlingKind.websocket {
                 confirm plan::Plan::kind == Http1BodyKind.empty
-                    || (plan::Plan::kind == Http1BodyKind.fixed && plan.length().string() == "0")
+                    || (plan::Plan::kind == Http1BodyKind.fixed && plan.length() == 0)
                     else throw BadRequest.because("WebSocket request body prohibited");
                 if destinations.size() != 1 {
                     let refusal = Response(
@@ -989,7 +984,7 @@ hidden object HttpServerPeer {
                         content: TextBody(
                             text: "WebSocket upgrades need the server's own URL: HttpServer(listener:, handling:, url: …)\n"
                         ),
-                        headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
+                        headers: Headers(Header(name: "Connection", value: "close"))
                     );
                     sent.replace(true);
                     let refusing = Http1ResponseWriting(
@@ -1034,10 +1029,9 @@ hidden object HttpServerPeer {
             let response = if expected && !incoming.started() {
                 Response(
                     status: original::Head::status,
-                    headers: ReplacedHeader(
-                        origin: original::Head::headers,
-                        entry: Header(name: HeaderName("Connection"), value: "close")
-                    ).headers(),
+                    headers: original::Head::headers.replaced(
+                        Header(name: "Connection", value: "close")
+                    ),
                     body: original.body(),
                     version: original::Head::version
                 );
@@ -1184,33 +1178,26 @@ hidden object HttpServerFraming {
         if code < 200
             || code == 204
             || code == 304
-            || headers.membership(HeaderName("Content-Length"))
-            || headers.membership(HeaderName("Transfer-Encoding")) {
+            || headers.has("Content-Length")
+            || headers.has("Transfer-Encoding") {
             return origin;
         }
         let body = origin.body();
-        let length is @int = try {
-            [body.length()];
-        }
-        catch e is UnknownBodyLength {
-            [];
-        };
-        if length.size() == 1 {
-            return Response(
-                status: origin::Head::status,
-                headers: headers.addition(
-                    Header(name: HeaderName("Content-Length"), value: length[0].string())
-                ),
-                body: body,
-                version: origin::Head::version
-            );
+        match body.length() {
+            case Maybe.some(length) {
+                return Response(
+                    status: origin::Head::status,
+                    headers: headers + Header(name: "Content-Length", value: length.string()),
+                    body: body,
+                    version: origin::Head::version
+                );
+            }
+            else {}
         }
         if version == HttpVersion.http_1_1 && method != Method.head {
             return Response(
                 status: origin::Head::status,
-                headers: headers.addition(
-                    Header(name: HeaderName("Transfer-Encoding"), value: "chunked")
-                ),
+                headers: headers + Header(name: "Transfer-Encoding", value: "chunked"),
                 body: body,
                 version: origin::Head::version
             );
@@ -1233,11 +1220,8 @@ hidden object Http10Response {
     }
 
     response() is Response {
-        let fields = HeadersWithout(
-            origin: origin::Head::headers,
-            names: [HeaderName("Transfer-Encoding"), HeaderName("Connection")]
-        ).headers();
-        let token = if keep && fields.membership(HeaderName("Content-Length")) {
+        let fields = origin::Head::headers - "Transfer-Encoding" - "Connection";
+        let token = if keep && fields.has("Content-Length") {
             "keep-alive";
         }
         else {
@@ -1245,7 +1229,7 @@ hidden object Http10Response {
         };
         Response(
             status: origin::Head::status,
-            headers: fields.addition(Header(name: HeaderName("Connection"), value: token)),
+            headers: fields + Header(name: "Connection", value: token),
             body: origin.body(),
             version: origin::Head::version
         );
@@ -1545,15 +1529,10 @@ hidden object EchoApplication does Handling {
         let text = TextBody(
             text: MethodName(request::Head::method).string() + " " + target + " " + received
         );
-        let body = text.opening();
         ResponseHandling(Response(
             status: Status.ok,
-            headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: text.media_type()),
-                Header(name: HeaderName("Content-Length"), value: body.length().string()),
-                Header(name: HeaderName("X-Peer"), value: peer),
-            ),
-            body: body,
+            content: text,
+            headers: Headers(Header(name: "X-Peer", value: peer)),
         ));
     }
 }
@@ -1590,7 +1569,7 @@ hidden object EndsApplication does Handling {
         if path == "/failing" {
             held.set();
             await clock.wait(Duration(seconds: rat(1, 10)));
-            throw UnknownBodyLength.unknown;
+            throw InvalidState.because("broken on purpose");
         }
         if path == "/broken" {
             return ResponseHandling(
@@ -1650,7 +1629,7 @@ hidden object BreakingReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm !given.value() else throw UnknownBodyLength.unknown;
+        confirm !given.value() else throw InvalidState.because("broken on purpose");
         given.replace(true);
         Utf8Encoded("partial").bytes();
     }
@@ -1843,7 +1822,7 @@ async test "a server answers over loopback, reads bodies, and drains" {
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/hello?x=1");
     test.is(page::Head::status, Status.ok);
-    test.is(page::Head::headers.values(HeaderName("X-Peer")).item(0), "127.0.0.1");
+    test.is(page::Head::headers.values("X-Peer").item(0), "127.0.0.1");
     test.is(await page.text(), "GET /hello?x=1 ");
     let missing = await client.get(base + "/missing");
     test.is(missing::Head::status, Status.not_found);
@@ -2385,7 +2364,7 @@ hidden object VersionProbe does Handling {
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        let version = Http1VersionText(request::Head::version).string();
+        let version = VersionName(request::Head::version).string();
         seen.replace(seen.value() + [version]);
         ResponseHandling(Response(status: Status.ok, content: TextBody(text: version)))
     }

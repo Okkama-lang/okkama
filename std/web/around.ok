@@ -5,7 +5,8 @@ import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRout
 import "http/routing" take Route, RoutePattern, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
 import "http/body_coding" take GzipEncodedBody, BrotliEncodedBody;
-import "http/body" take ByteBody, UnknownBodyLength, BodyOpening, OneShotBody;
+import "http" take BodyOpening, ByteBody, Header, Headers, HttpVersion, Method, OneShotBody,
+    Request, RequestTarget, Responding, Response, Status, StatusCode;
 import "http/negotiation" take AcceptedContentCodings;
 import "http/content_coding" take ContentCoding;
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
@@ -15,16 +16,10 @@ import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "web/request" take WebRequest;
 import "web/internal/request_log" take RequestLog, WrittenExchange;
 import "web/exception" take Exception, ProblemReply;
-import "http/message" take Request, Response, Responding;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header, HeaderName, HeadersWithout;
 import "compare" take Order;
-import "http/method" take Method;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/internal/failure_response" take Http1FailureStatus;
-import "http/target" take OriginTarget;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "io/stream" take WritingText;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
@@ -230,7 +225,7 @@ hidden object CorsPreflight does Handling {
                 Header(name: "Access-Control-Max-Age", value: "600")
             ] + named;
         };
-        ResponseHandling(Response(status: Status.no_content, headers: Headers(entries: fields)));
+        ResponseHandling(Response(status: Status.no_content, headers: Headers(fields: fields)));
     }
 }
 
@@ -249,7 +244,7 @@ hidden object CorsMarking does Surrounding {
         }
         let response = answer.response();
         let marked = fields.reduce(response::Head::headers) -> headers, field {
-            headers.addition(field);
+            headers + field;
         };
         Response(
             status: response::Head::status,
@@ -299,46 +294,34 @@ object Compression does Surrounding {
                 bytes.size() < minimum;
             }
             else {
-                try {
-                    body.length().order((minimum)) == Order.less;
-                }
-                catch failure is UnknownBodyLength {
-                    false;
-                };
+                (body.length() else minimum) < minimum;
             }
         };
         if small {
             return answer;
         }
-        let kept = HeadersWithout(
-            origin: response::Head::headers,
-            names: [
-                HeaderName("Content-Length"),
-                HeaderName("Accept-Ranges"),
-                HeaderName("ETag"),
-                HeaderName("Vary")
-            ]
-        ).headers();
+        let kept = response::Head::headers - "Content-Length" - "Accept-Ranges" - "ETag" - "Vary";
         let tag = response::Head::headers.maybe("ETag").text() else "";
         let tagged = if tag == "" {
             kept;
         }
         else {
             if tag.starts_with("W/") {
-                kept.addition(Header(name: "ETag", value: tag));
+                kept + Header(name: "ETag", value: tag);
             }
             else {
-                kept.addition(Header(name: "ETag", value: "W/" + tag));
+                kept + Header(name: "ETag", value: "W/" + tag);
             }
         };
         let varied = response::Head::headers.maybe("Vary").text() else "";
-        let marked = tagged.addition(Header(name: "Content-Encoding", value: coding)).addition(
-            Header(name: "Vary", value: if varied == "" {
+        let marked = tagged + Header(name: "Content-Encoding", value: coding) + Header(
+            name: "Vary",
+            value: if varied == "" {
                 "Accept-Encoding";
             }
             else {
                 varied + ", Accept-Encoding";
-            })
+            }
         );
         match body.contained() {
             case Maybe.some(bytes) {
@@ -350,9 +333,7 @@ object Compression does Surrounding {
                 };
                 Response(
                     status: response::Head::status,
-                    headers: marked.addition(
-                        Header(name: "Content-Length", value: packed.size().string())
-                    ),
+                    headers: marked + Header(name: "Content-Length", value: packed.size().string()),
                     body: ByteBody(packed),
                     version: response::Head::version
                 );
@@ -386,7 +367,7 @@ object Compression does Surrounding {
             return "";
         }
         let headers = response::Head::headers;
-        if headers.membership(HeaderName("Content-Encoding")) {
+        if headers.has("Content-Encoding") {
             return "";
         }
         let media = (headers.maybe("Content-Type").text() else "").lower();
@@ -496,7 +477,7 @@ hidden object AroundDispatch {
         else {
             Headers(Header(name: "Authorization", value: authorization));
         };
-        let request = Request(target: OriginTarget(path: path, query: query), headers: headers);
+        let request = Request(target: RequestTarget(path: path, query: query), headers: headers);
         // As the server does: the context is told what went out (#1281).
         let result = try {
             await routes.handling(request, context);
@@ -511,7 +492,7 @@ hidden object AroundDispatch {
         context.report(ExchangeEnd.answered(response::Head::status));
         let code = StatusCode(response::Head::status).number().string();
         if response::Head::status == Status.unauthorized {
-            return code + " " + response::Head::headers.first(HeaderName("WWW-Authenticate"));
+            return code + " " + response::Head::headers.text("WWW-Authenticate");
         }
         code;
     }
@@ -645,7 +626,7 @@ async test "cors answers preflights and marks replies to its origin" {
     );
     let preflight = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             method: Method.options,
             headers: Headers(
                 Header(name: "Origin", value: "https://app.example"),
@@ -668,7 +649,7 @@ async test "cors answers preflights and marks replies to its origin" {
     );
     let actual = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             headers: Headers(
                 Header(name: "Origin", value: "https://app.example"),
                 Header(name: "Authorization", value: "Bearer s3cret"),
@@ -684,7 +665,7 @@ async test "cors answers preflights and marks replies to its origin" {
     test.is(actual.response()::Head::headers.text("Vary"), "Origin");
     let foreign = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             headers: Headers(
                 Header(name: "Origin", value: "https://evil.example"),
                 Header(name: "Authorization", value: "Bearer s3cret"),
@@ -693,7 +674,7 @@ async test "cors answers preflights and marks replies to its origin" {
         context
     );
     test.ok(
-        !foreign.response()::Head::headers.membership(HeaderName("Access-Control-Allow-Origin"))
+        !foreign.response()::Head::headers.has("Access-Control-Allow-Origin")
     );
 }
 
@@ -756,7 +737,7 @@ async test "replies are compressed for clients that accept it" {
     );
     let gzip = Headers(Header(name: "Accept-Encoding", value: "br;q=0.5, gzip;q=0.8"));
     let long = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/long"), headers: gzip),
         context
     )).response();
     test.is(long::Head::headers.text("Content-Encoding"), "gzip");
@@ -769,26 +750,26 @@ async test "replies are compressed for clients that accept it" {
         "tea ".repeat(1000)
     );
     let plain = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/long")),
         context
     )).response();
-    test.ok(!plain::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!plain::Head::headers.has("Content-Encoding"));
     let short = (await routes.handling(
-        Request(target: OriginTarget(path: "/short", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/short"), headers: gzip),
         context
     )).response();
-    test.ok(!short::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!short::Head::headers.has("Content-Encoding"));
     let image = (await routes.handling(
-        Request(target: OriginTarget(path: "/image", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/image"), headers: gzip),
         context
     )).response();
-    test.ok(!image::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!image::Head::headers.has("Content-Encoding"));
     let refused = Headers(Header(name: "Accept-Encoding", value: "gzip;q=0, identity"));
     let none_wanted = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: refused),
+        Request(target: RequestTarget("/long"), headers: refused),
         context
     )).response();
-    test.ok(!none_wanted::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!none_wanted::Head::headers.has("Content-Encoding"));
     // A browser lists gzip first and br later at the same weight: br wins
     // where the engine has it (#184).
     let browser = Headers(Header(name: "Accept-Encoding", value: "gzip, deflate, br, zstd"));
@@ -800,7 +781,7 @@ async test "replies are compressed for clients that accept it" {
         "gzip";
     };
     let packed_long = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: browser),
+        Request(target: RequestTarget("/long"), headers: browser),
         context
     )).response();
     test.is(packed_long::Head::headers.text("Content-Encoding"), chosen);
@@ -814,12 +795,12 @@ async test "replies are compressed for clients that accept it" {
     }
     let only_br = Headers(Header(name: "Accept-Encoding", value: "br"));
     let streamed = (await routes.handling(
-        Request(target: OriginTarget(path: "/json", query: Maybe<string>.none), headers: only_br),
+        Request(target: RequestTarget("/json"), headers: only_br),
         context
     )).response();
     if brotli {
         test.is(streamed::Head::headers.text("Content-Encoding"), "br");
-        test.ok(!streamed::Head::headers.membership(HeaderName("Content-Length")));
+        test.ok(!streamed::Head::headers.has("Content-Length"));
         let reading = streamed.body().reading();
         let empty is @byte = [];
         let gathered = Atomic(empty);
@@ -836,6 +817,6 @@ async test "replies are compressed for clients that accept it" {
         );
     }
     else {
-        test.ok(!streamed::Head::headers.membership(HeaderName("Content-Encoding")));
+        test.ok(!streamed::Head::headers.has("Content-Encoding"));
     }
 }

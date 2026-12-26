@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "http/date" take HttpDate;
-import "http/header" take Headers, Header;
+import "http" take Header, Headers;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "compare" take Order;

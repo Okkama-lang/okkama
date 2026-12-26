@@ -9,10 +9,8 @@ module http/retry v1.0.0;
 // methods with replayable bodies. Every other failure goes to the caller.
 
 import "http/client" take HttpStaleConnection;
-import "http/message" take Request;
-import "http/method" take MethodSemantics;
+import "http" take Method, MethodName, Request;
 import "http/exchange" take ClientResponse, Exchanging;
-import "http/method" take Method;
 import "async/atomic" take Atomic;
 
 // Optional one-shot retry. Only the client transport can establish the stale
@@ -32,7 +30,7 @@ object Retrying does Exchanging {
             [await self.once(request)];
         }
         catch e is HttpStaleConnection {
-            if !MethodSemantics(request::Head::method).idempotent()
+            if !MethodName(request::Head::method).idempotent()
                 || !request.body().replayable() {
                 throw;
             }

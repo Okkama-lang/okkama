@@ -2,7 +2,7 @@ module http/http2_tls v1.0.0;
 
 // HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough.
 
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
+import "http" take HttpError, HttpVersion;
 
 // Actual negotiated ALPN, never the advertised protocol list.
 object Http2TlsProtocol {
@@ -13,9 +13,9 @@ object Http2TlsProtocol {
         self.selected = selected;
     }
 
-    // HTTP/2 for `h2`; UnsupportedHttpVersion otherwise.
+    // HTTP/2 for `h2`; HttpError.version otherwise.
     version() is HttpVersion {
-        confirm selected == "h2" else throw UnsupportedHttpVersion.unsupported;
+        confirm selected == "h2" else throw HttpError.version("the peer did not choose HTTP/2");
         HttpVersion.http_2;
     }
 }
@@ -26,21 +26,21 @@ test "HTTP2 TLS requires exact h2 selection" {
         Http2TlsProtocol("").version();
         false;
     }
-    catch e is UnsupportedHttpVersion {
+    catch e is HttpError {
         true;
     });
     test.ok(try {
         Http2TlsProtocol("http/1.1").version();
         false;
     }
-    catch e is UnsupportedHttpVersion {
+    catch e is HttpError {
         true;
     });
     test.ok(try {
         Http2TlsProtocol("H2").version();
         false;
     }
-    catch e is UnsupportedHttpVersion {
+    catch e is HttpError {
         true;
     });
 }

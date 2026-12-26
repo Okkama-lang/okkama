@@ -5,9 +5,7 @@ module http/http1_chunk v1.0.0;
 
 import "http/http1_head" take Http1Limits, Http1LimitExceeded;
 import "http/http1_framing" take Http1FramingFields;
-import "http/version" take HttpVersion;
-import "http/header" take Headers, Header, HeaderName, HeaderLimits, InvalidHeader;
-import "http/message" take InvalidHttpMessage;
+import "http" take Header, HeaderLimits, Headers, HttpError, HttpVersion;
 import "http/internal/trailers" take HttpTrailerRules;
 import "runtime/single_byte" take latin1_representable_prefix;
 
@@ -36,12 +34,12 @@ object ParsedHttp1ChunkLine {
         confirm origin.length() <= limits::Limits::line_bytes
             else throw Http1LimitExceeded.kind("line_bytes");
         confirm latin1_representable_prefix(origin) == origin.length()
-            else throw InvalidHttpMessage.because("chunk line requires octets");
+            else throw HttpError.message("chunk line requires octets");
         let state = origin.characters().reduce(0) -> state, character {
             self.next(state, character.code());
         };
         confirm state == 1 || state == 4 || state == 7 || state == 10
-            else throw InvalidHttpMessage.because("invalid chunk size or extension syntax");
+            else throw HttpError.message("invalid chunk size or extension syntax");
         let end = [origin.find(";"), origin.find(" "), origin.find("\t")]
             .reduce(origin.length()) -> first, found {
                 let at = found else origin.length();
@@ -222,15 +220,15 @@ object ParsedHttp1Trailers {
         self.limits = limits;
     }
 
-    // The trailers; InvalidHttpMessage for fields that may not be trailers.
+    // The trailers; HttpError.message for fields that may not be trailers.
     trailers() is Headers {
         confirm origin.length() <= limits::Limits::head_bytes
             else throw Http1LimitExceeded.kind("trailer_bytes");
         confirm latin1_representable_prefix(origin) == origin.length()
-            else throw InvalidHttpMessage.because("trailer section requires octets");
+            else throw HttpError.message("trailer section requires octets");
         if origin == "\r\n" {
             return Headers(
-                entries: [],
+                fields: [],
                 limits: HeaderLimits(
                     limits::Limits::fields,
                     limits::Limits::head_bytes + limits::Limits::fields
@@ -239,7 +237,7 @@ object ParsedHttp1Trailers {
         }
         let ending = origin.split("\r\n\r\n");
         confirm ending.size() == 2 && ending[1] == ""
-            else throw InvalidHttpMessage.because("exact trailer CRLF framing required");
+            else throw HttpError.message("exact trailer CRLF framing required");
         let lines = origin.split("\r\n");
         confirm lines.size() - 2 <= limits::Limits::fields
             else throw Http1LimitExceeded.kind("fields");
@@ -248,12 +246,7 @@ object ParsedHttp1Trailers {
                 "Connection"
             );
         let nominated is @string = names.map() -> value {
-            try {
-                HeaderName(value).lowercase();
-            }
-            catch e is InvalidHeader {
-                throw InvalidHttpMessage.because("invalid Connection token");
-            }
+            value.lower();
         };
         let rules = HttpTrailerRules(nominated);
         let entries is @Header = (0..lines.size() - 2).map() -> index {
@@ -262,21 +255,21 @@ object ParsedHttp1Trailers {
                 else throw Http1LimitExceeded.kind("line_bytes");
             let pieces = line.split(":");
             confirm pieces.size() >= 2 && pieces[0] != ""
-                else throw InvalidHttpMessage.because("trailer field colon required");
+                else throw HttpError.message("trailer field colon required");
             let entry = try {
                 Header(
-                    name: HeaderName(pieces[0]),
+                    name: pieces[0],
                     value: line.slice(pieces[0].length() + 1, line.length())
                 );
             }
-            catch e is InvalidHeader {
-                throw InvalidHttpMessage.because("invalid trailer field syntax");
+            catch e is HttpError {
+                throw HttpError.message("invalid trailer field syntax");
             };
             rules.check(entry);
             entry;
         };
         Headers(
-            entries: entries,
+            fields: entries,
             limits: HeaderLimits(
                 limits::Limits::fields,
                 limits::Limits::head_bytes + limits::Limits::fields
@@ -287,7 +280,7 @@ object ParsedHttp1Trailers {
 
 test "zero chunk and empty trailers have explicit boundaries" {
     test.is(ParsedHttp1ChunkLine("0; ignored=\"safe;value\"").size().string(), "0");
-    test.is(ParsedHttp1Trailers(origin: "\r\n", head: Headers()).trailers().entries().size(), 0);
+    test.is(ParsedHttp1Trailers(origin: "\r\n", head: Headers()).trailers().items().size(), 0);
 }
 
 test "chunk lines are read without a regex" {
@@ -295,7 +288,7 @@ test "chunk lines are read without a regex" {
     test.is(ParsedHttp1ChunkLine("FF ; name ; other = token ;q=\"a\\\"b\"").size().string(), "255");
     test.is(ParsedHttp1ChunkLine("0000000000000010").size().string(), "16");
     for ["", "x", "1 ", "1;", "1;a b", "1;a=", "1;a=\"open", "1 2", ";a"] -> bad {
-        test.throws(InvalidHttpMessage) {
+        test.throws(HttpError) {
             ParsedHttp1ChunkLine(bad).size();
         };
     }

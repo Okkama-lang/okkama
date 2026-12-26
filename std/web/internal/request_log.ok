@@ -1,16 +1,13 @@
 module web/internal/request_log v1.0.0;
 
-import "http/message" take Request;
+import "http" take HttpVersion, MethodName, Request, Status, StatusCode;
 import "http/request_context" take HttpRequestContext;
-import "http/method" take MethodName;
 import "time/clock" take Timing, MonotonicInstant;
 import "io/stream" take WritingText;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
 import "json" take JsonField;
-import "http/version" take HttpVersion;
 import "http/request_context" take ExchangeEnd, ExchangeWatching;
-import "http/status" take Status, StatusCode;
 
 import "testing/time" take ManualClock;
 import "time/clock" take Instant;

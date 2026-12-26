@@ -7,13 +7,10 @@ module http/conversation v1.0.0;
 // that is accepting. An HTTP/1.1 conversation takes one request at a time; an
 // HTTP/2 one multiplexes. Programs use HttpClient instead.
 
-import "http/message" take Request, Response;
+import "http" take ByteBodyInput, EmptyBody, Header, HttpVersion, Request, Response, Status;
 import "http/transport_observation" take HttpResponseObservation;
-import "http/version" take HttpVersion;
-import "http/body" take EmptyBody;
 import "http/client_request" take HttpDirectRequest;
 import "http/proxy_request" take HttpForwardRequest;
-import "http/header" take Header;
 import "url/value" take UrlParts;
 import "http/endpoint" take EndpointAllowing;
 import "http/http1_session" take Http1Session, Http1Exchange;
@@ -26,8 +23,6 @@ import "http/http2_connection" take Http2Connecting, Http2Acquisition;
 import "http/connection" take HttpAcquisitionCleanup;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "http/status" take Status;
-import "http/body" take ByteBodyInput;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
 import "http/http2_settings" take Http2Settings;
 import "http/internal/http2_settings" take Http2PeerSettings;

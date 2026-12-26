@@ -8,10 +8,8 @@ module http/websocket_origin v1.0.0;
 // against; the Host field of the request is not trusted. A non-browser client
 // that sends no Origin needs a policy of its own.
 
-import "http/message" take Request;
-import "http/header" take HeaderName;
+import "http" take Header, Headers, Request;
 import "url/value" take UrlParts, ParsedUrl, InvalidUrl, MissingUrlPort, UrlHostKind;
-import "http/header" take Header, Headers;
 
 // What decides whether an upgrade may come from its Origin.
 role WebSocketAllowing {
@@ -26,7 +24,7 @@ object SameOriginWebSockets does WebSocketAllowing {
 
     // One Origin field, of the same scheme, host and port as destination.
     allowed(request is Request, destination is UrlParts) is bool {
-        let values = request::Head::headers.values(HeaderName("Origin"));
+        let values = request::Head::headers.values("Origin");
         if values.size() != 1 {
             return false;
         }
@@ -112,7 +110,7 @@ test "a WebSocket upgrade is allowed only from the same origin" {
     let from = (origin is string) is Request {
         Request(
             url: "https://chat.example.com/socket",
-            headers: Headers(Header(name: HeaderName("Origin"), value: origin))
+            headers: Headers(Header(name: "Origin", value: origin))
         );
     };
     test.is(policy.allowed(from("https://chat.example.com"), site), true);

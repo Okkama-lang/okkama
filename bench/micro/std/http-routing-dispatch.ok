@@ -3,15 +3,12 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
+import "http" take HttpVersion, Method, Request, Response, Status;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
-import "http/message" take Request, Response, Responding;
-import "http/status" take Status, StatusCode, StatusClass;
-import "http/method" take Method;
 import "http/routing" take Route, RoutePattern, RouteSegment, Routes;
 object Context { Context(); value() is HttpRequestContext {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));

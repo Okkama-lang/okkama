@@ -4,7 +4,7 @@ module http/form v1.0.0;
 // (RFC 7578).
 //
 //     let fields = await ParsedUrlEncodedForm(origin: request.body().reading(), limits: FormLimits()).parameters();
-//     fields.first("name");
+//     fields.text("name");
 //
 //     let parts = ParsedMultipartForm(origin: request.body().reading(), boundary: boundary, limits: FormLimits()).parts();
 //     let part = await parts.part();                    // MultipartFormEnded after the last
@@ -16,8 +16,8 @@ module http/form v1.0.0;
 // files, 1 MiB per field, 64 MiB per file and 128 MiB in all. In a web/routing
 // endpoint, WebRequest.form(limit) reads an urlencoded form more simply.
 
-import "http/body" take BodyReading, BodyClosed, ByteBody;
-import "http/header" take Headers, Header, HeaderName, HeaderLimits, HttpAsciiLowercase;
+import "http" take BodyReading, ByteBody, Header, HeaderLimits, Headers;
+import "error" take InvalidState;
 import "mime/media_type" take MediaType, MediaTypeLimits, MimeToken, MimeCharacter;
 import "encoding/charset" take AsciiDecoded, Latin1Encoded, Latin1Decoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -734,7 +734,7 @@ hidden object FormPartInput does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         let group is FutureGroup<@byte> = FutureGroup();
         let registration = FormRegistration(state: owner, operation: FormGroupDrain(group));
         defer registration.close();
@@ -763,13 +763,13 @@ hidden object FormHeaders {
             let name = pieces[0];
             let value = line.slice(name.length() + 1, line.length());
             try {
-                Header(name: HeaderName(name), value: value);
+                Header(name: name, value: value);
             }
             catch e is Error {
                 throw InvalidMultipartForm.because("invalid part header");
             }
         };
-        fields = Headers(entries: entries, limits: HeaderLimits(64, 16384));
+        fields = Headers(fields: entries, limits: HeaderLimits(64, 16384));
     }
 
     headers() is Headers {
@@ -803,7 +803,7 @@ hidden object FormDispositionRules {
                 start.replace(index + 1);
             }
             if !quoted.value() && code == 61 {
-                let name = Header(name: HeaderName("x"), value: origin.slice(start.value(), index))
+                let name = Header(name: "x", value: origin.slice(start.value(), index))
                     .value();
                 confirm !name.contains("*")
                     else throw InvalidMultipartForm.because(
@@ -820,7 +820,7 @@ hidden object FormMetadata {
     has headers is Headers;
 
     FormMetadata(headers is Headers) {
-        let dispositions = headers.values(HeaderName("content-disposition"));
+        let dispositions = headers.values("content-disposition");
         confirm dispositions.size() == 1
             else throw InvalidMultipartForm.because("one form-data disposition required");
         let raw = dispositions.item(0);
@@ -843,9 +843,9 @@ hidden object FormMetadata {
             FormMetadataText(origin: filenames[index], maximum: 1024).string();
         };
         filename = files;
-        confirm !headers.membership(HeaderName("Content-Transfer-Encoding"))
+        confirm !headers.has("Content-Transfer-Encoding")
             else throw InvalidMultipartForm.because("form transfer encoding unsupported");
-        let types = headers.values(HeaderName("content-type"));
+        let types = headers.values("content-type");
         confirm types.size() <= 1
             else throw InvalidMultipartForm.because("duplicate part content type");
         if types.size() == 1 {
@@ -1103,7 +1103,7 @@ hidden object FormTextCharset {
     has value is string;
 
     FormTextCharset(headers is Headers) {
-        let types = headers.values(HeaderName("content-type"));
+        let types = headers.values("content-type");
         declared = false;
         let selected = if types.size() == 1 {
             let type = MediaType(types.item(0));
@@ -1138,8 +1138,8 @@ hidden object FormCharset {
     has charset is string;
 
     FormCharset(charset is string) {
-        let key = Header(name: HeaderName("x"), value: charset).value();
-        let lower = HttpAsciiLowercase(key).string();
+        let key = Header(name: "x", value: charset).value();
+        let lower = key.lower();
         confirm lower == "utf-8" || lower == "us-ascii" || lower == "iso-8859-1"
             else throw UnsupportedFormCharset.unsupported;
         self.charset = lower;

@@ -3,10 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/internal/http2_fields" take Http2ResponseFields, Http2OrdinaryFields, ParsedHttp2Request, ParsedHttp2Response, Http2FieldSection, Http2PseudoFields;
 import "http/internal/hpack_tables" take HpackField;
-import "http/header" take Headers, Header;
-import "http/message" take Response;
-import "http/status" take Status;
-import "http/body" take EmptyBody;
+import "http" take EmptyBody, Header, Headers, Response, Status;
 
 object Bench {
     Bench();

@@ -12,8 +12,9 @@ module http/cache v1.0.0;
 // Other methods that succeed invalidate the entry for their URL. A body is kept
 // only after it was read to the end.
 
-import "http/status" take StatusCode, Status, StatusClass;
-import "http/method" take Method;
+import "http" take BodyReading, Header, Headers, Method, OneShotBody, Request, RequestTargetKind,
+    Response, Status, StatusClass, StatusCode, TextBody;
+import "error" take InvalidState;
 import "http/cache_admission" take CacheAdmissions, CacheAdmissionLease, CacheAdmissionAnchor;
 import "http/cache_validation" take CacheValidation, CacheRequestFreshness,
     InvalidCacheRevalidation;
@@ -21,11 +22,7 @@ import "http/cache_memory" take ResponseCaching, CachedHttpEntry, MissingCachedR
     CacheClosed, MemoryHttpCache;
 import "http/cache_control" take CacheControl;
 import "http/cache_freshness" take CacheResponseTiming;
-import "http/body" take BodyReading, OneShotBody, BodyClosed, TrailersUnavailable, TextBody;
-import "http/message" take Request, Response;
 import "http/exchange" take ClientResponse, Exchanging;
-import "http/header" take Headers, HeaderName, Header;
-import "http/target" take RequestTargetKind;
 import "time/clock" take Timing, SystemClock;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -270,12 +267,12 @@ hidden object CacheRequestSelection {
             "If-Unmodified-Since"
         ];
         for excluded -> name {
-            if request::Head::headers.membership(HeaderName(name)) {
+            if request::Head::headers.has(name) {
                 return false;
             }
         }
         let empty = try {
-            request.body().length().string() == "0";
+            request.body().length() == Maybe.some(0);
         }
         catch e is Error {
             false;
@@ -301,7 +298,7 @@ hidden object CacheResponseSelection {
     }
 
     allowed() is bool {
-        if headers.membership(HeaderName("Content-Range")) {
+        if headers.has("Content-Range") {
             return false;
         }
         let valid = try {
@@ -358,10 +355,10 @@ hidden object CacheBodyReading does BodyReading {
 
     async bytes(limit is int) is @byte {
         confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         let guard = await lock.guard();
         defer guard.close();
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         if finished.ready() {
             return [];
         }
@@ -375,7 +372,7 @@ hidden object CacheBodyReading does BodyReading {
         let chunk = await waiting;
         confirm chunk.size() <= limit
             else throw InvalidReading.because("cache body source exceeded requested limit");
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         if chunk.size() > 0 {
             if !overflow.ready() {
                 let held = buffer.content().size();
@@ -430,7 +427,8 @@ hidden object CacheBodyReading does BodyReading {
     }
 
     trailers() is Headers {
-        confirm finished.ready() else throw TrailersUnavailable.unavailable;
+        confirm finished.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
         trailers.value()[0];
     }
 
@@ -573,8 +571,8 @@ hidden object CountedOrigin does Handling {
         ResponseHandling(Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: text.media_type()),
-                Header(name: HeaderName("Cache-Control"), value: "max-age=60"),
+                Header(name: "Content-Type", value: text.media_type()),
+                Header(name: "Cache-Control", value: "max-age=60"),
             ),
             body: text.opening(),
         ));

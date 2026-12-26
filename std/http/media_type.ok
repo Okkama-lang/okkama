@@ -13,7 +13,6 @@ module http/media_type v1.0.0;
 // HttpMediaLimits (8192 bytes and 128 parameters by default).
 
 import "http/token" take HttpToken, InvalidToken;
-import "http/header" take HttpAsciiLowercase;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take Charset, Latin1Encoded, Latin1Decoded;
 import "collections/sequence" take Sequencing;
@@ -36,7 +35,7 @@ object HttpMediaParameter does Comparing<HttpMediaParameter> {
         catch failure is InvalidToken {
             throw InvalidHttpMediaType.located(0, "HTTP parameter name required");
         };
-        let key = HttpAsciiLowercase(checked).string();
+        let key = checked.lower();
         let bytes = try {
             Latin1Encoded(value).bytes();
         }
@@ -55,7 +54,7 @@ object HttpMediaParameter does Comparing<HttpMediaParameter> {
             catch failure is InvalidToken {
                 throw InvalidHttpMediaType.located(0, "charset token required");
             };
-            HttpAsciiLowercase(token).string();
+            token.lower();
         }
         else {
             value;
@@ -165,7 +164,7 @@ object HttpMediaParameters {
         catch failure is InvalidToken {
             throw InvalidHttpMediaType.located(0, "HTTP parameter lookup name required");
         };
-        HttpAsciiLowercase(checked).string();
+        checked.lower();
     }
 }
 
@@ -241,8 +240,8 @@ object HttpMediaType {
         };
         confirm type_name != "*" && subtype_name != "*"
             else throw InvalidHttpMediaType.located(0, "concrete media type required");
-        major = HttpAsciiLowercase(type_name).string();
-        minor = HttpAsciiLowercase(subtype_name).string();
+        major = type_name.lower();
+        minor = subtype_name.lower();
         self.parameters = parameters;
     }
 
@@ -384,8 +383,8 @@ object HttpMediaScanning {
             position = position.following(self.space(value.end()));
         }
         HttpMediaFields(
-            type: HttpAsciiLowercase(major.text()).string(),
-            subtype: HttpAsciiLowercase(minor.text()).string(),
+            type: major.text().lower(),
+            subtype: minor.text().lower(),
             wire: parsed.values(),
             maximum: limits::Limits::parameters
         );

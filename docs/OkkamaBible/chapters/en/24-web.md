@@ -457,7 +457,7 @@ routes, their arounds and exception scopes, and comes back as the same
   body, the very value the server writes, after the arounds have seen the error pass.
   Five errors that the server answers from the state of its connection reach
   the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
-  `InvalidHttpMessage` and `Http1LimitExceeded`.
+  `HttpError` and `Http1LimitExceeded`.
 
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run

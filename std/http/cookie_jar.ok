@@ -15,8 +15,7 @@ import "http/cookie" take Cookie, CookieAttributes, CookieExpiry, CookieFlag, Sa
     InvalidCookie;
 import "http/cookie_policy" take ParsedSetCookie, CookieContext, CookieOrigin, CookiePathMatch,
     CookieDomainMatch;
-import "http/header" take Headers, HeaderName;
-import "http/method" take MethodSemantics;
+import "http" take Headers, MethodName;
 import "url/value" take UrlParts, ParsedUrl, InvalidUrl;
 import "time/clock" take Timing, Instant, SystemClock;
 import "collections/sequence" take Sequencing;
@@ -133,7 +132,7 @@ object MemoryCookieJar does CookieStoring, Closing {
         confirm !cell.closed() else throw CookieJarClosed.closed;
         let endpoint = CookieOrigin(origin);
         let now = clock.instant();
-        let fields = headers.values(HeaderName("Set-Cookie"));
+        let fields = headers.values("Set-Cookie");
         confirm !cell.closed() else throw CookieJarClosed.closed;
         let current = cell.value();
         let live is @CookieRecord = current.records().filter() -> record {
@@ -368,7 +367,7 @@ hidden object CookieRecord does Comparing<CookieRecord> {
             || site == SameSite.cross_site
             || (site != SameSite.strict
             && context::Context::top_level
-            && MethodSemantics(context::Context::method).safe());
+            && MethodName(context::Context::method).safe());
     }
 
     overlays(other is CookieRecord) is bool {

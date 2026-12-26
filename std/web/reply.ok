@@ -1,14 +1,12 @@
 module web/reply v1.0.0;
 
-import "http/status" take Status, StatusCode;
-import "http/message" take Request, Response, Responding;
-import "http/header" take Headers, Header, HeaderName;
+import "http" take BodyOpening, ByteBody, Header, Headers, HttpVersion, Request, RequestTarget,
+    Responding, Response, Status, StatusCode;
 import "json" take Json, JsonField;
 import "representation" take Representation, Record, Field;
 import "representation/json" take RepresentationJson;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "http/body" take BodyOpening, ByteBody;
 import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
 import "async/channel" take Channel, Receiving;
 import "http/static" take StaticFiles, StaticPolicy;
@@ -18,10 +16,8 @@ import "time/duration" take Duration;
 import "testing/time" take ManualClock;
 import "mime/types" take StandardMediaTypes;
 import "web/request" take WebRequest;
-import "http/target" take OriginTarget;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -169,7 +165,7 @@ object CreatedReply does Responding {
 
     // The response it makes.
     response() is Response {
-        let fields = given.addition(Header(name: "Location", value: location));
+        let fields = given + Header(name: "Location", value: location);
         ReplyResponse(
             status: Status.created,
             media: "application/json",
@@ -205,7 +201,7 @@ object RedirectReply does Responding {
     response() is Response {
         EmptyReplyResponse(
             status: code,
-            headers: given.addition(Header(name: "Location", value: location))
+            headers: given + Header(name: "Location", value: location)
         ).response();
     }
 }
@@ -305,7 +301,7 @@ object EventsReply does Responding {
 
     // The response it makes.
     response() is Response {
-        let stream = EventStreamHeaders().headers().entries();
+        let stream = EventStreamHeaders().headers().items();
         let fixed is @Header = (0..stream.size()).map() -> index {
             stream.item(index);
         };
@@ -358,17 +354,17 @@ object FileReply does Responding {
             clock: clock
         );
         let answer = files.file_response(request.request(), path);
-        let extra = given.entries();
+        let extra = given.items();
         let fields = (0..extra.size()).reduce(answer::Head::headers) -> kept, index {
             let field = extra.item(index);
-            let lowered = field.name().lowercase();
+            let lowered = field.lowercase();
             confirm lowered != "content-type"
                 && lowered != "content-length"
                 && lowered != "transfer-encoding"
                 else throw InvalidReply.because(
-                    field.name().string() + " is owned by the reply itself"
+                    field.name() + " is owned by the reply itself"
                 );
-            kept.addition(field);
+            kept + field;
         };
         Response(
             status: answer::Head::status,
@@ -383,15 +379,15 @@ test "a text reply declares its representation and keeps the given fields" {
     let response = TextReply(text: "Привет", headers: Headers(Header(name: "X-Trace", value: "t1")))
         .response();
     test.is(response::Head::status, Status.ok);
-    test.is(response::Head::headers.entries().size(), 3);
-    test.is(response::Head::headers.first(HeaderName("Content-Type")), "text/plain; charset=utf-8");
-    test.is(response.body().length().string(), "12");
-    test.is(TextReply("ok").response()::Head::headers.entries().size(), 2);
+    test.is(response::Head::headers.items().size(), 3);
+    test.is(response::Head::headers.text("Content-Type"), "text/plain; charset=utf-8");
+    test.is(response.body().length(), Maybe.some(12));
+    test.is(TextReply("ok").response()::Head::headers.items().size(), 2);
     test.is(
         TextReply(text: "no", status: Status.forbidden).response()::Head::status,
         Status.forbidden
     );
-    test.is(NoContentReply().response()::Head::headers.entries().size(), 0);
+    test.is(NoContentReply().response()::Head::headers.items().size(), 0);
     test.throws(InvalidReply) {
         TextReply(text: "x", status: Status.no_content);
     };
@@ -400,8 +396,8 @@ test "a text reply declares its representation and keeps the given fields" {
 test "redirects and created replies carry their location" {
     let moved = RedirectReply("/notes").response();
     test.is(moved::Head::status, Status.see_other);
-    test.is(moved::Head::headers.first(HeaderName("Location")), "/notes");
-    test.is(moved::Head::headers.first(HeaderName("Content-Length")), "0");
+    test.is(moved::Head::headers.text("Location"), "/notes");
+    test.is(moved::Head::headers.text("Content-Length"), "0");
     test.is(
         RedirectReply(location: "/x", status: Status.permanent_redirect).response()::Head::status,
         Status.permanent_redirect
@@ -411,15 +407,15 @@ test "redirects and created replies carry their location" {
     };
     let created = CreatedReply(location: "/notes/7", value: Json(JsonField("id", 7))).response();
     test.is(created::Head::status, Status.created);
-    test.is(created::Head::headers.first(HeaderName("Location")), "/notes/7");
+    test.is(created::Head::headers.text("Location"), "/notes/7");
     test.is(
-        JsonReply(Json(JsonField("a", 1))).response()::Head::headers.first(
-            HeaderName("Content-Type")
+        JsonReply(Json(JsonField("a", 1))).response()::Head::headers.text(
+            "Content-Type"
         ),
         "application/json"
     );
     test.is(
-        HtmlReply("<p>hi</p>").response()::Head::headers.first(HeaderName("Content-Type")),
+        HtmlReply("<p>hi</p>").response()::Head::headers.text("Content-Type"),
         "text/html; charset=utf-8"
     );
 }
@@ -439,12 +435,12 @@ hidden object SamplePage does HtmlRendering {
 test "HtmlReply takes a template2 page and Html" {
     let page = HtmlReply(SamplePage()).response();
     test.is(page::Head::status, Status.ok);
-    test.is(page::Head::headers.first(HeaderName("Content-Type")), "text/html; charset=utf-8");
-    test.is(page::Head::headers.first(HeaderName("Content-Length")), "19");
+    test.is(page::Head::headers.text("Content-Type"), "text/html; charset=utf-8");
+    test.is(page::Head::headers.text("Content-Length"), "19");
     let failed = HtmlReply(page: SamplePage(), status: Status.unprocessable_content).response();
     test.is(failed::Head::status, Status.unprocessable_content);
     let markup = HtmlReply(Html.trusted("<b>x</b>")).response();
-    test.is(markup::Head::headers.first(HeaderName("Content-Length")), "8");
+    test.is(markup::Head::headers.text("Content-Length"), "8");
     test.throws(InvalidReply) {
         HtmlReply(page: SamplePage(), status: Status.no_content);
     };
@@ -469,7 +465,7 @@ test "bytes and streams declare their media type" {
     let channel is Channel<ServerEvent> = Channel(capacity: 1);
     let open = StreamReply(body: EventBody(channel.receiving()), media_type: "text/plain")
         .response();
-    test.ok(!open::Head::headers.membership(HeaderName("Content-Length")));
+    test.ok(!open::Head::headers.has("Content-Length"));
     channel.receiving().close();
 }
 
@@ -496,7 +492,7 @@ test "a file reply answers with the file and keeps the given fields" {
         remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
     );
     let request = WebRequest(
-        request: Request(target: OriginTarget(path: "/report", query: Maybe<string>.none)),
+        request: Request(target: RequestTarget("/report")),
         context: HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
             cancellation: Cancellation().cancelling()
@@ -539,7 +535,7 @@ test "a file reply dates its answer on the clock it is given" {
         remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
     );
     let request = WebRequest(
-        request: Request(target: OriginTarget(path: "/report", query: Maybe<string>.none)),
+        request: Request(target: RequestTarget("/report")),
         context: HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
             cancellation: Cancellation().cancelling()
@@ -564,7 +560,7 @@ test "JsonReply writes a representation as JSON when it is made" {
     );
     let response = reply.response();
     test.is(response::Head::status, Status.created);
-    test.is(response::Head::headers.first(HeaderName("Content-Type")), "application/json");
+    test.is(response::Head::headers.text("Content-Type"), "application/json");
     test.is(
         Utf8Decoded(response.body().contained() else []).string(),
         "{\"name\":\"Ada\",\"admin\":false}"

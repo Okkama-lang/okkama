@@ -4,8 +4,7 @@ import "web/routing" take WebRoutes, Get, Resource, Post;
 import "web/testing" take WebTestClient;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply, CreatedReply;
-import "http/message" take Responding;
-import "http/body" take TextBody;
+import "http" take Responding, TextBody;
 import "json" take Json, JsonField;
 import "io/stdout" take Stdout;
 

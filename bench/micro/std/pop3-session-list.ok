@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 import "mail/pop3_session" take PopSession, PopCommand, PopSimpleCommand, PopMessageCommand, PreviewedPopMail, PopDeleteReset;
 import "mail/pop3" take PopCapabilities, PopListingLimits, PopNumber;

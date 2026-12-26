@@ -1,8 +1,7 @@
 module http/body_coding v1.0.0;
 
-import "http/body" take BodyOpening, BodyReading, ByteBody, UnknownBodyLength, BodyClosed,
-    BodyAlreadyOpened;
-import "http/header" take Headers;
+import "http" take BodyOpening, BodyReading, ByteBody, Headers;
+import "error" take InvalidState;
 import "compression/gzip" take GzipCompressor, GzipDecompressor, GzipCompressed, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliDecompressor, BrotliCompressed,
     BrotliDecompressed;
@@ -35,9 +34,9 @@ object GzipEncodedBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
+    // None: the coded size is not known in advance.
+    length() is Maybe<int> {
+        Maybe<int>.none;
     }
 
     // Whether origin is.
@@ -45,9 +44,10 @@ object GzipEncodedBody does BodyOpening {
         origin.replayable();
     }
 
-    // Starts reading; a second call is BodyAlreadyOpened.
+    // Starts reading; a second call is InvalidState.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         CodedBodyReading(origin.reading(), GzipCompressor(level: level));
     }
 
@@ -81,9 +81,9 @@ object GzipDecodedBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
+    // None: the coded size is not known in advance.
+    length() is Maybe<int> {
+        Maybe<int>.none;
     }
 
     // Whether origin is.
@@ -91,9 +91,10 @@ object GzipDecodedBody does BodyOpening {
         origin.replayable();
     }
 
-    // Starts reading; a second call is BodyAlreadyOpened.
+    // Starts reading; a second call is InvalidState.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         CodedBodyReading(origin.reading(), GzipDecompressor(limit: limit));
     }
 
@@ -117,9 +118,9 @@ object BrotliEncodedBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
+    // None: the coded size is not known in advance.
+    length() is Maybe<int> {
+        Maybe<int>.none;
     }
 
     // Whether origin is.
@@ -127,9 +128,10 @@ object BrotliEncodedBody does BodyOpening {
         origin.replayable();
     }
 
-    // Starts reading; a second call is BodyAlreadyOpened.
+    // Starts reading; a second call is InvalidState.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         CodedBodyReading(origin.reading(), BrotliCompressor(level: level));
     }
 
@@ -163,9 +165,9 @@ object BrotliDecodedBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
+    // None: the coded size is not known in advance.
+    length() is Maybe<int> {
+        Maybe<int>.none;
     }
 
     // Whether origin is.
@@ -173,9 +175,10 @@ object BrotliDecodedBody does BodyOpening {
         origin.replayable();
     }
 
-    // Starts reading; a second call is BodyAlreadyOpened.
+    // Starts reading; a second call is InvalidState.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         CodedBodyReading(origin.reading(), BrotliDecompressor(limit: limit));
     }
 
@@ -203,7 +206,7 @@ hidden object CodedBodyReading does BodyReading {
 
     async bytes(limit is int) is @byte {
         confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        confirm !shut.value() else throw BodyClosed.closed;
+        confirm !shut.value() else throw InvalidState.because("the body is closed");
         loop {
             let waiting = ready.value();
             if waiting.size() > 0 {

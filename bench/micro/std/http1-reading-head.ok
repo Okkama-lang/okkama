@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/http1_reading" take Http1HeadRead, Http1RequestHeadReading;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 
 

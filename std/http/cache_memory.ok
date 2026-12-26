@@ -12,17 +12,13 @@ module http/cache_memory v1.0.0;
 // Entries vary by Authorization, Cookie and the fields their Vary names; `Vary:
 // *` is never kept.
 
-import "http/status" take StatusCode, Status;
-import "http/method" take MethodName, Method;
-import "http/message" take Request, Response;
-import "http/exchange" take ClientResponse;
-import "http/header" take Headers, Header, HeaderName, ReplacedHeader, HeadersWithout;
-import "http/body" take BodyOpening, ByteBody, EmptyBody, BodyReading, ByteBodyInput,
+import "http" take BodyOpening, BodyReading, ByteBody, ByteBodyInput, EmptyBody, Header, Headers,
+    HttpVersion, Method, MethodName, Request, RequestTargetKind, Response, Status,
     StreamBodyReading;
+import "http/exchange" take ClientResponse;
 import "http/cache_control" take CacheControl;
 import "http/cache_freshness" take CacheResponseTiming, CacheFreshness;
 import "http/date" take HttpDate, ParsedHttpDate;
-import "http/target" take RequestTargetKind;
 import "http/media_type" take HttpMediaItems;
 import "time/clock" take Timing, MonotonicInstant, Instant;
 import "async/atomic" take Atomic;
@@ -30,7 +26,6 @@ import "io/stream" take Closing;
 import "encoding/charset" take AsciiEncoded;
 import "encoding/utf" take Utf8Encoded;
 import "compare" take Order;
-import "http/version" take HttpVersion;
 import "http/exchange" take ExchangeDetails;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -64,7 +59,7 @@ object CachedHttpEntry {
     has timing is CacheResponseTiming;
     has bytes is @byte;
     has trailers is Headers;
-    has vary is @HeaderName;
+    has vary is @string;
     has freshness is CacheFreshness;
     has cacheable is bool;
 
@@ -105,13 +100,11 @@ object CachedHttpEntry {
         self.bytes = bytes;
         self.trailers = trailers;
         let fields = sanitized;
-        let dated = if fields.membership(HeaderName("Date")) {
+        let dated = if fields.has("Date") {
             fields;
         }
         else {
-            fields.addition(
-                Header(name: HeaderName("Date"), value: HttpDate(timing.received()).string())
-            );
+            fields + Header(name: "Date", value: HttpDate(timing.received()).string());
         };
         freshness = CacheFreshness(headers: dated, timing: timing);
         vary = CacheVary(fields).names();
@@ -155,7 +148,7 @@ object CachedHttpEntry {
     dated() is Instant {
         let fields = result::Head::headers;
         try {
-            ParsedHttpDate(origin: fields.first(HeaderName("Date")), reference: timing.received())
+            ParsedHttpDate(origin: fields.text("Date"), reference: timing.received())
                 .instant();
         }
         catch e is Error {
@@ -164,7 +157,7 @@ object CachedHttpEntry {
     }
 
     // The field names its Vary lists.
-    vary() is @HeaderName {
+    vary() is @string {
         vary;
     }
 
@@ -189,7 +182,7 @@ object CachedHttpEntry {
         }
         // Explicitly approved auth still partitions identities; Cookie partitions
         // are conservative even without origin Vary metadata.
-        let partitions is @HeaderName = [HeaderName("Authorization"), HeaderName("Cookie")];
+        let partitions is @string = ["Authorization", "Cookie"];
         for partitions -> name {
             if !CacheFieldMatching(
                 left: request::Head::headers,
@@ -221,7 +214,7 @@ object CachedHttpEntry {
             return false;
         }
         for (0..vary.size()) -> index {
-            if vary[index].lowercase() != other.vary()[index].lowercase() {
+            if vary[index].lower() != other.vary()[index].lower() {
                 return false;
             }
         }
@@ -239,17 +232,12 @@ object CachedHttpEntry {
     // A fresh response for request at now, with its Age field.
     response(request is Request, now is MonotonicInstant) is ClientResponse {
         let current = freshness.age(now)::Span::seconds.int();
-        let fields = ReplacedHeader(
-            origin: result::Head::headers,
-            entry: Header(name: HeaderName("Age"), value: current.string())
-        ).headers();
-        let dated = if fields.membership(HeaderName("Date")) {
+        let fields = result::Head::headers.replaced(Header(name: "Age", value: current.string()));
+        let dated = if fields.has("Date") {
             fields;
         }
         else {
-            fields.addition(
-                Header(name: HeaderName("Date"), value: HttpDate(timing.received()).string())
-            );
+            fields + Header(name: "Date", value: HttpDate(timing.received()).string());
         };
         let original = result::Exchange::response;
         let body is BodyOpening = if request::Head::method == Method.head {
@@ -304,7 +292,7 @@ object MemoryHttpCache does ResponseCaching, Closing {
     // The entry for request; MissingCachedResponse when there is none.
     entry(request is Request) is CachedHttpEntry {
         confirm !cell.closed() else throw CacheClosed.closed;
-        if request::Head::headers.membership(HeaderName("Authorization")) && !authenticated {
+        if request::Head::headers.has("Authorization") && !authenticated {
             throw MissingCachedResponse.missing;
         }
         let entries = cell.value();
@@ -332,7 +320,7 @@ object MemoryHttpCache does ResponseCaching, Closing {
         let request = entry.request();
         let result = entry.response();
         if request::Head::method != Method.get
-            || (request::Head::headers.membership(HeaderName("Authorization")) && !authenticated) {
+            || (request::Head::headers.has("Authorization") && !authenticated) {
             return;
         }
         let accepted = try {
@@ -346,7 +334,7 @@ object MemoryHttpCache does ResponseCaching, Closing {
         if !accepted
             || !entry.storable()
             || result::Head::status != Status.ok
-            || result::Head::headers.membership(HeaderName("Content-Range")) {
+            || result::Head::headers.has("Content-Range") {
             return;
         }
         let amount = entry.cost();
@@ -453,18 +441,18 @@ hidden object CacheStoragePosition {
 }
 
 hidden object CacheVary {
-    has names is @HeaderName;
+    has names is @string;
 
     CacheVary(headers is Headers) {
-        let parsed is HttpMediaItems<HeaderName> = HttpMediaItems();
+        let parsed is HttpMediaItems<string> = HttpMediaItems();
         let count = CacheStoragePosition(offset: 0, cost: 0);
-        for headers.values(HeaderName("Vary")) -> field {
+        for headers.values("Vary") -> field {
             confirm field.length() <= 8192 else throw InvalidCachedResponse.invalid;
             for field.split(",") -> raw {
-                let name = Header(name: HeaderName("Vary"), value: raw).value();
+                let name = Header(name: "Vary", value: raw).value();
                 if name != "" {
                     confirm count.offset() < 128 else throw InvalidCachedResponse.invalid;
-                    let checked = HeaderName(name);
+                    let checked = name;
                     parsed = parsed.following(checked);
                     count = count.following(0);
                 }
@@ -473,16 +461,16 @@ hidden object CacheVary {
         names = parsed.values();
     }
 
-    names() is @HeaderName {
+    names() is @string {
         names;
     }
 }
 
 hidden object CacheFieldMatching {
     has left, right is Headers;
-    has name is HeaderName;
+    has name is string;
 
-    CacheFieldMatching(left is Headers, right is Headers, name is HeaderName) {
+    CacheFieldMatching(left is Headers, right is Headers, name is string) {
         self.left = left;
         self.right = right;
         self.name = name;
@@ -514,8 +502,8 @@ hidden object CacheHeaderSize {
     }
 
     size() is int {
-        origin.entries().reduce(0) -> total, field {
-            total + field.name().string().length() + field.value().length() + 4;
+        origin.items().reduce(0) -> total, field {
+            total + field.name().length() + field.value().length() + 4;
         };
     }
 }
@@ -545,8 +533,8 @@ hidden object CachedByteBody does BodyOpening {
         self.trailers = trailers;
     }
 
-    length() is int {
-        (bytes.size());
+    length() is Maybe<int> {
+        Maybe.some(bytes.size());
     }
 
     replayable() is bool {
@@ -598,36 +586,30 @@ object CacheStoredHeaders {
 
     // The fields of origin.
     CacheStoredHeaders(origin is Headers) {
-        let names is HttpMediaItems<HeaderName> = HttpMediaItems();
+        let names is HttpMediaItems<string> = HttpMediaItems();
         let count = CacheStoragePosition(offset: 0, cost: 0);
-        for origin.values(HeaderName("Connection")) -> field {
+        for origin.values("Connection") -> field {
             for field.split(",") -> raw {
-                let value = Header(name: HeaderName("Connection"), value: raw).value();
+                let value = Header(name: "Connection", value: raw).value();
                 confirm value != "" && count.offset() < 128
                     else throw InvalidCachedResponse.invalid;
-                names = names.following(HeaderName(value));
+                names = names.following(value);
                 count = count.following(0);
             }
         }
-        let present is @HeaderName = names.values().filter() -> name {
-            origin.membership(name);
+        let clean = names.values().reduce(origin) -> kept, name {
+            kept - name;
         };
-        let clean = HeadersWithout(origin: origin, names: present).headers();
-        let excluded is @HeaderName = [
-            HeaderName("Connection"),
-            HeaderName("Proxy-Connection"),
-            HeaderName("Keep-Alive"),
-            HeaderName("Transfer-Encoding"),
-            HeaderName("Trailer"),
-            HeaderName("TE"),
-            HeaderName("Upgrade"),
-            HeaderName("Proxy-Authenticate"),
-            HeaderName("Proxy-Authorization")
-        ];
-        let selected is @HeaderName = excluded.filter() -> name {
-            clean.membership(name);
-        };
-        result = HeadersWithout(origin: clean, names: selected).headers();
+        result = clean -
+            "Connection" -
+            "Proxy-Connection" -
+            "Keep-Alive" -
+            "Transfer-Encoding" -
+            "Trailer" -
+            "TE" -
+            "Upgrade" -
+            "Proxy-Authenticate" -
+            "Proxy-Authorization";
     }
 
     // origin without hop-by-hop fields and those Connection names.
@@ -662,10 +644,9 @@ hidden object CacheAdmissionControl {
             "etag",
             "last-modified"
         ];
-        for headers.values(HeaderName("Connection")) -> field {
+        for headers.values("Connection") -> field {
             for field.split(",") -> raw {
-                let name = HeaderName(Header(name: HeaderName("Connection"), value: raw).value())
-                    .lowercase();
+                let name = Header(name: "Connection", value: raw).value().lower();
                 let nominated = metadata.contains(name);
                 if nominated {
                     return false;
@@ -709,7 +690,7 @@ hidden object CacheEntryTesting {
     fresh(url is string, text is string) is CachedHttpEntry {
         self.entry(
             url,
-            Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60")),
+            Headers(Header(name: "Cache-Control", value: "max-age=60")),
             text
         );
     }
@@ -727,7 +708,7 @@ test "an entry keeps its body and URL, matches the same request only, and a Vary
     test.ok(kept.cost() > 3);
     let starred = testing.entry(
         "http://example.test/a",
-        Headers(Header(name: HeaderName("Vary"), value: "*")),
+        Headers(Header(name: "Vary", value: "*")),
         "abc"
     );
     test.ok(!starred.storable());
@@ -751,11 +732,11 @@ test "a memory cache serves a fresh entry with an Age, refuses what it must not 
     };
     cache.store(testing.fresh("http://example.test/a", "abc"));
     test.is(cache.size(), 1);
-    test.ok(cache.response(request)::Head::headers.membership(HeaderName("Age")));
+    test.ok(cache.response(request)::Head::headers.has("Age"));
     test.is(cache.revision(), 0);
     cache.store(testing.entry(
         "http://example.test/n",
-        Headers(Header(name: HeaderName("Cache-Control"), value: "no-store")),
+        Headers(Header(name: "Cache-Control", value: "no-store")),
         "x"
     ));
     test.is(cache.size(), 1);
@@ -788,7 +769,7 @@ test "a memory cache evicts the oldest entry beyond its budget and keeps nothing
     };
     let secret = Request(
         url: "http://example.test/2",
-        headers: Headers(Header(name: HeaderName("Authorization"), value: "Bearer x"))
+        headers: Headers(Header(name: "Authorization", value: "Bearer x"))
     );
     test.throws(MissingCachedResponse) {
         cache.entry(secret);

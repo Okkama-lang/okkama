@@ -4,7 +4,6 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/http1_head" take Http1RequestHead, ParsedHttp1RequestHead;
-import "http/target" take RequestTarget;
 
 
 

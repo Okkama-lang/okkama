@@ -293,6 +293,22 @@
       }
     },
     {
+      "id": "STD.HTTP",
+      "title": "std http public contract (BodyOpening, BodyReading, ByteBody, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody, Header, HeaderField, HeaderLimits, HeaderMaybeReader, Headers, HttpError, HttpVersion, JsonBody, Method, MethodName, OneShotBody, Request, RequestHead, RequestTarget, RequestTargetKind, Responding, Response, ResponseHead, Status, StatusClass, StatusCode, StreamBodyReading, TextBody, VersionName)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.JSON",
       "title": "std json public contract (Json, JsonError, JsonField, JsonItems, JsonKind, JsonKindName, JsonLines, JsonLocation, JsonMaybeReader, JsonPointerToken, JsonPresenceReader, ParsedJson)",
       "family": "Standard library: json",
@@ -1509,22 +1525,6 @@
       }
     },
     {
-      "id": "STD.HTTP.BODY",
-      "title": "std http/body public contract (BodyAlreadyOpened, BodyClosed, BodyOpening, BodyReading, ByteBody, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody, JsonBody, OneShotBody, StreamBodyReading, TextBody, TrailersUnavailable, UnknownBodyLength)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/body.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.BODY_CODING",
       "title": "std http/body_coding public contract (BrotliDecodedBody, BrotliEncodedBody, GzipDecodedBody, GzipEncodedBody)",
       "family": "Standard library: http",
@@ -1957,22 +1957,6 @@
       }
     },
     {
-      "id": "STD.HTTP.HEADER",
-      "title": "std http/header public contract (Header, HeaderField, HeaderLimitExceeded, HeaderLimits, HeaderMaybeReader, HeaderName, Headers, HeadersWithout, Http2Headers, HttpAsciiLowercase, InvalidHeader, MissingHeader, ReplacedHeader)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/header.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.HTTP1_BODY",
       "title": "std http/http1_body public contract (Http1BodyReading, Http1IncomingBody)",
       "family": "Standard library: http",
@@ -2245,38 +2229,6 @@
       }
     },
     {
-      "id": "STD.HTTP.MESSAGE",
-      "title": "std http/message public contract (BodyLimitExceeded, ConflictingContentType, InvalidHttpMessage, Request, RequestCoordinates, RequestHead, Responding, Response, ResponseHead)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/message.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.METHOD",
-      "title": "std http/method public contract (InvalidMethod, Method, MethodName, MethodSemantics)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/method.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.NEGOTIATION",
       "title": "std http/negotiation public contract (AcceptedCharsets, AcceptedContentCodings, AcceptedLanguages, AcceptedMediaTypes, CharsetName, InvalidNegotiation, InvalidQuality, InvalidWeightedValue, MediaMatch, MediaNegotiationLimits, MediaRange, MediaSpecificity, MissingNegotiationField, NegotiationLimitExceeded, NegotiationLimits, NoAcceptableValue, ParsedQuality, Quality, WeightedLanguageRange, WeightedValue)",
       "family": "Standard library: http",
@@ -2533,38 +2485,6 @@
       }
     },
     {
-      "id": "STD.HTTP.STATUS",
-      "title": "std http/status public contract (InvalidStatus, Status, StatusClass, StatusCode)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/status.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.TARGET",
-      "title": "std http/target public contract (AbsoluteTarget, AsteriskTarget, AuthorityTarget, InvalidRequestTarget, OriginTarget, ParsedRequestTarget, RequestTarget, RequestTargetKind, RequestTargetMethod, RequestTargetSnapshot, WrongRequestTargetKind)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/target.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.TLS_SESSION",
       "title": "std http/tls_session public contract (Http1TlsProtocol, Http1TlsSession)",
       "family": "Standard library: http",
@@ -2602,22 +2522,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/transport_observation.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.VERSION",
-      "title": "std http/version public contract (Http1VersionText, HttpVersion, ParsedHttp1Version, UnsupportedHttpVersion)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/version.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

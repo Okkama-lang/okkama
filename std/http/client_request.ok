@@ -5,17 +5,10 @@ module http/client_request v1.0.0;
 // framed for HTTP/1.1 here: Content-Length when its length is known and not 0,
 // Transfer-Encoding: chunked when it is not known; it is never read for that.
 
-import "http/message" take Request;
-import "http/target" take RequestTargetKind, OriginTarget;
-import "http/version" take HttpVersion;
-import "http/header" take Header, HeaderName;
+import "http" take BodyOpening, ByteBody, ByteBodyInput, Header, Headers, HttpVersion, Method,
+    OneShotBody, Request, RequestTarget, RequestTargetKind, StreamBodyReading;
 import "url/value" take UrlParts;
 import "url/value" take ParsedUrl;
-import "http/target" take AbsoluteTarget;
-import "http/method" take Method;
-import "http/header" take Headers;
-import "http/body" take BodyOpening, UnknownBodyLength, ByteBody, OneShotBody, StreamBodyReading,
-    ByteBodyInput;
 
 // Prepare an ordinary direct request before DNS or socket effects. CONNECT and
 // OPTIONS * require separate explicitly routed consumers.
@@ -32,7 +25,7 @@ object HttpDirectRequest {
         let destination = origin::Head::target.url();
         let parts = destination;
         let authority = parts.authority();
-        let supplied = origin::Head::headers.values(HeaderName("Host"));
+        let supplied = origin::Head::headers.values("Host");
         confirm supplied.size() <= 1 else throw InvalidClientRequest.because("duplicate Host");
         if supplied.size() == 1 {
             confirm supplied.item(0) == authority
@@ -42,7 +35,7 @@ object HttpDirectRequest {
             origin::Head::headers;
         }
         else {
-            origin::Head::headers.addition(Header(name: HeaderName("Host"), value: authority));
+            origin::Head::headers + Header(name: "Host", value: authority);
         };
         let framed = Http1OutgoingFraming(origin: fields, body: origin.body()).headers();
         let path = if parts::Parts::path == "" {
@@ -51,7 +44,7 @@ object HttpDirectRequest {
         else {
             parts::Parts::path;
         };
-        let target = OriginTarget(path: path, query: parts::Parts::query);
+        let target = RequestTarget(path: path, query: parts::Parts::query);
         request = Request(
             method: origin::Head::method,
             target: target,
@@ -85,26 +78,21 @@ hidden object Http1OutgoingFraming {
     }
 
     headers() is Headers {
-        if origin.membership(HeaderName("Content-Length"))
-            || origin.membership(HeaderName("Transfer-Encoding")) {
+        if origin.has("Content-Length")
+            || origin.has("Transfer-Encoding") {
             return origin;
         }
-        let known is @int = try {
-            [body.length()];
-        }
-        catch e is UnknownBodyLength {
-            let unknown is @int = [];
-            unknown;
+        match body.length() {
+            case Maybe.some(0) {
+                origin;
+            }
+            case Maybe.some(length) {
+                origin + Header(name: "Content-Length", value: length.string());
+            }
+            else {
+                origin + Header(name: "Transfer-Encoding", value: "chunked");
+            }
         };
-        if known.size() == 0 {
-            origin.addition(Header(name: HeaderName("Transfer-Encoding"), value: "chunked"));
-        }
-        else if known[0].sign() == 0 {
-            origin;
-        }
-        else {
-            origin.addition(Header(name: HeaderName("Content-Length"), value: known[0].string()));
-        }
     }
 }
 
@@ -114,14 +102,14 @@ enum InvalidClientRequest is Error = (because(reason is string));
 test "direct route adds Host and a slash without adding optional client features" {
     let request = Request(
         method: Method.get,
-        target: AbsoluteTarget(ParsedUrl("http://example.test").parts())
+        target: RequestTarget(url: ParsedUrl("http://example.test").parts())
     );
     let wire = HttpDirectRequest(request).request();
     test.ok(
         wire::Head::target.string() == "/"
-            && wire::Head::headers.first(HeaderName("Host")) == "example.test"
+            && wire::Head::headers.text("Host") == "example.test"
     );
-    test.ok(!wire::Head::headers.membership(HeaderName("User-Agent")));
+    test.ok(!wire::Head::headers.has("User-Agent"));
 }
 
 test "an unframed body is framed for HTTP/1.1: a known length, chunked when unknown, nothing when empty" {
@@ -129,8 +117,8 @@ test "an unframed body is framed for HTTP/1.1: a known length, chunked when unkn
     let sized = HttpDirectRequest(
         Request(url: url, method: Method.post, body: ByteBody([byte(1), byte(2), byte(3)]))
     ).request();
-    test.is(sized::Head::headers.first(HeaderName("Content-Length")), "3");
-    test.ok(!sized::Head::headers.membership(HeaderName("Transfer-Encoding")));
+    test.is(sized::Head::headers.text("Content-Length"), "3");
+    test.ok(!sized::Head::headers.has("Transfer-Encoding"));
     let stream = ByteBodyInput([byte(1)]);
     let unknown = HttpDirectRequest(
         Request(
@@ -139,25 +127,25 @@ test "an unframed body is framed for HTTP/1.1: a known length, chunked when unkn
             body: OneShotBody(StreamBodyReading(input: stream, owner: stream, trailers: Headers()))
         )
     ).request();
-    test.is(unknown::Head::headers.first(HeaderName("Transfer-Encoding")), "chunked");
-    test.ok(!unknown::Head::headers.membership(HeaderName("Content-Length")));
+    test.is(unknown::Head::headers.text("Transfer-Encoding"), "chunked");
+    test.ok(!unknown::Head::headers.has("Content-Length"));
     let empty = HttpDirectRequest(Request(url: url)).request();
     test.ok(
-        !empty::Head::headers.membership(HeaderName("Content-Length"))
-            && !empty::Head::headers.membership(HeaderName("Transfer-Encoding"))
+        !empty::Head::headers.has("Content-Length")
+            && !empty::Head::headers.has("Transfer-Encoding")
     );
     let declared = HttpDirectRequest(
         Request(
             url: url,
             method: Method.post,
             headers: Headers(
-                Header(name: HeaderName("Transfer-Encoding"), value: "chunked"),
-                Header(name: HeaderName("Authorization"), value: "Bearer token")
+                Header(name: "Transfer-Encoding", value: "chunked"),
+                Header(name: "Authorization", value: "Bearer token")
             ),
             body: ByteBody([byte(1)])
         )
     ).request();
-    test.ok(!declared::Head::headers.membership(HeaderName("Content-Length")));
-    test.is(declared::Head::headers.values(HeaderName("Transfer-Encoding")).size(), 1);
-    test.is(declared::Head::headers.first(HeaderName("Authorization")), "Bearer token");
+    test.ok(!declared::Head::headers.has("Content-Length"));
+    test.is(declared::Head::headers.values("Transfer-Encoding").size(), 1);
+    test.is(declared::Head::headers.text("Authorization"), "Bearer token");
 }

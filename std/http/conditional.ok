@@ -23,7 +23,6 @@ import "encoding/charset" take Latin1Encoded;
 import "error" take InvalidArgument;
 import "collections/ordering" take SortedBy;
 import "compare" take Order;
-import "http/header" take HttpAsciiLowercase;
 
 // Immutable HTTP validators. This is etagc, not quoted-string: a backslash is
 // opaque data and never quotes a following character. See http-conditional.md.
@@ -568,7 +567,7 @@ hidden object ByteRangeParsing {
         }
         let field = ConditionalText(origin).string();
         let fields = field.split("=");
-        confirm fields.size() == 2 && HttpAsciiLowercase(fields[0]).string() == "bytes"
+        confirm fields.size() == 2 && (fields[0]).lower() == "bytes"
             else throw InvalidRange.because("expected bytes range unit");
         let parts = fields[1].split(",");
         confirm parts.size() <= limits::Limits::entries

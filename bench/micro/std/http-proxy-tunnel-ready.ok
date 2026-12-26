@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/proxy_tunnel" take HttpProxyTunnel;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "url/value" take ParsedUrl;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;

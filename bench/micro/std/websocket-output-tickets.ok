@@ -3,7 +3,6 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "http/body" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "async/event" take Event;

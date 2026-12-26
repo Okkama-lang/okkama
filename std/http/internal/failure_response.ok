@@ -13,9 +13,7 @@ module http/internal/failure_response v1.0.0;
 //
 // Internal to the http and web modules; programs do not import it.
 
-import "http/message" take Response, InvalidHttpMessage;
-import "http/status" take Status;
-import "http/header" take Headers, Header, HeaderName;
+import "http" take Header, Headers, HttpError, Response, Status;
 import "http/http1_head" take Http1LimitExceeded;
 import "async/timeout" take TimedOut;
 
@@ -37,7 +35,7 @@ object FailureResponse {
     response() is Response {
         Response(
             status: status,
-            headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
+            headers: Headers(Header(name: "Connection", value: "close"))
         );
     }
 }
@@ -57,7 +55,7 @@ object Http1FailureStatus {
         self.phase = phase;
     }
 
-    // The status code: TimedOut 408 for the head, else 503; InvalidHttpMessage
+    // The status code: TimedOut 408 for the head, else 503; HttpError.message
     // 400 before writing; Http1LimitExceeded 413 for the body, 431 for the head
     // before writing; anything else 400 for the head, else 500.
     code() is int {
@@ -67,7 +65,7 @@ object Http1FailureStatus {
         catch e is TimedOut {
             if phase == 0: 408 else: 503;
         }
-        catch e is InvalidHttpMessage {
+        catch HttpError.message(_) {
             if phase < 2: 400 else: 500;
         }
         catch Http1LimitExceeded.kind(kind) {
@@ -115,7 +113,7 @@ test "the HTTP/1 table answers each failure by its phase (#1270)" {
     for [0, 1, 2] -> phase {
         test.is(Http1FailureStatus(TimedOut.elapsed, phase).code(), if phase == 0: 408 else: 503);
         test.is(
-            Http1FailureStatus(InvalidHttpMessage.because("x"), phase).code(),
+            Http1FailureStatus(HttpError.message("x"), phase).code(),
             if phase < 2: 400 else: 500
         );
         test.is(
@@ -132,7 +130,7 @@ test "the HTTP/1 table answers each failure by its phase (#1270)" {
         );
     }
     test.is(Http2FailureStatus(TimedOut.elapsed).code(), 503);
-    test.is(Http2FailureStatus(InvalidHttpMessage.because("x")).code(), 500);
+    test.is(Http2FailureStatus(HttpError.message("x")).code(), 500);
     test.is(Http2FailureStatus(FailureProbe.broken).code(), 500);
 }
 
@@ -140,8 +138,8 @@ test "a failure response closes the connection and has no body" {
     let failed = FailureResponse().response();
     test.ok(failed::Head::status == Status.internal_server_error);
     test.is(failed::Head::headers.text("Connection"), "close");
-    test.is(failed::Head::headers.entries().size(), 1);
-    test.is(failed.body().length(), 0);
+    test.is(failed::Head::headers.items().size(), 1);
+    test.is(failed.body().length(), Maybe.some(0));
     test.ok(FailureResponse(Status.service_unavailable).response()::Head::status ==
         Status.service_unavailable);
 }

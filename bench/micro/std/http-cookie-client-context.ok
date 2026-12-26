@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/cookie_client" take FirstPartyCookies;
-import "http/message" take Request;
+import "http" take Request;
 import "http/cookie_policy" take CookieContext;
 import "url/value" take UrlParts;
 

@@ -5,8 +5,7 @@ import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "http/cookie_jar" take CookieLimits, MemoryCookieJar;
 import "http/cookie_policy" take CookieOrigin, CookieDomainMatch, CookieContext, ParsedSetCookie;
-import "http/header" take Headers, Header;
-import "http/method" take Method;
+import "http" take Header, Headers, Method;
 import "url/value" take ParsedUrl;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Bench {

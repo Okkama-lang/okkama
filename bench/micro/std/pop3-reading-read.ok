@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "mail/pop3_reading" take PopReplyRead, PopReplyReading;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 import "mail/pop3_reply" take PopReplyMode;
 

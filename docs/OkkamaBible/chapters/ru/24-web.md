@@ -460,7 +460,7 @@ let service = NotesService(api: NotesApi(store: PostgresStore(pool)));
   и без тела, то самое значение, которое пишет сервер, и обёртки перед этим
   видят, как ошибка проходит. Пять ошибок, на которые сервер отвечает по состоянию своего
   соединения, доходят до теста: `Cancelled`, `TimedOut`,
-  `HttpServerBodyTimedOut`, `InvalidHttpMessage` и `Http1LimitExceeded`.
+  `HttpServerBodyTimedOut`, `HttpError` и `Http1LimitExceeded`.
 
 Последний тест — о конкурентности. `Poster` — один клиент, создающий одну
 заметку, а `spawn Poster(…).run()` запускает его задачей текущего прогона

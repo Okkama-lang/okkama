@@ -16,9 +16,8 @@ module http/sse v1.0.0;
 // on any line ending, joins data lines, and remembers the last id for
 // reconnection.
 
-import "http/body" take ByteBody, BodyOpening, BodyReading, BodyClosed, BodyAlreadyOpened,
-    UnknownBodyLength, TrailersUnavailable;
-import "http/header" take Headers, Header, HeaderName;
+import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers;
+import "error" take InvalidState;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "time/duration" take Duration;
@@ -247,9 +246,9 @@ object EventStreamHeaders {
     // `text/event-stream`, no-cache and no proxy buffering.
     headers() is Headers {
         Headers(
-            Header(name: HeaderName("Content-Type"), value: "text/event-stream; charset=utf-8"),
-            Header(name: HeaderName("Cache-Control"), value: "no-cache"),
-            Header(name: HeaderName("X-Accel-Buffering"), value: "no")
+            Header(name: "Content-Type", value: "text/event-stream; charset=utf-8"),
+            Header(name: "Cache-Control", value: "no-cache"),
+            Header(name: "X-Accel-Buffering", value: "no")
         );
     }
 }
@@ -311,7 +310,7 @@ hidden object EventOperation {
     }
 
     register(operation is EventDraining) is void {
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         confirm active.value().size() == 0 else throw EventStreamBusy.busy;
         active.replace([operation]);
     }
@@ -354,7 +353,7 @@ object ServerEvents {
 
     // Reads origin.
     ServerEvents(origin is BodyReading) {
-        confirm !origin.closed() else throw BodyClosed.closed;
+        confirm !origin.closed() else throw InvalidState.because("the body is closed");
         input = origin;
         operations = EventOperation();
         tail = Atomic("");
@@ -570,9 +569,9 @@ object EventBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // UnknownBodyLength.
-    length() is int {
-        throw UnknownBodyLength.unknown;
+    // None: a stream has no length.
+    length() is Maybe<int> {
+        Maybe<int>.none;
     }
 
     // false.
@@ -585,9 +584,10 @@ object EventBody does BodyOpening {
         Maybe<@byte>.none;
     }
 
-    // Starts writing; a second call is BodyAlreadyOpened.
+    // Starts writing; a second call is InvalidState.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         EventBodyInput(input);
     }
 
@@ -622,7 +622,8 @@ hidden object EventBodyInput does BodyReading {
     }
 
     trailers() is Headers {
-        confirm ended.ready() else throw TrailersUnavailable.unavailable;
+        confirm ended.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
         Headers();
     }
 

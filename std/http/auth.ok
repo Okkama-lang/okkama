@@ -17,16 +17,11 @@ module http/auth v1.0.0;
 
 import "crypto" take SecretBytes;
 import "http/exchange" take ClientResponse, Exchanging, HttpClientKey;
-import "http/message" take Request;
-import "http/header" take Header, HeaderName;
-import "http/target" take RequestTargetKind;
+import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
 import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
 import "net/dns" take FixedResolution;
 import "url/value" take UrlParts;
 import "url/value" take ParsedUrl;
-import "http/target" take AbsoluteTarget;
-import "http/header" take Headers;
-import "http/method" take Method;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take AsciiEncoded, AsciiDecoded;
 import "encoding/base64" take Base64Encoded;
@@ -64,7 +59,7 @@ object BasicCredentials {
         confirm valid else throw InvalidAuthentication.because("ASCII password required");
         let prefix = AsciiEncoded(self::Credentials::username + ":").bytes();
         let value is @byte = prefix + password;
-        Header(name: HeaderName("Authorization"), value: "Basic " + Base64Encoded(value).string());
+        Header(name: "Authorization", value: "Basic " + Base64Encoded(value).string());
     }
 
     // The username.
@@ -138,7 +133,7 @@ object BearerAuthorization does HttpAuthorizing {
             };
         };
         confirm valid else throw InvalidAuthentication.because("bearer token syntax");
-        Header(name: HeaderName("Authorization"), value: "Bearer " + AsciiDecoded(octets).string());
+        Header(name: "Authorization", value: "Bearer " + AsciiDecoded(octets).string());
     }
 }
 
@@ -259,12 +254,12 @@ object ScopedAuthorization does Exchanging {
         if !scope.matches(request) {
             return await origin.response(request);
         }
-        confirm !request::Head::headers.membership(HeaderName("Authorization"))
+        confirm !request::Head::headers.has("Authorization")
             else throw AuthenticationConflict.conflict;
         let outgoing = Request(
             method: request::Head::method,
             target: request::Head::target,
-            headers: request::Head::headers.addition(authorization.header()),
+            headers: request::Head::headers + authorization.header(),
             body: request.body(),
             version: request::Head::version
         );
@@ -294,7 +289,7 @@ test "authentication scope uses canonical origin and path boundaries" {
         scope.matches(
             Request(
                 method: Method.get,
-                target: AbsoluteTarget(ParsedUrl("https://example.test:443/private/a").parts())
+                target: RequestTarget(url: ParsedUrl("https://example.test:443/private/a").parts())
             )
         )
     );
@@ -302,7 +297,9 @@ test "authentication scope uses canonical origin and path boundaries" {
         !scope.matches(
             Request(
                 method: Method.get,
-                target: AbsoluteTarget(ParsedUrl("https://example.test/private/../public").parts())
+                target: RequestTarget(
+                    url: ParsedUrl("https://example.test/private/../public").parts()
+                )
             )
         )
     );

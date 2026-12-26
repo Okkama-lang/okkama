@@ -5,7 +5,7 @@ module http/proxy_connection v1.0.0;
 import "http/proxy_policy" take ProxyPolicy;
 import "http/proxy_tunnel" take HttpProxyTunnel;
 import "http/auth" take BasicAuthorization;
-import "http/header" take Header, HeaderName;
+import "http" take Header, HttpError, HttpVersion, Request, Status;
 import "http/conversation" take HttpConversationRouting, HttpConversationConnecting,
     HttpConversationAcquisition, Http1Conversation, HttpConversationAcquisitionDisposal,
     HttpConversationExchange;
@@ -13,7 +13,6 @@ import "http/selected_connection" take HttpConversationAdopting;
 import "http/endpoint" take HttpEndpointSelection, EndpointAllowing, PublicEndpoints;
 import "http/client_policy" take ClientPolicy;
 import "http/client_protocols" take HttpClientProtocols;
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
 import "http/exchange" take ExchangeDetails;
 import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpUnpublishedTcp;
 import "http/http1_session" take Http1Session;
@@ -28,8 +27,6 @@ import "url/value" take UrlParts;
 import "async/scope" take FutureGroup;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "http/message" take Request;
-import "http/status" take Status;
 import "http/endpoint" take AllEndpoints, LoopbackEndpoints;
 import "http/client_policy" take HttpLimits, ClientTimeouts;
 import "net/tcp" take TcpListening;
@@ -106,7 +103,7 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
         HttpClientProtocols(policy: client, tls: tls);
         if target::Parts::scheme == "http" {
             confirm client.protocols().membership(HttpVersion.http_1_1)
-                else throw UnsupportedHttpVersion.unsupported;
+                else throw HttpError.version("a proxy for http URLs needs HTTP/1.1");
         }
         self.proxy = proxy;
         self.target = target;
@@ -124,7 +121,7 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
         let fields is @Header = if proxy.authenticated() {
             [
                 Header(
-                    name: HeaderName("Proxy-Authorization"),
+                    name: "Proxy-Authorization",
                     value: BasicAuthorization(proxy.credentials()).header().value()
                 )
             ];
@@ -249,7 +246,7 @@ test "a proxy routing allows a connection only to the proxy's address and refuse
     test.is(routing.allowed(target, details, LoopbackEndpoints()), true);
     test.is(routing.allowed(target, details, PublicEndpoints()), false);
     let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    test.throws(UnsupportedHttpVersion) {
+    test.throws(HttpError) {
         testing.routing("http://127.0.0.1:3128/", two).connecting(target);
     };
 }

@@ -4,8 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/client_request" take HttpDirectRequest;
-import "http/message" take Request;
-import "http/target" take RequestTarget;
+import "http" take Request;
 
 
 

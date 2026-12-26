@@ -18,7 +18,7 @@ import "http/client_policy" take ClientPolicy;
 import "http/conversation" take HttpConversationConnecting, HttpConversationAcquisition,
     Http1Conversation, Http2Conversation, HttpConversationAcquisitionDisposal;
 import "http/http1_session" take Http1Session;
-import "http/version" take UnsupportedHttpVersion, HttpVersion;
+import "http" take HttpVersion;
 import "http/exchange" take ExchangeDetails;
 import "net/tcp" take TcpConnection, TcpOptions;
 import "net/tcp_racing" take TcpRacing;

@@ -12,9 +12,7 @@ module web/exception v1.0.0;
 //
 // detail is sent to the client: never put internal diagnostics into it.
 
-import "http/message" take Response, Responding;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header;
+import "http" take Header, Headers, Responding, Response, Status, StatusCode;
 import "json" take Json, JsonField;
 import "encoding/utf" take Utf8Encoded;
 import "web/internal/reply" take ReplyResponse, InvalidReply;
@@ -97,5 +95,5 @@ test "problems name status, title and detail" {
         headers: Headers(Header(name: "WWW-Authenticate", value: "Bearer"))
     ).response();
     test.is(refused::Head::status, Status.unauthorized);
-    test.is(refused::Head::headers.entries().size(), 3);
+    test.is(refused::Head::headers.items().size(), 3);
 }

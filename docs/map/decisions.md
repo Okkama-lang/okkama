@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The words of HTTP are one module (#1739, 2026-12-26)
+
+- `http` has the messages and their parts; #120 stays: a head and a `Content` or a `BodyOpening` make a request, no builder.
+- A field is named by a string everywhere; `HttpError` is the error of everything in the module, and a call in the wrong state is
+  `InvalidState`.
+- A server answers 400 to `HttpError.message` and `web` answers 413 to `HttpError.body_limit`; every other case is the handler's
+  mistake, a 500. Catch the case, not the enum.
+- Parts of a URL already read are passed on as parts: `RequestTarget(url: parts)`, not its text again.
+
 ## HTML is what the standard's tokenizer makes of it (#1737, 2026-12-26)
 
 - `html` follows WHATWG 13.2.5; a difference from a browser is a bug, except in `svg` and `math`. No tree is built. The judge is

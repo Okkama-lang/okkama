@@ -7,15 +7,8 @@ module http/internal/http2_fields v1.0.0;
 
 import "http/internal/hpack_tables" take HpackField;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
-import "http/message" take Request, Response;
-import "http/body" take BodyOpening;
-import "http/method" take Method, MethodName, InvalidMethod;
-import "http/status" take Status, InvalidStatus, StatusCode;
-import "http/version" take HttpVersion;
-import "http/target" take RequestTarget, RequestTargetKind, AbsoluteTarget, ParsedRequestTarget,
-    InvalidRequestTarget;
-import "http/header" take Headers, Header, HeaderName, HeaderLimits, Http2Headers,
-    HttpAsciiLowercase, InvalidHeader;
+import "http" take BodyOpening, Header, Headers, HttpError, HttpVersion, Method, MethodName,
+    Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
 import "url/value" take UrlParts, ParsedUrl, MissingUrlPort, UrlHostKind, InvalidUrl;
 import "encoding/charset" take Latin1Encoded;
 import "async/atomic" take Atomic;
@@ -66,7 +59,7 @@ object Http2RequestFields {
     // request on stream, its :authority and :scheme from route.
     Http2RequestFields(request is Request, stream is int, route is UrlParts) {
         Http2StreamCoordinate(stream);
-        AbsoluteTarget(route);
+        RequestTarget(url: route);
         if request::Head::target.kind() == RequestTargetKind.absolute {
             confirm request::Head::target.url().string() == route.string()
                 else throw Http2Fault.detailed(
@@ -99,7 +92,7 @@ hidden object Http2RequestControl {
     has fields is @HpackField;
 
     Http2RequestControl(request is Request, url is UrlParts, stream is int) {
-        AbsoluteTarget(url);
+        RequestTarget(url: url);
         let parts = url;
         let authority = parts.authority();
         Http2HostAgreement(
@@ -155,7 +148,7 @@ hidden object Http2RequestControl {
 
 hidden object Http2HostAgreement {
     Http2HostAgreement(fields is Headers, scheme is string, authority is string, stream is int) {
-        let hosts = fields.values(HeaderName("Host"));
+        let hosts = fields.values("Host");
         confirm hosts.size() <= 1
             else throw Http2Fault.detailed(Http2FaultScope.stream, 1, stream, "duplicate Host");
         let expected = Http2AuthorityKey(scheme: scheme, origin: authority, stream: stream)
@@ -174,7 +167,7 @@ hidden object Http2HostAgreement {
 
     // Outbound coordinates have already been parsed and validated (#943).
     Http2HostAgreement(fields is Headers, scheme is string, authority is UrlParts, stream is int) {
-        let hosts = fields.values(HeaderName("Host"));
+        let hosts = fields.values("Host");
         confirm hosts.size() <= 1
             else throw Http2Fault.detailed(Http2FaultScope.stream, 1, stream, "duplicate Host");
         let expected = Http2AuthorityCoordinates(
@@ -294,6 +287,34 @@ object Http2ResponseFields {
     }
 }
 
+// The fields of a message as HTTP/2 takes them: the names in lowercase, no field that belongs to one connection, and TE
+// only as `trailers` of a request.
+hidden object Http2Headers {
+    has origin is Headers;
+    has request is bool;
+
+    Http2Headers(origin is Headers, request is bool) {
+        self.origin = origin;
+        self.request = request;
+    }
+
+    headers() is Headers {
+        let fields is @Header = origin.items().map() -> field {
+            let name = field.lowercase();
+            confirm name != "connection"
+                && name != "proxy-connection"
+                && name != "keep-alive"
+                && name != "transfer-encoding"
+                && name != "upgrade"
+                else throw HttpError.field(field.name(), "connection-specific HTTP/2 field");
+            confirm name != "te" || (request && field.value().lower() == "trailers")
+                else throw HttpError.field(field.name(), "HTTP/2 TE requires request trailers");
+            Header(name: name, value: field.value());
+        };
+        Headers(fields: fields, limits: origin.limits());
+    }
+}
+
 // Fields other than pseudo-fields, checked for HTTP/2.
 object Http2OrdinaryFields {
     has fields is @HpackField;
@@ -303,7 +324,7 @@ object Http2OrdinaryFields {
         let checked = try {
             Http2Headers(origin: origin, request: request).headers();
         }
-        catch failure is InvalidHeader {
+        catch failure is HttpError {
             throw Http2Fault.detailed(
                 Http2FaultScope.stream,
                 1,
@@ -311,10 +332,10 @@ object Http2OrdinaryFields {
                 "invalid HTTP2 ordinary field"
             );
         };
-        let entries = checked.entries();
+        let entries = checked.items();
         let rows is @HpackField = (0..entries.size()).map() -> index {
             let field = entries.item(index);
-            HpackField(name: field.name().string(), value: field.value());
+            HpackField(name: field.name(), value: field.value());
         };
         fields = rows;
     }
@@ -381,7 +402,7 @@ object ParsedHttp2Response {
         status = try {
             StatusCode(code).status();
         }
-        catch failure is InvalidStatus {
+        catch failure is HttpError {
             throw Http2Fault.detailed(Http2FaultScope.stream, 1, stream, "invalid status range");
         };
         headers = section.headers();
@@ -423,7 +444,7 @@ object ParsedHttp2Request {
         let method = try {
             MethodName(known.value(":method")).method();
         }
-        catch failure is InvalidMethod {
+        catch failure is HttpError {
             throw Http2Fault.detailed(Http2FaultScope.stream, 1, stream, "invalid method token");
         };
         let connect = method == Method.connect;
@@ -431,7 +452,7 @@ object ParsedHttp2Request {
             "";
         }
         else {
-            HttpAsciiLowercase(known.value(":scheme")).string();
+            known.value(":scheme").lower();
         };
         confirm connect || scheme == "http" || scheme == "https"
             else throw Http2Fault.detailed(
@@ -444,7 +465,7 @@ object ParsedHttp2Request {
             known.value(":authority");
         }
         else {
-            let hosts = section.headers().values(HeaderName("Host"));
+            let hosts = section.headers().values("Host");
             confirm !connect && hosts.size() == 1
                 else throw Http2Fault.detailed(
                     Http2FaultScope.stream,
@@ -477,9 +498,9 @@ object ParsedHttp2Request {
                     "CONNECT forbids scheme and path"
                 );
             try {
-                ParsedRequestTarget(origin: raw, method: method).target();
+                RequestTarget(raw, method);
             }
-            catch failure is InvalidRequestTarget {
+            catch failure is HttpError {
                 throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     1,
@@ -491,9 +512,9 @@ object ParsedHttp2Request {
         else {
             let path = known.value(":path");
             let checked = try {
-                ParsedRequestTarget(origin: path, method: method).target();
+                RequestTarget(path, method);
             }
-            catch failure is InvalidRequestTarget {
+            catch failure is HttpError {
                 throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     1,
@@ -515,11 +536,11 @@ object ParsedHttp2Request {
         };
         self.method = method;
         self.target = target;
-        headers = if section.headers().membership(HeaderName("Host")) {
+        headers = if section.headers().has("Host") {
             section.headers();
         }
         else {
-            section.headers().addition(Header(name: HeaderName("Host"), value: raw));
+            section.headers() + Header(name: "Host", value: raw);
         };
         self.scheme = scheme;
         self.authority = authority;
@@ -603,7 +624,7 @@ object Http2FieldSection {
                 );
             used.replace(used.value() + field.size());
             let name = field.name();
-            confirm name != "" && name == HttpAsciiLowercase(name).string()
+            confirm name != "" && name == name.lower()
                 else throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     1,
@@ -627,16 +648,16 @@ object Http2FieldSection {
             }
             let validated = try {
                 Header(
-                    name: HeaderName(if pseudo {
+                    name: if pseudo {
                         "x";
                     }
                     else {
                         name;
-                    }),
+                    },
                     value: field.value()
                 );
             }
-            catch failure is InvalidHeader {
+            catch failure is HttpError {
                 throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     1,
@@ -656,13 +677,13 @@ object Http2FieldSection {
             !field.name().starts_with(":");
         };
         let entries is @Header = filtered.map() -> field {
-            Header(name: HeaderName(field.name()), value: field.value());
+            Header(name: field.name(), value: field.value());
         };
         headers = try {
-            Http2Headers(origin: Headers(entries, HeaderLimits(1024, 1048576)), request: request)
+            Http2Headers(origin: Headers(entries), request: request)
                 .headers();
         }
-        catch failure is InvalidHeader {
+        catch failure is HttpError {
             throw Http2Fault.detailed(
                 Http2FaultScope.stream,
                 1,
@@ -732,7 +753,7 @@ test "response pseudo-status stays outside ordinary Headers" {
         end_stream: true
     );
     test.is(response.status(), Status.ok);
-    test.is(response.headers().entries().size(), 0);
+    test.is(response.headers().items().size(), 0);
 }
 
 test "outbound authority agrees with Host using effective ports and IPv6" {

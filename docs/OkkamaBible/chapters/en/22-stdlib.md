@@ -243,7 +243,7 @@ throws. The second voice gets the same care as the first.
 `enum X is Error = (…)`, whose cases say what went wrong: a missing file is
 `FileError.not_found(path)`, a JSON value of the wrong kind is
 `JsonError.wrong_kind(pointer, …)`, a status number with a registered name
-given as `other` is `InvalidStatus.named(code)`. The cases carry what the
+given as `other` is `HttpError.status(code)`. The cases carry what the
 caller needs to act — the path, the pointer, the refused value — and never
 only a message to be parsed. The enum lives in the module that throws it,
 or, when several modules do, in one below them all: `fs/watch` and `fs/root`

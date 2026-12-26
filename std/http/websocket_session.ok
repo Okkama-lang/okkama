@@ -24,7 +24,7 @@ import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
 import "http/websocket" take WebSocketMessageKind;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;

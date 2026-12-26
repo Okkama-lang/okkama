@@ -23054,7 +23054,7 @@ throws. The second voice gets the same care as the first.
 `enum X is Error = (…)`, whose cases say what went wrong: a missing file is
 `FileError.not_found(path)`, a JSON value of the wrong kind is
 `JsonError.wrong_kind(pointer, …)`, a status number with a registered name
-given as `other` is `InvalidStatus.named(code)`. The cases carry what the
+given as `other` is `HttpError.status(code)`. The cases carry what the
 caller needs to act — the path, the pointer, the refused value — and never
 only a message to be parsed. The enum lives in the module that throws it,
 or, when several modules do, in one below them all: `fs/watch` and `fs/root`
@@ -25537,9 +25537,8 @@ module notes/api v1.0.0;
 // A small JSON API for notes: list, show, create, remove.
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
-import "http/message" take Responding;
+import "http" take Responding, Status;
 import "web/request" take WebRequest;
-import "http/status" take Status;
 import "web/reply" take JsonReply, CreatedReply, NoContentReply;
 import "web/exception" take Exception, ProblemReply;
 import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, ExceptionScope;
@@ -25944,10 +25943,7 @@ module bible/notes_guarded v1.0.0;
 
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
-import "http/body" take JsonBody;
-import "http/header" take Headers, Header;
-import "http/message" take Responding;
-import "http/status" take Status;
+import "http" take Header, Headers, JsonBody, Responding, Status;
 import "web/request" take WebRequest;
 import "web/exception" take ProblemReply;
 import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, Around, Surrounding;
@@ -26257,7 +26253,7 @@ routes, their arounds and exception scopes, and comes back as the same
 module bible/notes_tests v1.0.0;
 
 import "json" take Json, JsonField;
-import "http/body" take JsonBody;
+import "http" take JsonBody;
 import "async/collect" take AllFutures;
 import "web/testing" take WebTestClient;
 import "notes/api" take NotesService, NotesApi, MemoryStore;
@@ -26400,7 +26396,7 @@ PASS
   body, the very value the server writes, after the arounds have seen the error pass.
   Five errors that the server answers from the state of its connection reach
   the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
-  `InvalidHttpMessage` and `Http1LimitExceeded`.
+  `HttpError` and `Http1LimitExceeded`.
 
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run
@@ -29844,7 +29840,6 @@ documented.
 |---|---|
 | `http/auth` | Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials, sent only inside a scope. |
 | `http/auth_challenge` | WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers. |
-| `http/body` | Message bodies: what a request or response carries, read once or many times. |
 | `http/body_coding` | Bodies with a content coding applied as they are read (#186, #184): what a server sends as Content-Encoding: gzip or br, and what a client gets back from it. |
 | `http/cache` | A private HTTP cache around a client (RFC 9111). |
 | `http/cache_admission` | One request at a time per cache key: concurrent misses for one URL wait for the first to fill the cache. |
@@ -29872,7 +29867,6 @@ documented.
 | `http/exchange` | What a client sends and gets back. |
 | `http/form` | Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data` (RFC 7578). |
 | `http/handler` | Handlers: what answers a request. |
-| `http/header` | Header fields: names, values and the set of fields of a message. |
 | `http/http1_body` | Reading an HTTP/1.1 body by its plan: fixed length, chunked with trailers, or until close. |
 | `http/http1_body_check` | Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits. |
 | `http/http1_body_writing` | Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks with trailers for chunked. |
@@ -29890,8 +29884,6 @@ documented.
 | `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
 | `http/http2_tls` | HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough. |
 | `http/media_type` | Media types as HTTP uses them (RFC 9110 §8.3.1): Content-Type and the like. |
-| `http/message` | Requests and responses: a head (method, target, status, fields, version) and a body. |
-| `http/method` | HTTP methods: those of RFC 9110 and PATCH (RFC 5789), and `other(name)` for an extension token. |
 | `http/negotiation` | Content negotiation (RFC 9110 §12): Accept, Accept-Encoding, Accept-Charset and Accept-Language. |
 | `http/proxy` | A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end. |
 | `http/proxy_connection` | Connections through a proxy for one client pool. |
@@ -29908,12 +29900,9 @@ documented.
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts, connections and ranges per request. |
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
-| `http/status` | HTTP status codes: a case for each code of the IANA registry, and `other(code)` for the rest of 100-599. |
-| `http/target` | Request targets (RFC 9112 §3.2): the four forms of the second word of a request line. |
 | `http/tls_session` | HTTP/1.1 over a verified TLS connection, once ALPN agrees: `http/1.1`, or no ALPN at all. |
 | `http/token` | Tokens (RFC 9110 §5.6.2): the words of HTTP. |
 | `http/transport_observation` | Whether a response started to arrive on an HTTP/1 connection. |
-| `http/version` | HTTP versions, and the `HTTP/1.x` text of HTTP/1 message lines. |
 | `http/websocket` | WebSocket connections (RFC 6455): messages, limits and close codes. |
 | `http/websocket_client` | Opening a WebSocket connection as a client. |
 | `http/websocket_handshake` | The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request, the server's 101, and subprotocols. |
@@ -30342,6 +30331,7 @@ documented.
 | `error` | Common argument and state failures. |
 | `fs` | Files and directories by their path. |
 | `html` | HTML text: escaped, unescaped, and read tag by tag. |
+| `http` | HTTP messages: requests and responses, and what they are made of. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

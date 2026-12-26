@@ -4,8 +4,7 @@ import "../support/harness" take Measurement;
 import "web/routing" take Post, Put, Patch, Delete, Resource, Scope, Route, RouteChain;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
-import "http/message" take Responding;
-import "http/method" take Method;
+import "http" take Method, Responding;
 object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }
 object Bench {
     Bench();

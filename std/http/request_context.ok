@@ -19,9 +19,8 @@ import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
 import "async/cancellation" take Cancelling;
 import "async/atomic" take Atomic;
-import "http/status" take Status;
+import "http" take HttpVersion, Status;
 import "error" take InvalidArgument;
-import "http/version" take HttpVersion;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 

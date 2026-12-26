@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/tls_session" take Http1TlsProtocol;
-import "http/version" take HttpVersion;
+import "http" take HttpVersion;
 
 
 

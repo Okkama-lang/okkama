@@ -12,7 +12,7 @@ import "io/stream" take AsyncReading;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
 import "http/internal/wire_bytes" take HttpWireBytes;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 
 // Memoized one-frame consumption, borrowed input and one supervised child per

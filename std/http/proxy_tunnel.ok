@@ -3,18 +3,15 @@ module http/proxy_tunnel v1.0.0;
 // A CONNECT tunnel on a proxy connection: the request, and the proxy's answer
 // read byte by byte so that TLS can follow on the same stream.
 
-import "http/status" take StatusCode, Status, StatusClass;
+import "http" take ByteBodyInput, Header, HttpError, Status, StatusClass, StatusCode;
 import "http/proxy_request" take HttpConnectRequest;
 import "http/proxy_policy" take ProxyConnectRejected;
 import "http/http1_message_writing" take Http1RequestWriting;
 import "http/http1_reading" take Http1ResponseHeadReading, Http1HeadRead;
 import "http/http1_head" take Http1ResponseHead, Http1Limits;
-import "http/header" take Header, HeaderName;
-import "http/message" take InvalidHttpMessage;
 import "io/stream" take AsyncReading, AsyncWriting;
 import "url/value" take UrlParts;
 import "http/media_type" take HttpMediaPosition;
-import "http/body" take ByteBodyInput;
 
 import "url/value" take ParsedUrl;
 import "io/stream" take ByteSource;
@@ -83,7 +80,7 @@ object HttpProxyTunnel {
             }
             if class == StatusClass.informational && status != Status.switching_protocols {
                 confirm information.slots() < 16
-                    else throw InvalidHttpMessage.because("proxy informational response limit");
+                    else throw HttpError.message("proxy informational response limit");
                 information = information.separator(0);
                 next;
             }
@@ -118,7 +115,7 @@ hidden object TunnelTesting {
     TunnelTesting();
 
     fields() is @Header {
-        [Header(name: HeaderName("Proxy-Authorization"), value: "Basic dGVzdA==")];
+        [Header(name: "Proxy-Authorization", value: "Basic dGVzdA==")];
     }
 
     target() is UrlParts {

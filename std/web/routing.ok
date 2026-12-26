@@ -4,17 +4,13 @@ import "http/routing" as http_routing take Routes, Route, RoutePattern, RouteRej
 import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling,
     WebSocketHandling, WebSocketHandlingResult;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response, Responding;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header, HeaderName;
-import "http/target" take OriginTarget;
+import "http" take Header, Headers, HttpVersion, Method, MethodName, Request, RequestTarget,
+    Responding, Response, Status, StatusCode;
 import "http/websocket" take WebSocketLimits, WebSocketConnection;
 import "http/websocket_server" take WebSocketUpgrade;
 import "http/websocket_origin" take SameOriginWebSockets;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "time/duration" take Duration;
-import "http/method" take Method, MethodName;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
@@ -1566,7 +1562,7 @@ hidden object RoutingDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             method: method
         );
         let result = await routes.handling(request, context);
@@ -1574,14 +1570,14 @@ hidden object RoutingDispatch {
         let headers = response::Head::headers;
         let status = response::Head::status;
         if status == Status.ok {
-            return headers.first(HeaderName("X-Answer"));
+            return headers.text("X-Answer");
         }
         let code = StatusCode(status).number().string();
         if status == Status.method_not_allowed {
-            return code + " " + headers.first(HeaderName("Allow"));
+            return code + " " + headers.text("Allow");
         }
         if status == Status.permanent_redirect {
-            return code + " " + headers.first(HeaderName("Location"));
+            return code + " " + headers.text("Location");
         }
         code;
     }
@@ -1728,14 +1724,14 @@ async test "an around refuses a WebSocket upgrade or lets it go on" {
         cancellation: Cancellation().cancelling()
     );
     let open = await routes.handling(
-        Request(target: OriginTarget(path: "/open", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/open")),
         context
     );
     test.is(open.kind(), HandlingKind.websocket);
     test.is(trace.value().join(" "), "log> <log 204");
     trace.replace(empty);
     let live = await routes.handling(
-        Request(target: OriginTarget(path: "/admin/live", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/admin/live")),
         context
     );
     test.is(live.kind(), HandlingKind.response);
@@ -1907,7 +1903,7 @@ async test "a WebSocket route gives its template to the arounds before the upgra
         cancellation: Cancellation().cancelling()
     );
     let open = await routes.handling(
-        Request(target: OriginTarget(path: "/live/kitchen", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/live/kitchen")),
         context
     );
     test.is(open.kind(), HandlingKind.websocket);
@@ -1944,7 +1940,7 @@ async test "files are served below a path, passing the arounds" {
         cancellation: Cancellation().cancelling()
     );
     let served = (await table.handling(
-        Request(target: OriginTarget(path: "/assets/note.txt", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/assets/note.txt")),
         context
     )).response();
     test.is(served::Head::status, Status.ok);

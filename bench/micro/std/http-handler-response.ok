@@ -4,8 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/handler" take ResponseHandling;
-import "http/message" take Response;
-import "http/status" take StatusCode;
+import "http" take Response, StatusCode;
 
 
 

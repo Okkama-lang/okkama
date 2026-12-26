@@ -3,17 +3,14 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
+import "http" take FormBody, HttpVersion, JsonBody, Method, Request;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "web/request" take WebRequest;
-import "http/message" take Request;
-import "http/body" take JsonBody, FormBody;
 import "json" take Json, JsonField;
 import "url/query" take QueryParameter, QueryParameters;
-import "http/method" take Method;
 object Context { Context(); value() is HttpRequestContext {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());

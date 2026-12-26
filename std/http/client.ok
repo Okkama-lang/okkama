@@ -46,7 +46,10 @@ module http/client v1.0.0;
 
 import "strings/parse" take Number;
 import "json" take Json, JsonField;
-import "http/status" take Status, StatusClass;
+import "http" take BodyOpening, BodyReading, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody,
+    Header, Headers, HttpError, HttpVersion, JsonBody, Method, OneShotBody, Request, RequestHead,
+    RequestTarget, RequestTargetKind, Response, Status, StatusClass, StreamBodyReading, TextBody;
+import "error" take InvalidState;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "net/tcp" take TcpListening, TcpListener, TcpConnection;
 import "http/cookie_client" take CookieExchanging, FirstPartyCookies;
@@ -62,20 +65,14 @@ import "http/conversation" take HttpConversationConnecting, HttpConversationAcqu
 import "http/http2_connection" take Http2Connecting;
 import "http/http2_settings" take Http2Settings;
 import "http/internal/http2_fields" take Http2RequestFields;
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
 import "http/client_request" take InvalidClientRequest;
 import "http/client_request" take HttpDirectRequest;
-import "http/message" take Request, Response, InvalidHttpMessage, RequestHead;
 import "url/query" take QueryParameters, QueryParameter;
 import "http/exchange" take ClientResponse, Exchanging, HttpClientKey;
 import "http/connection" take Http1Connecting, Http1Acquisition, HttpAcquisitionCleanup;
 import "http/http1_session" take Http1Exchange;
 import "http/endpoint" take HttpEndpointSelection, EndpointDenied, EndpointAllowing,
     PublicEndpoints, LoopbackEndpoints;
-import "http/body" take BodyOpening, BodyReading, BodyClosed, BodyAlreadyOpened, UnknownBodyLength,
-    EmptyBody, Content, JsonBody, TextBody, BytesBody, FormBody, ByteBodyInput, OneShotBody,
-    StreamBodyReading;
-import "http/header" take Headers, Header, HeaderName, HeadersWithout;
 import "http/body_coding" take GzipDecodedBody, BrotliDecodedBody;
 import "compression/brotli" take BrotliDecompressor;
 import "compression" take CompressionError;
@@ -96,8 +93,6 @@ import "url/value" take UrlParts;
 import "net/dns" take FixedResolution;
 import "crypto/x509" take TrustStore, SystemTrustStore, TrustedCertificates;
 import "time/clock" take SystemClock;
-import "http/target" take AbsoluteTarget, RequestTargetKind, InvalidRequestTarget;
-import "http/method" take Method;
 import "url/value" take ParsedUrl;
 
 // An HTTP client: a pool of connections with its policy.
@@ -312,20 +307,18 @@ hidden object DecodingExchanging does Exchanging {
     }
 
     async response(request is Request) is ClientResponse {
-        if request::Head::headers.membership(HeaderName("Accept-Encoding")) {
+        if request::Head::headers.has("Accept-Encoding") {
             return await origin.response(request);
         }
         let asked = Request(
             target: request::Head::target,
             method: request::Head::method,
-            headers: request::Head::headers.addition(
-                Header(name: "Accept-Encoding", value: if brotli {
-                    "br, gzip";
-                }
-                else {
-                    "gzip";
-                })
-            ),
+            headers: request::Head::headers + Header(name: "Accept-Encoding", value: if brotli {
+                "br, gzip";
+            }
+            else {
+                "gzip";
+            }),
             body: request.body(),
             version: request::Head::version
         );
@@ -340,10 +333,7 @@ hidden object DecodingExchanging does Exchanging {
             return page;
         }
         let response = page::Exchange::response;
-        let headers = HeadersWithout(
-            origin: response::Head::headers,
-            names: [HeaderName("Content-Encoding"), HeaderName("Content-Length")]
-        ).headers();
+        let headers = response::Head::headers - "Content-Encoding" - "Content-Length";
         let decoded = Response(
             status: response::Head::status,
             headers: headers,
@@ -564,12 +554,7 @@ object HttpTransport does Exchanging, Closing {
             operation.published(exchange);
             confirm !self.closed() else throw ClientClosed.closed;
             let source = exchange.response().body();
-            let empty = try {
-                source.length().sign() == 0;
-            }
-            catch e is UnknownBodyLength {
-                false;
-            };
+            let empty = source.length() == Maybe.some(0);
             let body is BodyOpening = if empty {
                 operation.finish();
                 EmptyBody();
@@ -657,12 +642,7 @@ object HttpTransport does Exchanging, Closing {
             operation.published(exchange);
             confirm !self.closed() else throw ClientClosed.closed;
             let source = exchange.response().body();
-            let empty = try {
-                source.length().sign() == 0;
-            }
-            catch e is UnknownBodyLength {
-                false;
-            };
+            let empty = source.length() == Maybe.some(0);
             let body is BodyOpening = if empty {
                 operation.finish();
                 EmptyBody();
@@ -752,12 +732,7 @@ object HttpTransport does Exchanging, Closing {
         };
         confirm !self.closed() else throw ClientClosed.closed;
         let source = exchange.response().body();
-        let empty = try {
-            source.length().sign() == 0;
-        }
-        catch e is UnknownBodyLength {
-            false;
-        };
+        let empty = source.length() == Maybe.some(0);
         let body is BodyOpening = if empty {
             operation.finish();
             EmptyBody();
@@ -1430,7 +1405,7 @@ hidden object HttpClientBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
+    length() is Maybe<int> {
         origin.length();
     }
 
@@ -1444,8 +1419,9 @@ hidden object HttpClientBody does BodyOpening {
     }
 
     reading() is BodyReading {
-        confirm !operation.closed() else throw BodyClosed.closed;
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm !operation.closed() else throw InvalidState.because("the body is closed");
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         HttpClientReading(
             origin: origin.reading(),
             operation: operation,
@@ -1506,7 +1482,7 @@ hidden object HttpClientReading does BodyReading {
 
     async bytes(amount is int) is @byte {
         confirm amount > 0 else throw InvalidReadLimit.limit(amount);
-        confirm !self.closed() else throw BodyClosed.closed;
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
         if complete.ready() {
             return [];
         }
@@ -1583,7 +1559,7 @@ async test "unstarted client response cancellation acquires no route or connecti
     );
     let request = Request(
         method: Method.get,
-        target: AbsoluteTarget(ParsedUrl("http://example.test/").parts())
+        target: RequestTarget(url: ParsedUrl("http://example.test/").parts())
     );
     let waiting = client.response(request);
     waiting.cancel();
@@ -1605,9 +1581,10 @@ async test "unstarted client response cancellation acquires no route or connecti
 hidden object Http2ClientProtocols {
     Http2ClientProtocols(policy is ClientPolicy, tls is TlsClientPolicy) {
         confirm policy.protocols().size() == 1 && policy.protocols().membership(HttpVersion.http_2)
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the policy must allow HTTP/2 alone");
         for tls.protocols() -> protocol {
-            confirm protocol == "h2" else throw UnsupportedHttpVersion.unsupported;
+            confirm protocol == "h2"
+                else throw HttpError.version("TLS offers a protocol that is not HTTP/2");
         }
     }
 }
@@ -2409,7 +2386,7 @@ hidden object HttpSharedClientBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
+    length() is Maybe<int> {
         origin.length();
     }
 
@@ -2423,8 +2400,9 @@ hidden object HttpSharedClientBody does BodyOpening {
     }
 
     reading() is BodyReading {
-        confirm !operation.closed() else throw BodyClosed.closed;
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm !operation.closed() else throw InvalidState.because("the body is closed");
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         HttpSharedClientReading(
             origin: origin.reading(),
             operation: operation,
@@ -2485,7 +2463,7 @@ hidden object HttpSharedClientReading does BodyReading {
 
     async bytes(amount is int) is @byte {
         confirm amount > 0 else throw InvalidReadLimit.limit(amount);
-        confirm !self.closed() else throw BodyClosed.closed;
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
         if complete.ready() {
             return [];
         }
@@ -2584,7 +2562,7 @@ hidden object LoopbackRequest {
         loop {
             let chunk = await input.bytes(4096);
             confirm chunk.size() > 0
-                else throw InvalidHttpMessage.because("test request ended early");
+                else throw HttpError.message("test request ended early");
             received.replace(received.value() + Utf8Decoded(chunk).string());
             let parts = received.value().split("\r\n\r\n");
             if parts.size() >= 2 {
@@ -2771,7 +2749,7 @@ async test "shortcuts and composed requests go out the same way: content, forms,
     ).string();
     let query = await once.heard(spawn send(Request(url: url)));
     test.ok(query.starts_with("GET /search?q=tea&page=2&q=a%2Fb%20%C3%A9 HTTP/1.1\r\n"));
-    test.throws(InvalidRequestTarget) {
+    test.throws(HttpError) {
         Request(url: base + "/search?q=tea#results");
     };
 }

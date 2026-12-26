@@ -10,8 +10,7 @@ import "http/proxy_policy" take ProxyPolicy, ProxyAuthorizationConflict;
 import "http/proxy_connection" take HttpProxyRouting;
 import "http/client" take HttpTransport;
 import "http/client_policy" take ClientPolicy, HttpLimits, ClientTimeouts;
-import "http/message" take Request;
-import "http/header" take HeaderName;
+import "http" take HttpVersion, Request;
 import "http/exchange" take ClientResponse, Exchanging;
 import "net/dns" take Resolving, FixedResolution;
 import "net/tls" take TlsClientPolicy;
@@ -24,7 +23,6 @@ import "net/tcp" take TcpListening, TcpConnection;
 import "crypto/x509" take TrustedCertificates;
 import "url/value" take ParsedUrl;
 import "collections/set" take Set, OrderedSet;
-import "http/version" take HttpVersion;
 import "crypto" take SecretBytes;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
@@ -68,7 +66,7 @@ object Proxied does Exchanging, Closing {
 
     // Sends request through the proxy.
     async response(request is Request) is ClientResponse {
-        confirm !request::Head::headers.membership(HeaderName("Proxy-Authorization"))
+        confirm !request::Head::headers.has("Proxy-Authorization")
             else throw ProxyAuthorizationConflict.conflict;
         await client.response(request);
     }

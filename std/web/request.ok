@@ -17,16 +17,13 @@ module web/request v1.0.0;
 // read it. request() and context() give the std Request and its context, and
 // route() the pattern of the route that matched, for labels (#1268).
 
-import "http/method" take Method;
-import "http/message" take Request, BodyLimitExceeded;
-import "http/body" take ByteBody;
+import "http" take ByteBody, Header, Headers, HttpError, HttpVersion, Method, Request,
+    RequestTarget, RequestTargetKind;
 import "http/request_context" take HttpRequestContext;
-import "http/header" take Headers, Header, HeaderName;
 import "http/cookie" take RequestCookies;
 import "http/routing" take RoutePattern, RouteSegmentKind;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
-import "http/target" take RequestTargetKind, OriginTarget;
 import "http/media_type" take HttpMediaType, InvalidHttpMediaType;
 
 import "url/query" take QueryParameters, QueryLimitExceeded;
@@ -39,7 +36,6 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "web/exception" take Exception;
 import "async/atomic" take Atomic;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -166,7 +162,7 @@ object WebRequest {
         }
     }
 
-    // The body, at most limit bytes; BodyLimitExceeded past it.
+    // The body, at most limit bytes; a 413 past it.
     async bytes(limit is int) is @byte {
         confirm limit >= 0 else throw InvalidBodyLimit.limit(limit);
         let earlier = kept.value();
@@ -181,7 +177,7 @@ object WebRequest {
         let content = try {
             await origin.bytes(limit: limit);
         }
-        catch e is BodyLimitExceeded {
+        catch HttpError.body_limit(_) {
             throw Exception.status(413, "request body exceeds " + limit.string() + " bytes");
         };
         kept.replace([content]);
@@ -236,11 +232,11 @@ object WebRequest {
     }
 
     hidden media(expected is string) is void {
-        let field = HeaderName("Content-Type");
-        confirm origin::Head::headers.membership(field)
+        let field = "Content-Type";
+        confirm origin::Head::headers.has(field)
             else throw Exception.status(415, "Content-Type is required");
         let media = try {
-            HttpMediaType(origin::Head::headers.first(field));
+            HttpMediaType(origin::Head::headers.text(field));
         }
         catch failure is InvalidHttpMediaType {
             throw Exception.status(415, "invalid Content-Type");
@@ -496,7 +492,7 @@ hidden object HeaderValues does RequestValues {
     }
 
     hidden found(name is string) is RequestValuesFound {
-        let values = headers.values(HeaderName(name));
+        let values = headers.values(name);
         let listed is @string = (0..values.size()).map() -> index {
             values.item(index);
         };
@@ -1014,7 +1010,7 @@ test "the query is decoded once and read many times" {
         cancellation: Cancellation().cancelling()
     );
     let request = WebRequest(
-        request: Request(target: OriginTarget(path: "/", query: Maybe.some("a=1&b=x+y&a=2"))),
+        request: Request(target: RequestTarget(path: "/", query: Maybe.some("a=1&b=x+y&a=2"))),
         context: context
     );
     test.is(request.query().text("a"), "1");
@@ -1022,7 +1018,7 @@ test "the query is decoded once and read many times" {
     test.is(request.query().maybe("c").text() else "none", "none");
     test.is(request.parameters().text("a"), "1");
     let broken = WebRequest(
-        request: Request(target: OriginTarget(path: "/", query: Maybe.some("a=%FF"))),
+        request: Request(target: RequestTarget(path: "/", query: Maybe.some("a=%FF"))),
         context: context
     );
     for [1, 2] -> attempt {
@@ -1053,7 +1049,7 @@ async test "a form over its field or byte limit is a client error, not a failure
     }.join("&");
     let crowded = WebRequest(
         request: Request(
-            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            target: RequestTarget("/"),
             method: Method.post,
             headers: type,
             body: ByteBody(Utf8Encoded(fields).bytes())
@@ -1073,7 +1069,7 @@ async test "a form over its field or byte limit is a client error, not a failure
     }.join("&");
     let full = WebRequest(
         request: Request(
-            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            target: RequestTarget("/"),
             method: Method.post,
             headers: type,
             body: ByteBody(Utf8Encoded(allowed).bytes())
@@ -1083,7 +1079,7 @@ async test "a form over its field or byte limit is a client error, not a failure
     test.is((await full.form(limit: 4194304)).text("f9999"), "1");
     let large = WebRequest(
         request: Request(
-            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            target: RequestTarget("/"),
             method: Method.post,
             headers: type,
             body: ByteBody(Utf8Encoded("a=" + "x".repeat(16)).bytes())
@@ -1112,7 +1108,7 @@ test "values a client sent are read by name, and a bad one is 400" {
     );
     let request = WebRequest(
         request: Request(
-            target: OriginTarget(
+            target: RequestTarget(
                 path: "/",
                 query: Maybe.some("page=2&tag=a&tag=b&debug=true&bad=x")
             ),
@@ -1204,7 +1200,7 @@ test "a request built without a table has the fallback route" {
         cancellation: Cancellation().cancelling(),
         parameters: ["id": "7"]
     );
-    let target = OriginTarget(path: "/notes/7", query: Maybe<string>.none);
+    let target = RequestTarget("/notes/7");
     let bare = WebRequest(request: Request(target: target), context: context);
     test.ok(bare.route() == WebRoute.fallback);
     let given = WebRequest(
@@ -1257,7 +1253,7 @@ test "the roles of request values: found by name, absent as none, JSON present o
         parameters: ["id": "7"]
     );
     let request = WebRequest(
-        request: Request(target: OriginTarget(path: "/", query: Maybe.some("page=2"))),
+        request: Request(target: RequestTarget(path: "/", query: Maybe.some("page=2"))),
         context: context
     );
     let query is RequestValues = request.query();

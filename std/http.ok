@@ -1,0 +1,3208 @@
+module http v1.0.0;
+
+// HTTP messages: requests and responses, and what they are made of. http/client sends them, http/server answers them.
+//
+//     let request = Request(url: "https://example.com/", headers: Headers(Header(name: "Accept", value: "text/html")));
+//     request::Head::method;                                   // Method.get
+//     request::Head::target.path();                            // "/"
+//     request::Head::headers.text("accept");                   // "text/html"
+//
+//     Response(status: Status.ok, content: TextBody(text: "hi"));
+//     Response(status: Status.no_content);
+//
+// A message is its head and its body, made apart and put together:
+//
+//     let head = RequestHead(
+//         method: Method.post,
+//         url: "https://api.example.com/orders",
+//         headers: Headers(Header(name: "Accept", value: "application/json")),
+//     );
+//     Request(head: head, content: JsonBody(order));       // a Content
+//     Request(head: head, body: opening);                  // any BodyOpening, unread
+//     Request(url: "https://api.example.com/orders", method: Method.post, content: JsonBody(order));
+//
+// The head is the only place of the method, the target or status, the fields and the version; Request::Head and
+// Response::Head show it. Unless told, a request is a GET, and a message has no fields, an empty body and HTTP/1.1.
+//
+// A message made from a Content gets the content's media type as Content-Type, unless its fields name one that fits: the
+// same type and subtype, with the content's parameters. It gets the length as Content-Length when the body knows it and
+// the fields frame it neither by Content-Length nor by Transfer-Encoding. A body of unknown length gets no length: the
+// connection frames it for its protocol. A message made from a BodyOpening keeps its fields as given. Making a message
+// reads, opens and closes nothing. Query parameters belong to the URL (UrlParts.query_appended), credentials to the
+// client (http/auth).
+//
+// # Fields
+//
+//     let headers = Headers(
+//         Header(name: "Content-Type", value: "text/plain"),
+//         Header(name: "Cache-Control", value: "no-store"),
+//     );
+//     headers.text("content-type");                        // "text/plain"
+//     headers.maybe("Retry-After").int() else 0;
+//     headers.list("Accept");                              // the members of a list field
+//     headers + Header(name: "Vary", value: "Accept");     // one more field
+//     headers - "Cache-Control";                           // without every field of the name
+//     headers.replaced(Header(name: "Cache-Control", value: "private"));
+//
+// Names are tokens and match without regard to case, but keep their spelling. Values are octet strings (one character for
+// a byte, Latin-1) without controls; spaces and tabs around them are removed. Nothing is folded or joined: two fields of
+// one name stay two fields. Headers are bounded by HeaderLimits, 1024 fields and 1 MiB by default.
+//
+// # Bodies
+//
+// A BodyOpening describes a body; reading() starts one pass over it and gives a BodyReading:
+//
+//     let reading = request.body().reading();
+//     let chunk = await reading.bytes(8192);               // [] at the end
+//     reading.close();
+//
+// A replayable opening (bytes in memory) can be read again; a one-shot one (a socket) cannot. Trailers are known only
+// after the last byte. Most code reads a whole body through request.text() or json(), or those of a client's response, and
+// writes one through a Content: TextBody, JsonBody, BytesBody, FormBody.
+//
+// # Errors
+//
+// What is wrong in a message is an HttpError. A body read after close(), a one-shot body opened twice and trailers asked
+// for before the end are InvalidState.
+
+import "http/token" take HttpToken, InvalidToken;
+import "http/media_type" take HttpMediaType;
+import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
+import "url/percent" take UrlComponent;
+import "url/query" take QueryParameters, QueryParameter;
+import "url/form" take FormUrlEncoded;
+import "strings/split" take SplitFirst;
+import "strings/parse" take Number, InvalidInteger;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "json" take Json, JsonField, ParsedJson;
+import "error" take InvalidArgument, InvalidState;
+import "operators" take Adding, Subtracting;
+import "io/stream" take AsyncReading, Closing, InvalidReadLimit;
+import "io/decorators" take InvalidReading;
+import "io/transfer" take ReadUntilEnd, ReadLimitExceeded;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock;
+import "async/scope" take FutureGroup;
+
+// What is wrong in a message.
+enum HttpError is Error = (
+    // A field that cannot be: its name is not a token, its value holds a control or a character beyond one byte, or it is
+    // not of the form it was asked in.
+    field(name is string, reason is string),
+    // No field has the name.
+    missing_field(name is string),
+    // More fields or bytes than HeaderLimits allow; what says which.
+    too_many(what is string),
+    // Text that is not a method, or `Method.other` of a standard one.
+    method(text is string),
+    // A number outside 100-599, or `Status.other` of a registered one.
+    status(code is int),
+    // A version that cannot be: text that is not `HTTP/1.0` or `HTTP/1.1`, or one that this side was not told to speak.
+    version(reason is string),
+    // Text or parts that are not a request target.
+    target(reason is string),
+    // A part asked of a target whose form does not have it.
+    target_kind(expected is RequestTargetKind, actual is RequestTargetKind),
+    // A message whose parts do not fit together.
+    message(reason is string),
+    // The fields declare a Content-Type that the content's own contradicts.
+    content_type(declared is string, content is string),
+    // A body is longer than limit bytes.
+    body_limit(limit is int)
+);
+
+// An HTTP method; other(name) is an extension token. Its text and what it promises come from MethodName.
+enum Method = (get, head, post, put, patch, delete, options, trace, connect, other(name is string));
+
+// A method and its token (RFC 9110, and PATCH of RFC 5789).
+//
+//     MethodName(Method.put).string();           // "PUT"
+//     MethodName("GET").method();                // Method.get
+//     MethodName("get").method();                // Method.other("get"): methods are case-sensitive
+//     MethodName(Method.put).idempotent();       // true
+//
+// A standard token always reads back as its own case, so `Method.other("GET")` is refused.
+object MethodName {
+    has method is Method;
+    has text is string;
+
+    // The method of token; HttpError.method when it is not a token.
+    MethodName(token is string) {
+        method = match token {
+            case "GET" {
+                Method.get;
+            }
+            case "HEAD" {
+                Method.head;
+            }
+            case "POST" {
+                Method.post;
+            }
+            case "PUT" {
+                Method.put;
+            }
+            case "PATCH" {
+                Method.patch;
+            }
+            case "DELETE" {
+                Method.delete;
+            }
+            case "OPTIONS" {
+                Method.options;
+            }
+            case "TRACE" {
+                Method.trace;
+            }
+            case "CONNECT" {
+                Method.connect;
+            }
+            else {
+                try {
+                    HttpToken(token);
+                }
+                catch failure is InvalidToken {
+                    throw HttpError.method(token);
+                }
+                Method.other(token);
+            }
+        };
+        text = token;
+    }
+
+    // The token of method; HttpError.method for `other` of a standard token or of text that is no token.
+    MethodName(method is Method) {
+        self.method = method;
+        text = match method {
+            case Method.get {
+                "GET";
+            }
+            case Method.head {
+                "HEAD";
+            }
+            case Method.post {
+                "POST";
+            }
+            case Method.put {
+                "PUT";
+            }
+            case Method.patch {
+                "PATCH";
+            }
+            case Method.delete {
+                "DELETE";
+            }
+            case Method.options {
+                "OPTIONS";
+            }
+            case Method.trace {
+                "TRACE";
+            }
+            case Method.connect {
+                "CONNECT";
+            }
+            case Method.other(name) {
+                confirm MethodName(name).method() == method else throw HttpError.method(name);
+                name;
+            }
+        };
+    }
+
+    // The token.
+    string() is string {
+        text;
+    }
+
+    // The method.
+    method() is Method {
+        method;
+    }
+
+    // Whether it only reads: GET, HEAD, OPTIONS and TRACE. An extension promises nothing.
+    safe() is bool {
+        method == Method.get
+            || method == Method.head
+            || method == Method.options
+            || method == Method.trace;
+    }
+
+    // Whether sending it twice does what sending it once does: the safe methods, PUT and DELETE.
+    idempotent() is bool {
+        self.safe() || method == Method.put || method == Method.delete;
+    }
+}
+
+// An HTTP version.
+enum HttpVersion = (http_1_0, http_1_1, http_2);
+
+// An HTTP/1 version and its text in a message line.
+//
+//     VersionName(HttpVersion.http_1_1).string();         // "HTTP/1.1"
+//     VersionName("HTTP/1.0").version();                  // HttpVersion.http_1_0
+//
+// HTTP/2 has no such text: which protocol a connection speaks is chosen by ALPN or by configuration.
+object VersionName {
+    has version is HttpVersion;
+    has text is string;
+
+    // The version of text; HttpError.version for anything but `HTTP/1.0` and `HTTP/1.1`.
+    VersionName(text is string) {
+        version = match text {
+            case "HTTP/1.1" {
+                HttpVersion.http_1_1;
+            }
+            case "HTTP/1.0" {
+                HttpVersion.http_1_0;
+            }
+            else {
+                throw HttpError.version(text + " is not an HTTP/1 version");
+            }
+        };
+        self.text = text;
+    }
+
+    // The text of version; HttpError.version for HTTP/2.
+    VersionName(version is HttpVersion) {
+        self.version = version;
+        text = match version {
+            case HttpVersion.http_1_0 {
+                "HTTP/1.0";
+            }
+            case HttpVersion.http_1_1 {
+                "HTTP/1.1";
+            }
+            else {
+                throw HttpError.version("HTTP/2 has no text in a message");
+            }
+        };
+    }
+
+    // `HTTP/1.0` or `HTTP/1.1`.
+    string() is string {
+        text;
+    }
+
+    // The version.
+    version() is HttpVersion {
+        version;
+    }
+}
+
+// The class of a status, from the first digit of its number.
+enum StatusClass = (informational, successful, redirection, client_error, server_error);
+
+// An HTTP status: a case for each code of the IANA registry (snapshot 2025-09-15) and `other(code)` for a code the registry
+// does not name. Its number, class and phrase come from StatusCode.
+enum Status = (
+    continue,
+    switching_protocols,
+    processing,
+    early_hints,
+    upload_resumption_supported,
+    ok,
+    created,
+    accepted,
+    non_authoritative_information,
+    no_content,
+    reset_content,
+    partial_content,
+    multi_status,
+    already_reported,
+    im_used,
+    multiple_choices,
+    moved_permanently,
+    found,
+    see_other,
+    not_modified,
+    use_proxy,
+    temporary_redirect,
+    permanent_redirect,
+    bad_request,
+    unauthorized,
+    payment_required,
+    forbidden,
+    not_found,
+    method_not_allowed,
+    not_acceptable,
+    proxy_authentication_required,
+    request_timeout,
+    conflict,
+    gone,
+    length_required,
+    precondition_failed,
+    content_too_large,
+    uri_too_long,
+    unsupported_media_type,
+    range_not_satisfiable,
+    expectation_failed,
+    misdirected_request,
+    unprocessable_content,
+    locked,
+    failed_dependency,
+    too_early,
+    upgrade_required,
+    precondition_required,
+    too_many_requests,
+    request_header_fields_too_large,
+    unavailable_for_legal_reasons,
+    internal_server_error,
+    not_implemented,
+    bad_gateway,
+    service_unavailable,
+    gateway_timeout,
+    http_version_not_supported,
+    variant_also_negotiates,
+    insufficient_storage,
+    loop_detected,
+    not_extended,
+    network_authentication_required,
+    other(
+        code is int
+    )
+);
+
+// A status and its number, 100 through 599.
+//
+//     StatusCode(Status.not_found).number();          // 404
+//     StatusCode(418).status();                       // Status.other(418)
+//     StatusCode(503).class();                        // StatusClass.server_error
+//     StatusCode(Status.ok).phrase();                 // "OK"
+//
+// A registered number always reads back as its own case, so `Status.other(404)` is refused.
+object StatusCode {
+    has origin is int;
+
+    // The status of code; HttpError.status outside 100-599.
+    StatusCode(code is int) {
+        confirm code >= 100 && code <= 599 else throw HttpError.status(code);
+        origin = code;
+    }
+
+    // The number of status; HttpError.status for `other` of a registered one or outside 100-599.
+    StatusCode(status is Status) {
+        origin = match status {
+            case Status.continue {
+                100;
+            }
+            case Status.switching_protocols {
+                101;
+            }
+            case Status.processing {
+                102;
+            }
+            case Status.early_hints {
+                103;
+            }
+            case Status.upload_resumption_supported {
+                104;
+            }
+            case Status.ok {
+                200;
+            }
+            case Status.created {
+                201;
+            }
+            case Status.accepted {
+                202;
+            }
+            case Status.non_authoritative_information {
+                203;
+            }
+            case Status.no_content {
+                204;
+            }
+            case Status.reset_content {
+                205;
+            }
+            case Status.partial_content {
+                206;
+            }
+            case Status.multi_status {
+                207;
+            }
+            case Status.already_reported {
+                208;
+            }
+            case Status.im_used {
+                226;
+            }
+            case Status.multiple_choices {
+                300;
+            }
+            case Status.moved_permanently {
+                301;
+            }
+            case Status.found {
+                302;
+            }
+            case Status.see_other {
+                303;
+            }
+            case Status.not_modified {
+                304;
+            }
+            case Status.use_proxy {
+                305;
+            }
+            case Status.temporary_redirect {
+                307;
+            }
+            case Status.permanent_redirect {
+                308;
+            }
+            case Status.bad_request {
+                400;
+            }
+            case Status.unauthorized {
+                401;
+            }
+            case Status.payment_required {
+                402;
+            }
+            case Status.forbidden {
+                403;
+            }
+            case Status.not_found {
+                404;
+            }
+            case Status.method_not_allowed {
+                405;
+            }
+            case Status.not_acceptable {
+                406;
+            }
+            case Status.proxy_authentication_required {
+                407;
+            }
+            case Status.request_timeout {
+                408;
+            }
+            case Status.conflict {
+                409;
+            }
+            case Status.gone {
+                410;
+            }
+            case Status.length_required {
+                411;
+            }
+            case Status.precondition_failed {
+                412;
+            }
+            case Status.content_too_large {
+                413;
+            }
+            case Status.uri_too_long {
+                414;
+            }
+            case Status.unsupported_media_type {
+                415;
+            }
+            case Status.range_not_satisfiable {
+                416;
+            }
+            case Status.expectation_failed {
+                417;
+            }
+            case Status.misdirected_request {
+                421;
+            }
+            case Status.unprocessable_content {
+                422;
+            }
+            case Status.locked {
+                423;
+            }
+            case Status.failed_dependency {
+                424;
+            }
+            case Status.too_early {
+                425;
+            }
+            case Status.upgrade_required {
+                426;
+            }
+            case Status.precondition_required {
+                428;
+            }
+            case Status.too_many_requests {
+                429;
+            }
+            case Status.request_header_fields_too_large {
+                431;
+            }
+            case Status.unavailable_for_legal_reasons {
+                451;
+            }
+            case Status.internal_server_error {
+                500;
+            }
+            case Status.not_implemented {
+                501;
+            }
+            case Status.bad_gateway {
+                502;
+            }
+            case Status.service_unavailable {
+                503;
+            }
+            case Status.gateway_timeout {
+                504;
+            }
+            case Status.http_version_not_supported {
+                505;
+            }
+            case Status.variant_also_negotiates {
+                506;
+            }
+            case Status.insufficient_storage {
+                507;
+            }
+            case Status.loop_detected {
+                508;
+            }
+            case Status.not_extended {
+                510;
+            }
+            case Status.network_authentication_required {
+                511;
+            }
+            case Status.other(code) {
+                confirm StatusCode(code).status() == status else throw HttpError.status(code);
+                code;
+            }
+        };
+    }
+
+    // The number.
+    number() is int {
+        origin;
+    }
+
+    // The status.
+    status() is Status {
+        match origin {
+            case 100 {
+                Status.continue;
+            }
+            case 101 {
+                Status.switching_protocols;
+            }
+            case 102 {
+                Status.processing;
+            }
+            case 103 {
+                Status.early_hints;
+            }
+            case 104 {
+                Status.upload_resumption_supported;
+            }
+            case 200 {
+                Status.ok;
+            }
+            case 201 {
+                Status.created;
+            }
+            case 202 {
+                Status.accepted;
+            }
+            case 203 {
+                Status.non_authoritative_information;
+            }
+            case 204 {
+                Status.no_content;
+            }
+            case 205 {
+                Status.reset_content;
+            }
+            case 206 {
+                Status.partial_content;
+            }
+            case 207 {
+                Status.multi_status;
+            }
+            case 208 {
+                Status.already_reported;
+            }
+            case 226 {
+                Status.im_used;
+            }
+            case 300 {
+                Status.multiple_choices;
+            }
+            case 301 {
+                Status.moved_permanently;
+            }
+            case 302 {
+                Status.found;
+            }
+            case 303 {
+                Status.see_other;
+            }
+            case 304 {
+                Status.not_modified;
+            }
+            case 305 {
+                Status.use_proxy;
+            }
+            case 307 {
+                Status.temporary_redirect;
+            }
+            case 308 {
+                Status.permanent_redirect;
+            }
+            case 400 {
+                Status.bad_request;
+            }
+            case 401 {
+                Status.unauthorized;
+            }
+            case 402 {
+                Status.payment_required;
+            }
+            case 403 {
+                Status.forbidden;
+            }
+            case 404 {
+                Status.not_found;
+            }
+            case 405 {
+                Status.method_not_allowed;
+            }
+            case 406 {
+                Status.not_acceptable;
+            }
+            case 407 {
+                Status.proxy_authentication_required;
+            }
+            case 408 {
+                Status.request_timeout;
+            }
+            case 409 {
+                Status.conflict;
+            }
+            case 410 {
+                Status.gone;
+            }
+            case 411 {
+                Status.length_required;
+            }
+            case 412 {
+                Status.precondition_failed;
+            }
+            case 413 {
+                Status.content_too_large;
+            }
+            case 414 {
+                Status.uri_too_long;
+            }
+            case 415 {
+                Status.unsupported_media_type;
+            }
+            case 416 {
+                Status.range_not_satisfiable;
+            }
+            case 417 {
+                Status.expectation_failed;
+            }
+            case 421 {
+                Status.misdirected_request;
+            }
+            case 422 {
+                Status.unprocessable_content;
+            }
+            case 423 {
+                Status.locked;
+            }
+            case 424 {
+                Status.failed_dependency;
+            }
+            case 425 {
+                Status.too_early;
+            }
+            case 426 {
+                Status.upgrade_required;
+            }
+            case 428 {
+                Status.precondition_required;
+            }
+            case 429 {
+                Status.too_many_requests;
+            }
+            case 431 {
+                Status.request_header_fields_too_large;
+            }
+            case 451 {
+                Status.unavailable_for_legal_reasons;
+            }
+            case 500 {
+                Status.internal_server_error;
+            }
+            case 501 {
+                Status.not_implemented;
+            }
+            case 502 {
+                Status.bad_gateway;
+            }
+            case 503 {
+                Status.service_unavailable;
+            }
+            case 504 {
+                Status.gateway_timeout;
+            }
+            case 505 {
+                Status.http_version_not_supported;
+            }
+            case 506 {
+                Status.variant_also_negotiates;
+            }
+            case 507 {
+                Status.insufficient_storage;
+            }
+            case 508 {
+                Status.loop_detected;
+            }
+            case 510 {
+                Status.not_extended;
+            }
+            case 511 {
+                Status.network_authentication_required;
+            }
+            else {
+                Status.other(origin);
+            }
+        }
+    }
+
+    // Its class, from the first digit: a code is 100 through 599.
+    class() is StatusClass {
+        match origin {
+            case ..200 {
+                StatusClass.informational;
+            }
+            case 200..300 {
+                StatusClass.successful;
+            }
+            case 300..400 {
+                StatusClass.redirection;
+            }
+            case 400..500 {
+                StatusClass.client_error;
+            }
+            else {
+                StatusClass.server_error;
+            }
+        }
+    }
+
+    // Its phrase in the IANA registry, for people: "Not Found"; empty for a number without one.
+    phrase() is string {
+        match origin {
+            case 100 {
+                "Continue";
+            }
+            case 101 {
+                "Switching Protocols";
+            }
+            case 102 {
+                "Processing";
+            }
+            case 103 {
+                "Early Hints";
+            }
+            case 104 {
+                "Upload Resumption Supported";
+            }
+            case 200 {
+                "OK";
+            }
+            case 201 {
+                "Created";
+            }
+            case 202 {
+                "Accepted";
+            }
+            case 203 {
+                "Non-Authoritative Information";
+            }
+            case 204 {
+                "No Content";
+            }
+            case 205 {
+                "Reset Content";
+            }
+            case 206 {
+                "Partial Content";
+            }
+            case 207 {
+                "Multi-Status";
+            }
+            case 208 {
+                "Already Reported";
+            }
+            case 226 {
+                "IM Used";
+            }
+            case 300 {
+                "Multiple Choices";
+            }
+            case 301 {
+                "Moved Permanently";
+            }
+            case 302 {
+                "Found";
+            }
+            case 303 {
+                "See Other";
+            }
+            case 304 {
+                "Not Modified";
+            }
+            case 305 {
+                "Use Proxy";
+            }
+            case 307 {
+                "Temporary Redirect";
+            }
+            case 308 {
+                "Permanent Redirect";
+            }
+            case 400 {
+                "Bad Request";
+            }
+            case 401 {
+                "Unauthorized";
+            }
+            case 402 {
+                "Payment Required";
+            }
+            case 403 {
+                "Forbidden";
+            }
+            case 404 {
+                "Not Found";
+            }
+            case 405 {
+                "Method Not Allowed";
+            }
+            case 406 {
+                "Not Acceptable";
+            }
+            case 407 {
+                "Proxy Authentication Required";
+            }
+            case 408 {
+                "Request Timeout";
+            }
+            case 409 {
+                "Conflict";
+            }
+            case 410 {
+                "Gone";
+            }
+            case 411 {
+                "Length Required";
+            }
+            case 412 {
+                "Precondition Failed";
+            }
+            case 413 {
+                "Content Too Large";
+            }
+            case 414 {
+                "URI Too Long";
+            }
+            case 415 {
+                "Unsupported Media Type";
+            }
+            case 416 {
+                "Range Not Satisfiable";
+            }
+            case 417 {
+                "Expectation Failed";
+            }
+            case 421 {
+                "Misdirected Request";
+            }
+            case 422 {
+                "Unprocessable Content";
+            }
+            case 423 {
+                "Locked";
+            }
+            case 424 {
+                "Failed Dependency";
+            }
+            case 425 {
+                "Too Early";
+            }
+            case 426 {
+                "Upgrade Required";
+            }
+            case 428 {
+                "Precondition Required";
+            }
+            case 429 {
+                "Too Many Requests";
+            }
+            case 431 {
+                "Request Header Fields Too Large";
+            }
+            case 451 {
+                "Unavailable For Legal Reasons";
+            }
+            case 500 {
+                "Internal Server Error";
+            }
+            case 501 {
+                "Not Implemented";
+            }
+            case 502 {
+                "Bad Gateway";
+            }
+            case 503 {
+                "Service Unavailable";
+            }
+            case 504 {
+                "Gateway Timeout";
+            }
+            case 505 {
+                "HTTP Version Not Supported";
+            }
+            case 506 {
+                "Variant Also Negotiates";
+            }
+            case 507 {
+                "Insufficient Storage";
+            }
+            case 508 {
+                "Loop Detected";
+            }
+            case 510 {
+                "Not Extended";
+            }
+            case 511 {
+                "Network Authentication Required";
+            }
+            else {
+                "";
+            }
+        }
+    }
+}
+
+// A field of a message head, what Headers are made of: a Header is one, and so is anything that knows its header form, such
+// as a SetCookie.
+role HeaderField {
+    // The field as a Header.
+    header() is Header;
+}
+
+// One field: a name and a value.
+object Header does HeaderField {
+    has name, key, value is string;
+
+    // name with value; HttpError.field for a name that is not a token, and for a value with a control or a character beyond
+    // one byte. Spaces and tabs around the value are removed.
+    Header(name is string, value is string) {
+        try {
+            HttpToken(name);
+        }
+        catch failure is InvalidToken {
+            throw HttpError.field(name, "field name must be an HTTP token");
+        }
+        self.name = name;
+        // A token is ASCII, where lower() is the ASCII mapping.
+        key = name.lower();
+        self.value = if value =~ m/^(?:[\x{21}-\x{7e}\x{80}-\x{ff}](?:[\t\x{20}-\x{7e}\x{80}-\x{ff}]*[\x{21}-\x{7e}\x{80}-\x{ff}])?)?$/ {
+            value;
+        }
+        else {
+            HeaderValue(name: name, origin: value).string();
+        };
+    }
+
+    // This field.
+    header() is Header {
+        self;
+    }
+
+    // The name as it was spelled.
+    name() is string {
+        name;
+    }
+
+    // The name in lowercase, as it is matched.
+    lowercase() is string {
+        key;
+    }
+
+    // The value, without spaces and tabs around it.
+    value() is string {
+        value;
+    }
+
+    // Whether this is the field name, in any case.
+    named(name is string) is bool {
+        key == name.lower();
+    }
+}
+
+// A value that is not clean as it is: with spaces around it, or wrong.
+hidden object HeaderValue {
+    has name, origin is string;
+
+    HeaderValue(name is string, origin is string) {
+        self.name = name;
+        self.origin = origin;
+    }
+
+    string() is string {
+        confirm !(origin =~ m/[^\x{0}-\x{ff}]/)
+            else throw HttpError.field(name, "field value is not an octet string");
+        confirm !(origin =~ m/[\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]/)
+            else throw HttpError.field(name, "control in field value");
+        origin =~ s/^[ \t]+|[ \t]+$//g;
+    }
+}
+
+// How many fields and bytes Headers may hold.
+object HeaderLimits {
+    has count, budget is int;
+
+    // 1024 fields and 1 MiB unless told.
+    HeaderLimits(entries is int = 1024, bytes is int = 1048576) {
+        confirm entries >= 0 && bytes >= 0
+            else throw InvalidArgument.because("HTTP header limits must be nonnegative");
+        count = entries;
+        budget = bytes;
+    }
+
+    // The number of fields and of bytes.
+    cap Limits {
+        entries is int {
+            count;
+        }
+
+        bytes is int {
+            budget;
+        }
+    }
+}
+
+// The fields of a message, in order. What is made from them keeps their limits. Nothing joins two fields of a name, and
+// nothing reads Set-Cookie as a list.
+object Headers does Adding<Header, Headers>, Subtracting<string, Headers> {
+    has fields is @Header;
+    has limits is HeaderLimits;
+    has used is int;
+
+    // The fields within limits; HttpError.too_many beyond them.
+    Headers(fields is @Header, limits is HeaderLimits = HeaderLimits()) {
+        self.fields = fields;
+        self.limits = limits;
+        used = HeaderBytes(fields: fields, limits: limits).total();
+    }
+
+    // The fields one by one: Headers(Header(name: "X-Trace", value: id), SetCookie(name: "sid", value: token)).
+    Headers(fields is ...HeaderField) {
+        let given is @HeaderField = fields...;
+        let listed is @Header = given.map() -> field {
+            field.header();
+        };
+        let bounds = HeaderLimits();
+        self.fields = listed;
+        limits = bounds;
+        used = HeaderBytes(fields: listed, limits: bounds).total();
+    }
+
+    // Every field, in order.
+    items() is @Header {
+        fields;
+    }
+
+    // The limits.
+    limits() is HeaderLimits {
+        limits;
+    }
+
+    // Whether a field has the name.
+    has(name is string) is bool {
+        let key = name.lower();
+        for fields -> field {
+            if field.lowercase() == key {
+                return true;
+            }
+        }
+        false;
+    }
+
+    // The value of the first field of the name; HttpError.missing_field when there is none.
+    text(name is string) is string {
+        self.maybe(name).text() else throw HttpError.missing_field(name);
+    }
+
+    // The value as a decimal integer: headers.int("Content-Length"). HttpError.field for another form.
+    int(name is string) is int {
+        self.maybe(name).int() else throw HttpError.missing_field(name);
+    }
+
+    // A field that may be absent: headers.maybe("If-None-Match").text() else "".
+    maybe(name is string) is HeaderMaybeReader {
+        let key = name.lower();
+        for fields -> field {
+            if field.lowercase() == key {
+                return HeaderMaybeReader(name: name, value: Maybe.some(field.value()));
+            }
+        }
+        HeaderMaybeReader(name: name, value: Maybe<string>.none);
+    }
+
+    // The values of every field of the name, in order: a line for each Set-Cookie.
+    values(name is string) is @string {
+        let key = name.lower();
+        let matching is @Header = fields.filter() -> field {
+            field.lowercase() == key;
+        };
+        matching.map() -> field {
+            field.value();
+        };
+    }
+
+    // The members of a list field over all its lines: "Accept: a, b" and a second "Accept: c" give ["a", "b", "c"]. A comma
+    // inside a quoted string stays in its member, and empty members are dropped (RFC 9110 5.6.1).
+    list(name is string) is @string {
+        let lines = self.values(name);
+        if lines.size() == 1 {
+            return HeaderListMembers(lines[0]).members();
+        }
+        let empty is @string = [];
+        lines.reduce(empty) -> members, line {
+            members + HeaderListMembers(line).members();
+        };
+    }
+
+    // headers + field: with one more field at the end. Only the new one is checked against the limits.
+    plus(field is Header) is Headers {
+        confirm fields.size() < limits::Limits::entries else throw HttpError.too_many("fields");
+        let bytes = field.name().length() + field.value().length() + 4;
+        confirm bytes <= limits::Limits::bytes - used else throw HttpError.too_many("bytes");
+        self.changed(fields + [field], used + bytes);
+    }
+
+    // headers - name: without every field of the name.
+    minus(name is string) is Headers {
+        let key = name.lower();
+        let kept is @Header = fields.filter() -> field {
+            field.lowercase() != key;
+        };
+        if kept.size() == fields.size() {
+            return self;
+        }
+        self.changed(kept, HeaderBytes(fields: kept, limits: limits).total());
+    }
+
+    // With field in place of every field of its name, at the end.
+    replaced(field is Header) is Headers {
+        self.minus(field.name()).plus(field);
+    }
+
+    hidden changed(fields is @Header, used is int) is ^Headers {
+        ^fields = fields;
+        ^used = used;
+    }
+}
+
+// What fields take on the wire, checked against limits.
+hidden object HeaderBytes {
+    has fields is @Header;
+    has limits is HeaderLimits;
+
+    HeaderBytes(fields is @Header, limits is HeaderLimits) {
+        self.fields = fields;
+        self.limits = limits;
+    }
+
+    total() is int {
+        confirm fields.size() <= limits::Limits::entries else throw HttpError.too_many("fields");
+        let total = fields.reduce(0) -> sum, field {
+            sum + field.name().length() + field.value().length() + 4;
+        };
+        confirm total <= limits::Limits::bytes else throw HttpError.too_many("bytes");
+        total;
+    }
+}
+
+// A field that may be absent, as headers.maybe(name) gives it: a fallback is headers.maybe("Retry-After").int() else 0. A
+// value of another form is still HttpError.field.
+object HeaderMaybeReader {
+    has name is string;
+    has value is Maybe<string>;
+
+    // Made by Headers.maybe(name); not constructed directly.
+    HeaderMaybeReader(name is string, value is Maybe<string>) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // The value, or none.
+    text() is Maybe<string> {
+        value;
+    }
+
+    // The value as a decimal integer, or none.
+    int() is Maybe<int> {
+        match value {
+            case Maybe.some(text) {
+                try {
+                    Maybe.some(Number(text).int());
+                }
+                catch failure is InvalidInteger {
+                    throw HttpError.field(name, "a decimal integer is required");
+                }
+            }
+            else {
+                Maybe<int>.none;
+            }
+        };
+    }
+}
+
+// The members of one list field value: runs without a comma, where a quoted string counts as one character.
+hidden object HeaderListMembers {
+    has origin is string;
+
+    HeaderListMembers(origin is string) {
+        self.origin = origin;
+    }
+
+    members() is @string {
+        if !origin.contains("\"") {
+            return self.kept(origin.split(","));
+        }
+        // The escaped quotes are set aside as a character no field value holds (one above Latin-1); then the value
+        // alternates between text outside and inside quotes at each double quote.
+        let pieces = origin.replace("\\\"", "\u{100}").split("\"");
+        let start is @string = [""];
+        let joined is @string = (0..pieces.size()).reduce(start) -> members, index {
+            let piece = pieces[index];
+            let open = members.slice(0, members.size() - 1);
+            let current = members[members.size() - 1];
+            if index % 2 == 1 {
+                open + [current + "\"" + piece + "\""];
+            }
+            else {
+                let parts = piece.split(",");
+                open + [current + parts[0]] + parts.slice(1, parts.size());
+            }
+        };
+        let restored is @string = joined.map() -> member {
+            member.replace("\u{100}", "\\\"");
+        };
+        self.kept(restored);
+    }
+
+    hidden kept(members is @string) is @string {
+        let trimmed is @string = members.map() -> member {
+            member.trim();
+        };
+        trimmed.filter() -> member {
+            member != "";
+        };
+    }
+}
+
+// Which form a request target has (RFC 9112 3.2): a path, a whole URL as sent to a proxy, the host and port of CONNECT, or
+// the `*` of OPTIONS.
+enum RequestTargetKind = (origin, absolute, authority, asterisk);
+
+// A request target: the second word of a request line.
+//
+//     let target = RequestTarget("/search?q=okkama");
+//     target.kind();                                              // RequestTargetKind.origin
+//     target.path();                                              // "/search"
+//     target.query() else "";                                     // "q=okkama"
+//
+//     RequestTarget(url: ParsedUrl("http://example.com/").parts());   // to a proxy
+//     RequestTarget("example.com:443", Method.connect);
+//     RequestTarget("*", Method.options);
+//
+// Only CONNECT takes the authority form, and only OPTIONS the asterisk form. The path and the query are kept in their
+// canonical spelling. Asking for a part the form does not have is HttpError.target_kind.
+object RequestTarget {
+    has kind is RequestTargetKind;
+    has path, text is string;
+    has query is Maybe<string>;
+    has parts is @UrlParts;
+
+    // text as the target of method; HttpError.target for text that is not one, or longer than 8192.
+    RequestTarget(text is string, method is Method = Method.get) {
+        confirm text != "" && text.length() <= 8192
+            else throw HttpError.target("target source length");
+        confirm !(text =~ m/[^\x{0}-\x{7f}]/)
+            else throw HttpError.target("ASCII wire target required");
+        confirm !text.contains("#") else throw HttpError.target("wire target fragment prohibited");
+        let form = if text == "*" {
+            confirm method == Method.options
+                else throw HttpError.target("method does not permit target form");
+            RequestTargetKind.asterisk;
+        }
+        else {
+            if method == Method.connect {
+                RequestTargetKind.authority;
+            }
+            else {
+                if text.starts_with("/") {
+                    RequestTargetKind.origin;
+                }
+                else {
+                    RequestTargetKind.absolute;
+                }
+            }
+        };
+        let checked = match form {
+            case RequestTargetKind.origin {
+                let split = SplitFirst(origin: text, separator: "?");
+                TargetParts(
+                    path: TargetPath(split.left()).string(),
+                    query: TargetQuery(split.right()).text()
+                );
+            }
+            case RequestTargetKind.absolute {
+                TargetParts(TargetUrl(TargetText(text).parts()).parts());
+            }
+            case RequestTargetKind.authority {
+                TargetParts(TargetAuthority(TargetText("//" + text).parts()).parts());
+            }
+            case RequestTargetKind.asterisk {
+                TargetParts(path: "", query: Maybe<string>.none);
+            }
+        };
+        let wire = match form {
+            case RequestTargetKind.origin {
+                checked.string();
+            }
+            case RequestTargetKind.absolute {
+                checked::Target::parts[0].string();
+            }
+            case RequestTargetKind.authority {
+                checked::Target::parts[0].authority();
+            }
+            case RequestTargetKind.asterisk {
+                text;
+            }
+        };
+        confirm wire.length() <= 8192 else throw HttpError.target("target byte limit exceeded");
+        kind = form;
+        path = checked::Target::path;
+        query = checked::Target::query;
+        parts = checked::Target::parts;
+        self.text = wire;
+    }
+
+    // path and query, as a server is asked for them; path starts with `/`.
+    RequestTarget(path is string, query is Maybe<string>) {
+        let checked = TargetParts(
+            path: TargetPath(path).string(),
+            query: TargetQuery(query).text()
+        );
+        let wire = checked.string();
+        confirm wire.length() <= 8192 else throw HttpError.target("target byte limit exceeded");
+        kind = RequestTargetKind.origin;
+        self.path = checked::Target::path;
+        self.query = checked::Target::query;
+        parts = [];
+        text = wire;
+    }
+
+    // An http or https URL, without user or fragment; or, for CONNECT, a host and port without a scheme.
+    RequestTarget(url is UrlParts) {
+        let tunnel = url::Parts::scheme == "" && url::Parts::host != Maybe<string>.none;
+        let checked = if tunnel {
+            TargetAuthority(url).parts();
+        }
+        else {
+            TargetUrl(url).parts();
+        };
+        let wire = if tunnel {
+            checked.authority();
+        }
+        else {
+            checked.string();
+        };
+        confirm wire.length() <= 8192 else throw HttpError.target("target byte limit exceeded");
+        kind = if tunnel {
+            RequestTargetKind.authority;
+        }
+        else {
+            RequestTargetKind.absolute;
+        };
+        path = checked::Parts::path;
+        query = checked::Parts::query;
+        parts = [checked];
+        text = wire;
+    }
+
+    // Its form.
+    kind() is RequestTargetKind {
+        kind;
+    }
+
+    // The path, of the target itself or of its URL.
+    path() is string {
+        self.origin();
+        path;
+    }
+
+    // The query without `?`, or none.
+    query() is Maybe<string> {
+        self.origin();
+        query;
+    }
+
+    // The absolute URL.
+    url() is UrlParts {
+        confirm kind == RequestTargetKind.absolute
+            else throw HttpError.target_kind(RequestTargetKind.absolute, kind);
+        parts[0];
+    }
+
+    // The host and port of CONNECT.
+    authority() is UrlParts {
+        confirm kind == RequestTargetKind.authority
+            else throw HttpError.target_kind(RequestTargetKind.authority, kind);
+        parts[0];
+    }
+
+    // The target as a request line writes it.
+    string() is string {
+        text;
+    }
+
+    // Whether method takes this form: CONNECT only the authority one, OPTIONS any other, the rest a path or a URL.
+    suits(method is Method) is bool {
+        match kind {
+            case RequestTargetKind.authority {
+                method == Method.connect;
+            }
+            case RequestTargetKind.asterisk {
+                method == Method.options;
+            }
+            else {
+                method != Method.connect;
+            }
+        };
+    }
+
+    hidden origin() is void {
+        confirm kind == RequestTargetKind.origin || kind == RequestTargetKind.absolute
+            else throw HttpError.target_kind(RequestTargetKind.origin, kind);
+    }
+}
+
+// The parts of the URL text inside a target.
+hidden object TargetText {
+    has text is string;
+
+    TargetText(text is string) {
+        self.text = text;
+    }
+
+    parts() is UrlParts {
+        try {
+            ParsedUrl(text).parts();
+        }
+        catch failure is InvalidUrl {
+            throw HttpError.target("invalid target URL coordinates");
+        }
+    }
+}
+
+// What a target holds, checked.
+hidden object TargetParts {
+    has path is string;
+    has query is Maybe<string>;
+    has parts is @UrlParts;
+
+    TargetParts(path is string, query is Maybe<string>) {
+        self.path = path;
+        self.query = query;
+        parts = [];
+    }
+
+    TargetParts(url is UrlParts) {
+        path = url::Parts::path;
+        query = url::Parts::query;
+        parts = [url];
+    }
+
+    string() is string {
+        match query {
+            case Maybe.some(text) {
+                path + "?" + text;
+            }
+            else {
+                path;
+            }
+        }
+    }
+
+    cap Target {
+        path is string {
+            path;
+        }
+
+        query is Maybe<string> {
+            query;
+        }
+
+        parts is @UrlParts {
+            parts;
+        }
+    }
+}
+
+// The path of a target in its canonical spelling. It is not read as a URL reference: `//path` would name a host.
+hidden object TargetPath {
+    has origin is string;
+
+    TargetPath(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        confirm origin.starts_with("/") && origin.length() <= 8192
+            else throw HttpError.target("absolute origin path required");
+        if origin =~ m/^[A-Za-z0-9\/._~!$&'()*+,;=:@-]*$/ {
+            return origin;
+        }
+        try {
+            UrlComponentText(origin: origin, component: UrlComponent.path).string();
+        }
+        catch failure is InvalidUrl {
+            throw HttpError.target("invalid origin path");
+        }
+    }
+}
+
+// The query of a target in its canonical spelling, or none.
+hidden object TargetQuery {
+    has origin is Maybe<string>;
+
+    TargetQuery(origin is Maybe<string>) {
+        self.origin = origin;
+    }
+
+    text() is Maybe<string> {
+        match origin {
+            case Maybe.some(given) {
+                if given =~ m/^[A-Za-z0-9\/?._~!$&'()*+,;=:@-]*$/ {
+                    return origin;
+                }
+                try {
+                    Maybe.some(
+                        UrlComponentText(origin: given, component: UrlComponent.query).string()
+                    );
+                }
+                catch failure is InvalidUrl {
+                    throw HttpError.target("invalid origin query");
+                }
+            }
+            else {
+                origin;
+            }
+        }
+    }
+}
+
+// The URL of an absolute target.
+hidden object TargetUrl {
+    has origin is UrlParts;
+
+    TargetUrl(origin is UrlParts) {
+        self.origin = origin;
+    }
+
+    parts() is UrlParts {
+        confirm origin::Parts::scheme == "http" || origin::Parts::scheme == "https"
+            else throw HttpError.target("HTTP absolute URL required");
+        confirm (origin::Parts::host else "") != ""
+            else throw HttpError.target("nonempty HTTP authority required");
+        confirm origin::Parts::userinfo == Maybe<string>.none
+            && origin::Parts::fragment == Maybe<string>.none
+            else throw HttpError.target("userinfo and fragment cannot enter target");
+        origin;
+    }
+}
+
+// The host and the port of a CONNECT target alone, as the parts of ParsedUrl("//" + text).
+hidden object TargetAuthority {
+    has origin is UrlParts;
+
+    TargetAuthority(origin is UrlParts) {
+        self.origin = origin;
+    }
+
+    parts() is UrlParts {
+        confirm origin::Parts::scheme == ""
+            && origin::Parts::path == ""
+            && origin::Parts::query == Maybe<string>.none
+            && origin::Parts::fragment == Maybe<string>.none
+            else throw HttpError.target("CONNECT target is an authority only");
+        confirm (origin::Parts::host else "") != ""
+            else throw HttpError.target("nonempty CONNECT authority required");
+        confirm origin::Parts::userinfo == Maybe<string>.none
+            else throw HttpError.target("CONNECT userinfo prohibited");
+        confirm origin::Parts::port != Maybe<int>.none
+            else throw HttpError.target("explicit CONNECT port required");
+        origin;
+    }
+}
+
+// A body to read: where it comes from, not one pass over it.
+role BodyOpening {
+    // Its length in bytes, or none when it is not known before the end.
+    length() is Maybe<int>;
+    // Whether reading() may be called more than once.
+    replayable() is bool;
+    // Starts reading the body; InvalidState the second time when it is not replayable.
+    reading() is BodyReading;
+    // The whole body when it is already in memory, for writing it with its head in one write (#115); a stream answers none.
+    contained() is Maybe<@byte>;
+}
+
+// One pass over a body.
+role BodyReading {
+    // At most limit bytes of the body; [] at its end. InvalidState after close().
+    async bytes(limit is int) is @byte;
+    // The trailer fields; InvalidState before the end.
+    trailers() is Headers;
+    // Whether it was closed.
+    closed() is bool;
+    // Stops reading; the rest of the body is dropped.
+    close() is void;
+}
+
+// Bytes in memory as a body; it can be read any number of times.
+object ByteBody does BodyOpening {
+    has origin is @byte;
+
+    // The bytes.
+    ByteBody(origin is @byte) {
+        self.origin = origin;
+    }
+
+    // The number of bytes.
+    length() is Maybe<int> {
+        Maybe.some(origin.size());
+    }
+
+    // true.
+    replayable() is bool {
+        true;
+    }
+
+    // The whole body.
+    contained() is Maybe<@byte> {
+        Maybe.some(origin);
+    }
+
+    // A new reading from the start.
+    reading() is BodyReading {
+        MemoryBodyReading(origin);
+    }
+}
+
+// A body already in memory, read directly: no lock and no task per read
+// (#117). Trailers are empty and known once the end has been read.
+hidden object MemoryBodyReading does BodyReading, AsyncReading, Closing {
+    has origin is @byte;
+    has offset is Atomic<int>;
+    has stopped, finished is Atomic<bool>;
+
+    MemoryBodyReading(origin is @byte) {
+        self.origin = origin;
+        offset = Atomic(0);
+        stopped = Atomic(false);
+        finished = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        let start = offset.value();
+        let end = if origin.size() - start < limit {
+            origin.size();
+        }
+        else {
+            start + limit;
+        };
+        offset.replace(end);
+        if end == start {
+            finished.replace(true);
+        }
+        origin.slice(start, end);
+    }
+
+    trailers() is Headers {
+        confirm finished.value()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        Headers();
+    }
+
+    closed() is bool {
+        stopped.value();
+    }
+
+    close() is void {
+        stopped.replace(true);
+    }
+}
+
+// A body together with its media type: what a client's post, put and patch
+// send, with the type as their Content-Type.
+role Content {
+    // The Content-Type the body is sent with.
+    media_type() is string;
+    // The body to send.
+    opening() is BodyOpening;
+}
+
+// A JSON document as a body, `application/json`.
+object JsonBody does Content {
+    has value is Json;
+
+    // value written as JSON.
+    JsonBody(value is Json) {
+        self.value = value;
+    }
+
+    // `application/json`.
+    media_type() is string {
+        "application/json";
+    }
+
+    // The body to send.
+    opening() is BodyOpening {
+        ByteBody(Utf8Encoded(value.string()).bytes());
+    }
+}
+
+// Text as a UTF-8 body; `text/plain` unless another type is given.
+object TextBody does Content {
+    has text is string;
+    has media is string;
+
+    // text as UTF-8, sent as media_type.
+    TextBody(text is string, media_type is string = "text/plain; charset=utf-8") {
+        self.text = text;
+        media = media_type;
+    }
+
+    // The media type it was given.
+    media_type() is string {
+        media;
+    }
+
+    // The body to send.
+    opening() is BodyOpening {
+        ByteBody(Utf8Encoded(text).bytes());
+    }
+}
+
+// Bytes as a body; `application/octet-stream` unless another type is given.
+object BytesBody does Content {
+    has bytes is @byte;
+    has media is string;
+
+    // bytes, sent as media_type.
+    BytesBody(bytes is @byte, media_type is string = "application/octet-stream") {
+        self.bytes = bytes;
+        media = media_type;
+    }
+
+    // The media type it was given.
+    media_type() is string {
+        media;
+    }
+
+    // The body to send.
+    opening() is BodyOpening {
+        ByteBody(bytes);
+    }
+}
+
+// An HTML form as a body, `application/x-www-form-urlencoded` (url/form:
+// spaces as `+`, the rest percent-encoded).
+object FormBody does Content {
+    has fields is QueryParameters;
+
+    // fields, in order; a name may repeat.
+    FormBody(fields is QueryParameters) {
+        self.fields = fields;
+    }
+
+    // `application/x-www-form-urlencoded`.
+    media_type() is string {
+        "application/x-www-form-urlencoded";
+    }
+
+    // The body to send.
+    opening() is BodyOpening {
+        ByteBody(FormUrlEncoded(fields).bytes());
+    }
+}
+
+// A body with no bytes.
+object EmptyBody does BodyOpening {
+    // The empty body.
+    EmptyBody();
+
+    // 0.
+    length() is Maybe<int> {
+        Maybe.some(0);
+    }
+
+    // true.
+    replayable() is bool {
+        true;
+    }
+
+    // The whole body.
+    contained() is Maybe<@byte> {
+        let empty is @byte = [];
+        Maybe.some(empty);
+    }
+
+    // A reading that is already at its end.
+    reading() is BodyReading {
+        let empty is @byte = [];
+        MemoryBodyReading(empty);
+    }
+}
+
+// A body that is read once, such as one arriving on a socket.
+object OneShotBody does BodyOpening {
+    has origin is BodyReading;
+    has opened is Atomic<bool>;
+
+    // The body origin reads.
+    OneShotBody(origin is BodyReading) {
+        confirm !origin.closed() else throw InvalidState.because("the body is closed");
+        self.origin = origin;
+        opened = Atomic(false);
+    }
+
+    // None: it is known at the end only.
+    length() is Maybe<int> {
+        Maybe<int>.none;
+    }
+
+    // false.
+    replayable() is bool {
+        false;
+    }
+
+    // None: it is not in memory.
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    // origin the first time; InvalidState after.
+    reading() is BodyReading {
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
+        origin;
+    }
+
+    destroy {
+        try {
+            if !opened.value() {
+                origin.close();
+            }
+        }
+        catch failure is Error {}
+        catch failure is NativeFailure {}
+    }
+}
+
+// Adopts an already body-delimited input and its exclusive owner. This is not
+// a socket/message framer. Trailer metadata is published only at clean EOF.
+// Pending storage is at most one Future and is cleared on every started exit.
+object StreamBodyReading does BodyReading, AsyncReading, Closing {
+    has input is AsyncReading;
+    has owner is Closing;
+    has end is Headers;
+    has stopped, finished is Event;
+    has lock is Lock;
+    has pending is Atomic<@Future<@byte>>;
+
+    // Reads input, closing owner when done; trailers are published at its end.
+    StreamBodyReading(input is AsyncReading, owner is Closing, trailers is Headers) {
+        confirm !owner.closed() else throw InvalidState.because("the body is closed");
+        self.input = input;
+        self.owner = owner;
+        end = trailers;
+        stopped = Event();
+        finished = Event();
+        lock = Lock();
+        let empty is @Future<@byte> = [];
+        pending = Atomic(empty);
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        stopped.ready();
+    }
+
+    // The trailer fields; InvalidState before the end.
+    trailers() is Headers {
+        confirm finished.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        end;
+    }
+
+    // Stops reading and closes the owner.
+    close() is void {
+        if !stopped.ready() {
+            stopped.set();
+            for pending.value() -> waiting {
+                waiting.cancel();
+            }
+            if !owner.closed() {
+                owner.close();
+            }
+        }
+    }
+
+    // Stops reading at once, cancelling a pending read.
+    abort() is void {
+        try {
+            self.close();
+        }
+        catch failure is Error {}
+        catch failure is NativeFailure {}
+    }
+
+    // At most limit bytes; [] at the end.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
+        if finished.ready() {
+            return [];
+        }
+        let complete = Event();
+        let group is FutureGroup<@byte> = FutureGroup();
+        let cleanup = BodyReadCleanup(
+            origin: self,
+            complete: complete,
+            pending: pending,
+            group: group
+        );
+        defer await cleanup.close();
+        let waiting = input.bytes(limit);
+        pending.replace([waiting]);
+        group.start(waiting);
+        let chunk = await waiting;
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
+        confirm chunk.size() <= limit
+            else throw InvalidReading.because("HTTP body source exceeded requested limit");
+        if chunk.size() == 0 {
+            if !owner.closed() {
+                owner.close();
+            }
+            finished.set();
+        }
+        complete.set();
+        chunk;
+    }
+
+    destroy {
+        self.abort();
+    }
+}
+
+// Owned infrastructure for an immutable byte source. All operations are local;
+// the outer reader supplies serialization and the shared body lifecycle.
+object ByteBodyInput does AsyncReading, Closing {
+    has origin is @byte;
+    has offset is Atomic<int>;
+    has stopped is Event;
+
+    // Reads origin.
+    ByteBodyInput(origin is @byte) {
+        self.origin = origin;
+        offset = Atomic(0);
+        stopped = Event();
+    }
+
+    // At most limit bytes; [] at the end.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
+        let start = offset.value();
+        let remaining = origin.size() - start;
+        let amount = if limit < remaining {
+            limit;
+        }
+        else {
+            remaining;
+        };
+        offset.replace(start + amount);
+        origin.slice(start, start + amount);
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        stopped.ready();
+    }
+
+    // Closes it.
+    close() is void {
+        stopped.set();
+    }
+}
+
+// One group per read: it owns exactly one child, so completed bodies never
+// accumulate read results. Group cancellation retains secondary cleanup errors.
+hidden object BodyReadCleanup {
+    has origin is StreamBodyReading;
+    has complete is Event;
+    has pending is Atomic<@Future<@byte>>;
+    has group is FutureGroup<@byte>;
+
+    BodyReadCleanup(
+        origin is StreamBodyReading,
+        complete is Event,
+        pending is Atomic<@Future<@byte>>,
+        group is FutureGroup<@byte>
+    ) {
+        self.origin = origin;
+        self.complete = complete;
+        self.pending = pending;
+        self.group = group;
+    }
+
+    async close() is void {
+        let unfinished = group.active() > 0;
+        if !complete.ready() {
+            group.cancel();
+            origin.abort();
+        }
+        let empty is @Future<@byte> = [];
+        pending.replace(empty);
+        if unfinished {
+            await group.wait();
+        }
+    }
+}
+
+// What a request asks: method, target, fields and version, checked to fit together. It owns no body and does nothing.
+object RequestHead {
+    has method is Method;
+    has target is RequestTarget;
+    has headers is Headers;
+    has version is HttpVersion;
+
+    // A head for an absolute http or https URL.
+    RequestHead(
+        url is string,
+        method is Method = Method.get,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        target = RequestTarget(url: ParsedUrl(url).parts());
+        confirm method != Method.connect
+            else throw HttpError.message("method does not permit target form");
+        self.method = method;
+        self.headers = headers;
+        self.version = version;
+    }
+
+    // A head for target; HttpError.message when the target does not suit the method.
+    RequestHead(
+        target is RequestTarget,
+        method is Method = Method.get,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        confirm target.suits(method)
+            else throw HttpError.message("method does not permit target form");
+        self.target = target;
+        self.method = method;
+        self.headers = headers;
+        self.version = version;
+    }
+
+    // The method, target, fields and version.
+    cap Head {
+        method is Method {
+            method;
+        }
+
+        target is RequestTarget {
+            target;
+        }
+
+        headers is Headers {
+            headers;
+        }
+
+        version is HttpVersion {
+            version;
+        }
+    }
+}
+
+// An HTTP request: its head through the cap `Head`, and its body.
+object Request {
+    has head is RequestHead;
+    has body is BodyOpening;
+
+    // A request to an absolute http or https URL.
+    Request(
+        url is string,
+        method is Method = Method.get,
+        headers is Headers = Headers(),
+        body is BodyOpening = EmptyBody(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        head = RequestHead(url: url, method: method, headers: headers, version: version);
+        self.body = body;
+    }
+
+    // A request for target; HttpError.message when the target does not suit the method.
+    Request(
+        target is RequestTarget,
+        method is Method = Method.get,
+        headers is Headers = Headers(),
+        body is BodyOpening = EmptyBody(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        head = RequestHead(target: target, method: method, headers: headers, version: version);
+        self.body = body;
+    }
+
+    // head with body as it is: the fields are not touched, the body not read.
+    Request(head is RequestHead, body is BodyOpening = EmptyBody()) {
+        self.head = head;
+        self.body = body;
+    }
+
+    // head with content: Content-Type and, when the body knows it, Content-Length come from the content (see the module
+    // page).
+    Request(head is RequestHead, content is Content) {
+        let opening = content.opening();
+        self.head = RequestHead(
+            target: head::Head::target,
+            method: head::Head::method,
+            headers: ContentFields(
+                origin: head::Head::headers,
+                media_type: content.media_type(),
+                body: opening
+            ).headers(),
+            version: head::Head::version
+        );
+        body = opening;
+    }
+
+    // Request(url:, method: Method.post, content: JsonBody(order)): the same for an absolute http or https URL.
+    Request(
+        url is string,
+        method is Method,
+        content is Content,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        let opening = content.opening();
+        head = RequestHead(
+            url: url,
+            method: method,
+            headers: ContentFields(
+                origin: headers,
+                media_type: content.media_type(),
+                body: opening
+            ).headers(),
+            version: version
+        );
+        body = opening;
+    }
+
+    // The method, target, fields and version.
+    cap Head {
+        method is Method {
+            head::Head::method;
+        }
+
+        target is RequestTarget {
+            head::Head::target;
+        }
+
+        headers is Headers {
+            head::Head::headers;
+        }
+
+        version is HttpVersion {
+            head::Head::version;
+        }
+    }
+
+    // The body, unread.
+    body() is BodyOpening {
+        body;
+    }
+
+    // The whole body, at most limit bytes, 1 MiB unless told: await request.bytes(limit: 65536). A longer one is
+    // HttpError.body_limit, without being read when it declares its length (#76). A body in memory is handed out as it is; a
+    // streamed one is copied once, when its chunks are joined.
+    async bytes(limit is int = 1048576) is @byte {
+        confirm limit >= 0 && (body.length() else 0) <= limit
+            else throw HttpError.body_limit(limit);
+        match body.contained() {
+            case Maybe.some(whole) {
+                confirm whole.size() <= limit else throw HttpError.body_limit(limit);
+                whole;
+            }
+            else {
+                await self.streamed(body.reading(), limit);
+            }
+        }
+    }
+
+    // The whole body as UTF-8 text, at most limit bytes, 1 MiB unless told.
+    async text(limit is int = 1048576) is string {
+        Utf8Decoded(await self.bytes(limit)).string();
+    }
+
+    // The whole body as JSON, at most limit bytes, 1 MiB unless told. JsonError.invalid says where it is not.
+    async json(limit is int = 1048576) is Json {
+        ParsedJson(await self.bytes(limit)).root();
+    }
+
+    hidden async streamed(input is BodyReading, limit is int) is @byte {
+        defer input.close();
+        try {
+            await ReadUntilEnd(origin: MessageBodyBytes(input), limit: limit).bytes();
+        }
+        catch failure is ReadLimitExceeded {
+            throw HttpError.body_limit(limit);
+        };
+    }
+}
+
+// A body reading seen as an AsyncReading, for io/transfer.
+hidden object MessageBodyBytes does AsyncReading {
+    has input is BodyReading;
+
+    MessageBodyBytes(input is BodyReading) {
+        self.input = input;
+    }
+
+    async bytes(limit is int) is @byte {
+        await input.bytes(limit);
+    }
+}
+
+// What an endpoint answers: a Response, or a reply that builds one with its defaults (TextReply, JsonReply and the others in
+// web/reply).
+role Responding {
+    // The response.
+    response() is Response;
+}
+
+// What a response says before its body: status, fields and version. It owns no body and does nothing (#937).
+object ResponseHead {
+    has status is Status;
+    has headers is Headers;
+    has version is HttpVersion;
+
+    // A head with status; no fields and HTTP/1.1 unless told.
+    ResponseHead(
+        status is Status,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        self.status = status;
+        self.headers = headers;
+        self.version = version;
+    }
+
+    // The status, its code and class, the fields and the version.
+    cap Head {
+        status is Status {
+            status;
+        }
+
+        // The status as a number: 200, 404, or the code of Status.other.
+        code is int {
+            StatusCode(status).number();
+        }
+
+        class is StatusClass {
+            StatusCode(status).class();
+        }
+
+        headers is Headers {
+            headers;
+        }
+
+        version is HttpVersion {
+            version;
+        }
+    }
+}
+
+// An HTTP response: its head through the cap `Head`, and its body.
+//
+//     let head = ResponseHead(status: Status.created, headers: location);
+//     Response(head: head, content: JsonBody(order));     // a Content
+//     Response(head: head, body: opening);                // any BodyOpening, unread
+//     Response(status: Status.ok, content: TextBody(text: "hi"));
+object Response does Responding {
+    has head is ResponseHead;
+    has body is BodyOpening;
+
+    // A response with status and the body as given.
+    Response(
+        status is Status,
+        headers is Headers = Headers(),
+        body is BodyOpening = EmptyBody(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        head = ResponseHead(status: status, headers: headers, version: version);
+        self.body = body;
+    }
+
+    // head with body as it is: the fields are not touched, the body not read.
+    Response(head is ResponseHead, body is BodyOpening = EmptyBody()) {
+        self.head = head;
+        self.body = body;
+    }
+
+    // head with content: Content-Type and, when the body knows it, Content-Length come from the content (see the module
+    // page).
+    Response(head is ResponseHead, content is Content) {
+        let opening = content.opening();
+        self.head = ResponseHead(
+            status: head::Head::status,
+            headers: ContentFields(
+                origin: head::Head::headers,
+                media_type: content.media_type(),
+                body: opening
+            ).headers(),
+            version: head::Head::version
+        );
+        body = opening;
+    }
+
+    // Response(status: Status.ok, content: TextBody(text: "hi")): the same without a head made apart.
+    Response(
+        status is Status,
+        content is Content,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        let opening = content.opening();
+        head = ResponseHead(
+            status: status,
+            headers: ContentFields(
+                origin: headers,
+                media_type: content.media_type(),
+                body: opening
+            ).headers(),
+            version: version
+        );
+        body = opening;
+    }
+
+    // The status, its code and class, the fields and the version.
+    cap Head {
+        status is Status {
+            head::Head::status;
+        }
+
+        // The status as a number: 200, 404, or the code of Status.other.
+        code is int {
+            head::Head::code;
+        }
+
+        class is StatusClass {
+            head::Head::class;
+        }
+
+        headers is Headers {
+            head::Head::headers;
+        }
+
+        version is HttpVersion {
+            head::Head::version;
+        }
+    }
+
+    // The body, unread.
+    body() is BodyOpening {
+        body;
+    }
+
+    // This response.
+    response() is Response {
+        self;
+    }
+}
+
+// The fields of a message that carries content: its media type as Content-Type unless the fields name a compatible one, and
+// its known length as Content-Length unless the fields frame the body already.
+hidden object ContentFields {
+    has origin is Headers;
+    has media_type is string;
+    has body is BodyOpening;
+
+    ContentFields(origin is Headers, media_type is string, body is BodyOpening) {
+        self.origin = origin;
+        self.media_type = media_type;
+        self.body = body;
+    }
+
+    headers() is Headers {
+        let named = origin.values("Content-Type");
+        confirm named.size() <= 1 else throw HttpError.content_type(named[1], media_type);
+        let typed = if named.size() == 0 {
+            origin + Header(name: "Content-Type", value: media_type);
+        }
+        else {
+            confirm ContentTypeMatch(declared: named[0], content: media_type).compatible()
+                else throw HttpError.content_type(named[0], media_type);
+            origin;
+        };
+        let lengths = origin.values("Content-Length");
+        let chunked = origin.has("Transfer-Encoding");
+        confirm lengths.size() == 0 || !chunked
+            else throw HttpError.message("Transfer-Encoding with Content-Length");
+        match body.length() {
+            case Maybe.some(length) {
+                for lengths -> declared {
+                    confirm declared == length.string()
+                        else throw HttpError.message("Content-Length contradicts the body");
+                }
+                if lengths.size() > 0 || chunked {
+                    typed;
+                }
+                else {
+                    typed + Header(name: "Content-Length", value: length.string());
+                }
+            }
+            else {
+                typed;
+            }
+        };
+    }
+}
+
+// Whether a declared Content-Type fits the content's: the same type and subtype (case-insensitive), and every parameter of
+// the content's with the same value (charset case-insensitive); the declared one may add more.
+hidden object ContentTypeMatch {
+    has declared, content is string;
+
+    ContentTypeMatch(declared is string, content is string) {
+        self.declared = declared;
+        self.content = content;
+    }
+
+    compatible() is bool {
+        if declared == content {
+            return true;
+        }
+        let given = HttpMediaType(declared);
+        let wanted = HttpMediaType(content);
+        let same = given::Type::type == wanted::Type::type
+            && given::Type::subtype == wanted::Type::subtype;
+        same
+            && wanted.parameters().entries().reduce(true) -> carried, parameter {
+                carried
+                    && given.parameters().membership(parameter.name())
+                    && given.parameters().first(parameter.name()) == parameter.value();
+            };
+    }
+}
+
+test "a method and its token map both ways, and an extension keeps its case" {
+    test.is(MethodName(Method.put).string(), "PUT");
+    test.is(MethodName("PUT").method(), Method.put);
+    test.is(MethodName("get").method(), Method.other("get"));
+    test.is(MethodName(Method.other("X-Custom")).string(), "X-Custom");
+    let methods = [
+        Method.get,
+        Method.head,
+        Method.post,
+        Method.put,
+        Method.patch,
+        Method.delete,
+        Method.options,
+        Method.trace,
+        Method.connect
+    ];
+    for methods -> method {
+        test.is(MethodName(MethodName(method).string()).method(), method);
+    }
+}
+
+test "what is no token and another case of a standard method are refused" {
+    let refused = (make is () is string) is string {
+        try {
+            make();
+        }
+        catch HttpError.method(text) {
+            "no " + text;
+        }
+    };
+    test.is(
+        refused(() is string {
+            MethodName("BAD METHOD").string();
+        }),
+        "no BAD METHOD"
+    );
+    test.is(
+        refused(() is string {
+            MethodName("").string();
+        }),
+        "no "
+    );
+    test.is(
+        refused(() is string {
+            MethodName(Method.other("GET")).string();
+        }),
+        "no GET"
+    );
+    test.is(
+        refused(() is string {
+            MethodName(Method.other("a b")).string();
+        }),
+        "no a b"
+    );
+}
+
+test "what a method promises follows its case" {
+    test.ok(MethodName(Method.get).safe());
+    test.ok(!MethodName(Method.other("get")).safe());
+    test.ok(MethodName(Method.delete).idempotent());
+    test.ok(!MethodName(Method.delete).safe());
+    test.ok(!MethodName(Method.post).idempotent());
+}
+
+test "only HTTP/1.0 and HTTP/1.1 are versions of a message line (#1270)" {
+    test.is(VersionName("HTTP/1.1").version(), HttpVersion.http_1_1);
+    test.is(VersionName("HTTP/1.0").version(), HttpVersion.http_1_0);
+    test.is(VersionName(HttpVersion.http_1_0).string(), "HTTP/1.0");
+    for [
+        "HTTP/2.0",
+        "HTTP/2",
+        "HTTP/3",
+        "HTTP/1.2",
+        "http/1.1",
+        "HTTP/1.10",
+        "HTTP/01.1",
+        "HTTP/1.1 "
+    ] -> text {
+        test.throws(HttpError) {
+            VersionName(text);
+        };
+    }
+    test.throws(HttpError) {
+        VersionName(HttpVersion.http_2);
+    };
+}
+
+test "a status and its number map both ways" {
+    test.is(StatusCode(404).status(), Status.not_found);
+    test.is(StatusCode(Status.not_found).number(), 404);
+    test.is(StatusCode(Status.continue).number(), 100);
+    test.is(StatusCode(299).status(), Status.other(299));
+    test.is(StatusCode(Status.other(299)).number(), 299);
+    let round = (100..600).reduce(true) -> kept, code {
+        kept && StatusCode(StatusCode(code).status()).number() == code;
+    };
+    test.ok(round);
+}
+
+test "numbers outside the range and other cases of named codes are refused" {
+    for [99, 600] -> code {
+        test.throws(HttpError) {
+            StatusCode(code);
+        };
+    }
+    for [404, 700] -> code {
+        let refused = try {
+            StatusCode(Status.other(code)).number();
+        }
+        catch HttpError.status(given) {
+            -given;
+        };
+        test.is(refused, -code);
+    }
+}
+
+test "every code is classed by its first digit, and one without a name has no phrase" {
+    let classes = [
+        StatusClass.informational,
+        StatusClass.successful,
+        StatusClass.redirection,
+        StatusClass.client_error,
+        StatusClass.server_error
+    ];
+    for 100..600 -> code {
+        test.is(StatusCode(code).class(), classes[(code / 100).int() - 1]);
+    }
+    test.is(StatusCode(599).phrase(), "");
+    test.is(StatusCode(Status.no_content).phrase(), "No Content");
+}
+
+test "fields keep duplicates and match names without case" {
+    let fields = Headers(
+        Header(name: "Set-Cookie", value: " a=1 "),
+        Header(name: "set-cookie", value: "b=2")
+    );
+    test.is(fields.values("SET-COOKIE"), ["a=1", "b=2"]);
+    test.is(fields.text("set-cookie"), "a=1");
+    test.is(fields.items()[0].name(), "Set-Cookie");
+    test.ok(fields.items()[0].named("SET-cookie"));
+    test.ok(!fields.items()[0].named("Cookie"));
+    test.ok(!fields.has("Cookie"));
+    test.is(fields.values("Cookie"), []);
+}
+
+test "a value is trimmed and checked, and a name is a token" {
+    let value = (text is string) is string {
+        try {
+            Header(name: "X-A", value: text).value();
+        }
+        catch HttpError.field(name, reason) {
+            name + ": " + reason;
+        }
+    };
+    test.is(value(" \t padded value \t "), "padded value");
+    test.is(value("inner \t tab"), "inner \t tab");
+    test.is(value("   "), "");
+    test.is(value(""), "");
+    test.is(value("x"), "x");
+    test.is(value(" x"), "x");
+    test.is(value("caf\u{e9}"), "caf\u{e9}");
+    test.is(value("\u{a0}kept\u{a0}"), "\u{a0}kept\u{a0}");
+    for ["bad\nline", "bad\n", "\r\nbad", "bell\u{7}", "del\u{7f}", "nul\u{0}"] -> text {
+        test.is(value(text), "X-A: control in field value");
+    }
+    for ["snow \u{2603}", "\n then \u{2603}"] -> text {
+        test.is(value(text), "X-A: field value is not an octet string");
+    }
+    for ["", "a b", "a:b", "\u{e9}", "a\n"] -> name {
+        test.throws(HttpError) {
+            Header(name: name, value: "x");
+        };
+    }
+}
+
+test "headers grow, shrink and replace a field, within their limits" {
+    let fields = Headers(
+        Header(name: "A", value: "1"),
+        Header(name: "B", value: "2"),
+        Header(name: "a", value: "3")
+    );
+    let shown = (headers is Headers) is string {
+        let parts is @string = headers.items().map() -> field {
+            field.name() + "=" + field.value();
+        };
+        parts.join(" ");
+    };
+    test.is(shown(fields + Header(name: "C", value: "4")), "A=1 B=2 a=3 C=4");
+    test.is(shown(fields - "A"), "B=2");
+    test.is(shown(fields - "a" - "b"), "");
+    test.is(shown(fields - "missing"), "A=1 B=2 a=3");
+    test.is(shown(fields.replaced(Header(name: "a", value: "9"))), "B=2 a=9");
+    test.is(shown(fields), "A=1 B=2 a=3");
+    let small = Headers(
+        fields: [Header(name: "A", value: "1")],
+        limits: HeaderLimits(entries: 2, bytes: 40)
+    );
+    let more = small + Header(name: "B", value: "22");
+    test.throws(HttpError) {
+        more + Header(name: "C", value: "3");
+    };
+    test.is(shown(more - "A" + Header(name: "C", value: "3")), "B=22 C=3");
+    // A: 1 takes 6 bytes of 12, B: 22 would take 7 more.
+    let tight = Headers(
+        fields: [Header(name: "A", value: "1")],
+        limits: HeaderLimits(entries: 10, bytes: 12)
+    );
+    test.throws(HttpError) {
+        tight + Header(name: "B", value: "22");
+    };
+    test.is(shown(tight + Header(name: "B", value: "2")), "A=1 B=2");
+    test.is(shown(tight.replaced(Header(name: "A", value: "1234567"))), "A=1234567");
+    test.throws(HttpError) {
+        Headers(fields: [Header(name: "A", value: "1")], limits: HeaderLimits(bytes: 5));
+    };
+}
+
+test "headers are read by name as json is" {
+    let headers = Headers(
+        Header(name: "Content-Length", value: "42"),
+        Header(name: "Accept", value: "text/html, application/json;q=0.9,,"),
+        Header(name: "accept", value: "*/*"),
+        Header(name: "If-None-Match", value: "\"a,b\", W/\"c\""),
+        Header(name: "X-Quoted", value: "\"say \\\"hi, there\\\"\", b"),
+        Header(name: "X-Count", value: "many"),
+    );
+    test.is(headers.text("content-length"), "42");
+    test.is(headers.int("Content-Length"), 42);
+    test.is(headers.list("Accept").join("|"), "text/html|application/json;q=0.9|*/*");
+    test.is(headers.list("If-None-Match").join("|"), "\"a,b\"|W/\"c\"");
+    test.is(headers.list("X-Quoted").join("|"), "\"say \\\"hi, there\\\"\"|b");
+    test.is(headers.list("X-Missing").size(), 0);
+    test.is(headers.maybe("X-Trace").text() else "none", "none");
+    test.is(headers.maybe("X-Trace").int() else 7, 7);
+    test.is(headers.maybe("content-length").int() else 0, 42);
+    let missing = (read is () is void) is string {
+        try {
+            read();
+            "read";
+        }
+        catch HttpError.missing_field(name) {
+            "no " + name;
+        }
+        catch HttpError.field(name, _) {
+            "bad " + name;
+        }
+    };
+    test.is(
+        missing(() is void {
+            headers.text("Content-Type");
+        }),
+        "no Content-Type"
+    );
+    test.is(
+        missing(() is void {
+            headers.int("Retry-After");
+        }),
+        "no Retry-After"
+    );
+    test.is(
+        missing(() is void {
+            headers.int("X-Count");
+        }),
+        "bad X-Count"
+    );
+    test.is(
+        missing(() is void {
+            headers.maybe("X-Count").int();
+        }),
+        "bad X-Count"
+    );
+}
+
+test "a target is a path and a query, kept in their canonical spelling" {
+    let double = RequestTarget("//a/b?");
+    test.is(double.kind(), RequestTargetKind.origin);
+    test.is(double.path(), "//a/b");
+    test.is(double.query(), Maybe.some(""));
+    test.is(double.string(), "//a/b?");
+    let bare = RequestTarget("/a");
+    test.ok(bare.path() == "/a" && bare.query() == Maybe<string>.none && bare.string() == "/a");
+    let repeated = RequestTarget("/a?x=1?y=2");
+    test.ok(repeated.path() == "/a" && repeated.query() == Maybe.some("x=1?y=2"));
+    test.is(repeated.string(), "/a?x=1?y=2");
+    test.is(RequestTarget("/%7Euser/%2f?q=%e2%82%ac").string(), "/~user/%2F?q=%E2%82%AC");
+    let made = RequestTarget(path: "/caf\u{e9}/a", query: Maybe.some("x=\u{e9}"));
+    test.is(made.string(), "/caf%C3%A9/a?x=%C3%A9");
+}
+
+test "a target is a URL to a proxy, a host and port to CONNECT and an asterisk to OPTIONS" {
+    let proxied = RequestTarget("http://example.com/a?b");
+    test.is(proxied.kind(), RequestTargetKind.absolute);
+    test.ok(proxied.path() == "/a" && proxied.query() == Maybe.some("b"));
+    test.is(proxied.url().string(), "http://example.com/a?b");
+    test.is(RequestTarget(url: proxied.url()).string(), proxied.string());
+    let tunnel = RequestTarget("example.com:443", Method.connect);
+    test.is(tunnel.kind(), RequestTargetKind.authority);
+    test.is(tunnel.authority().authority(), "example.com:443");
+    test.is(tunnel.string(), "example.com:443");
+    test.is(RequestTarget(url: tunnel.authority()).kind(), RequestTargetKind.authority);
+    test.is(RequestTarget(url: tunnel.authority()).string(), tunnel.string());
+    let server = RequestTarget("*", Method.options);
+    test.is(server.kind(), RequestTargetKind.asterisk);
+    test.is(server.string(), "*");
+    test.ok(server.suits(Method.options) && !server.suits(Method.get));
+    test.ok(tunnel.suits(Method.connect) && !tunnel.suits(Method.options));
+    test.ok(proxied.suits(Method.post) && !proxied.suits(Method.connect));
+    let refused = (read is () is void) is bool {
+        try {
+            read();
+            false;
+        }
+        catch HttpError.target_kind(expected, actual) {
+            expected != actual;
+        }
+    };
+    test.ok(refused(() is void {
+        proxied.authority();
+    }));
+    test.ok(refused(() is void {
+        tunnel.path();
+    }));
+    test.ok(refused(() is void {
+        tunnel.url();
+    }));
+    test.ok(refused(() is void {
+        server.query();
+    }));
+    test.ok(refused(() is void {
+        RequestTarget("/").url();
+    }));
+}
+
+test "text that is no target is refused" {
+    for [
+        "",
+        "a",
+        "*",
+        "/a b",
+        "/a#b",
+        "/\u{e9}",
+        "/%4",
+        "/a?%zz",
+        "ftp://example.com/",
+        "http:///a",
+        "http://u@example.com/",
+        "/" + "a".repeat(8192)
+    ] -> text {
+        test.throws(HttpError) {
+            RequestTarget(text);
+        };
+    }
+    for ["*", "/", "example.com", "u@example.com:1", "example.com:443/a", ":443"] -> text {
+        test.throws(HttpError) {
+            RequestTarget(text, Method.connect);
+        };
+    }
+    for ["a", "/a?b"] -> path {
+        test.throws(HttpError) {
+            RequestTarget(path: path, query: Maybe<string>.none);
+        };
+    }
+}
+
+async test "a body in memory is read any number of times, in pieces, and ends with its trailers" {
+    let body = ByteBody([1.byte(), 2.byte(), 3.byte()]);
+    let first = body.reading();
+    let second = body.reading();
+    test.is(await first.bytes(2), [1.byte(), 2.byte()]);
+    test.is(await second.bytes(9), [1.byte(), 2.byte(), 3.byte()]);
+    test.throws(InvalidState) {
+        first.trailers();
+    };
+    test.is(await first.bytes(5), [3.byte()]);
+    test.is(await first.bytes(5), []);
+    test.is(first.trailers().items().size(), 0);
+    first.close();
+    test.ok(first.closed());
+    test.throws(InvalidState) {
+        await first.bytes(1);
+    };
+    test.is(await EmptyBody().reading().bytes(8), []);
+    test.is(EmptyBody().length(), Maybe.some(0));
+}
+
+async test "a one-shot body opens once and does not know its length" {
+    let body = StreamedContent("a stream").opening();
+    test.is(body.length(), Maybe<int>.none);
+    test.ok(!body.replayable());
+    let reading = body.reading();
+    test.throws(InvalidState) {
+        body.reading();
+    };
+    test.is(Utf8Decoded(await reading.bytes(64)).string(), "a stream");
+    test.is(await reading.bytes(64), []);
+    test.is(reading.trailers().items().size(), 0);
+    reading.close();
+    test.throws(InvalidState) {
+        await reading.bytes(1);
+    };
+}
+
+test "a request to a URL is a GET with no fields unless told" {
+    let request = Request(url: "https://example.com/a?b=1");
+    test.is(request::Head::method, Method.get);
+    test.is(request::Head::target.string(), "https://example.com/a?b=1");
+    test.is(request::Head::headers.items().size(), 0);
+    test.is(request::Head::version, HttpVersion.http_1_1);
+    test.ok(request.body().replayable() && request.body().length() == Maybe.some(0));
+    let put = Request(url: "https://example.com/a", method: Method.put);
+    test.is(put::Head::method, Method.put);
+}
+
+test "a head is checked to fit together" {
+    test.is(
+        RequestHead(
+            target: RequestTarget("*", Method.options),
+            method: Method.options
+        )::Head::target.string(),
+        "*"
+    );
+    test.throws(HttpError) {
+        RequestHead(target: RequestTarget("*", Method.options));
+    };
+    test.throws(HttpError) {
+        RequestHead(url: "https://example.com/", method: Method.connect);
+    };
+    let request = Request(head: RequestHead(target: RequestTarget("/a"), method: Method.delete));
+    test.is(request::Head::method, Method.delete);
+    test.is(request::Head::target.string(), "/a");
+}
+
+async test "a request reads its whole body within a limit" {
+    let note = (text is string) is Request {
+        Request(
+            url: "http://example.test/notes",
+            method: Method.post,
+            content: TextBody(text: text)
+        );
+    };
+    test.is(await note("h\u{e9}llo").text(), "h\u{e9}llo");
+    test.is((await note("{\"id\":7}").json()).int("id"), 7);
+    test.is(await note("two words").text(limit: 9), "two words");
+    let over = async (request is Request) is string {
+        try {
+            await request.bytes(limit: 8);
+            "read";
+        }
+        catch HttpError.body_limit(limit) {
+            "over " + limit.string();
+        }
+    };
+    test.is(await over(note("two words")), "over 8");
+    let declared = Request(
+        url: "http://example.test/upload",
+        method: Method.post,
+        body: DeclaredBody()
+    );
+    test.is(await over(declared), "over 8");
+    let streamed = Request(
+        url: "http://example.test/",
+        method: Method.post,
+        content: StreamedContent("a long stream")
+    );
+    test.is(await over(streamed), "over 8");
+}
+
+async test "a request from a head and content gets its Content-Type and Content-Length" {
+    let order = Json(JsonField("id", 7));
+    let head = RequestHead(
+        method: Method.post,
+        url: "https://api.example.com/orders",
+        headers: Headers(Header(name: "Accept", value: "application/json"))
+    );
+    let request = Request(head: head, content: JsonBody(order));
+    let fields = request::Head::headers;
+    test.is(fields.text("Accept"), "application/json");
+    test.is(fields.text("Content-Type"), "application/json");
+    test.is(fields.int("Content-Length"), 8);
+    test.is(await request.text(limit: 64), "{\"id\":7}");
+    let short = Request(
+        url: "https://api.example.com/orders",
+        method: Method.post,
+        content: JsonBody(order)
+    );
+    test.is(short::Head::headers.items().size(), 2);
+    let form = Request(
+        url: "https://example.com/search",
+        method: Method.post,
+        content: FormBody(
+            QueryParameters(
+                QueryParameter(name: "q", value: "tea & milk"),
+                QueryParameter(name: "q", value: "*~")
+            )
+        )
+    );
+    test.is(form::Head::headers.text("Content-Type"), "application/x-www-form-urlencoded");
+    test.is(await form.text(limit: 64), "q=tea+%26+milk&q=*%7E");
+}
+
+test "a body given as it is leaves the fields alone" {
+    let raw = Request(
+        head: RequestHead(url: "https://example.com/upload", method: Method.post),
+        body: StreamedContent("raw").opening()
+    );
+    test.is(raw::Head::headers.items().size(), 0);
+    let response = Response(
+        head: ResponseHead(status: Status.ok),
+        body: TextBody(text: "hi").opening()
+    );
+    test.is(response::Head::headers.items().size(), 0);
+    test.is(Response(status: Status.not_found)::Head::code, 404);
+}
+
+// The fields a request and a response get for content with given ones: both constructors of each say the same.
+hidden object ContentTesting {
+    has content is Content;
+
+    ContentTesting(content is Content) {
+        self.content = content;
+    }
+
+    // The type, the length and the coding of each of the four messages; "refused: …" for one that is refused.
+    told(headers is Headers) is @string {
+        let url = "https://example.com/notes";
+        [
+            self.shown(() is Headers {
+                Request(
+                    url: url,
+                    method: Method.put,
+                    content: content,
+                    headers: headers
+                )::Head::headers;
+            }),
+            self.shown(() is Headers {
+                Request(
+                    head: RequestHead(url: url, method: Method.put, headers: headers),
+                    content: content
+                )::Head::headers;
+            }),
+            self.shown(() is Headers {
+                Response(status: Status.created, content: content, headers: headers)::Head::headers;
+            }),
+            self.shown(() is Headers {
+                Response(
+                    head: ResponseHead(status: Status.created, headers: headers),
+                    content: content
+                )::Head::headers;
+            }),
+        ];
+    }
+
+    hidden shown(make is () is Headers) is string {
+        try {
+            let headers = make();
+            let lines is @string = ["Content-Type", "Content-Length", "Transfer-Encoding"]
+                .map() -> name {
+                    headers.values(name).join(" and ");
+                };
+            lines.join("; ");
+        }
+        catch HttpError.content_type(declared, content) {
+            "refused: " + declared + " for " + content;
+        }
+        catch HttpError.message(reason) {
+            "refused: " + reason;
+        }
+    }
+}
+
+test "content fills in its type and length, keeps fields that fit and refuses those that contradict it (#942)" {
+    let same = (expected is string, given is @string) is void {
+        test.is(given, [expected, expected, expected, expected]);
+    };
+    let text = ContentTesting(TextBody(text: "h\u{e9}"));
+    let type = "text/plain; charset=utf-8";
+    same(type + "; 3; ", text.told(Headers()));
+    same(type + "; 3; ", text.told(Headers(Header(name: "Content-Length", value: "3"))));
+    same(
+        type + "; ; chunked",
+        text.told(Headers(Header(name: "Transfer-Encoding", value: "chunked")))
+    );
+    let wider = "Text/Plain; Charset=UTF-8; format=flowed";
+    same(wider + "; 3; ", text.told(Headers(Header(name: "content-type", value: wider))));
+    for [
+        "application/json",
+        "text/plain; charset=iso-8859-1",
+        "text/plain",
+        "text/html; charset=utf-8"
+    ] -> declared {
+        same(
+            "refused: " + declared + " for " + type,
+            text.told(Headers(Header(name: "Content-Type", value: declared)))
+        );
+    }
+    same(
+        "refused: " + type + " for " + type,
+        text.told(
+            Headers(
+                Header(name: "Content-Type", value: type),
+                Header(name: "Content-Type", value: type)
+            )
+        )
+    );
+    same(
+        "refused: Content-Length contradicts the body",
+        text.told(Headers(Header(name: "Content-Length", value: "5")))
+    );
+    same(
+        "refused: Transfer-Encoding with Content-Length",
+        text.told(
+            Headers(
+                Header(name: "Content-Length", value: "3"),
+                Header(name: "Transfer-Encoding", value: "chunked")
+            )
+        )
+    );
+    same(type + "; ; ", ContentTesting(StreamedContent("a stream")).told(Headers()));
+}
+
+async test "a response shows its head, and its body waits to be read (#937)" {
+    let head = ResponseHead(
+        status: Status.created,
+        headers: Headers(Header(name: "Location", value: "/orders/7")),
+        version: HttpVersion.http_1_0
+    );
+    let response = Response(head: head, content: JsonBody(Json(JsonField("id", 7))));
+    test.is(response::Head::code, 201);
+    test.is(response::Head::class, StatusClass.successful);
+    test.is(response::Head::status, Status.created);
+    test.is(response::Head::version, HttpVersion.http_1_0);
+    test.is(response::Head::headers.text("Location"), "/orders/7");
+    let reading = response.body().reading();
+    defer reading.close();
+    test.is(Utf8Decoded(await reading.bytes(64)).string(), "{\"id\":7}");
+    let unnamed = Response(status: StatusCode(299).status());
+    test.is(unnamed::Head::status, Status.other(299));
+    test.is(unnamed.response()::Head::code, 299);
+}
+
+// Declares a million bytes and has none to read: a body that must be refused by its declared length alone.
+hidden object DeclaredBody does BodyOpening {
+    DeclaredBody();
+
+    length() is Maybe<int> {
+        Maybe.some(1000000);
+    }
+
+    replayable() is bool {
+        false;
+    }
+
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    reading() is BodyReading {
+        throw InvalidState.because("the body was read");
+    }
+}
+
+// A text body of unknown length, read once: what a stream from a socket is.
+hidden object StreamedContent does Content {
+    has text is string;
+
+    StreamedContent(text is string) {
+        self.text = text;
+    }
+
+    media_type() is string {
+        "text/plain; charset=utf-8";
+    }
+
+    opening() is BodyOpening {
+        let input = ByteBodyInput(Utf8Encoded(text).bytes());
+        OneShotBody(StreamBodyReading(input: input, owner: input, trailers: Headers()));
+    }
+}

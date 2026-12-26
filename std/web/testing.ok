@@ -46,19 +46,15 @@ module web/testing v1.0.0;
 // written, as a server does (#1281). Five errors reach the test instead,
 // because the server answers them from the state of its connection, which a
 // test client has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
-// (408), InvalidHttpMessage (400) and Http1LimitExceeded (413 or 431). A test
+// (408), HttpError.message (400) and Http1LimitExceeded (413 or 431). A test
 // that wants the error itself calls handling() of the table directly.
 
 import "http/handler" take Handling, HandlingKind;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
-import "http/message" take Request, Response, Responding, InvalidHttpMessage;
-import "http/method" take Method;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header, HeaderName;
-import "http/target" take ParsedRequestTarget;
-import "http/body" take Content, EmptyBody, TextBody, JsonBody, BytesBody;
+import "http" take BytesBody, Content, EmptyBody, Header, Headers, HttpError, HttpVersion, JsonBody,
+    Method, Request, RequestTarget, RequestTargetKind, Responding, Response, Status, StatusCode,
+    TextBody;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/version" take HttpVersion;
 import "http/server" take HttpServer, HttpServerBodyTimedOut;
 import "http/http1_head" take Http1LimitExceeded;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
@@ -78,7 +74,6 @@ import "json" take Json, JsonField;
 import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;
 import "http/cookie" take Cookie;
-import "http/target" take RequestTargetKind;
 import "url/value" take ParsedUrl, UrlParts;
 import "collections/sequence" take Sequencing;
 import "async/atomic" take Atomic;
@@ -118,7 +113,7 @@ object WebTestClient {
             top_level: true,
             method: request::Head::method
         );
-        let caller_cookie = request::Head::headers.membership(HeaderName("Cookie"));
+        let caller_cookie = request::Head::headers.has("Cookie");
         let pairs = if pathed && !caller_cookie: TestCookiePairs(
             cookies.cookies(site, cookie_context)
         ).string() else: "";
@@ -129,7 +124,7 @@ object WebTestClient {
             Request(
                 target: request::Head::target,
                 method: request::Head::method,
-                headers: request::Head::headers.addition(Header(name: "Cookie", value: pairs)),
+                headers: request::Head::headers + Header(name: "Cookie", value: pairs),
                 body: request.body(),
                 version: request::Head::version
             );
@@ -169,10 +164,8 @@ object WebTestClient {
             context.report(ExchangeEnd.answered(Status.request_timeout));
             throw;
         }
-        catch e is InvalidHttpMessage {
-            context.report(
-                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
-            );
+        catch HttpError.message(_) {
+            context.report(ExchangeEnd.answered(Status.bad_request));
             throw;
         }
         catch e is Http1LimitExceeded {
@@ -263,7 +256,7 @@ hidden object TestRequest {
 
     request(headers is Headers) is Request {
         Request(
-            target: ParsedRequestTarget(origin: target, method: method).target(),
+            target: RequestTarget(target, method),
             method: method,
             headers: headers
         );
@@ -271,21 +264,23 @@ hidden object TestRequest {
 
     request(body is Content, headers is Headers) is Request {
         let opening = body.opening();
-        let typed = if headers.membership(HeaderName("Content-Type")) {
+        let typed = if headers.has("Content-Type") {
             headers;
         }
         else {
-            headers.addition(Header(name: "Content-Type", value: body.media_type()));
+            headers + Header(name: "Content-Type", value: body.media_type());
         };
-        let fields = if typed.membership(HeaderName("Content-Length"))
-            || typed.membership(HeaderName("Transfer-Encoding")) {
-            typed;
-        }
-        else {
-            typed.addition(Header(name: "Content-Length", value: opening.length().string()));
+        let fields = match opening.length() {
+            case Maybe.some(length) if !typed.has("Content-Length")
+                && !typed.has("Transfer-Encoding") {
+                typed + Header(name: "Content-Length", value: length.string());
+            }
+            else {
+                typed;
+            }
         };
         Request(
-            target: ParsedRequestTarget(origin: target, method: method).target(),
+            target: RequestTarget(target, method),
             method: method,
             headers: fields,
             body: opening
@@ -483,7 +478,7 @@ async test "a test client passes the arounds of the routes" {
     );
     test.is((await client.get("/notes"))::Head::code, 401);
     let request = Request(
-        target: ParsedRequestTarget(origin: "/notes?page=2", method: Method.get).target(),
+        target: RequestTarget("/notes?page=2"),
         headers: Headers(Header(name: "Authorization", value: "Bearer s3cret"))
     );
     let page = await client.response(request);
@@ -597,7 +592,7 @@ hidden object TestFailures {
     }
 
     async invalid(request is WebRequest) is Responding {
-        throw InvalidHttpMessage.because("bad chunk");
+        throw HttpError.message("bad chunk");
     }
 
     async large(request is WebRequest) is Responding {
@@ -642,7 +637,7 @@ async test "an error that is not an Exception is the server's 500 (#1269)" {
     let failed = await client.post("/broken", TextBody("x"));
     test.is(failed::Head::code, 500);
     test.is(failed::Head::headers.text("Connection"), "close");
-    test.is(failed::Head::headers.entries().size(), 1);
+    test.is(failed::Head::headers.items().size(), 1);
     test.is((await failed.bytes()).size(), 0);
     let head = await client.head("/broken");
     test.is(head::Head::code, 500);
@@ -698,7 +693,7 @@ async test "the five errors the server answers itself reach the test (#1269)" {
         await client.get("/invalid");
         false;
     }
-    catch e is InvalidHttpMessage {
+    catch e is HttpError {
         true;
     };
     test.ok(invalid);

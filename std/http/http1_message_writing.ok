@@ -3,7 +3,8 @@ module http/http1_message_writing v1.0.0;
 // Writing whole HTTP/1.1 messages: head and body, in one write when the body is
 // in memory.
 
-import "http/message" take Request, Response, InvalidHttpMessage;
+import "http" take BodyOpening, EmptyBody, Headers, HttpError, Method, Request, Response, Status,
+    TextBody;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits,
     ParsedHttp1RequestHead;
 import "http/http1_framing" take Http1BodyPlan, Http1BodyKind;
@@ -11,14 +12,10 @@ import "http/http1_writing" take Http1RequestHeadWriting, Http1RequestHeadWire,
     Http1ResponseHeadWire;
 import "http/http1_body_writing" take Http1BodyWriting;
 import "http/http1_body_check" take Http1BodyCheck;
-import "http/header" take Headers;
-import "http/method" take Method;
-import "http/body" take BodyOpening, EmptyBody, TextBody;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/scope" take FutureScope, Supervising;
 import "net/unix" take UnixPaired;
 import "http/http1_reading" take Http1RequestHeadReading;
-import "http/status" take Status;
 import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Decoded;
 
@@ -142,7 +139,7 @@ hidden object Http1MessageOutput {
             case Maybe.some(bytes) {
                 let fits = bytes.size() <= limits::Limits::body_bytes
                     && ((plan::Plan::kind == Http1BodyKind.fixed
-                    && plan.length().string() == bytes.size().string())
+                    && plan.length() == bytes.size())
                     || (plan::Plan::kind == Http1BodyKind.empty && bytes.size() == 0));
                 if fits {
                     [bytes];
@@ -167,7 +164,7 @@ hidden object Http1MessageOutput {
     ) is Future<AsyncWriting> {
         confirm plan::Plan::kind != Http1BodyKind.tunnel
             && plan::Plan::kind != Http1BodyKind.upgrade
-            else throw InvalidHttpMessage.because(
+            else throw HttpError.message(
                 "upgraded response requires dedicated protocol handling"
             );
         let operation = Http1MessageWriteOperation(

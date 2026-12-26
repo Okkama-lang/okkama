@@ -38,13 +38,9 @@ import "async/event" take Event;
 import "http/exchange" take ClientResponse, Exchanging;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/body" take BodyReading, ByteBody;
-import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
-import "http/method" take Method;
-import "http/status" take Status, StatusCode, StatusClass;
+import "http" take BodyReading, ByteBody, Header, Headers, Method, Request, RequestTarget,
+    RequestTargetKind, Response, Status, StatusClass;
 import "mime/media_type" take MediaType;
-import "http/target" take AbsoluteTarget, RequestTargetKind;
 import "url/value" take UrlParts;
 import "io/decorators" take InvalidReading;
 
@@ -2095,12 +2091,12 @@ object XmlRpcClient does XmlRpcCalling {
         let bytes = XmlRpcCallWire(origin: call, limits: limits).bytes();
         let request = Request(
             method: Method.post,
-            target: AbsoluteTarget(endpoint),
+            target: RequestTarget(url: endpoint),
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/xml; charset=utf-8"),
-                Header(name: HeaderName("Accept"), value: "text/xml"),
-                Header(name: HeaderName("User-Agent"), value: "Okkama-XMLRPC/1.0"),
-                Header(name: HeaderName("Content-Length"), value: bytes.size().string())
+                Header(name: "Content-Type", value: "text/xml; charset=utf-8"),
+                Header(name: "Accept", value: "text/xml"),
+                Header(name: "User-Agent", value: "Okkama-XMLRPC/1.0"),
+                Header(name: "Content-Length", value: bytes.size().string())
             ),
             body: ByteBody(bytes)
         );
@@ -2153,7 +2149,7 @@ hidden object XmlRpcBodyBytes {
 
 hidden object XmlRpcMedia {
     XmlRpcMedia(headers is Headers) {
-        let types = headers.values(HeaderName("Content-Type"));
+        let types = headers.values("Content-Type");
         confirm types.size() == 1 else throw InvalidXmlRpc.because("one XML media type required");
         let media = try {
             MediaType(types.item(0));
@@ -2167,7 +2163,7 @@ hidden object XmlRpcMedia {
         let charsets = media.parameters().values("charset");
         confirm charsets.size() <= 1 else throw InvalidXmlRpc.because("duplicate charset");
         if charsets.size() == 1 {
-            let charset = HttpAsciiLowercase(charsets.item(0)).string();
+            let charset = charsets.item(0).lower();
             confirm charset == "utf-8" else throw InvalidXmlRpc.because("UTF8 charset required");
         }
     }
@@ -2214,7 +2210,7 @@ object XmlRpcHandling does Handling {
             return ResponseHandling(
                 Response(
                     status: Status.method_not_allowed,
-                    headers: Headers(Header(name: HeaderName("Allow"), value: "POST"))
+                    headers: Headers(Header(name: "Allow", value: "POST"))
                 )
             );
         }
@@ -2250,8 +2246,8 @@ object XmlRpcHandling does Handling {
             Response(
                 status: Status.ok,
                 headers: Headers(
-                    Header(name: HeaderName("Content-Type"), value: "text/xml; charset=utf-8"),
-                    Header(name: HeaderName("Content-Length"), value: bytes.size().string())
+                    Header(name: "Content-Type", value: "text/xml; charset=utf-8"),
+                    Header(name: "Content-Length", value: bytes.size().string())
                 ),
                 body: ByteBody(bytes)
             )

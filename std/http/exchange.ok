@@ -14,17 +14,13 @@ module http/exchange v1.0.0;
 
 import "url/value" take UrlParts, MissingUrlPort;
 import "net/ip" take IpAddress;
-import "http/method" take Method;
-import "http/message" take Request, Response;
-import "http/version" take HttpVersion;
+import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, Method, Request, Response,
+    Status, StatusClass;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
 import "collections/sequence" take Sequencing;
 import "error" take InvalidArgument;
-import "http/status" take Status, StatusCode, StatusClass;
-import "http/header" take Headers, HeaderName, HttpAsciiLowercase, Header;
-import "http/body" take BodyReading, ByteBody;
 import "http/media_type" take HttpMediaType;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading;
@@ -255,11 +251,11 @@ hidden object BodyCharset {
     }
 
     charset() is Charset {
-        let field = HeaderName("Content-Type");
-        if !headers.membership(field) {
+        let field = "Content-Type";
+        if !headers.has(field) {
             return Charset("UTF-8");
         }
-        let parameters = HttpMediaType(headers.first(field)).parameters();
+        let parameters = HttpMediaType(headers.text(field)).parameters();
         if !parameters.membership("charset") {
             return Charset("UTF-8");
         }
@@ -300,7 +296,7 @@ async test "a client response reads its head through caps and its body whole" {
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=utf-8")
+                Header(name: "Content-Type", value: "text/plain; charset=utf-8")
             ),
             body: ByteBody(Utf8Encoded("héllo").bytes())
         ),
@@ -308,7 +304,7 @@ async test "a client response reads its head through caps and its body whole" {
     );
     test.is(page::Head::status, Status.ok);
     test.is(page::Head::class, StatusClass.successful);
-    test.is(page::Head::headers.first(HeaderName("Content-Type")), "text/plain; charset=utf-8");
+    test.is(page::Head::headers.text("Content-Type"), "text/plain; charset=utf-8");
     test.is(page::Exchange::request::Head::method, Method.get);
     test.is(page::Exchange::history.size(), 0);
     test.is(await page.text(), "héllo");
@@ -326,7 +322,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=ISO-8859-1")
+                Header(name: "Content-Type", value: "text/plain; charset=ISO-8859-1")
             ),
             body: ByteBody([104.byte(), 233.byte()])
         ),
@@ -337,7 +333,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         request: request,
         response: Response(
             status: Status.created,
-            headers: Headers(Header(name: HeaderName("Content-Type"), value: "application/json")),
+            headers: Headers(Header(name: "Content-Type", value: "application/json")),
             body: ByteBody(Utf8Encoded("{\"id\": 7}").bytes())
         ),
         details: details
@@ -348,7 +344,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         request: request,
         response: Response(
             status: Status.ok,
-            headers: Headers(Header(name: HeaderName("Content-Type"), value: "application/json")),
+            headers: Headers(Header(name: "Content-Type", value: "application/json")),
             body: ByteBody(Utf8Encoded("{\"name\": \"Zoë\"}").bytes())
         ),
         details: details
@@ -360,7 +356,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
             status: Status.ok,
             headers: Headers(
                 Header(
-                    name: HeaderName("Content-Type"),
+                    name: "Content-Type",
                     value: "application/json; charset=ISO-8859-1"
                 )
             ),
@@ -374,7 +370,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=koi8-r")
+                Header(name: "Content-Type", value: "text/plain; charset=koi8-r")
             ),
             body: ByteBody([65.byte()])
         ),

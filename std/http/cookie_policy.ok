@@ -14,8 +14,7 @@ module http/cookie_policy v1.0.0;
 import "http/cookie" take Cookie, CookieAttributes, CookieExpiry, CookieFlag, SameSite,
     InvalidCookie;
 import "http/cookie_date" take ParsedCookieDate, InvalidCookieDate;
-import "http/header" take HttpAsciiLowercase;
-import "http/method" take Method;
+import "http" take Method;
 import "url/value" take UrlParts, UrlHostKind, ParsedUrl;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList, MissingRegistrableDomain;
@@ -300,7 +299,7 @@ hidden object CookieAttributeReading {
 
     following(source is string) is ^CookieAttributeReading {
         let parts = source.split("=");
-        let name = HttpAsciiLowercase(CookieWsp(parts[0]).string()).string();
+        let name = CookieWsp(parts[0]).string().lower();
         let value = if parts.size() == 1 {
             "";
         }
@@ -341,7 +340,7 @@ hidden object CookieAttributeReading {
                 }
             }
             case "samesite" {
-                let lower = HttpAsciiLowercase(value).string();
+                let lower = value.lower();
                 ^same_site = match lower {
                     case "strict" {
                         SameSite.strict;

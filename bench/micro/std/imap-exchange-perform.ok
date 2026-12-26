@@ -7,7 +7,7 @@ import "mail/imap_exchange" take ImapCommandChannel;
 import "mail/imap_command" take ImapCommand, ImapMailboxCommand;
 import "mail/imap_name" take ImapMailboxName;
 import "mail/imap_command_reading" take ImapCommandLimits, ImapCommandRead;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "io/stream" take AsyncWriting, ByteSource;

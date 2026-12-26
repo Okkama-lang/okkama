@@ -15,7 +15,7 @@ import "http/internal/wire_bytes" take HttpWireBytes;
 
 import "async/atomic" take Atomic;
 import "io/decorators" take InvalidReading;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
 

@@ -12,19 +12,15 @@ module http/static v1.0.0;
 // default index.html is the index, there is no listing, at most 16 ranges and
 // 1024 names per directory. web/routing's Files is the usual way in.
 
-import "http/method" take MethodName, Method;
+import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpVersion, Method,
+    MethodName, Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
+import "error" take InvalidState;
 import "fs/root" take FileRoot, RootedEntry;
 import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
 import "fs/path" take Path;
 import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/status" take Status, StatusCode;
-import "http/target" take RequestTargetKind, OriginTarget;
-import "http/header" take Headers, Header, HeaderName, ReplacedHeader;
-import "http/body" take BodyOpening, BodyReading, ByteBody, BodyClosed, BodyAlreadyOpened,
-    TrailersUnavailable;
 import "http/conditional" take EntityTag, ParsedEntityTags, ByteRanges, ByteRange,
     ConditionalLimits, ConditionalItems, InvalidRange, InvalidEntityTag, ConditionalLimitExceeded;
 import "http/date" take HttpDate, ParsedHttpDate, InvalidHttpDate;
@@ -47,7 +43,6 @@ import "testing/time" take ManualClock;
 import "time/duration" take Duration;
 import "http/routing" take Routes, Route, RoutePattern;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -106,7 +101,7 @@ object StaticPolicy {
         self.ranges = ranges;
         self.names = names;
         if cache != "" {
-            Header(name: HeaderName("Cache-Control"), value: cache);
+            Header(name: "Cache-Control", value: cache);
         }
         self.cache = cache;
         self.tags = tags;
@@ -341,8 +336,8 @@ object StaticFiles does Handling {
                 Response(
                     status: Status.method_not_allowed,
                     headers: Headers(
-                        Header(name: HeaderName("Allow"), value: "GET, HEAD"),
-                        Header(name: HeaderName("Date"), value: HttpDate(now).string())
+                        Header(name: "Allow", value: "GET, HEAD"),
+                        Header(name: "Date", value: HttpDate(now).string())
                     )
                 )
             );
@@ -387,7 +382,7 @@ object StaticFiles does Handling {
         catch e is NoAcceptableValue {
             Response(
                 status: Status.not_acceptable,
-                headers: Headers(Header(name: HeaderName("Vary"), value: "Accept-Encoding"))
+                headers: Headers(Header(name: "Vary", value: "Accept-Encoding"))
             );
         }
         catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(
@@ -396,10 +391,9 @@ object StaticFiles does Handling {
         ), FileError.permission_denied(_), FileError.invalid_text(_) {
             Response(status: Status.not_found);
         };
-        let headers = ReplacedHeader(
-            origin: response::Head::headers,
-            entry: Header(name: HeaderName("Date"), value: HttpDate(now).string())
-        ).headers();
+        let headers = response::Head::headers.replaced(
+            Header(name: "Date", value: HttpDate(now).string())
+        );
         Response(
             status: response::Head::status,
             headers: headers,
@@ -418,7 +412,7 @@ object StaticFiles does Handling {
         if metadata::Shape::kind == FileKind.directory && !path.slash() {
             return Response(
                 status: Status.permanent_redirect,
-                headers: Headers(Header(name: HeaderName("Location"), value: path.redirect()))
+                headers: Headers(Header(name: "Location", value: path.redirect()))
             );
         }
         let chosen = self.index(coordinates, metadata::Shape::kind == FileKind.directory);
@@ -514,34 +508,26 @@ object StaticFiles does Handling {
         });
         let headers = Atomic(
             Headers(
-                Header(name: HeaderName("Content-Type"), value: type),
-                Header(name: HeaderName("Content-Length"), value: size.string()),
-                Header(name: HeaderName("ETag"), value: tag.string()),
-                Header(name: HeaderName("Last-Modified"), value: date.string()),
-                Header(name: HeaderName("Accept-Ranges"), value: "bytes")
+                Header(name: "Content-Type", value: type),
+                Header(name: "Content-Length", value: size.string()),
+                Header(name: "ETag", value: tag.string()),
+                Header(name: "Last-Modified", value: date.string()),
+                Header(name: "Accept-Ranges", value: "bytes")
             )
         );
         if policy::Settings::cache != "" {
             headers.replace(
-                headers.value().addition(
-                    Header(name: HeaderName("Cache-Control"), value: policy::Settings::cache)
-                )
+                headers.value() + Header(name: "Cache-Control", value: policy::Settings::cache)
             );
         }
         if policy::Settings::precompressed {
             headers.replace(
-                ReplacedHeader(
-                    origin: headers.value(),
-                    entry: Header(name: HeaderName("Vary"), value: "Accept-Encoding")
-                ).headers()
+                headers.value().replaced(Header(name: "Vary", value: "Accept-Encoding"))
             );
         }
         if owned.coding() != "" {
             headers.replace(
-                ReplacedHeader(
-                    origin: headers.value(),
-                    entry: Header(name: HeaderName("Content-Encoding"), value: owned.coding())
-                ).headers()
+                headers.value().replaced(Header(name: "Content-Encoding", value: owned.coding()))
             );
         }
         let decision = StaticPreconditions(
@@ -556,7 +542,7 @@ object StaticFiles does Handling {
         if decision == 412 {
             return Response(
                 status: Status.precondition_failed,
-                headers: Headers(Header(name: HeaderName("ETag"), value: tag.string()))
+                headers: Headers(Header(name: "ETag", value: tag.string()))
             );
         }
         if request::Head::method == Method.head {
@@ -574,8 +560,8 @@ object StaticFiles does Handling {
             return Response(
                 status: Status.range_not_satisfiable,
                 headers: Headers(
-                    Header(name: HeaderName("Content-Range"), value: "bytes */" + size.string()),
-                    Header(name: HeaderName("ETag"), value: tag.string())
+                    Header(name: "Content-Range", value: "bytes */" + size.string()),
+                    Header(name: "ETag", value: tag.string())
                 )
             );
         }
@@ -590,13 +576,10 @@ object StaticFiles does Handling {
             if ranges.size() == 1 {
                 let part = ranges[0];
                 headers.replace(
-                    ReplacedHeader(
-                        origin: headers.value(),
-                        entry: Header(
-                            HeaderName("Content-Range"),
-                            "bytes " + part.string() + "/" + size.string()
-                        )
-                    ).headers()
+                    headers.value().replaced(Header(
+                        "Content-Range",
+                        "bytes " + part.string() + "/" + size.string()
+                    ))
                 );
                 pieces = pieces.following(
                     StaticPiece(
@@ -608,13 +591,10 @@ object StaticFiles does Handling {
             else {
                 let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
                 headers.replace(
-                    ReplacedHeader(
-                        origin: headers.value(),
-                        entry: Header(
-                            HeaderName("Content-Type"),
-                            "multipart/byteranges; boundary=" + boundary
-                        )
-                    ).headers()
+                    headers.value().replaced(Header(
+                        "Content-Type",
+                        "multipart/byteranges; boundary=" + boundary
+                    ))
                 );
                 for ranges -> part {
                     pieces = pieces.following(
@@ -638,12 +618,13 @@ object StaticFiles does Handling {
         else {
             pieces = pieces.following(StaticPiece(start: 0, size: size));
         }
-        let body = StaticBody(entry: file, pieces: pieces.values());
+        let parts = pieces.values();
+        let length = parts.reduce(0) -> used, piece {
+            used + piece.size();
+        };
+        let body = StaticBody(entry: file, pieces: parts);
         headers.replace(
-            ReplacedHeader(
-                origin: headers.value(),
-                entry: Header(name: HeaderName("Content-Length"), value: body.length().string())
-            ).headers()
+            headers.value().replaced(Header(name: "Content-Length", value: length.string()))
         );
         owned.claim();
         Response(status: StatusCode(status).status(), headers: headers.value(), body: body);
@@ -780,9 +761,9 @@ object StaticFiles does Handling {
         }
         let bytes = Utf8Encoded(text.value() + "</ul>").bytes();
         let headers = Headers(
-            Header(name: HeaderName("Content-Type"), value: "text/html; charset=utf-8"),
-            Header(name: HeaderName("Content-Length"), value: bytes.size().string()),
-            Header(name: HeaderName("Cache-Control"), value: "no-store")
+            Header(name: "Content-Type", value: "text/html; charset=utf-8"),
+            Header(name: "Content-Length", value: bytes.size().string()),
+            Header(name: "Cache-Control", value: "no-store")
         );
         if request::Head::method == Method.head {
             Response(status: Status.ok, headers: headers);
@@ -913,7 +894,7 @@ hidden object StaticEncoding {
     }
 
     codings() is AcceptedContentCodings {
-        let fields = head.values(HeaderName("Accept-Encoding"));
+        let fields = head.values("Accept-Encoding");
         if fields.size() == 0 {
             AcceptedContentCodings();
         }
@@ -956,7 +937,7 @@ hidden object StaticPreconditions {
     }
 
     status() is int {
-        let matches = head.values(HeaderName("If-Match"));
+        let matches = head.values("If-Match");
         if matches.size() > 0 {
             let strings is @string = matches.map() -> field {
                 field;
@@ -966,7 +947,7 @@ hidden object StaticPreconditions {
             }
         }
         else {
-            let fields = head.values(HeaderName("If-Unmodified-Since"));
+            let fields = head.values("If-Unmodified-Since");
             if fields.size() == 1 {
                 let valid is @HttpDate = try {
                     [
@@ -983,7 +964,7 @@ hidden object StaticPreconditions {
                 }
             }
         }
-        let none_matches = head.values(HeaderName("If-None-Match"));
+        let none_matches = head.values("If-None-Match");
         if none_matches.size() > 0 {
             let strings is @string = none_matches.map() -> field {
                 field;
@@ -993,7 +974,7 @@ hidden object StaticPreconditions {
             }
         }
         else {
-            let fields = head.values(HeaderName("If-Modified-Since"));
+            let fields = head.values("If-Modified-Since");
             if fields.size() == 1 {
                 let valid is @HttpDate = try {
                     [
@@ -1024,7 +1005,7 @@ hidden object StaticIfRange {
     }
 
     allowed() is bool {
-        head.values(HeaderName("If-Range")).size() == 0;
+        head.values("If-Range").size() == 0;
     }
 }
 
@@ -1033,7 +1014,7 @@ hidden object StaticRanges {
     has present is bool;
 
     StaticRanges(head is Headers, size is int, maximum is int) {
-        let fields = head.values(HeaderName("Range"));
+        let fields = head.values("Range");
         let empty is @ByteRange = [];
         let selected = Atomic(empty);
         let accepted = Atomic(false);
@@ -1124,8 +1105,8 @@ hidden object StaticBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
-        size;
+    length() is Maybe<int> {
+        Maybe.some(size);
     }
 
     replayable() is bool {
@@ -1138,7 +1119,8 @@ hidden object StaticBody does BodyOpening {
     }
 
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         reading;
     }
 
@@ -1176,13 +1158,14 @@ hidden object StaticBodyReading does BodyReading {
     }
 
     trailers() is Headers {
-        confirm finished.ready() else throw TrailersUnavailable.unavailable;
+        confirm finished.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
         Headers();
     }
 
     async bytes(limit is int) is @byte {
         confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        confirm !self.closed() else throw BodyClosed.closed;
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
         if finished.ready() {
             return [];
         }
@@ -1316,7 +1299,7 @@ hidden object StaticDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             headers: headers
         );
         (await routes.handling(request, context)).response();
@@ -1395,7 +1378,7 @@ async test "files are served below a route parameter with a cache rule and conte
     test.is(directory::Head::headers.text("Location"), "/assets/");
     test.is(await StaticText(await table.get("/assets/", Headers())).text(), "<h1>hi</h1>");
     test.is((await table.get("/assets/missing.txt", Headers()))::Head::status, Status.not_found);
-    let request = Request(target: OriginTarget(path: "/download", query: Maybe<string>.none));
+    let request = Request(target: RequestTarget("/download"));
     let one = files.file_response(request, "css/site.css");
     test.is(one::Head::status, Status.ok);
     test.is(await StaticText(one).text(), "body{}");
@@ -1418,7 +1401,7 @@ test "static files date their answers on the clock they are given" {
         policy: StaticPolicy(),
         clock: ManualClock(then)
     );
-    let request = Request(target: OriginTarget(path: "/page.txt", query: Maybe<string>.none));
+    let request = Request(target: RequestTarget("/page.txt"));
     let answer = files.file_response(request, "page.txt");
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");

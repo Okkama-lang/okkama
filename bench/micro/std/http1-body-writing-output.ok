@@ -4,8 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/http1_body_writing" take Http1BodyWriting;
-import "http/body" take TextBody;
-import "http/header" take Headers;
+import "http" take Headers, TextBody;
 import "http/http1_framing" take Http1BodyKind, Http1BodyPlan;
 import "async/atomic" take Atomic;
 import "io/stream" take AsyncWriting, ByteSource;

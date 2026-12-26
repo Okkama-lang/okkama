@@ -1,6 +1,16 @@
 # Temporary allow-list of std objects without an inline test (#1478). Shrink it as tests land;
 # 'tools/std/uncovered.py --check' also fails on entries that became covered. Empty it when done.
 # --- std/http: the http writer is covering these (empty this section when that work merges)
+http/BodyOpening
+http/BodyReading
+http/ByteBodyInput
+http/BytesBody
+http/Content
+http/HeaderField
+http/HeaderMaybeReader
+http/OneShotBody
+http/Responding
+http/StreamBodyReading
 http/auth/BasicAuthorization
 http/auth/BasicCredentials
 http/auth/BasicExchanging
@@ -10,16 +20,6 @@ http/auth/HttpAuthorizing
 http/auth/ScopedAuthorization
 http/auth_challenge/AuthenticationChallenge
 http/auth_challenge/AuthenticationParameter
-http/body/BodyOpening
-http/body/BodyReading
-http/body/ByteBodyInput
-http/body/BytesBody
-http/body/Content
-http/body/FormBody
-http/body/JsonBody
-http/body/OneShotBody
-http/body/StreamBodyReading
-http/body/TextBody
 http/cache_admission/CacheAdmissionSlot
 http/cache_admission/CacheValidatedEntry
 http/cache_control/CacheDeltaSeconds
@@ -71,12 +71,6 @@ http/handler/Handling
 http/handler/HandlingResult
 http/handler/WebSocketHandling
 http/handler/WebSocketHandlingResult
-http/header/HeaderField
-http/header/HeaderMaybeReader
-http/header/HeadersWithout
-http/header/Http2Headers
-http/header/HttpAsciiLowercase
-http/header/ReplacedHeader
 http/http1_body/Http1IncomingBody
 http/http1_body_writing/Http1BodyWriting
 http/http1_continue/Http1RequestStart
@@ -143,8 +137,6 @@ http/media_type/HttpMediaPosition
 http/media_type/HttpMediaScanned
 http/media_type/HttpMediaScanning
 http/media_type/HttpMediaWireParameter
-http/message/RequestCoordinates
-http/message/Responding
 http/negotiation/MediaMatch
 http/negotiation/MediaNegotiationLimits
 http/negotiation/MediaRange
@@ -166,12 +158,6 @@ http/sse/EventDraining
 http/sse/EventStreamHeaders
 http/static/StaticIndexFile
 http/static/StaticRepresentation
-http/target/AbsoluteTarget
-http/target/AsteriskTarget
-http/target/AuthorityTarget
-http/target/OriginTarget
-http/target/RequestTarget
-http/target/RequestTargetSnapshot
 http/websocket/WebSocketClose
 http/websocket/WebSocketConnection
 http/websocket/WebSocketLimits

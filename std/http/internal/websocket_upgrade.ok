@@ -11,7 +11,7 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "io/stream" take AsyncReading, InvalidReadLimit;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "http/websocket" take WebSocketLimits;
 import "random/source" take PcgRandom;
 import "time/clock" take SystemClock;

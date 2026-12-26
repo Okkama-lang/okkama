@@ -6,16 +6,13 @@ import "../support/harness" take Measurement;
 import "http/cache_validation" take CacheValidation;
 import "http/cache_memory" take CachedHttpEntry;
 import "http/cache_freshness" take CacheResponseTiming;
-import "http/message" take Request, Response;
+import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/header" take Header, Headers;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "http/status" take Status;
-import "http/version" take HttpVersion;
 
 
 

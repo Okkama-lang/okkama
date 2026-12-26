@@ -3,13 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/http1_head" take Http1Limits, Http1RequestHead, Http1ResponseHead, ParsedHttp1RequestHead, ParsedHttp1ResponseHead;
 import "http/http1_framing" take Http1BodyPlan, Http1BodyKind, Http1FramingFields, Http1ResponseFraming;
-import "http/header" take Headers, Header;
-import "http/version" take HttpVersion;
-import "http/target" take OriginTarget;
-import "http/method" take Method;
-import "http/status" take Status;
-import "http/body" take EmptyBody;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput, Headers;
 import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
 import "encoding/utf" take Utf8Encoded;
 

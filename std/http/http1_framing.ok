@@ -8,17 +8,12 @@ module http/http1_framing v1.0.0;
 //     plan::Plan::reuse_after_eof;         // the connection can carry another message
 //
 // Only `chunked` is understood as a transfer coding; any other is
-// UnsupportedTransferCoding. Conflicting lengths are InvalidHttpMessage.
+// UnsupportedTransferCoding. Conflicting lengths are HttpError.message.
 
-import "http/method" take Method;
-import "http/status" take StatusCode, Status, StatusClass;
+import "http" take Header, Headers, HttpError, HttpVersion, Method, Status, StatusClass, StatusCode;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits, Http1LimitExceeded,
     ParsedHttp1RequestHead;
-import "http/message" take InvalidHttpMessage;
-import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
 import "http/token" take HttpToken, InvalidToken;
-import "http/version" take HttpVersion;
-import "http/body" take UnknownBodyLength;
 import "strings/parse" take Number, InvalidInteger;
 import "compare" take Order;
 
@@ -36,9 +31,9 @@ object Http1BodyPlan {
     // connection may carry another message.
     Http1BodyPlan(kind is Http1BodyKind, count is int, reusable is bool) {
         confirm count.sign() >= 0
-            else throw InvalidHttpMessage.because("negative body plan length");
+            else throw HttpError.message("negative body plan length");
         confirm kind == Http1BodyKind.fixed || count.sign() == 0
-            else throw InvalidHttpMessage.because("nonfixed body plan length");
+            else throw HttpError.message("nonfixed body plan length");
         self.kind = kind;
         self.count = count;
         self.reusable = reusable
@@ -47,11 +42,19 @@ object Http1BodyPlan {
             && kind != Http1BodyKind.upgrade;
     }
 
-    // The length of a fixed body; UnknownBodyLength otherwise.
+    // The length of a fixed body; 0 for every other kind.
     length() is int {
-        confirm kind == Http1BodyKind.empty || kind == Http1BodyKind.fixed
-            else throw UnknownBodyLength.unknown;
         count;
+    }
+
+    // The length when it is known before the end, or none.
+    known() is Maybe<int> {
+        if kind == Http1BodyKind.empty || kind == Http1BodyKind.fixed {
+            Maybe.some(count);
+        }
+        else {
+            Maybe<int>.none;
+        }
     }
 
     // The kind and whether the connection may be reused after a clean end.
@@ -83,7 +86,7 @@ object Http1RequestFraming {
         self.limits = limits;
     }
 
-    // The plan; InvalidHttpMessage for conflicting framing.
+    // The plan; HttpError.message for conflicting framing.
     plan() is Http1BodyPlan {
         let fields = Http1FramingFields(
             origin: head.headers(),
@@ -94,7 +97,7 @@ object Http1RequestFraming {
         let length = fields.length();
         let codings = fields.codings();
         confirm length.size() == 0 || codings.size() == 0
-            else throw InvalidHttpMessage.because("Transfer-Encoding with Content-Length");
+            else throw HttpError.message("Transfer-Encoding with Content-Length");
         if codings.size() > 0 {
             fields.supported(codings);
             return Http1BodyPlan(kind: Http1BodyKind.chunked, count: 0, reusable: reuse);
@@ -126,7 +129,7 @@ object Http1ResponseFraming {
         self.limits = limits;
     }
 
-    // The plan; InvalidHttpMessage for conflicting framing.
+    // The plan; HttpError.message for conflicting framing.
     plan() is Http1BodyPlan {
         let status = head::Head::status;
         let class = StatusCode(status).class();
@@ -141,10 +144,10 @@ object Http1ResponseFraming {
         let length = fields.length();
         let codings = fields.codings();
         confirm length.size() == 0 || codings.size() == 0
-            else throw InvalidHttpMessage.because("Transfer-Encoding with Content-Length");
+            else throw HttpError.message("Transfer-Encoding with Content-Length");
         if class == StatusClass.informational || status == Status.no_content {
             confirm length.size() == 0 && codings.size() == 0
-                else throw InvalidHttpMessage.because("framing field on body-forbidden status");
+                else throw HttpError.message("framing field on body-forbidden status");
             if status == Status.switching_protocols {
                 return Http1BodyPlan(kind: Http1BodyKind.upgrade, count: 0, reusable: false);
             }
@@ -185,13 +188,13 @@ object Http1FramingFields {
     // The fields of origin for version, within limits.
     Http1FramingFields(origin is Headers, version is HttpVersion, limits is Http1Limits) {
         confirm version != HttpVersion.http_2
-            else throw InvalidHttpMessage.because("HTTP1 body plan requires HTTP1 version");
-        let entries = origin.entries();
+            else throw HttpError.message("HTTP1 body plan requires HTTP1 version");
+        let entries = origin.items();
         confirm entries.size() <= limits::Limits::fields
             else throw Http1LimitExceeded.kind("fields");
         let size = (0..entries.size()).reduce(0) -> used, index {
             let entry = entries.item(index);
-            let width = entry.name().string().length() + entry.value().length() + 3;
+            let width = entry.name().length() + entry.value().length() + 3;
             confirm width - 2 <= limits::Limits::line_bytes
                 else throw Http1LimitExceeded.kind("line_bytes");
             confirm width <= limits::Limits::head_bytes - used
@@ -205,19 +208,19 @@ object Http1FramingFields {
 
     // The members of a list field.
     list(name is string) is @string {
-        let field = HeaderName(name);
-        self.members(field.lowercase(), field.string());
+        let field = name;
+        self.members(field.lower(), field);
     }
 
     // The members of a framing list found by its lowercase name: the framing
     // fields are looked up on every message, without making a field name for
     // the lookup or filtering the list twice (#503).
     hidden members(lowered is string, spelling is string) is @string {
-        let entries = origin.entries();
+        let entries = origin.items();
         let empty is @string = [];
         let values = (0..entries.size()).reduce(empty) -> found, index {
             let entry = entries.item(index);
-            if entry.name().lowercase() == lowered {
+            if entry.lowercase() == lowered {
                 found + [entry.value()];
             }
             else {
@@ -231,7 +234,7 @@ object Http1FramingFields {
         // value is trimmed already, so it is its own single member (#503).
         if values.size() == 1 && !values[0].contains(",") {
             let only = values[0];
-            confirm only != "" else throw InvalidHttpMessage.because("empty framing list member");
+            confirm only != "" else throw HttpError.message("empty framing list member");
             return [only];
         }
         let count = values.reduce(0) -> used, value {
@@ -239,11 +242,11 @@ object Http1FramingFields {
             confirm amount <= 16 - used else throw Http1LimitExceeded.kind("framing_items");
             used + amount;
         };
-        let field = HeaderName(spelling);
+        let field = spelling;
         let items = values.join(",").split(",");
         let clean is @string = items.map() -> value {
             let part = Header(name: field, value: value).value();
-            confirm part != "" else throw InvalidHttpMessage.because("empty framing list member");
+            confirm part != "" else throw HttpError.message("empty framing list member");
             part;
         };
         clean;
@@ -259,16 +262,16 @@ object Http1FramingFields {
         let original = values[0];
         confirm original.length() <= 1024 else throw Http1LimitExceeded.kind("length_digits");
         confirm !original.starts_with("-")
-            else throw InvalidHttpMessage.because("unsigned Content-Length required");
+            else throw HttpError.message("unsigned Content-Length required");
         let parsed = try {
             Number(original).int();
         }
         catch e is InvalidInteger {
-            throw InvalidHttpMessage.because("decimal Content-Length required");
+            throw HttpError.message("decimal Content-Length required");
         };
         for values -> value {
             confirm value == original
-                else throw InvalidHttpMessage.because("conflicting Content-Length lexemes");
+                else throw HttpError.message("conflicting Content-Length lexemes");
         }
         [parsed];
     }
@@ -277,20 +280,20 @@ object Http1FramingFields {
     codings() is @string {
         let values = self.members("transfer-encoding", "Transfer-Encoding");
         confirm values.size() == 0 || version != HttpVersion.http_1_0
-            else throw InvalidHttpMessage.because("Transfer-Encoding on HTTP1.0");
+            else throw HttpError.message("Transfer-Encoding on HTTP1.0");
         let canonical is @string = values.map() -> value {
             let token = try {
                 HttpToken(value).string();
             }
             catch e is InvalidToken {
-                throw InvalidHttpMessage.because("transfer coding token required");
+                throw HttpError.message("transfer coding token required");
             };
-            HttpAsciiLowercase(token).string();
+            token.lower();
         };
         for (0..canonical.size()) -> index {
             if canonical[index] == "chunked" {
                 confirm index == canonical.size() - 1
-                    else throw InvalidHttpMessage.because("chunked must occur once and last");
+                    else throw HttpError.message("chunked must occur once and last");
             }
         }
         canonical;
@@ -299,7 +302,7 @@ object Http1FramingFields {
     // Throws UnsupportedTransferCoding unless codings is just chunked.
     supported(codings is @string) is void {
         confirm codings.size() > 0 && codings[codings.size() - 1] == "chunked"
-            else throw InvalidHttpMessage.because("final chunked transfer coding required");
+            else throw HttpError.message("final chunked transfer coding required");
         for codings -> coding {
             confirm coding == "chunked" else throw UnsupportedTransferCoding.unsupported;
         }
@@ -320,9 +323,9 @@ object Http1FramingFields {
                 HttpToken(value).string();
             }
             catch e is InvalidToken {
-                throw InvalidHttpMessage.because("Connection token required");
+                throw HttpError.message("Connection token required");
             };
-            HttpAsciiLowercase(token).string();
+            token.lower();
         };
         let closing = canonical.contains("close");
         let keeping = canonical.contains("keep-alive");
@@ -337,12 +340,12 @@ test "request body boundaries are decided before reading" {
     let head = ParsedHttp1RequestHead("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n")
         .head();
     let plan = Http1RequestFraming(head).plan();
-    test.ok(plan::Plan::kind == Http1BodyKind.fixed && plan.length().string() == "0");
+    test.ok(plan::Plan::kind == Http1BodyKind.fixed && plan.length() == 0);
 }
 
 test "511 HTTP lengths retain exact int values and reject invalid grammar" {
     for ["0", "123456789012345678901234567890"] -> text {
-        let headers = Headers([Header(name: HeaderName("Content-Length"), value: text)]);
+        let headers = Headers([Header(name: "Content-Length", value: text)]);
         test.is(
             Http1FramingFields(
                 origin: headers,
@@ -355,13 +358,13 @@ test "511 HTTP lengths retain exact int values and reject invalid grammar" {
     for ["-1", "+1", "1.5", "1x"] -> invalid {
         test.ok(try {
             Http1FramingFields(
-                origin: Headers([Header(name: HeaderName("Content-Length"), value: invalid)]),
+                origin: Headers([Header(name: "Content-Length", value: invalid)]),
                 version: HttpVersion.http_1_1,
                 limits: Http1Limits()
             ).length();
             false;
         }
-        catch error is InvalidHttpMessage {
+        catch error is HttpError {
             true;
         });
     }

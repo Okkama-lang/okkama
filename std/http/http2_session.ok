@@ -3,11 +3,8 @@ module http/http2_session v1.0.0;
 // The client side of one HTTP/2 connection: many requests at once on one
 // socket, after the preface and settings.
 
-import "http/method" take Method;
-import "http/status" take StatusCode, Status, StatusClass;
-import "http/message" take Request, Response, InvalidHttpMessage;
-import "http/body" take BodyOpening, BodyReading, EmptyBody, UnknownBodyLength, BodyAlreadyOpened;
-import "http/header" take Headers, HeaderName;
+import "http" take BodyOpening, BodyReading, ByteBody, EmptyBody, Headers, HttpError, Method,
+    Request, Response, Status, StatusClass, StatusCode;
 import "http/client_policy" take HttpLimits;
 import "http/http2_settings" take Http2Settings;
 import "http/internal/http2_settings" take Http2PeerSettings;
@@ -26,7 +23,6 @@ import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2GoA
 import "http/internal/http2_life" take Http2StreamLife, Http2StreamState, Http2ClientStreamIds;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
-import "http/body" take ByteBody;
 import "http/internal/hpack" take HpackBudget;
 import "http/internal/hpack_tables" take HpackField;
 import "io/stream" take AsyncReading, AsyncWriting, Closing, InvalidReadLimit, ByteSource;
@@ -773,20 +769,21 @@ hidden object Http2SessionExchange {
 
     async run() is Http2Exchange {
         let declared = Http2BodyLength(origin: request::Head::headers, stream: 1).known();
-        let known is @int = try {
-            [request.body().length()];
-        }
-        catch e is UnknownBodyLength {
-            let empty is @int = [];
-            empty;
+        let known is @int = match request.body().length() {
+            case Maybe.some(length) {
+                [length];
+            }
+            else {
+                [];
+            }
         };
         for known -> length {
             confirm length.sign() >= 0
                 && length.order((owner.body_limit())) != Order.greater
-                else throw InvalidHttpMessage.because("outgoing body length limit");
+                else throw HttpError.message("outgoing body length limit");
             for declared -> advertised {
                 confirm advertised.order(length) == Order.equal
-                    else throw InvalidHttpMessage.because(
+                    else throw HttpError.message(
                         "outgoing length contradicts Content-Length"
                     );
             }
@@ -1207,7 +1204,7 @@ hidden object Http2RequestBodySending {
             if complete {
                 let rest = await self.chunk(source, total);
                 confirm rest.size() == 0
-                    else throw InvalidHttpMessage.because("outgoing body exceeds source length");
+                    else throw HttpError.message("outgoing body exceeds source length");
             }
             let offered = sender.data(entry.stream(), bytes, bytes.size() == 0 || complete);
             await offered;
@@ -1233,23 +1230,23 @@ hidden object Http2RequestBodySending {
         confirm bytes.size() <= limit
             else throw InvalidReading.because("outgoing H2 body exceeded requested chunk");
         let total = used + bytes.size();
-        confirm total <= maximum else throw InvalidHttpMessage.because("outgoing body byte limit");
+        confirm total <= maximum else throw HttpError.message("outgoing body byte limit");
         for declared -> length {
             confirm total.order(length) != Order.greater
-                else throw InvalidHttpMessage.because("outgoing Content-Length overflow");
+                else throw HttpError.message("outgoing Content-Length overflow");
         }
         for known -> length {
             confirm total.order(length) != Order.greater
-                else throw InvalidHttpMessage.because("outgoing body exceeds source length");
+                else throw HttpError.message("outgoing body exceeds source length");
         }
         if bytes.size() == 0 {
             for declared -> length {
                 confirm total.order(length) == Order.equal
-                    else throw InvalidHttpMessage.because("outgoing Content-Length underflow");
+                    else throw HttpError.message("outgoing Content-Length underflow");
             }
             for known -> length {
                 confirm total.order(length) == Order.equal
-                    else throw InvalidHttpMessage.because("outgoing source length underflow");
+                    else throw HttpError.message("outgoing source length underflow");
             }
         }
         bytes;
@@ -1268,10 +1265,14 @@ hidden object Http2SessionBody does BodyOpening {
         entry.claim();
     }
 
-    length() is int {
+    length() is Maybe<int> {
         let lengths = entry.lengths();
-        confirm lengths.size() == 1 else throw UnknownBodyLength.unknown;
-        lengths[0];
+        if lengths.size() == 1 {
+            Maybe.some(lengths[0]);
+        }
+        else {
+            Maybe<int>.none;
+        }
     }
 
     replayable() is bool {
@@ -1284,7 +1285,8 @@ hidden object Http2SessionBody does BodyOpening {
     }
 
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         Http2SessionReading(entry: entry, holding: holding);
     }
 

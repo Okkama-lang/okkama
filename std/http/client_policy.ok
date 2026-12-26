@@ -12,7 +12,7 @@ module http/client_policy v1.0.0;
 // each timeout, HTTP/1.1, 8 connections and public endpoints only.
 
 import "http/http1_head" take Http1Limits;
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
+import "http" take HttpError, HttpVersion;
 import "http/endpoint" take EndpointAllowing, PublicEndpoints;
 import "collections/set" take Set, OrderedSet;
 import "compare" take Order;
@@ -200,13 +200,14 @@ object Http1ClientProtocols {
     Http1ClientProtocols(policy is ClientPolicy, tls is TlsClientPolicy) {
         confirm policy.protocols().size() == 1
             && policy.protocols().membership(HttpVersion.http_1_1)
-            else throw UnsupportedHttpVersion.unsupported;
+            else throw HttpError.version("the policy must allow HTTP/1.1 alone");
         for tls.protocols() -> protocol {
-            confirm protocol == "http/1.1" else throw UnsupportedHttpVersion.unsupported;
+            confirm protocol == "http/1.1"
+                else throw HttpError.version("TLS offers a protocol that is not HTTP/1.1");
         }
     }
 
-    // HTTP/1.1; UnsupportedHttpVersion when the policy does not allow it.
+    // HTTP/1.1; HttpError.version when the policy does not allow it.
     version() is HttpVersion {
         HttpVersion.http_1_1;
     }

@@ -8,7 +8,7 @@ module http/proxy_policy v1.0.0;
 // The proxy is spoken to in plain HTTP; https origins are still verified
 // through the tunnel.
 
-import "http/status" take Status;
+import "http" take Status;
 import "http/auth" take BasicCredentials;
 import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
 import "net/dns" take FixedResolution;

@@ -20,13 +20,9 @@ module http/routing v1.0.0;
 
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/method" take Method, MethodName;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header, HeaderName;
-import "http/target" take RequestTargetKind, ParsedRequestTarget, OriginTarget;
+import "http" take Header, Headers, HttpVersion, Method, MethodName, Request, RequestTarget,
+    RequestTargetKind, Response, Status, StatusCode;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
 import "url/percent" take PercentDecoded;
@@ -420,7 +416,7 @@ hidden object EmptyRouteRejection does RouteRejecting {
         ResponseHandling(
             Response(
                 status: Status.method_not_allowed,
-                headers: Headers(Header(name: HeaderName("Allow"), value: allowed.join(", ")))
+                headers: Headers(Header(name: "Allow", value: allowed.join(", ")))
             )
         );
     }
@@ -569,8 +565,8 @@ object Routes does Handling {
                     Response(
                         status: Status.permanent_redirect,
                         headers: Headers(
-                            Header(name: HeaderName("Location"), value: location),
-                            Header(name: HeaderName("Content-Length"), value: "0")
+                            Header(name: "Location", value: location),
+                            Header(name: "Content-Length", value: "0")
                         )
                     )
                 );
@@ -997,17 +993,17 @@ test "default rejection keeps empty 400 and Allow-carrying 405 responses" {
         EmptyRouteRejection().disallowed(
             Request(
                 method: Method.put,
-                target: ParsedRequestTarget(origin: "/a", method: Method.put).target()
+                target: RequestTarget("/a", Method.put)
             ),
             methods
-        ).response()::Head::headers.first(HeaderName("Allow")),
+        ).response()::Head::headers.text("Allow"),
         "GET, HEAD"
     );
     test.is(
         EmptyRouteRejection().malformed(
             Request(
                 method: Method.get,
-                target: ParsedRequestTarget(origin: "/a", method: Method.get).target()
+                target: RequestTarget("/a")
             ),
             "x"
         ).response()::Head::status,
@@ -1059,21 +1055,21 @@ hidden object RouteDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             method: method
         );
         let result = await routes.handling(request, context);
         let response = result.response();
         let headers = response::Head::headers;
         if response::Head::status == Status.ok {
-            return headers.first(HeaderName("X-Route"));
+            return headers.text("X-Route");
         }
         let code = StatusCode(response::Head::status).number().string();
         if response::Head::status == Status.method_not_allowed {
-            return code + " " + headers.first(HeaderName("Allow"));
+            return code + " " + headers.text("Allow");
         }
         if response::Head::status == Status.permanent_redirect {
-            return code + " " + headers.first(HeaderName("Location"));
+            return code + " " + headers.text("Location");
         }
         code;
     }

@@ -6,11 +6,8 @@ import "strings/parse" take Number;
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/body" take BodyOpening, BodyReading, BodyClosed, BodyAlreadyOpened, UnknownBodyLength,
-    TrailersUnavailable;
-import "http/header" take Headers, Header, HeaderName;
+import "http" take BodyOpening, BodyReading, Header, Headers, HttpError;
 import "http/internal/trailers" take HttpTrailerRules;
-import "http/message" take InvalidHttpMessage;
 import "http/internal/http2_fields" take Http2FieldSection;
 import "http/internal/hpack_tables" take HpackField;
 import "http/internal/http2_flow" take Http2DataPayload, Http2FlowWindow;
@@ -177,9 +174,10 @@ object Http2BodyBuffer does BodyReading {
         ended.ready();
     }
 
-    // The trailers; TrailersUnavailable before the end.
+    // The trailers; InvalidState before the end.
     trailers() is Headers {
-        confirm eof.ready() else throw TrailersUnavailable.unavailable;
+        confirm eof.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
         end.value();
     }
 
@@ -188,7 +186,7 @@ object Http2BodyBuffer does BodyReading {
         for failure.value() -> error {
             throw error;
         }
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
     }
 
     // Wakes a waiting reader.
@@ -406,10 +404,14 @@ object Http2IncomingBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    // The declared length; UnknownBodyLength without one.
-    length() is int {
-        confirm known.size() == 1 else throw UnknownBodyLength.unknown;
-        known[0];
+    // The declared length, or none.
+    length() is Maybe<int> {
+        if known.size() == 1 {
+            Maybe.some(known[0]);
+        }
+        else {
+            Maybe<int>.none;
+        }
     }
 
     // false.
@@ -422,9 +424,10 @@ object Http2IncomingBody does BodyOpening {
         Maybe<@byte>.none;
     }
 
-    // origin the first time; BodyAlreadyOpened after.
+    // origin the first time; InvalidState after.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         origin;
     }
 
@@ -456,14 +459,14 @@ object Http2BodyLength {
     // The length if one valid Content-Length is given, else none; Http2Fault
     // for a bad one.
     known() is @int {
-        let values = origin.values(HeaderName("content-length"));
+        let values = origin.values("content-length");
         if values.size() == 0 {
             return [];
         }
         let original = Atomic("");
         for (0..values.size()) -> index {
             for values.item(index).split(",") -> text {
-                let value = Header(name: HeaderName("content-length"), value: text).value();
+                let value = Header(name: "content-length", value: text).value();
                 let bytes = Latin1Encoded(value).bytes();
                 confirm bytes.size() > 0 && bytes.size() <= 1024
                     else throw Http2Fault.detailed(
@@ -513,12 +516,12 @@ object Http2Trailers {
         );
         let headers = section.headers();
         let rules = HttpTrailerRules([]);
-        let entries = headers.entries();
+        let entries = headers.items();
         for (0..entries.size()) -> index {
             try {
                 rules.check(entries.item(index));
             }
-            catch e is InvalidHttpMessage {
+            catch e is HttpError {
                 throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     1,
@@ -615,7 +618,7 @@ async test "a stream body hands out the DATA it was given, returns the credit an
     test.throws(InvalidReadLimit) {
         await body.bytes(0);
     };
-    test.is(body.trailers().entries().size(), 0);
+    test.is(body.trailers().items().size(), 0);
 }
 
 async test "a stream body refuses more than it may take, DATA after the end and a length that differs" {
@@ -654,7 +657,7 @@ async test "closing a stream body before its end drops what is buffered and rese
     test.ok(body.closed());
     test.is(events.discarded(), 3);
     test.ok(events.reset());
-    test.throws(BodyClosed) {
+    test.throws(InvalidState) {
         await body.bytes(1);
     };
 }
@@ -662,22 +665,20 @@ async test "closing a stream body before its end drops what is buffered and rese
 test "an incoming body opens once and tells its declared length" {
     let testing = BodyTesting();
     let known = Http2IncomingBody(testing.body(BodyTestEvents(), 100, [4]), [4]);
-    test.is(known.length(), 4);
+    test.is(known.length(), Maybe.some(4));
     test.ok(!known.replayable());
     test.is(known.contained(), Maybe<@byte>.none);
     known.reading();
-    test.throws(BodyAlreadyOpened) {
+    test.throws(InvalidState) {
         known.reading();
     };
     let unknown = Http2IncomingBody(testing.body(BodyTestEvents(), 100, []), []);
-    test.throws(UnknownBodyLength) {
-        unknown.length();
-    };
+    test.is(unknown.length(), Maybe<int>.none);
 }
 
 test "a Content-Length is read from the head, equal repeats count once and a bad one is refused" {
     let fields = (value is string) is Headers {
-        Headers(Header(name: HeaderName("content-length"), value: value));
+        Headers(Header(name: "content-length", value: value));
     };
     test.is(Http2BodyLength(fields("12"), 1).known(), [12]);
     test.is(Http2BodyLength(fields("7, 7"), 1).known(), [7]);
@@ -695,7 +696,7 @@ test "a Content-Length is read from the head, equal repeats count once and a bad
 
 test "trailers keep their fields and refuse pseudo-fields and fields that may not trail" {
     let kept = Http2Trailers([HpackField("x-checksum", "abc")], 1).headers();
-    test.is(kept.first(HeaderName("x-checksum")), "abc");
+    test.is(kept.text("x-checksum"), "abc");
     test.throws(Http2Fault) {
         Http2Trailers([HpackField(":status", "200")], 1);
     };

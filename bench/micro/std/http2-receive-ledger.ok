@@ -4,7 +4,6 @@ import "../support/harness" take Measurement;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2Fault, Http2FaultScope;
 import "http/internal/http2_flow" take Http2FlowWindow, Http2SendCredit, Http2DataPayload, Http2WindowFrame, Http2WindowIncrement;
 import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2IncomingBody, Http2BodyLength, Http2Trailers;
-import "http/header" take Headers, Header;
 import "http/internal/hpack_tables" take HpackField;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;

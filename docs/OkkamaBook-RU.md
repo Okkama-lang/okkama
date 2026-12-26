@@ -5659,8 +5659,7 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 module app v1.0.0;
 import "http/cookie_jar" take MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;
-import "http/header" take Header, HeaderName, Headers;
-import "http/method" take Method;
+import "http" take Header, Headers, Method;
 import "url/value" take ParsedUrl;
 import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
@@ -5670,8 +5669,8 @@ main() is int {
     defer jar.close();
     let origin = ParsedUrl("https://example.com/a/b").parts();
     let context = CookieContext(site: origin, top_level: true, method: Method.get);
-    jar.store(origin, Headers(Header(name: HeaderName("Set-Cookie"),
-        value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
+    jar.store(origin, Headers(Header("Set-Cookie",
+        "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
     let cookies = jar.cookies(origin, context);
     confirm cookies.size() == 1;
     Stdout().writeln(cookies.item(0).diagnostic());

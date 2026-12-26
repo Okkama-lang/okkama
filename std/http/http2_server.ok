@@ -3,17 +3,12 @@ module http/http2_server v1.0.0;
 // The server side of one HTTP/2 connection. HttpServer uses it when ALPN or its
 // policy selects HTTP/2; at most 100 streams run at once.
 
-import "http/method" take Method;
+import "http" take BodyOpening, BodyReading, ByteBodyInput, Headers, HttpError, HttpVersion, Method,
+    Request, Response, Status, StatusClass, StatusCode, TextBody;
 import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "http/exchange" take ExchangeDetails;
-import "http/message" take Request, Response, InvalidHttpMessage;
-import "http/status" take Status, StatusCode, StatusClass;
-import "http/version" take HttpVersion;
-import "http/header" take Headers, HeaderName, HttpAsciiLowercase;
-import "http/body" take BodyOpening, BodyReading, EmptyBody, UnknownBodyLength, ByteBodyInput,
-    TextBody;
 import "http/http2_settings" take Http2Settings, Http2SettingsWire;
 import "http/internal/http2_preface" take Http2ServerPreface;
 import "http/internal/http2_settings" take Http2PeerSettings;
@@ -870,10 +865,10 @@ hidden object Http2ServerStream {
                 cancellation: cancelled.cancelling()
             );
             exchange.replace([context]);
-            let expected = head.headers().values(HeaderName("expect"));
+            let expected = head.headers().values("expect");
             let unsupported = expected.size() > 0
                 && (expected.size() != 1
-                || HttpAsciiLowercase(expected.item(0)).string() != "100-continue");
+                || expected.item(0).lower() != "100-continue");
             let result is HandlingResult = if unsupported {
                 ResponseHandling(
                     Response(
@@ -993,7 +988,7 @@ hidden object Http2ServerStream {
         let class = StatusCode(status).class();
         confirm class != StatusClass.informational
             && !(request::Head::method == Method.connect && class == StatusClass.successful)
-            else throw InvalidHttpMessage.because(
+            else throw HttpError.message(
                 "unsupported server final status or CONNECT tunnel"
             );
         let fields = Http2ResponseFields(response: response, stream: self.stream()).fields();
@@ -1003,26 +998,28 @@ hidden object Http2ServerStream {
             || status == Status.no_content
             || status == Status.not_modified;
         confirm status != Status.no_content || declared.size() == 0
-            else throw InvalidHttpMessage.because("204 forbids Content-Length");
+            else throw HttpError.message("204 forbids Content-Length");
         let known is @int = if suppressed {
             [];
         }
         else {
-            try {
-                [response.body().length()];
-            }
-            catch e is UnknownBodyLength {
-                [];
+            match response.body().length() {
+                case Maybe.some(length) {
+                    [length];
+                }
+                else {
+                    [];
+                }
             }
         };
         if !suppressed {
             for known -> length {
                 confirm length.sign() >= 0
                     && length.order((owner.body_limit())) != Order.greater
-                    else throw InvalidHttpMessage.because("response source length limit");
+                    else throw HttpError.message("response source length limit");
                 for declared -> expected {
                     confirm length.order(expected) == Order.equal
-                        else throw InvalidHttpMessage.because("response source length mismatch");
+                        else throw HttpError.message("response source length mismatch");
                 }
             }
         }
@@ -1050,7 +1047,7 @@ hidden object Http2ServerStream {
     }
 
     async send_continue() is bool {
-        let expected = head.headers().values(HeaderName("expect"));
+        let expected = head.headers().values("expect");
         if expected.size() == 0 || self.ended() {
             return true;
         }
@@ -1115,7 +1112,7 @@ hidden object Http2ServerBodySending {
             if complete {
                 let rest = await self.chunk(source, total);
                 confirm rest.size() == 0
-                    else throw InvalidHttpMessage.because("response length mismatch");
+                    else throw HttpError.message("response length mismatch");
                 return await self.ending(source, bytes);
             }
             let offered = sender.data(stream, bytes, false);
@@ -1139,12 +1136,12 @@ hidden object Http2ServerBodySending {
         confirm bytes.size() <= limit
             else throw InvalidReading.because("H2 response source exceeded requested chunk");
         let total = used + bytes.size();
-        confirm total <= maximum else throw InvalidHttpMessage.because("response byte limit");
+        confirm total <= maximum else throw HttpError.message("response byte limit");
         for [declared, known] -> batch {
             for batch -> length {
                 let order = total.order(length);
                 confirm order != Order.greater && (bytes.size() > 0 || order == Order.equal)
-                    else throw InvalidHttpMessage.because("response length mismatch");
+                    else throw HttpError.message("response length mismatch");
             }
         }
         bytes;
@@ -1194,7 +1191,7 @@ hidden object Http2ServerBody does BodyOpening {
         self.clock = clock;
     }
 
-    length() is int {
+    length() is Maybe<int> {
         origin.length();
     }
 

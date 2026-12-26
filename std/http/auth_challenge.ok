@@ -10,7 +10,6 @@ module http/auth_challenge v1.0.0;
 // Input is bounded: 8192 bytes, 32 challenges and 32 parameters each, by
 // default.
 
-import "http/header" take HttpAsciiLowercase;
 import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
@@ -23,7 +22,7 @@ object AuthenticationParameter {
 
     // The parameter; quoted says whether its value was quoted.
     AuthenticationParameter(name is string, value is string, quoted is bool) {
-        self.name = HttpAsciiLowercase(name).string();
+        self.name = name.lower();
         self.value = value;
         self.quoted = quoted;
     }
@@ -56,14 +55,14 @@ object AuthenticationChallenge {
         parameters is @AuthenticationParameter,
         token68 is string
     ) {
-        self.scheme = HttpAsciiLowercase(scheme).string();
+        self.scheme = scheme.lower();
         self.parameters = parameters;
         token = token68;
     }
 
     // Whether it has the parameter.
     present(name is string) is bool {
-        let key = HttpAsciiLowercase(name).string();
+        let key = name.lower();
         parameters.reduce(false) -> found, parameter {
             found || parameter.name() == key;
         };
@@ -71,7 +70,7 @@ object AuthenticationChallenge {
 
     // The parameter's value; InvalidAuthenticationChallenge when absent.
     parameter(name is string) is string {
-        let key = HttpAsciiLowercase(name).string();
+        let key = name.lower();
         for parameters -> parameter {
             if parameter.name() == key {
                 return parameter.value();
@@ -82,7 +81,7 @@ object AuthenticationChallenge {
 
     // Whether the parameter was quoted.
     quoted(name is string) is bool {
-        let key = HttpAsciiLowercase(name).string();
+        let key = name.lower();
         for parameters -> parameter {
             if parameter.name() == key {
                 return parameter.quoted();
@@ -220,7 +219,7 @@ hidden object AuthenticationChallengeScanning {
                 else {
                     self.token(start);
                 };
-                let key = HttpAsciiLowercase(name.text()).string();
+                let key = name.text().lower();
                 for fields.values() -> field {
                     confirm field.name() != key
                         else throw InvalidAuthenticationChallenge.because("duplicate parameter");

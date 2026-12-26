@@ -3,12 +3,11 @@ module http/http1_body v1.0.0;
 // Reading an HTTP/1.1 body by its plan: fixed length, chunked with trailers, or
 // until close. The owner of the connection is closed at the end or on abort.
 
-import "http/body" take BodyOpening, BodyReading, StreamBodyReading, BodyClosed, BodyAlreadyOpened;
+import "http" take BodyOpening, BodyReading, Headers, HttpError, StreamBodyReading;
+import "error" take InvalidState;
 import "http/http1_framing" take Http1BodyPlan, Http1BodyKind;
 import "http/http1_chunk" take ParsedHttp1ChunkLine, ParsedHttp1Trailers;
 import "http/http1_head" take Http1Limits, Http1LimitExceeded;
-import "http/header" take Headers;
-import "http/message" take InvalidHttpMessage;
 import "net/unix" take UnixPaired;
 import "io/stream" take AsyncReading, Closing, InvalidReadLimit;
 import "io/decorators" take InvalidReading;
@@ -74,7 +73,7 @@ object Http1BodyReading does BodyReading {
         await reading.bytes(limit);
     }
 
-    // The chunked trailers; TrailersUnavailable before the end.
+    // The chunked trailers; InvalidState before the end.
     trailers() is Headers {
         reading.trailers();
         input.trailers();
@@ -100,9 +99,9 @@ object Http1BodyReading does BodyReading {
         reading.abort();
     }
 
-    // The length of a fixed body; UnknownBodyLength otherwise.
-    length() is int {
-        plan.length();
+    // The length of a fixed body, or none.
+    length() is Maybe<int> {
+        plan.known();
     }
 }
 
@@ -113,13 +112,13 @@ object Http1IncomingBody does BodyOpening {
 
     // The body origin reads.
     Http1IncomingBody(origin is Http1BodyReading) {
-        confirm !origin.closed() else throw BodyClosed.closed;
+        confirm !origin.closed() else throw InvalidState.because("the body is closed");
         self.origin = origin;
         opened = Atomic(false);
     }
 
-    // Its length when fixed; UnknownBodyLength otherwise.
-    length() is int {
+    // Its length when fixed, or none.
+    length() is Maybe<int> {
         origin.length();
     }
 
@@ -133,9 +132,10 @@ object Http1IncomingBody does BodyOpening {
         Maybe<@byte>.none;
     }
 
-    // origin the first time; BodyAlreadyOpened after.
+    // origin the first time; InvalidState after.
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         origin;
     }
 
@@ -168,7 +168,7 @@ hidden object Http1BodyInput does AsyncReading {
     ) {
         let kind = plan::Plan::kind;
         confirm kind != Http1BodyKind.tunnel && kind != Http1BodyKind.upgrade
-            else throw InvalidHttpMessage.because(
+            else throw HttpError.message(
                 "upgraded bytes require a dedicated protocol consumer"
             );
         confirm prefix.size() <= limits::Limits::head_bytes + 65536
@@ -234,7 +234,7 @@ hidden object Http1BodyInput does AsyncReading {
             };
             let chunk = await self.data(group, count);
             confirm chunk.size() > 0
-                else throw InvalidHttpMessage.because("EOF before declared HTTP1 body length");
+                else throw HttpError.message("EOF before declared HTTP1 body length");
             remaining.replace(left - chunk.size());
             return chunk;
         }
@@ -281,7 +281,7 @@ hidden object Http1BodyInput does AsyncReading {
                     };
                     let chunk = await self.data(group, count);
                     confirm chunk.size() > 0
-                        else throw InvalidHttpMessage.because("EOF inside HTTP1 chunk data");
+                        else throw HttpError.message("EOF inside HTTP1 chunk data");
                     remaining.replace(left - chunk.size());
                     used.replace(used.value() + chunk.size());
                     if remaining.value() == 0 {
@@ -293,7 +293,7 @@ hidden object Http1BodyInput does AsyncReading {
                     if stage == 2 {
                         let end = await self.line(group);
                         confirm end == ""
-                            else throw InvalidHttpMessage.because("chunk data requires CRLF");
+                            else throw HttpError.message("chunk data requires CRLF");
                         phase.replace(0);
                     }
                     else {
@@ -354,7 +354,7 @@ hidden object Http1BodyInput does AsyncReading {
                         "HTTP1 metadata source exceeded requested bytes"
                     );
                 confirm chunk.size() > 0
-                    else throw InvalidHttpMessage.because("EOF inside HTTP1 chunk metadata");
+                    else throw HttpError.message("EOF inside HTTP1 chunk metadata");
                 cache.writing().write(chunk);
             }
             let current = cache.content().bytes();

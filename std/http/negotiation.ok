@@ -20,7 +20,7 @@ import "compare" take Comparing, Order;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/charset" take Latin1Encoded;
 import "http/token" take HttpToken, InvalidToken;
-import "http/header" take Header, HeaderName, InvalidHeader, HttpAsciiLowercase;
+import "http" take Header, HttpError;
 import "http/content_coding" take ContentCoding;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take Sorted, LowerBound;
@@ -334,7 +334,7 @@ hidden object CodingPreference does Comparing<CodingPreference> {
         catch failure is InvalidToken {
             throw InvalidNegotiation.because("coding token required");
         };
-        self.token = HttpAsciiLowercase(checked).string();
+        self.token = checked.lower();
         self.quality = quality;
         self.position = position;
     }
@@ -364,7 +364,7 @@ hidden object WeightedTokenLookup {
 
     WeightedTokenLookup(origin is Sorted<CodingPreference>, token is string) {
         self.origin = origin;
-        self.token = HttpAsciiLowercase(HttpToken(token).string()).string();
+        self.token = HttpToken(token).string().lower();
     }
 
     preferences() is @CodingPreference {
@@ -410,9 +410,9 @@ hidden object CodingField {
         confirm origin.length() <= limits::Limits::bytes
             else throw NegotiationLimitExceeded.kind("bytes");
         let field = try {
-            Header(name: HeaderName("Accept-Encoding"), value: origin).value();
+            Header(name: "Accept-Encoding", value: origin).value();
         }
-        catch failure is InvalidHeader {
+        catch failure is HttpError {
             throw InvalidNegotiation.because("invalid field octets");
         };
         if field == "" {
@@ -423,7 +423,7 @@ hidden object CodingField {
         confirm parts.size() <= limits::Limits::entries
             else throw NegotiationLimitExceeded.kind("entries");
         let texts is @string = parts.map() -> part {
-            Header(name: HeaderName("Accept-Encoding"), value: part).value();
+            Header(name: "Accept-Encoding", value: part).value();
         };
         let nonempty is @string = texts.filter() -> part {
             part != "";
@@ -448,12 +448,12 @@ hidden object CodingMember {
         let fields = origin.split(";");
         confirm fields.size() >= 1 && fields.size() <= 2
             else throw InvalidNegotiation.because("one optional q parameter required");
-        let token = Header(name: HeaderName("Accept-Encoding"), value: fields[0]).value();
+        let token = Header(name: "Accept-Encoding", value: fields[0]).value();
         let quality = if fields.size() == 1 {
             Quality(1.rat());
         }
         else {
-            let weight = Header(name: HeaderName("Accept-Encoding"), value: fields[1]).value();
+            let weight = Header(name: "Accept-Encoding", value: fields[1]).value();
             confirm weight.length() >= 2
                 && (weight.starts_with("q=") || weight.starts_with("Q="))
                 else throw InvalidNegotiation.because("q parameter assignment required");
@@ -514,7 +514,7 @@ object CharsetName does Comparing<CharsetName> {
         };
         confirm token != "*"
             else throw InvalidNegotiation.because("wildcard is not a concrete charset");
-        self.origin = HttpAsciiLowercase(token).string();
+        self.origin = token.lower();
     }
 
     // The name, as spelled.
@@ -973,8 +973,8 @@ object MediaRange {
                 2;
             }
         };
-        major = HttpAsciiLowercase(type_name).string();
-        minor = HttpAsciiLowercase(subtype_name).string();
+        major = type_name.lower();
+        minor = subtype_name.lower();
         self.parameters = parameters;
         self.quality = quality;
         specificity = MediaSpecificity(kind: kind, parameters: parameters.entries().size());
@@ -1354,9 +1354,9 @@ hidden object MediaField {
         confirm origin.length() <= limits::Limits::bytes
             else throw NegotiationLimitExceeded.kind("bytes");
         let field = try {
-            Header(name: HeaderName("Accept"), value: origin).value();
+            Header(name: "Accept", value: origin).value();
         }
-        catch failure is InvalidHeader {
+        catch failure is HttpError {
             throw InvalidNegotiation.because("invalid Accept field octets");
         };
         if field == "" {
@@ -1365,7 +1365,7 @@ hidden object MediaField {
         }
         let parts = MediaMembers(origin: field, maximum: limits::Limits::entries).values();
         let texts is @string = parts.map() -> part {
-            Header(name: HeaderName("Accept"), value: part).value();
+            Header(name: "Accept", value: part).value();
         };
         let nonempty is @string = texts.filter() -> part {
             part != "";

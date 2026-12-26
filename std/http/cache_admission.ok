@@ -3,8 +3,7 @@ module http/cache_admission v1.0.0;
 // One request at a time per cache key: concurrent misses for one URL wait for
 // the first to fill the cache. Caching uses it; programs do not.
 
-import "http/method" take MethodName;
-import "http/message" take Request;
+import "http" take ByteBody, Headers, HttpVersion, MethodName, Request, Response, Status;
 import "http/cache_memory" take CachedHttpEntry;
 import "encoding/charset" take Latin1Encoded;
 import "encoding/hex" take HexEncoded;
@@ -15,12 +14,7 @@ import "io/stream" take Closing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock, LockGuard;
-import "http/status" take Status;
-import "http/message" take Response;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/header" take Headers;
-import "http/body" take ByteBody;
-import "http/version" take HttpVersion;
 import "http/cache_freshness" take CacheResponseTiming;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -44,10 +38,10 @@ hidden object CacheAdmissionKey {
                 ).bytes()
             )
         );
-        for request::Head::headers.entries() -> field {
+        for request::Head::headers.items() -> field {
             writer.write(
                 ByteSnapshot(
-                    Latin1Encoded(field.name().lowercase() + ":" + field.value() + "\n").bytes()
+                    Latin1Encoded(field.lowercase() + ":" + field.value() + "\n").bytes()
                 )
             );
         }

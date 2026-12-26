@@ -6,7 +6,7 @@ import "../support/harness" take Measurement;
 import "web/routing" take Get, RouteChain;
 import "http/routing" take Route, RoutePattern;
 import "web/request" take WebRequest;
-import "http/message" take Responding;
+import "http" take Responding;
 import "web/reply" take TextReply;
 
 

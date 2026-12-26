@@ -20,7 +20,8 @@ import "encoding/binary" take ByteRange;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "error" take InvalidState;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
+import "error" take InvalidState;
 import "http/http2_settings" take Http2SettingsWire;
 import "http/internal/hpack" take HpackBudget;
 

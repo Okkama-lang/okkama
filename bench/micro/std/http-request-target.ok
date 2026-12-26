@@ -2,14 +2,16 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/target" take ParsedRequestTarget;
-import "http/method" take Method;
+import "http" take RequestTarget;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let target = ParsedRequestTarget(origin: "/search/" + i.string() + "?q=" + i.string(), method: Method.get).target();
+        if i == n {
+            return acc;
+        }
+        let target = RequestTarget("/search/" + i.string() + "?q=" + i.string());
         self.run(i + 1, n, acc + (target.path().length() + (target.query() else "").length()) % 7);
     }
 }

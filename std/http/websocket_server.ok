@@ -27,7 +27,7 @@ import "http/internal/websocket_output" take WebSocketOutputSettlement;
 import "http/http1_reading" take Http1HeadRead;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead;
 import "http/http1_writing" take Http1ResponseHeadWriting;
-import "http/body" take EmptyBody;
+import "http" take EmptyBody;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "url/value" take UrlParts, ParsedUrl;
 import "time/duration" take Duration;

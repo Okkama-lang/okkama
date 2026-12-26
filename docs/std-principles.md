@@ -196,7 +196,7 @@ As in Chapter 21 of the Bible:
   enum lives in the module that throws it, or below them all when several do, and
   its cases carry what the caller needs to act: the path, the pointer
   (`JsonError.missing(pointer)`), the refused value
-  (`InvalidStatus.named(code)`).
+  (`HttpError.status(code)`).
 - **Async only where something waits** (I/O, a timer, another task).
   Cleanup guards stay `defer await guard.close()` until #329 decides
   otherwise.

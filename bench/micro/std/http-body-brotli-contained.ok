@@ -1,7 +1,7 @@
 // #244: http-body-brotli-contained; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/body" take ByteBody;
+import "http" take ByteBody;
 import "http/body_coding" take BrotliEncodedBody;
 import "compression/brotli" take BrotliDecompressed;
 

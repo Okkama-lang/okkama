@@ -7,7 +7,7 @@ import "http/client_protocols" take HttpClientProtocols;
 import "http/client_policy" take ClientPolicy;
 import "net/tls" take TlsClientPolicy;
 import "crypto/x509" take TrustedCertificates;
-import "http/version" take HttpVersion;
+import "http" take HttpVersion;
 
 
 

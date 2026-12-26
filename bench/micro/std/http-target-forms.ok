@@ -1,25 +1,40 @@
 // #244: http-target-forms; independent checksum in oracles.py.
 module bench/micro v1.0.0;
+
 import "../support/harness" take Measurement;
-import "http/target" take AbsoluteTarget, OriginTarget, AuthorityTarget, RequestTargetMethod, RequestTargetSnapshot;
+import "http" take Method, RequestTarget;
 import "url/value" take ParsedUrl;
-import "http/method" take Method;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let absolute = AbsoluteTarget(ParsedUrl("http://example.test/a"+x+"?n="+x).parts());
-        let origin = OriginTarget(path:"/a"+x,query:Maybe.some("n="+x));
-        let authority = AuthorityTarget(ParsedUrl("//example.test:"+(8000+v).string()).parts());
-        let snapshot = RequestTargetSnapshot(origin).target();
-        let contribution = absolute.path().length()+(absolute.query() else "").length()+origin.string().length()+snapshot.string().length()+authority.authority().authority().length()
-         + (if RequestTargetMethod(Method.get,origin.kind()).valid() { 1; } else { 0; });
+        let absolute = RequestTarget(
+            url: ParsedUrl("http://example.test/a" + x + "?n=" + x).parts()
+        );
+        let origin = RequestTarget(path: "/a" + x, query: Maybe.some("n=" + x));
+        let authority = RequestTarget(
+            url: ParsedUrl("//example.test:" + (8000 + v).string()).parts()
+        );
+        let snapshot = RequestTarget(origin.string());
+        let contribution = absolute.path().length() + (absolute.query() else "").length() +
+            origin.string().length() + snapshot.string().length() +
+            authority.authority().authority().length() +
+            (if origin.suits(Method.get) {
+            1;
+        }
+        else {
+            0;
+        });
         self.run(i + 1, n, acc + contribution);
     }
 }
+
 main() is int {
     let measure = Measurement();
     let bench = Bench();

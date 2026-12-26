@@ -11,7 +11,7 @@ import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDi
 import "http/http2_session" take Http2Session;
 import "http/client_policy" take HttpLimits;
 import "http/http2_tls" take Http2TlsProtocol;
-import "http/version" take UnsupportedHttpVersion, HttpVersion;
+import "http" take HttpError, HttpVersion;
 import "http/exchange" take ExchangeDetails;
 import "net/tcp" take TcpConnection, TcpOptions;
 import "net/tcp_racing" take TcpRacing;
@@ -50,7 +50,8 @@ object Http2Connecting {
         clock is Timing = SystemClock()
     ) {
         for policy.protocols() -> protocol {
-            confirm protocol == "h2" else throw UnsupportedHttpVersion.unsupported;
+            confirm protocol == "h2"
+                else throw HttpError.version("TLS offers a protocol that is not HTTP/2");
         }
         self.route = route;
         self.policy = policy;

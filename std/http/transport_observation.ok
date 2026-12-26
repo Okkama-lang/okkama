@@ -5,7 +5,7 @@ module http/transport_observation v1.0.0;
 
 import "net/failure" take NetworkFailure, NetworkFailureKind, NetworkClosed;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "http/message" take InvalidHttpMessage;
+import "http" take HttpError;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 
@@ -59,7 +59,7 @@ enum HttpPeerGoneBeforeResponse is Error = (
     closed(
         cause is NetworkClosed
     ),
-    truncated(cause is InvalidHttpMessage)
+    truncated(cause is HttpError)
 );
 
 hidden object HttpObservedReading does AsyncReading {
@@ -81,7 +81,7 @@ hidden object HttpObservedReading does AsyncReading {
             else {
                 if observation.active() && !observation.received() {
                     throw HttpPeerGoneBeforeResponse.truncated(
-                        InvalidHttpMessage.because("EOF before complete HTTP1 head")
+                        HttpError.message("EOF before complete HTTP1 head")
                     );
                 }
             }

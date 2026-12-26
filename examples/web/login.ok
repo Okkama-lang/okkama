@@ -5,11 +5,7 @@ import "web/session" take Sessions, MemorySessions, SessionValue, CsrfProtection
 import "web/testing" take WebTestClient;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply, RedirectReply;
-import "http/message" take Request, Responding;
-import "http/method" take Method;
-import "http/header" take Headers, Header;
-import "http/body" take TextBody;
-import "http/target" take ParsedRequestTarget;
+import "http" take Header, Headers, Request, RequestTarget, Responding, TextBody;
 import "crypto" take SecretBytes;
 import "io/stdout" take Stdout;
 
@@ -75,7 +71,7 @@ async main() is int {
 
     let home = await client.response(
         Request(
-            target: ParsedRequestTarget(origin: "/", method: Method.get).target(),
+            target: RequestTarget("/"),
             headers: Headers(cookie)
         )
     );
@@ -103,7 +99,7 @@ async main() is int {
     out.writeln("POST /logout -> ", logout::Head::code);
     let gone = await client.response(
         Request(
-            target: ParsedRequestTarget(origin: "/", method: Method.get).target(),
+            target: RequestTarget("/"),
             headers: Headers(cookie)
         )
     );

@@ -10,9 +10,7 @@ module http/cookie_client v1.0.0;
 // caller set is refused unless CallerCookiePolicy says to keep or replace it.
 
 import "http/exchange" take ClientResponse, Exchanging;
-import "http/message" take Request;
-import "http/target" take RequestTargetKind;
-import "http/header" take Header, HeaderName, HeadersWithout;
+import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
 import "http/cookie_jar" take CookieStoring;
 import "http/cookie_policy" take CookieContext;
 import "http/cookie" take Cookie;
@@ -21,9 +19,6 @@ import "collections/sequence" take Sequencing;
 import "async/event" take Event;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument;
-import "http/target" take AbsoluteTarget;
-import "http/method" take Method;
-import "http/header" take Headers;
 import "url/value" take ParsedUrl;
 
 // What decides the cookie context of a request.
@@ -90,7 +85,7 @@ object CookieExchanging does Exchanging {
     async response(request is Request) is ClientResponse {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
             else throw InvalidArgument.because("absolute cookie request required");
-        let supplied = request::Head::headers.values(HeaderName("Cookie"));
+        let supplied = request::Head::headers.values("Cookie");
         confirm supplied.size() <= 1
             && (supplied.size() == 0 || conflict != CallerCookiePolicy.reject)
             else throw CallerCookieConflict.conflict;
@@ -101,15 +96,12 @@ object CookieExchanging does Exchanging {
         else {
             let selected = CookieRequestPairs(jar.cookies(request::Head::target.url(), context))
                 .string();
-            let clean = HeadersWithout(
-                origin: request::Head::headers,
-                names: [HeaderName("Cookie")]
-            ).headers();
+            let clean = request::Head::headers - "Cookie";
             if selected == "" {
                 clean;
             }
             else {
-                clean.addition(Header(name: HeaderName("Cookie"), value: selected));
+                clean + Header(name: "Cookie", value: selected);
             }
         };
         let outgoing = Request(
@@ -198,7 +190,7 @@ enum CookieExchangeLimit is Error = (because(reason is string));
 test "first-party cookies use the current request site and method" {
     let request = Request(
         method: Method.post,
-        target: AbsoluteTarget(ParsedUrl("https://example.com/path").parts())
+        target: RequestTarget(url: ParsedUrl("https://example.com/path").parts())
     );
     let context = FirstPartyCookies().context(request);
     test.ok(

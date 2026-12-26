@@ -8,6 +8,82 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 1, the messages: #1739. Done 2026-12-26
+
+`http` has 105 modules and is reviewed part by part. This part is the vocabulary of all the others.
+
+**What was wrong.** A handler took its words from seven modules. A field was asked for by a string in one action and by a
+`HeaderName` in the next, and `first` and `text` were the same question. A target took four objects, a role, a parser and two
+checkers. A body of unknown length answered by an exception, so seven places caught it to go on. Every read of a request body
+wanted a limit, and none gave JSON. There were fifteen error enums.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `http/header`, `http/method`, `http/status`, `http/target`, `http/version`, `http/body`, `http/message` | `http` |
+| `HeaderName("Vary")` as an argument | `"Vary"` |
+| `headers.first(name)`, `membership(name)`, `entries()`, `addition(field)` | `text(name)`, `has(name)`, `items()`, `headers + Header(…)` |
+| `HeadersWithout(origin: headers, names: […]).headers()` | `headers - "Age" - "Vary"` |
+| `ReplacedHeader(origin: headers, entry: field).headers()` | `headers.replaced(field)` |
+| `field.name().string()`, `field.name().lowercase()` | `field.name()`, `field.lowercase()`; `field.named("vary")` compares |
+| `ParsedRequestTarget(origin: text, method: m).target()` | `RequestTarget(text, m)`; the method is GET unless given |
+| `OriginTarget(path:, query:)`, `AbsoluteTarget(parts)`, `AuthorityTarget(parts)`, `AsteriskTarget()` | `RequestTarget(path:, query:)`, `RequestTarget(url: parts)` for both, `RequestTarget("*", Method.options)` |
+| `RequestTargetMethod(method, kind).valid()` | `target.suits(method)` |
+| `MethodSemantics(method).safe()`, `idempotent()` | `MethodName(method).safe()`, `idempotent()` |
+| `ParsedHttp1Version(text).version()`, `Http1VersionText(version).string()` | `VersionName(text).version()`, `VersionName(version).string()` |
+| `body.length()` throwing `UnknownBodyLength` | `body.length() is Maybe<int>` |
+| `request.bytes(limit)`, `request.text(limit)`, no JSON | the limit is 1 MiB unless given; `request.json()` |
+| `InvalidHeader`, `MissingHeader`, `HeaderLimitExceeded` | `HttpError.field(name, reason)`, `missing_field(name)`, `too_many(what)` |
+| `InvalidMethod`, `InvalidStatus`, `UnsupportedHttpVersion` | `HttpError.method(text)`, `status(code)`, `version(reason)` |
+| `InvalidRequestTarget`, `WrongRequestTargetKind` | `HttpError.target(reason)`, `target_kind(expected, actual)` |
+| `InvalidHttpMessage`, `ConflictingContentType`, `BodyLimitExceeded` | `HttpError.message(reason)`, `content_type(declared, content)`, `body_limit(limit)` |
+| `BodyClosed`, `BodyAlreadyOpened`, `TrailersUnavailable` | `InvalidState` of `error` |
+| `HttpAsciiLowercase(text).string()` | `text.lower()` |
+| `RequestCoordinates`, `RequestTargetSnapshot`, `Http2Headers` | gone; they were steps of the constructors and of HTTP/2 |
+
+`Request`, `RequestHead`, `Response`, `ResponseHead`, `Responding`, `Content`, `BodyOpening`, `BodyReading` and the bodies keep
+their form.
+
+**Behaves the same, and it was easy to break.** Of what a handler lets out a server answers 400 to `HttpError.message` alone, as
+it did to `InvalidHttpMessage`, and `web` answers 413 to `HttpError.body_limit` alone. Every other case stays a 500: a
+`catch e is HttpError` in these places would answer 400 to a mistake of the handler.
+
+**Speed**, release build, µs, the best of five runs of both versions in turn.
+
+| | Before | After |
+|---|---|---|
+| read a request target | 0.99 | 0.58 |
+| a field added, removed, replaced | 1.68 | 1.04 |
+| a field read as a number | 0.74 | 0.51 |
+| a response with a text | 1.57 | 1.23 |
+| a reply with HTML | 1.59 | 1.01 |
+| an answer from the cache | 37.8 | 29.5 |
+| the head of an HTTP/1 request | 8.0 | 6.9 |
+| a routed request | 22.1 | 20.7 |
+| an exchange over HTTP/1 | 41.5 | 39.9 |
+| an exchange over HTTP/2 | 86.8 | 84.5 |
+| start of a program that makes a request | 45 ms | 43 ms |
+| start of a program with a `Header` and nothing else | 9 ms | 26 ms |
+
+All 194 benchmarks of `http` and `web` together are 7 % faster (geometric mean).
+
+**Decided.**
+- The architecture of #120 stays: a head and a content or a body make a request, there is no builder. `Content` and
+  `BodyOpening` are two roles, because a body read from the network has no media type of its own.
+- One module, though a program with a `Header` alone starts later: such a program does not exist outside of a test, and one
+  with a request loaded all of it before.
+- A name of a field is a string. It is checked once, when a `Header` is made, and compared without regard to case.
+- `RequestTarget(url: parts)` takes a host and port without a scheme for CONNECT. Writing them as text and reading them again
+  made a tunnel request 1.5 times slower (#943 had already removed that once).
+
+**Tests.** Inline in `std/http.ok`; benchmarks `http-header-*`, `http-target-*`, `http-message-new`, `http-method-semantics`,
+`http-version`, `http-status-phrase`, `http-body-*`.
+
+**Left for later**, in the order of the parts: media types, negotiation, codings, date (`GzipEncodedBody` says that it can be
+read again and cannot; many internals of `media_type` are public); the client; the cache; the server, where a handler has to
+wrap its `Response` in `ResponseHandling`; the insides of HTTP/1 and HTTP/2; WebSocket, events, XML-RPC, robots.
+
 ## `html`: #1737. Done 2026-12-26
 
 **What was wrong.** To collect the links of a page one wrote an object with six `handle` actions for six roles of six event

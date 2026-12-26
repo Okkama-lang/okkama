@@ -13,31 +13,7 @@ object HttpToken {
 
     // Checks origin: one or more tchar; InvalidToken otherwise.
     HttpToken(origin is string) {
-        confirm origin.length() > 0 else throw InvalidToken.origin(origin);
-        // Characters, not encoded bytes (#503): a character past ASCII is no
-        // tchar, as each of its UTF-8 bytes was not.
-        for origin.characters() -> character {
-            let code = character.code();
-            confirm (code >= 48 && code <= 57)
-                || (code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122)
-                || code == 33
-                || code == 35
-                || code == 36
-                || code == 37
-                || code == 38
-                || code == 39
-                || code == 42
-                || code == 43
-                || code == 45
-                || code == 46
-                || code == 94
-                || code == 95
-                || code == 96
-                || code == 124
-                || code == 126
-                else throw InvalidToken.origin(origin);
-        }
+        confirm origin =~ m/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/ else throw InvalidToken.origin(origin);
         self.origin = origin;
     }
 

@@ -4,7 +4,7 @@ import "web/app" take WebApplication;
 import "web/routing" take WebRoutes, Get;
 import "web/request" take WebRequest;
 import "web/reply" take EventsReply, BytesReply;
-import "http/message" take Responding;
+import "http" take Responding;
 import "http/sse" take ServerEvent;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;

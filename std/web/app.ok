@@ -24,26 +24,22 @@ import "logging/level" take LogLevel;
 import "testing/time" take ManualClock;
 import "compression/gzip" take GzipDecompressed;
 import "web/request" take WebRequest;
-import "http/method" take MethodName;
+import "http" take Header, Headers, HttpError, HttpVersion, MethodName, Request, Responding,
+    Response, Status, TextBody;
 import "web/reply" take TextReply;
-import "http/message" take Responding, Request, Response, InvalidHttpMessage;
 import "http/handler" take WebSocketHandling, Handling, HandlingResult, HandlingKind;
 import "http/request_context" take HttpRequestContext;
-import "http/header" take Headers, Header, HeaderName;
 import "http/websocket" take WebSocketConnection, WebSocketLimits, TextWebSocketMessage;
 import "json" take Json, JsonField;
 import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
 import "net/dns" take FixedResolution;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/body" take TextBody;
-import "http/status" take Status, StatusCode;
 import "time/duration" take Duration;
 import "os/signal" take Interruption, CaughtSignal;
 import "os/platform" take Host;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
-import "http/version" take HttpVersion;
 import "collections/set" take Set, OrderedSet;
 import "async/scope" take FutureGroup;
 import "crypto/x509" take TrustedCertificates;
@@ -670,7 +666,7 @@ hidden object WireFailures {
     }
 
     async invalid(request is WebRequest) is Responding {
-        throw InvalidHttpMessage.because("bad chunk");
+        throw HttpError.message("bad chunk");
     }
 
     async paused(request is WebRequest) is Responding {
@@ -805,7 +801,7 @@ async test "a compressed reply reaches the client decoded" {
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/long");
-    test.ok(!page::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!page::Head::headers.has("Content-Encoding"));
     test.is(await page.text(), "tea ".repeat(2000));
     let raw = await client.response(
         Request(

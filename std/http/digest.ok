@@ -15,14 +15,11 @@ module http/digest v1.0.0;
 // hashing. The server's Authentication-Info proof can be checked with
 // DigestServerProof.
 
-import "http/status" take StatusCode, Status;
-import "http/method" take MethodName;
+import "http" take BodyOpening, BodyReading, Header, Headers, MethodName, Request, Response, Status;
 import "http/auth" take InvalidAuthentication, HttpAuthorizing, AuthenticationScope,
     AuthenticationConflict;
 import "http/auth_challenge" take AuthenticationChallenge, AuthenticationChallenges,
     InvalidAuthenticationChallenge;
-import "http/header" take Header, HeaderName, Headers, HttpAsciiLowercase;
-import "http/message" take Request, Response;
 import "http/client_request" take HttpDirectRequest;
 import "crypto" take SecretBytes;
 import "encoding/error" take EncodingError;
@@ -38,8 +35,6 @@ import "http/exchange" take ClientResponse, Exchanging;
 import "random/source" take SecureRandom;
 import "async/event" take Event;
 import "url/value" take UrlParts;
-import "http/version" take HttpVersion;
-import "http/body" take BodyOpening, BodyReading;
 
 // A username and a password for Digest authentication.
 object DigestCredentials {
@@ -168,7 +163,7 @@ object DigestChallenge {
             else throw UnsupportedDigestChallenge.unsupported;
         confirm origin.present("algorithm") else throw UnsupportedDigestChallenge.unsupported;
         let offered = origin.parameter("algorithm");
-        let kind = HttpAsciiLowercase(offered).string();
+        let kind = offered.lower();
         confirm (kind == "sha-256"
             || kind == "sha-256-sess"
             || kind == "sha-512-256"
@@ -177,7 +172,7 @@ object DigestChallenge {
         confirm origin.present("qop") else throw UnsupportedDigestChallenge.unsupported;
         let options = origin.parameter("qop").split(",");
         let supported = options.reduce(false) -> found, option {
-            found || Header(name: HeaderName("Qop"), value: option).value() == "auth";
+            found || Header(name: "Qop", value: option).value() == "auth";
         };
         confirm supported else throw UnsupportedDigestChallenge.unsupported;
         confirm origin.present("realm") && origin.present("nonce")
@@ -200,7 +195,7 @@ object DigestChallenge {
         }
         DigestAscii(nonce).bytes();
         if origin.present("charset") {
-            confirm HttpAsciiLowercase(origin.parameter("charset")).string() == "utf-8"
+            confirm origin.parameter("charset").lower() == "utf-8"
                 else throw UnsupportedDigestChallenge.unsupported;
         }
         let opaque_present = origin.present("opaque");
@@ -225,7 +220,7 @@ object DigestChallenge {
 
     // Whether it is a `-sess` algorithm.
     session() is bool {
-        let kind = HttpAsciiLowercase(algorithm).string();
+        let kind = algorithm.lower();
         kind == "sha-256-sess" || kind == "sha-512-256-sess";
     }
 
@@ -289,7 +284,7 @@ hidden object DigestFlag {
         if !origin.present(name) {
             return false;
         }
-        let value = HttpAsciiLowercase(origin.parameter(name)).string();
+        let value = origin.parameter(name).lower();
         confirm value == "true" || value == "false"
             else throw InvalidAuthentication.because("digest flag syntax");
         value == "true";
@@ -385,7 +380,7 @@ object DigestAuthorization does HttpAuthorizing {
         else {
             "";
         };
-        Header(name: HeaderName("Authorization"), value: value);
+        Header(name: "Authorization", value: value);
     }
 
     // What the server's Authentication-Info must say.
@@ -435,7 +430,7 @@ hidden object DigestHash {
 
     DigestHash(origin is @byte, algorithm is string) {
         self.origin = origin;
-        let kind = HttpAsciiLowercase(algorithm).string();
+        let kind = algorithm.lower();
         confirm kind == "sha-256"
             || kind == "sha-256-sess"
             || kind == "sha-512-256"
@@ -598,7 +593,7 @@ object DigestExchanging does Exchanging {
         if !scope.matches(request) {
             return await self.once(request);
         }
-        confirm !request::Head::headers.membership(HeaderName("Authorization"))
+        confirm !request::Head::headers.has("Authorization")
             else throw AuthenticationConflict.conflict;
         let first = await self.once(request);
         let retained = Event();
@@ -659,7 +654,7 @@ object DigestExchanging does Exchanging {
         let outgoing = Request(
             method: request::Head::method,
             target: request::Head::target,
-            headers: request::Head::headers.addition(header),
+            headers: request::Head::headers + header,
             body: request.body(),
             version: request::Head::version
         );
@@ -715,7 +710,7 @@ hidden object DigestSelection {
     }
 
     values() is @DigestChallenge {
-        let fields = headers.values(HeaderName("WWW-Authenticate"));
+        let fields = headers.values("WWW-Authenticate");
         confirm fields.size() <= 32
             else throw InvalidAuthentication.because("digest challenge field limit");
         let size = fields.reduce(0) -> size, field {
@@ -776,7 +771,7 @@ object DigestServerProof {
     // Checks the Authentication-Info of headers; InvalidAuthentication when it
     // does not prove the server.
     verify(headers is Headers) is void {
-        let fields = headers.values(HeaderName("Authentication-Info"));
+        let fields = headers.values("Authentication-Info");
         if fields.size() == 0 {
             return;
         }
@@ -808,9 +803,9 @@ object DigestServerProof {
             && info.present("nc")
             && info.present("rspauth")
             else throw InvalidAuthentication.because("digest server proof components");
-        confirm HttpAsciiLowercase(info.parameter("qop")).string() == "auth"
+        confirm info.parameter("qop").lower() == "auth"
             && info.parameter("cnonce") == cnonce
-            && HttpAsciiLowercase(info.parameter("nc")).string() == count
+            && info.parameter("nc").lower() == count
             else throw InvalidAuthentication.because("digest server proof coordinates");
         let value = info.parameter("rspauth");
         confirm value.length() == 64
@@ -840,7 +835,7 @@ hidden object DigestBody does BodyOpening {
         self.proof = proof;
     }
 
-    length() is int {
+    length() is Maybe<int> {
         origin.length();
     }
 

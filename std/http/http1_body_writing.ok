@@ -3,12 +3,10 @@ module http/http1_body_writing v1.0.0;
 // Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks
 // with trailers for chunked.
 
-import "http/body" take BodyOpening, BodyReading, UnknownBodyLength;
+import "http" take BodyOpening, BodyReading, Headers, HttpError;
 import "http/http1_framing" take Http1BodyPlan, Http1BodyKind;
 import "http/http1_chunk" take ParsedHttp1Trailers;
 import "http/http1_head" take Http1Limits, Http1LimitExceeded;
-import "http/header" take Headers;
-import "http/message" take InvalidHttpMessage;
 import "io/stream" take AsyncWriting, ByteSource;
 import "io/decorators" take ByteSnapshot, InvalidReading;
 import "io/buffer" take ByteBuffer;
@@ -85,10 +83,10 @@ hidden object Http1BodyWriteOperation {
         chunk_bytes is int
     ) {
         confirm chunk_bytes >= 1 && chunk_bytes <= 65536
-            else throw InvalidHttpMessage.because("HTTP1 write chunk must be 1..65536");
+            else throw HttpError.message("HTTP1 write chunk must be 1..65536");
         let kind = plan::Plan::kind;
         confirm kind != Http1BodyKind.tunnel && kind != Http1BodyKind.upgrade
-            else throw InvalidHttpMessage.because(
+            else throw HttpError.message(
                 "upgraded bytes require a dedicated protocol writer"
             );
         if kind == Http1BodyKind.fixed {
@@ -113,21 +111,22 @@ hidden object Http1BodyWriteOperation {
             return destination.value();
         }
         let cleanup = Http1BodyWriteCleanup(reads: reads, writes: writes);
-        let known is @int = try {
-            [body.length()];
-        }
-        catch e is UnknownBodyLength {
-            let empty is @int = [];
-            empty;
+        let known is @int = match body.length() {
+            case Maybe.some(length) {
+                [length];
+            }
+            else {
+                [];
+            }
         };
         if known.size() > 0 {
             confirm known[0].sign() >= 0
-                else throw InvalidHttpMessage.because("negative body source length");
+                else throw HttpError.message("negative body source length");
             confirm known[0].order((limits::Limits::body_bytes)) != Order.greater
                 else throw Http1LimitExceeded.kind("body_bytes");
             if kind == Http1BodyKind.fixed {
                 confirm known[0].order(plan.length()) == Order.equal
-                    else throw InvalidHttpMessage.because("body source length contradicts framing");
+                    else throw HttpError.message("body source length contradicts framing");
             }
         }
         let reader = body.reading();
@@ -161,7 +160,7 @@ hidden object Http1BodyWriteOperation {
             if chunk.size() == 0 {
                 if kind == Http1BodyKind.fixed {
                     confirm used.value() == required
-                        else throw InvalidHttpMessage.because(
+                        else throw HttpError.message(
                             "EOF before declared output body length"
                         );
                 }
@@ -174,8 +173,8 @@ hidden object Http1BodyWriteOperation {
                     destination.replace(sent);
                 }
                 else {
-                    confirm end.entries().size() == 0
-                        else throw InvalidHttpMessage.because(
+                    confirm end.items().size() == 0
+                        else throw HttpError.message(
                             "trailers require chunked HTTP1 output"
                         );
                 }
@@ -183,7 +182,7 @@ hidden object Http1BodyWriteOperation {
             }
             if kind == Http1BodyKind.fixed {
                 confirm chunk.size() <= remaining
-                    else throw InvalidHttpMessage.because("output body exceeds declared length");
+                    else throw HttpError.message("output body exceeds declared length");
             }
             else {
                 confirm chunk.size() <= remaining else throw Http1LimitExceeded.kind("body_bytes");
@@ -289,7 +288,7 @@ hidden object Http1ChunkWire {
 
     Http1ChunkWire(origin is @byte, limits is Http1Limits) {
         confirm origin.size() > 0 && origin.size() <= 65536
-            else throw InvalidHttpMessage.because("bounded nonempty output chunk required");
+            else throw HttpError.message("bounded nonempty output chunk required");
         self.origin = origin;
         self.limits = limits;
     }
@@ -308,7 +307,7 @@ hidden object Http1HexSize {
 
     Http1HexSize(origin is int) {
         confirm origin >= 1 && origin <= 65536
-            else throw InvalidHttpMessage.because("bounded output chunk size required");
+            else throw HttpError.message("bounded output chunk size required");
         self.origin = origin;
     }
 
@@ -338,12 +337,12 @@ hidden object Http1TrailerWire {
     }
 
     bytes() is @byte {
-        let entries = origin.entries();
+        let entries = origin.items();
         confirm entries.size() <= limits::Limits::fields
             else throw Http1LimitExceeded.kind("fields");
         let total = (0..entries.size()).reduce(2) -> used, index {
             let field = entries.item(index);
-            let width = field.name().string().length() + field.value().length() + 2;
+            let width = field.name().length() + field.value().length() + 2;
             confirm width <= limits::Limits::line_bytes
                 else throw Http1LimitExceeded.kind("line_bytes");
             confirm width + 2 <= limits::Limits::head_bytes - used
@@ -359,7 +358,7 @@ hidden object Http1TrailerWire {
             let field = entries.item(index);
             writer.write(
                 ByteSnapshot(
-                    Latin1Encoded(field.name().string() + ": " + field.value() + "\r\n").bytes()
+                    Latin1Encoded(field.name() + ": " + field.value() + "\r\n").bytes()
                 )
             );
         }
