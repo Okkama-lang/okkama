@@ -144,6 +144,43 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
   against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
 
+- **The files of a form come through `for await`, a table of routes takes its patterns as text, and serving files needs only
+  the directory (#1759).**
+
+  ```okkama
+  for await MultipartForm(request) -> part {
+      match part::Part::filename {
+          case Maybe.some(_) { (await part.saved()).preserve(place); }        // a temporary file with the content
+          case Maybe.none { log.info(part::Part::name + ": " + await part.text()); }
+      }
+  }
+  let fields = await request.form();                                      // a form without files
+
+  Routes(Route(Method.get, "/users/:id", ShowUser()), Route("/health", Health()));
+  StaticFiles(root: root, policy: StaticPolicy(precompressed: true));
+  ```
+
+  | Was | Is |
+  |---|---|
+  | the boundary out of `Content-Type` by hand, `ParsedMultipartForm(origin:, boundary:, limits:).parts()`, `parts.part()` until `MultipartFormEnded` | `for await MultipartForm(request) -> part`; `MultipartForm(origin:, boundary:, limits:)` for another source |
+  | `FormText(part).text()`, `FormText(part, charset, maximum)` | `part.text()`, `part.text(charset: "latin1")`; also `part.bytes()`, `part.saved()`, `part.body()` |
+  | `part.name()`, `part.file()`, `part.filename()` | `part::Part::name`, `part::Part::filename`, a `Maybe` that a field has not |
+  | `ParsedUrlEncodedForm(origin:, limits:).parameters()` | `await request.form(limit: 65536)`, 1 MiB unless told |
+  | `FormLimits(…)`, all or none | any of them: `FormLimits(files: 5)` |
+  | `InvalidFormLimits`; `InvalidMultipartForm`, `FormLimitExceeded`, `UnsupportedFormCharset`; `MultipartFormClosed`, `MultipartPartUnread` | `InvalidArgument`; `HttpError` (`message`, `too_many`, `body_limit`, `media_type`); `InvalidState` |
+  | `Route(method:, pattern: RoutePattern("/a"), handling:)` | `Route(Method.get, "/a", handler)` |
+  | `route.method()`, `method_token()`, `pattern()`, `name()` | `route::Entry::method`, a `Maybe`; `route::Entry::pattern`, `route::Entry::name` |
+  | `pattern.match(path)` with `matched()` and `parameters()` | `pattern.match(path)`, a `Maybe` of the parameters |
+  | `Routes(routes:, fallback:)`, `Routes(routes:, fallback:, rejection:, slashes:)` | the same with 404 for `fallback` and any of the rest left out, or the routes one by one |
+  | `StaticPolicy()`, `(indexes, listing, precompressed)`, seven arguments | any of them: `StaticPolicy(listing: true)` |
+  | `StaticFiles(root:, media: StandardMediaTypes(), policy: StaticPolicy())` | `StaticFiles(root)` |
+  | `files.response(request, now)`, `files.file_response(request, path)` | `files.response(request)`, `files.response(request, path)` |
+  | `InvalidRoute`, `InvalidStaticPolicy` | `InvalidArgument` |
+
+  New is `RoutePattern.path(["id": "a b"])`, the path that a pattern would match with these parameters, and
+  `RoutePattern.names()`. What a program does not read of a part is skipped, and closing one part no longer closes the form. A
+  field without a charset is UTF-8, as browsers send it. A file of 8 MB in a form is read in 1.2 ms, before in 23.6.
+
 - **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
 
   ```okkama

@@ -68,7 +68,7 @@ module http v1.0.0;
 import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
 import "url/percent" take UrlComponent;
 import "url/query" take QueryParameters, QueryParameter;
-import "url/form" take FormUrlEncoded;
+import "url/form" take FormUrlEncoded, ParsedForm;
 import "strings/split" take SplitFirst;
 import "strings/parse" take Number, InvalidInteger;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -2455,6 +2455,16 @@ object Request does Adding<Header, Request> {
         ParsedJson(await self.bytes(limit)).root();
     }
 
+    // The fields of a form without files, `application/x-www-form-urlencoded`, at most limit bytes, 1 MiB unless told.
+    // InvalidFormEncoding of url/form says where the body is not one. A form with files is a MultipartForm of http/form.
+    async form(limit is int = 1048576) is QueryParameters {
+        ParsedForm(
+            origin: await self.bytes(limit),
+            maximum_parameters: 10000,
+            maximum_bytes: limit
+        ).parameters();
+    }
+
     hidden async streamed(input is BodyReading, limit is int) is @byte {
         defer input.close();
         try {
@@ -3184,6 +3194,9 @@ async test "a request reads its whole body within a limit" {
     };
     test.is(await note("h\u{e9}llo").text(), "h\u{e9}llo");
     test.is((await note("{\"id\":7}").json()).int("id"), 7);
+    let form = await note("who=%D0%9B%D0%B5%D0%B2+T&n=2&n=3").form();
+    test.is(form.text("who"), "\u{41b}\u{435}\u{432} T");
+    test.is(form.list("n"), ["2", "3"]);
     test.is(await note("two words").text(limit: 9), "two words");
     let over = async (request is Request) is string {
         try {

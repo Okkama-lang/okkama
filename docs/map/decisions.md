@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A form is a stream of parts, and its errors are those of a message (#1759, 2026-12-27)
+
+`MultipartForm` has `next()`, so `for await` walks it, and there is no error for "the end". A part left unread is skipped: the
+form owns the body, and a part is only a view of it for as long as the form stands there. The module has no error of its own:
+what a client sent is an `HttpError`, what the program did wrong `InvalidState` or `InvalidArgument`. The segments of a route
+are hidden; `RoutePattern.path` is what `web` needs them for.
+
 ## What a handler answers is a value the server owns (#1757, 2026-12-27)
 
 A handler returns `Answering`: a `Response`, or a `WebSocketUpgrade`, which holds the application of the connection. An

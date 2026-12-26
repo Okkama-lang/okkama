@@ -9,7 +9,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "http/handler" take Handling;
-import "http/routing" take Route, RoutePattern, RouteSegment, Routes;
+import "http/routing" take Route, RoutePattern, Routes;
 object Context { Context(); value() is HttpRequestContext {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
@@ -24,14 +24,12 @@ object Bench {
             let v = i % 251 + 1;
             let x = v.string();
             let pattern = RoutePattern("/items/:id");
-            let segment = RouteSegment(":"+"id",true);
-            let matched = pattern.matching(["items",x]);
-            let route = Route(Method.get,pattern,Handler());
-            let routes = Routes([route],Handler());
-            let request = Request(url:"http://example.test/items/"+x);
-            let result = await routes.handling(request,Context().value());
-            let invoked = await routes.invoke(Handler(),request,Context().value());
-            let contribution = result.response()::Head::code+invoked.response()::Head::code+route.method_token().length()+segment::Segment::text.length()+(if route.method()==Method.get && pattern.matches(["items",x]) && pattern.overlaps(RoutePattern("/items/"+x)) { v; } else { 0; });
+            let path = pattern.path(["id": x]);
+            let route = Route(Method.get,"/items/:id",Handler(),"one");
+            let request = Request(url:"http://example.test"+path);
+            let result = await Routes([route],Handler()).handling(request,Context().value());
+            let other = await Routes(route,Route("/items",Handler())).handling(request,Context().value());
+            let contribution = result.response()::Head::code+other.response()::Head::code+route::Entry::name.length()+pattern.names()[0].length()+(if pattern.match(path)==Maybe.some(["id":x]) && pattern.overlaps(RoutePattern(path)) { v; } else { 0; });
             sum = sum.add(contribution);
         }
         sum.total();

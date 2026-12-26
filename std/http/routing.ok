@@ -1,203 +1,168 @@
 module http/routing v1.0.0;
 
-// Routing: patterns, routes and a table that picks the handler.
+// Routing: a table that gives each request to the handler of its path and method.
 //
 //     let app = Routes(
-//         routes: [
-//             Route(method: Method.get, pattern: RoutePattern("/users/:id"), handling: ShowUser()),
-//             Route(method: Method.get, pattern: RoutePattern("/files/*path"), handling: Files()),
-//             Route(pattern: RoutePattern("/health"), handling: Health()),          // every method
-//         ],
-//         fallback: NotFound(),
+//         Route(Method.get, "/users/:id", ShowUser()),
+//         Route(Method.get, "/files/*path", Files()),
+//         Route("/health", Health())                       // every method
 //     );
 //     // in ShowUser: context.parameters()["id"]
 //
-// `:name` takes one path segment and `*name` the rest of the path (last only);
-// segments are matched decoded. The most specific pattern wins, and on one
-// pattern the route of the request's own method wins over an any-method one. A
-// path no pattern matches goes to the fallback; a matching path with the wrong
-// method is answered 405 with Allow. web/routing builds on this.
+// `:name` takes one segment of the path, `*name` the rest of it and stands last; segments are compared decoded. The most
+// specific pattern wins, and on one pattern the route of the request's own method wins over one for every method. A path that no
+// pattern matches goes to the fallback, 404 unless given; one that has no route for the method is answered 405 with Allow.
+// web/routing builds on this.
+//
+// A pattern also works by itself, in both directions:
+//
+//     let pattern = RoutePattern("/users/:id");
+//     pattern.match("/users/7");                           // Maybe.some(["id": "7"])
+//     pattern.path(["id": "a b"]);                         // "/users/a%20b"
 
 import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "http" take Answering, Header, Headers, HttpVersion, Method, MethodName, Request,
     RequestTarget, RequestTargetKind, Response, Status, StatusCode;
 import "http/exchange" take ExchangeDetails;
+import "error" take InvalidArgument;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
-import "url/percent" take PercentDecoded;
-import "encoding/utf" take Utf8Encoded;
+import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent;
 import "runtime/collections" take string_map_snapshot;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 
-// A literal segment, `:name` or `*name`.
-enum RouteSegmentKind = (literal, parameter, wildcard);
-
-// A pattern or a table that is not valid; reason says why.
-enum InvalidRoute is Error = (because(reason is string));
-
 // What a table does with a path no route matches when the same path with or
 // without its final slash does (#105): strict sends it to the fallback,
 // redirect answers 308 to the declared form.
 enum SlashPolicy = (strict, redirect);
 
-// Split raw separators first, then decode once. Encoded slash remains data in
-// one segment, never a second match position. No Unicode/case normalization.
+// The segments of a path, each decoded once: an encoded slash is a character of its segment, not a border. What is wrong in the
+// path is an InvalidArgument.
 hidden object RoutedPath {
-    has segments is @string;
+    has origin is string;
 
     RoutedPath(origin is string) {
-        confirm origin != ""
-            && origin.length() <= 8192
-            && origin.starts_with("/")
-            && !origin.contains("?")
-            && !origin.contains("#")
-            else throw InvalidRoute.because("absolute path without query/fragment required");
-        let raw is @string = if origin == "/" {
-            [];
-        }
-        else {
-            origin.slice(1, origin.length()).split("/");
-        };
-        confirm raw.size() <= 128 else throw InvalidRoute.because("path segment budget");
-        // Annotated binding supplies the element type when "/" yields no segments.
-        let decoded is @string = raw.map() -> segment {
-            RouteLiteral(segment).string();
-        };
-        segments = decoded;
+        self.origin = origin;
     }
 
     segments() is @string {
-        segments;
-    }
-}
-
-hidden object RouteLiteral {
-    has value is string;
-
-    RouteLiteral(origin is string) {
-        let decoded = try {
-            PercentDecoded(origin).string();
+        confirm origin.length() <= 8192 && origin =~ m/^\/[^?#\x{0}-\x{1f}\x{7f}]*$/
+            else throw InvalidArgument.because(
+                "a path begins with / and has no query and no control characters: " + origin
+            );
+        if origin == "/" {
+            return [];
         }
-        catch e is Error {
-            throw InvalidRoute.because("invalid percent/UTF8 segment");
-        };
-        // Character codes: a character past ASCII is no control, as none of
-        // its UTF-8 bytes was (#503).
-        for decoded.characters() -> character {
-            let code = character.code();
-            confirm code >= 32 && code != 127
-                else throw InvalidRoute.because("control in decoded segment");
+        let raw = origin.slice(1, origin.length()).split("/");
+        confirm raw.size() <= 128
+            else throw InvalidArgument.because("a path has at most 128 segments");
+        if !origin.contains("%") {
+            return raw;
         }
-        value = decoded;
-    }
-
-    string() is string {
-        value;
-    }
-}
-
-hidden object RouteParameterName {
-    RouteParameterName(origin is string) {
-        let bytes = Utf8Encoded(origin).bytes();
-        confirm bytes.size() > 0 && bytes.size() <= 32
-            else throw InvalidRoute.because("parameter name budget");
-        for (0..bytes.size()) -> index {
-            let code = bytes[index].int();
-            let letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
-            confirm letter || (index > 0 && code >= 48 && code <= 57)
-                else throw InvalidRoute.because("ASCII identifier required");
-        }
-    }
-}
-
-// One segment of a pattern.
-object RouteSegment {
-    has kind is RouteSegmentKind;
-    has value is string;
-
-    // Reads origin; final says whether it is the last, where only `*name` may
-    // stand.
-    RouteSegment(origin is string, final is bool) {
-        let first = if origin == "" {
-            "";
-        }
-        else {
-            origin.slice(0, 1);
-        };
-        if first == ":" || first == "*" {
-            let name = origin.slice(1, origin.length());
-            RouteParameterName(name);
-            confirm first != "*" || final else throw InvalidRoute.because("wildcard must be final");
-            kind = if first == ":" {
-                RouteSegmentKind.parameter;
+        raw.map() -> segment {
+            let text = try {
+                PercentDecoded(segment).string();
             }
-            else {
-                RouteSegmentKind.wildcard;
+            catch e is Error {
+                throw InvalidArgument.because("a path has a percent sign that encodes nothing");
             };
-            value = name;
-        }
-        else {
-            kind = RouteSegmentKind.literal;
-            value = RouteLiteral(origin).string();
-        }
+            confirm !(text =~ m/[\x{0}-\x{1f}\x{7f}]/)
+                else throw InvalidArgument.because("a path has a control character");
+            text;
+        };
+    }
+}
+
+hidden enum RouteSegmentKind = (literal, parameter, wildcard);
+
+// One segment of a pattern: a text, or the name of what stands there.
+hidden object RouteSegment {
+    has kind is RouteSegmentKind;
+    has text is string;
+
+    RouteSegment(kind is RouteSegmentKind, text is string) {
+        self.kind = kind;
+        self.text = text;
     }
 
-    // Its kind and its text or parameter name.
     cap Segment {
         kind is RouteSegmentKind {
             kind;
         }
 
         text is string {
-            value;
+            text;
         }
     }
 }
 
-// A path pattern such as `/users/:id` or `/files/*path`.
+// The segments of a pattern. What is wrong in it is an InvalidArgument.
+hidden object RouteSegments {
+    has pattern is string;
+
+    RouteSegments(pattern is string) {
+        self.pattern = pattern;
+    }
+
+    all() is @RouteSegment {
+        let raw = RoutedPath(pattern).segments();
+        // `%3Aid` is the text ":id" and not a parameter, so the marks are looked for in the pattern as it is written.
+        let written = if pattern.contains("%") {
+            pattern.slice(1, pattern.length()).split("/");
+        }
+        else {
+            raw;
+        };
+        let parts is @RouteSegment = (0..raw.size()).map() -> index {
+            let given = written[index];
+            if given.starts_with(":") || given.starts_with("*") {
+                let name = given.slice(1, given.length());
+                confirm name =~ m/^[A-Za-z_][A-Za-z0-9_]{0,31}$/
+                    else throw InvalidArgument.because(
+                        "a parameter of a route is named by letters, digits and _: " + pattern
+                    );
+                confirm given.starts_with(":") || index + 1 == raw.size()
+                    else throw InvalidArgument.because("* stands last in a route: " + pattern);
+                RouteSegment(
+                    kind: if given.starts_with(
+                        ":"
+                    ): RouteSegmentKind.parameter else: RouteSegmentKind.wildcard,
+                    text: name
+                );
+            }
+            else {
+                RouteSegment(kind: RouteSegmentKind.literal, text: raw[index]);
+            }
+        };
+        let named = parts.filter() -> part {
+            part::Segment::kind != RouteSegmentKind.literal;
+        };
+        for (0..named.size()) -> index {
+            let name = named[index]::Segment::text;
+            confirm !named.slice(0, index).any() -> part {
+                part::Segment::text == name;
+            }
+                else throw InvalidArgument.because(
+                    "a route names two parameters " + name + ": " + pattern
+                );
+        }
+        parts;
+    }
+}
+
+// A pattern of paths such as `/users/:id` or `/files/*path`.
 object RoutePattern {
     has origin is string;
     has parts is @RouteSegment;
 
-    // Reads origin; InvalidRoute for a bad pattern or a repeated name.
+    // Reads origin. InvalidArgument for one that is not a path, names a parameter twice or has `*` before its end.
     RoutePattern(origin is string) {
-        confirm origin != ""
-            && Utf8Encoded(origin).bytes().size() <= 8192
-            && origin.starts_with("/")
-            && !origin.contains("?")
-            && !origin.contains("#")
-            else throw InvalidRoute.because("pattern path budget or grammar");
-        let raw is @string = if origin == "/" {
-            [];
-        }
-        else {
-            origin.slice(1, origin.length()).split("/");
-        };
-        confirm raw.size() <= 128 else throw InvalidRoute.because("pattern segment budget");
-        let segments is @RouteSegment = (0..raw.size()).map() -> index {
-            RouteSegment(origin: raw[index], final: index + 1 == raw.size());
-        };
-        // Segment grammar is validated before name uniqueness, as before.
-        // Capture names (including the final wildcard) share one namespace.
-        let named = segments.filter() -> segment {
-            segment::Segment::kind != RouteSegmentKind.literal;
-        };
-        let names is @string = named.map() -> segment {
-            segment::Segment::text;
-        };
-        let ordered = names.ordering();
-        for (0..ordered.size()) -> index {
-            if index > 0 {
-                confirm (ordered[index] != ordered[index - 1])
-                    else throw InvalidRoute.because("duplicate parameter name");
-            }
-        }
+        parts = RouteSegments(origin).all();
         self.origin = origin;
-        parts = segments;
     }
 
     // The pattern.
@@ -205,187 +170,171 @@ object RoutePattern {
         origin;
     }
 
-    // Its segments.
-    parts() is @RouteSegment {
-        parts;
+    // The names of its parameters, in order.
+    names() is @string {
+        let named = parts.filter() -> part {
+            part::Segment::kind != RouteSegmentKind.literal;
+        };
+        let names is @string = named.map() -> part {
+            part::Segment::text;
+        };
+        names;
     }
 
-    // Matches path, decoding its segments.
-    match(path is string) is RouteMatch {
-        self.matching(RoutedPath(path).segments());
-    }
-
-    // Whether the decoded segments match.
-    matches(path is @string) is bool {
-        confirm path.size() <= 128 else throw InvalidRoute.because("decoded path segment budget");
-        let wildcard = parts.size() > 0
-            && parts[parts.size() - 1]::Segment::kind == RouteSegmentKind.wildcard;
-        let fixed = parts.size() - (if wildcard {
-            1;
-        }
-        else {
-            0;
-        });
-        if path.size() < fixed || (!wildcard && path.size() != fixed) {
-            return false;
+    // The parameters that path gives, decoded, or none when it does not match.
+    match(path is string) is Maybe<%string:string> {
+        let segments = RoutedPath(path).segments();
+        let last_one = parts.size() - 1;
+        let open = last_one >= 0 && parts[last_one]::Segment::kind == RouteSegmentKind.wildcard;
+        let fixed = if open: last_one else: parts.size();
+        if segments.size() < fixed || (!open && segments.size() != fixed) {
+            return Maybe<%string:string>.none;
         }
         for (0..fixed) -> index {
             let part = parts[index];
-            if part::Segment::kind == RouteSegmentKind.literal
-                && part::Segment::text != path[index] {
-                return false;
+            let fits = if part::Segment::kind == RouteSegmentKind.literal {
+                part::Segment::text == segments[index];
             }
-            if part::Segment::kind == RouteSegmentKind.parameter && path[index] == "" {
-                return false;
+            else {
+                segments[index] != "";
+            };
+            if !fits {
+                return Maybe<%string:string>.none;
             }
         }
-        true;
+        Maybe.some(RouteCapture(parts: parts, path: segments).parameters());
     }
 
-    // Matches decoded segments.
-    matching(path is @string) is RouteMatch {
-        if !self.matches(path) {
-            return RouteMatch();
-        }
-        let _width = path.reduce(0) -> used, segment {
-            confirm segment.length() <= 8192 - used
-                else throw InvalidRoute.because("decoded path character budget");
-            used + segment.length();
+    // The path that has these parameters, encoded: match() in the other direction. `*name` takes a path with its slashes, and
+    // nothing at all for an empty one. InvalidArgument when a parameter is missing, is empty or is not of this pattern.
+    path(parameters is %string:string) is string {
+        let start is @string = [];
+        let pieces is @string = parts.reduce(start) -> kept, part {
+            let text = part::Segment::text;
+            if part::Segment::kind == RouteSegmentKind.literal {
+                kept + [
+                    PercentEncoded(origin: text, component: UrlComponent.path_segment).string()
+                ];
+            }
+            else {
+                confirm parameters.has(text)
+                    else throw InvalidArgument.because(origin + " needs " + text);
+                let value = parameters[text];
+                let open = part::Segment::kind == RouteSegmentKind.wildcard;
+                confirm open || value != ""
+                    else throw InvalidArgument.because(
+                        "the parameter " + text + " of " + origin + " is empty"
+                    );
+                let empty is @string = [];
+                let values is @string = if !open {
+                    [value];
+                }
+                else if value == "" {
+                    empty;
+                }
+                else {
+                    value.split("/");
+                };
+                kept + values.map() -> segment {
+                    PercentEncoded(origin: segment, component: UrlComponent.path_segment).string();
+                };
+            }
         };
-        RouteMatch(RouteCapture(parts: parts, path: path).parameters());
+        if parameters.size() > 0 {
+            let names = self.names();
+            for parameters.keys() -> name {
+                confirm names.contains(name)
+                    else throw InvalidArgument.because(origin + " has no parameter " + name);
+            }
+        }
+        "/" + pieces.join("/");
     }
 
-    // Whether some path matches both patterns. Routes accepts overlapping
-    // patterns and gives a request to the most specific one; it refuses only
-    // two routes of one method with the same shape.
+    // Whether some path matches both patterns. Routes takes such patterns together and gives a request to the most specific one.
     overlaps(other is RoutePattern) is bool {
-        let right = other.parts();
-        let common = if parts.size() < right.size() {
-            parts.size();
-        }
-        else {
-            right.size();
-        };
+        RouteOverlap(parts, RouteSegments(other.string()).all()).found();
+    }
+}
+
+hidden object RouteOverlap {
+    has left, right is @RouteSegment;
+
+    RouteOverlap(left is @RouteSegment, right is @RouteSegment) {
+        self.left = left;
+        self.right = right;
+    }
+
+    found() is bool {
+        let common = if left.size() < right.size(): left.size() else: right.size();
         for (0..common) -> index {
-            let left = parts[index];
-            let peer = right[index];
-            if left::Segment::kind == RouteSegmentKind.wildcard
-                || peer::Segment::kind == RouteSegmentKind.wildcard {
+            let one = left[index];
+            let other = right[index];
+            if one::Segment::kind == RouteSegmentKind.wildcard
+                || other::Segment::kind == RouteSegmentKind.wildcard {
                 return true;
             }
-            if left::Segment::kind == RouteSegmentKind.literal
-                && peer::Segment::kind == RouteSegmentKind.literal
-                && left::Segment::text != peer::Segment::text {
-                return false;
+            let named = one::Segment::kind == RouteSegmentKind.parameter
+                || other::Segment::kind == RouteSegmentKind.parameter;
+            // A parameter takes any segment but an empty one.
+            if one::Segment::kind == other::Segment::kind {
+                if !named && one::Segment::text != other::Segment::text {
+                    return false;
+                }
             }
-            if (left::Segment::kind == RouteSegmentKind.parameter
-                && peer::Segment::kind == RouteSegmentKind.literal
-                && peer::Segment::text == "")
-                || (peer::Segment::kind == RouteSegmentKind.parameter
-                && left::Segment::kind == RouteSegmentKind.literal
-                && left::Segment::text == "") {
-                return false;
+            else {
+                let literal = if one::Segment::kind == RouteSegmentKind.literal: one else: other;
+                if literal::Segment::text == "" {
+                    return false;
+                }
             }
         }
-        if parts.size() == right.size() {
+        if left.size() == right.size() {
             return true;
         }
-        let longer = if parts.size() > right.size() {
-            parts;
-        }
-        else {
-            right;
-        };
+        let longer = if left.size() > right.size(): left else: right;
         longer[common]::Segment::kind == RouteSegmentKind.wildcard;
     }
 }
 
-// The result of matching: whether it matched and the parameters.
-object RouteMatch {
-    has matched is bool;
-    has parameters is %string:string;
-
-    // No match.
-    RouteMatch() {
-        matched = false;
-        parameters = [:];
-    }
-
-    // A match with parameters.
-    RouteMatch(parameters is %string:string) {
-        matched = true;
-        self.parameters = parameters;
-    }
-
-    // Whether it matched.
-    matched() is bool {
-        matched;
-    }
-
-    // The parameters by name.
-    parameters() is %string:string {
-        confirm matched else throw InvalidRoute.because("no route match");
-        parameters;
-    }
-}
-
-// A pattern, the handler for it and the method it serves, or every method.
+// The handler of a pattern, for one method or for every one.
 object Route {
     has method is Maybe<Method>;
-    has pattern is RoutePattern;
+    has pattern, name is string;
     has handling is Handling;
-    has name is string;
 
-    // name is how links find the route (web/request link, #106); "" for none.
-    Route(method is Method, pattern is RoutePattern, handling is Handling, name is string = "") {
+    // The requests of method to the paths of pattern, such as "/users/:id", go to handling. name is how links find the route
+    // (web/request, #106), "" for none. InvalidArgument for what RoutePattern refuses.
+    Route(method is Method, pattern is string, handling is Handling, name is string = "") {
+        RoutePattern(pattern);
         self.method = Maybe.some(method);
         self.pattern = pattern;
         self.handling = handling;
         self.name = name;
     }
 
-    // A route for every method, as web/routing's Any (#78). A more specific
-    // pattern still wins, and on the same pattern a route of the request's own
-    // method wins over this one.
-    Route(pattern is RoutePattern, handling is Handling, name is string = "") {
+    // The same for the requests of every method (#78). A more specific pattern still wins, and on the same pattern a route of the
+    // request's own method wins over this one.
+    Route(pattern is string, handling is Handling, name is string = "") {
+        RoutePattern(pattern);
         method = Maybe<Method>.none;
         self.pattern = pattern;
         self.handling = handling;
         self.name = name;
     }
 
-    // The name links find the route by, or "".
-    name() is string {
-        name;
-    }
+    // The method, none for every one, the pattern, and the name, "" when it has none.
+    cap Entry {
+        method is Maybe<Method> {
+            method;
+        }
 
-    // The method; a route for every method has none and throws.
-    method() is Method {
-        match method {
-            case Maybe.some(one) {
-                one;
-            }
-            else {
-                throw InvalidRoute.because("a route for every method has no one method");
-            }
-        };
-    }
+        pattern is string {
+            pattern;
+        }
 
-    // The method's token on the wire, or "" for a route of every method.
-    method_token() is string {
-        match method {
-            case Maybe.some(one) {
-                MethodName(one).string();
-            }
-            else {
-                "";
-            }
-        };
-    }
-
-    // The pattern.
-    pattern() is RoutePattern {
-        pattern;
+        name is string {
+            name;
+        }
     }
 
     // The handler.
@@ -441,54 +390,38 @@ hidden object EmptyRouteRejection does RouteRejecting {
 // takes one step per path segment, whatever the number of routes (#104).
 object Routes does Handling {
     has routes is @Route;
+    has entries is @RouteEntry;
     has fallback is Handling;
     has rejection is RouteRejecting;
     has slashes is SlashPolicy;
 
-    // The table, with empty 400 and 405 answers; InvalidRoute for two routes of
-    // one method and shape.
-    Routes(routes is Sequencing<Route>, fallback is Handling) {
-        let snapshot is @Route = (0..routes.size()).map() -> index {
-            routes.item(index);
-        };
-        let duplicate = RouteShapes(snapshot).duplicate();
-        confirm duplicate == ""
-            else throw InvalidRoute.because("routes of one method with one shape: " + duplicate);
-        self.routes = snapshot;
-        self.fallback = fallback;
-        rejection = EmptyRouteRejection();
-        slashes = SlashPolicy.strict;
-    }
-
-    // slashes: SlashPolicy.redirect answers a path no route matches with 308 to
-    // the same path with or without its final slash, when that one matches
-    // (#105); strict, the default, sends it to the fallback.
+    // The table. fallback answers a path that no route matches, with 404 unless given; rejection makes the 400 and 405 answers,
+    // empty unless given; slashes says what a path becomes that differs from a route by its final slash only (#105).
+    // InvalidArgument for two routes of one method and shape.
     Routes(
         routes is Sequencing<Route>,
-        fallback is Handling,
-        rejection is RouteRejecting,
+        fallback is Handling = NotFound(),
+        rejection is RouteRejecting = EmptyRouteRejection(),
         slashes is SlashPolicy = SlashPolicy.strict
     ) {
-        let snapshot is @Route = (0..routes.size()).map() -> index {
+        let listed is @Route = (0..routes.size()).map() -> index {
             routes.item(index);
         };
-        let duplicate = RouteShapes(snapshot).duplicate();
-        confirm duplicate == ""
-            else throw InvalidRoute.because("routes of one method with one shape: " + duplicate);
-        self.routes = snapshot;
+        entries = RouteEntries(listed).distinct();
+        self.routes = listed;
         self.fallback = fallback;
         self.rejection = rejection;
         self.slashes = slashes;
     }
 
-    // Runs handler with request and context.
-    async invoke(
-        handler is Handling,
-        request is Request,
-        context is HttpRequestContext
-    ) is Answering {
-        let pending = handler.handling(request, context);
-        await pending;
+    // The table of these routes, with 404 for any other path.
+    Routes(routes is ...Route) {
+        let listed is @Route = routes...;
+        entries = RouteEntries(listed).distinct();
+        self.routes = listed;
+        fallback = NotFound();
+        rejection = EmptyRouteRejection();
+        slashes = SlashPolicy.strict;
     }
 
     // Answers request with the route that matches it best.
@@ -497,7 +430,7 @@ object Routes does Handling {
         let target = request::Head::target;
         if target.kind() != RequestTargetKind.origin
             && target.kind() != RequestTargetKind.absolute {
-            return await self.invoke(fallback, request, context);
+            return await fallback.handling(request, context);
         }
         let raw = if target.kind() == RequestTargetKind.origin {
             target.path();
@@ -506,25 +439,23 @@ object Routes does Handling {
             let url = target.url();
             url::Parts::path;
         };
-        let sections is @@string = try {
-            [RoutedPath(raw).segments()];
+        let path = try {
+            RoutedPath(raw).segments();
         }
-        catch e is InvalidRoute {
-            [];
-        };
-        if sections.size() == 0 {
+        catch e is InvalidArgument {
             return rejection.malformed(request, "invalid route path");
-        }
-        let path = sections[0];
+        };
         let tree = self.tree();
         let chosen = tree.chosen(path, 0, MethodName(request::Head::method).string());
         if chosen >= 0 {
             let route = routes[chosen];
-            let parameters = self.parameters(route, path, context.parameters());
-            if parameters.size() == 0 {
-                return rejection.malformed(request, "route parameter budget exceeded");
+            let parameters = try {
+                self.parameters(entries[chosen].parts(), path, context.parameters());
             }
-            return await self.invoke(route.handling(), request, context.parameters(parameters[0]));
+            catch e is InvalidArgument {
+                return rejection.malformed(request, "route parameter budget exceeded");
+            };
+            return await route.handling().handling(request, context.parameters(parameters));
         }
         let matching = tree.matching(path, 0);
         if matching.size() > 0 {
@@ -537,13 +468,7 @@ object Routes does Handling {
             else {
                 raw + "/";
             };
-            let found is @@string = try {
-                [RoutedPath(other).segments()];
-            }
-            catch e is InvalidRoute {
-                [];
-            };
-            if found.size() > 0 && tree.matching(found[0], 0).size() > 0 {
+            if tree.matching(RoutedPath(other).segments(), 0).size() > 0 {
                 let query = if target.kind() == RequestTargetKind.origin {
                     target.query();
                 }
@@ -568,47 +493,28 @@ object Routes does Handling {
                 );
             }
         }
-        await self.invoke(fallback, request, context);
+        await fallback.handling(request, context);
     }
 
     // The segment tree, built on the first request and kept.
     hidden tree() is RouteNode {
-        once let built = RouteTreeBuilding(entries: self.entries(), depth: 0).node();
+        once let built = RouteTreeBuilding(entries: entries, depth: 0).node();
         built;
     }
 
-    hidden entries() is @RouteEntry {
-        let entries is @RouteEntry = (0..routes.size()).map() -> index {
-            let route = routes[index];
-            RouteEntry(index: index, method: route.method_token(), parts: route.pattern().parts());
-        };
-        entries;
-    }
-
-    // The route's captures over the parameters an outer table has set. An empty
-    // array when they pass the budget of 128 names and 8192 characters.
+    // What the segments of a route take from path, over the parameters that an outer table has set.
     hidden parameters(
-        route is Route,
+        parts is @RouteSegment,
         path is @string,
         existing is %string:string
-    ) is @%string:string {
-        let captured is @%string:string = try {
-            [RouteCapture(parts: route.pattern().parts(), path: path).parameters()];
+    ) is %string:string {
+        let captured = RouteCapture(parts: parts, path: path).parameters();
+        if existing.size() == 0 {
+            captured;
         }
-        catch e is InvalidRoute {
-            [];
-        };
-        if captured.size() == 0 || existing.size() == 0 {
-            return captured;
+        else {
+            RouteParameters(existing + captured).bounded();
         }
-        let merged = existing + captured[0];
-        let bounded is @%string:string = try {
-            [string_map_snapshot(merged.keys(), merged.values(), 128, 8192)];
-        }
-        catch e is NativeFailure {
-            [];
-        };
-        bounded;
     }
 
     // The methods of the routes that match the path, in the table's order and
@@ -616,7 +522,7 @@ object Routes does Handling {
     hidden allowed(matching is @int) is @string {
         let start is @string = [];
         let names is @string = matching.ordering().reduce(start) -> kept, index {
-            let name = routes[index].method_token();
+            let name = entries[index].method();
             kept + [
                 name if name != "" && !kept.contains(name),
                 "HEAD" if name == "GET" && !kept.contains("HEAD")
@@ -626,69 +532,68 @@ object Routes does Handling {
     }
 }
 
+// The answer to a path without a route: 404 with no body.
+hidden object NotFound does Handling {
+    NotFound();
+
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.not_found);
+    }
+}
+
+// The routes of a table with their patterns read.
+//
 // Two routes of one method with one shape would leave the choice to the order
 // of the table, so the table refuses them. A shape is the method and, segment
 // by segment, the literal or the kind of capture: /users/:id and /users/:name
 // have one shape. Decoded literals hold no control characters, so a tab and a
 // newline separate the parts of a key unambiguously.
-hidden object RouteShapes {
+hidden object RouteEntries {
     has routes is @Route;
 
-    RouteShapes(routes is @Route) {
+    RouteEntries(routes is @Route) {
         self.routes = routes;
     }
 
-    // The method and the two patterns of the first pair with one shape, or "".
-    duplicate() is string {
-        let keys is @string = routes.map() -> route {
-            self.key(route);
-        };
-        let ordered = keys.ordering();
-        let repeated is @int = (0..ordered.size()).filter() -> index {
-            if index == 0 {
-                false;
+    // All of them; InvalidArgument with the method and the patterns of the first pair with one shape.
+    distinct() is @RouteEntry {
+        let entries = self.all();
+        let start is %string:int = [:];
+        let _shapes = entries.reduce(start) -> seen, entry {
+            let shape = entry.shape();
+            if seen.has(shape) {
+                let method = if entry.method() == "": "any method" else: entry.method();
+                throw InvalidArgument.because(
+                    "routes of one method with one shape: " + method + " " +
+                        routes[seen[shape]]::Entry::pattern + " and " +
+                        routes[entry.index()]::Entry::pattern
+                );
             }
-            else {
-                ordered[index] == ordered[index - 1];
-            }
+            seen + [shape: entry.index()];
         };
-        if repeated.size() == 0 {
-            return "";
-        }
-        let key = ordered[repeated[0]];
-        let pair is @int = (0..keys.size()).filter() -> index {
-            keys[index] == key;
-        };
-        let first = routes[pair[0]];
-        let method = if first.method_token() == "" {
-            "any method";
-        }
-        else {
-            first.method_token();
-        };
-        method + " " + first.pattern().string() + " and " + routes[pair[1]].pattern().string();
+        entries;
     }
 
-    hidden key(route is Route) is string {
-        let parts is @string = route.pattern().parts().map() -> part {
-            if part::Segment::kind == RouteSegmentKind.literal {
-                "=" + part::Segment::text;
-            }
-            else {
-                if part::Segment::kind == RouteSegmentKind.parameter {
-                    ":";
-                }
-                else {
-                    "*";
-                }
-            }
+    hidden all() is @RouteEntry {
+        (0..routes.size()).map() -> index {
+            let route = routes[index];
+            RouteEntry(
+                index: index,
+                method: match route::Entry::method {
+                    case Maybe.some(one) {
+                        MethodName(one).string();
+                    }
+                    else {
+                        "";
+                    }
+                },
+                parts: RouteSegments(route::Entry::pattern).all()
+            );
         };
-        route.method_token() + "\t" + parts.join("\n");
     }
 }
 
-// One route as the tree sees it: its position in the table, its method and its
-// segments.
+// One route as the tree sees it: its position in the table, its method, "" for every one, and its segments.
 hidden object RouteEntry {
     has index is int;
     has method is string;
@@ -706,6 +611,27 @@ hidden object RouteEntry {
 
     method() is string {
         method;
+    }
+
+    parts() is @RouteSegment {
+        parts;
+    }
+
+    shape() is string {
+        let kinds is @string = parts.map() -> part {
+            match part::Segment::kind {
+                case RouteSegmentKind.literal {
+                    "=" + part::Segment::text;
+                }
+                case RouteSegmentKind.parameter {
+                    ":";
+                }
+                case RouteSegmentKind.wildcard {
+                    "*";
+                }
+            }
+        };
+        method + "\t" + kinds.join("\n");
     }
 
     // Whether the pattern ends after depth segments.
@@ -959,28 +885,88 @@ hidden object RouteCapture {
                 path[index];
             }
         };
-        let parameters = try {
+        try {
             string_map_snapshot(keys, values, 128, 8192);
         }
         catch e is NativeFailure {
-            throw InvalidRoute.because("captured parameter budget");
-        };
-        parameters;
+            throw InvalidArgument.because("the parameters of a path are too long");
+        }
     }
 }
 
-test "encoded separators are one decoded route coordinate" {
-    let matched = RoutePattern("/:id").match("/a%2Fb");
-    test.ok(matched.matched());
-    test.is(matched.parameters()["id"], "a/b");
-    test.ok(!RoutePattern("/:id").match("/a/b").matched());
+// Parameters of a table inside a table, at most 128 with 8192 characters.
+hidden object RouteParameters {
+    has values is %string:string;
+
+    RouteParameters(values is %string:string) {
+        self.values = values;
+    }
+
+    bounded() is %string:string {
+        try {
+            string_map_snapshot(values.keys(), values.values(), 128, 8192);
+        }
+        catch e is NativeFailure {
+            throw InvalidArgument.because("the parameters of a path are too long");
+        }
+    }
 }
 
-test "root path is zero segments and matches only the root pattern" {
-    test.ok(RoutePattern("/").match("/").matched());
-    test.is(RoutePattern("/").match("/").parameters().size(), 0);
-    test.ok(!RoutePattern("/a").match("/").matched());
-    test.ok(!RoutePattern("/").match("/a").matched());
+test "a pattern gives the parameters of a path that it matches, decoded" {
+    let user = RoutePattern("/users/:id");
+    test.is(user.match("/users/7"), Maybe.some(["id": "7"]));
+    test.is(user.match("/users/a%2Fb"), Maybe.some(["id": "a/b"]));
+    for ["/users", "/users/", "/users/7/", "/users/7/x", "/user/7", "/"] -> path {
+        test.is(user.match(path), Maybe<%string:string>.none);
+    }
+    let files = RoutePattern("/files/*path");
+    test.is(files.match("/files/a/b%20c"), Maybe.some(["path": "a/b c"]));
+    test.is(files.match("/files"), Maybe.some(["path": ""]));
+    test.is(files.names(), ["path"]);
+    let nothing is %string:string = [:];
+    test.is(RoutePattern("/").match("/"), Maybe.some(nothing));
+    test.is(RoutePattern("/caf%C3%A9").match("/caf%c3%a9"), Maybe.some(nothing));
+    for ["", "users", "/a?b", "/%zz", "/%00"] -> path {
+        test.throws(InvalidArgument) {
+            user.match(path);
+        };
+    }
+}
+
+test "a pattern makes the path that it matches" {
+    let deep = RoutePattern("/caf%C3%A9/:id/*rest");
+    let given = ["id": "a/b c", "rest": "x y/z"];
+    test.is(deep.path(given), "/caf%C3%A9/a%2Fb%20c/x%20y/z");
+    test.is(deep.match(deep.path(given)), Maybe.some(given));
+    test.is(deep.path(["id": "1", "rest": ""]), "/caf%C3%A9/1");
+    test.is(RoutePattern("/").path([:]), "/");
+    let refused is @%string:string = [
+        ["id": "1"],
+        ["id": "", "rest": ""],
+        ["id": "1", "rest": "", "x": ""]
+    ];
+    for refused -> parameters {
+        test.throws(InvalidArgument) {
+            deep.path(parameters);
+        };
+    }
+}
+
+test "a pattern that cannot be is refused, and two patterns know whether a path fits both" {
+    for ["", "a", "/a?b", "/:", "/:1", "/:a-b", "/*a/b", "/:a/:a", "/:a/*a", "/%zz"] -> pattern {
+        test.throws(InvalidArgument) {
+            RoutePattern(pattern);
+        };
+    }
+    let overlap = (left is string, right is string) is bool {
+        RoutePattern(left).overlaps(RoutePattern(right));
+    };
+    test.ok(overlap("/a/:x", "/:y/b"));
+    test.ok(overlap("/a/*x", "/a"));
+    test.ok(overlap("/a/*x", "/:y/b/c"));
+    test.ok(!overlap("/a/:x", "/b/:x"));
+    test.ok(!overlap("/a/:x", "/a/"));
+    test.ok(!overlap("/a", "/a/:x"));
 }
 
 test "default rejection keeps empty 400 and Allow-carrying 405 responses" {
@@ -1073,26 +1059,26 @@ async test "a literal wins over a parameter, and a parameter over a wildcard" {
     let routes is @Route = [
         Route(
             method: Method.get,
-            pattern: RoutePattern("/users/:id"),
+            pattern: "/users/:id",
             handling: RouteProbe("user")
         ),
-        Route(method: Method.get, pattern: RoutePattern("/users/me"), handling: RouteProbe("me")),
+        Route(method: Method.get, pattern: "/users/me", handling: RouteProbe("me")),
         Route(
             method: Method.get,
-            pattern: RoutePattern("/files/*path"),
+            pattern: "/files/*path",
             handling: RouteProbe("files")
         ),
         Route(
             method: Method.get,
-            pattern: RoutePattern("/files/index"),
+            pattern: "/files/index",
             handling: RouteProbe("index")
         ),
         Route(
             method: Method.get,
-            pattern: RoutePattern("/files/:name/raw"),
+            pattern: "/files/:name/raw",
             handling: RouteProbe("raw")
         ),
-        Route(method: Method.get, pattern: RoutePattern("/files"), handling: RouteProbe("list")),
+        Route(method: Method.get, pattern: "/files", handling: RouteProbe("list")),
     ];
     let table = RouteDispatch(Routes(routes: routes, fallback: RouteProbe("fallback")));
     test.is(await table.answer(Method.get, "/users/me"), "me");
@@ -1109,25 +1095,25 @@ async test "a pattern without the method gives way to the next one" {
     let routes is @Route = [
         Route(
             method: Method.post,
-            pattern: RoutePattern("/users/me"),
+            pattern: "/users/me",
             handling: RouteProbe("update me")
         ),
         Route(
             method: Method.get,
-            pattern: RoutePattern("/users/:id"),
+            pattern: "/users/:id",
             handling: RouteProbe("user")
         ),
-        Route(method: Method.get, pattern: RoutePattern("/a/b/c"), handling: RouteProbe("abc")),
-        Route(method: Method.get, pattern: RoutePattern("/a/:x/d"), handling: RouteProbe("axd")),
+        Route(method: Method.get, pattern: "/a/b/c", handling: RouteProbe("abc")),
+        Route(method: Method.get, pattern: "/a/:x/d", handling: RouteProbe("axd")),
         Route(
             method: Method.head,
-            pattern: RoutePattern("/users/:id"),
+            pattern: "/users/:id",
             handling: RouteProbe("head user")
         ),
-        Route(method: Method.get, pattern: RoutePattern("/notes"), handling: RouteProbe("notes")),
+        Route(method: Method.get, pattern: "/notes", handling: RouteProbe("notes")),
         Route(
             method: Method.post,
-            pattern: RoutePattern("/notes"),
+            pattern: "/notes",
             handling: RouteProbe("add note")
         ),
     ];
@@ -1149,11 +1135,11 @@ test "only routes of one method with one shape are refused" {
         try {
             Routes(
                 routes: [
-                    Route(method: Method.get, pattern: RoutePattern("/users/:id"), handling: probe),
-                    Route(method: Method.get, pattern: RoutePattern("/files/*a"), handling: probe),
+                    Route(method: Method.get, pattern: "/users/:id", handling: probe),
+                    Route(method: Method.get, pattern: "/files/*a", handling: probe),
                     Route(
                         method: Method.get,
-                        pattern: RoutePattern("/users/:name"),
+                        pattern: "/users/:name",
                         handling: probe
                     ),
                 ],
@@ -1161,30 +1147,30 @@ test "only routes of one method with one shape are refused" {
             );
             "built";
         }
-        catch InvalidRoute.because(reason) {
+        catch InvalidArgument.because(reason) {
             reason;
         },
         "routes of one method with one shape: GET /users/:id and /users/:name"
     );
-    test.throws(InvalidRoute) {
+    test.throws(InvalidArgument) {
         Routes(
             routes: [
-                Route(method: Method.put, pattern: RoutePattern("/files/*a"), handling: probe),
-                Route(method: Method.put, pattern: RoutePattern("/files/*b"), handling: probe),
+                Route(method: Method.put, pattern: "/files/*a", handling: probe),
+                Route(method: Method.put, pattern: "/files/*b", handling: probe),
             ],
             fallback: probe
         );
     };
     Routes(
         routes: [
-            Route(method: Method.get, pattern: RoutePattern("/users/:id"), handling: probe),
-            Route(method: Method.post, pattern: RoutePattern("/users/:name"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/users/me"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/users/"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/files"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/files/*rest"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/:a/:b"), handling: probe),
-            Route(method: Method.get, pattern: RoutePattern("/:a/*b"), handling: probe),
+            Route(method: Method.get, pattern: "/users/:id", handling: probe),
+            Route(method: Method.post, pattern: "/users/:name", handling: probe),
+            Route(method: Method.get, pattern: "/users/me", handling: probe),
+            Route(method: Method.get, pattern: "/users/", handling: probe),
+            Route(method: Method.get, pattern: "/files", handling: probe),
+            Route(method: Method.get, pattern: "/files/*rest", handling: probe),
+            Route(method: Method.get, pattern: "/:a/:b", handling: probe),
+            Route(method: Method.get, pattern: "/:a/*b", handling: probe),
         ],
         fallback: probe
     );
@@ -1192,14 +1178,14 @@ test "only routes of one method with one shape are refused" {
 
 async test "a route for every method gives way to the request's own method" {
     let routes is @Route = [
-        Route(pattern: RoutePattern("/proxy/*rest"), handling: RouteProbe("proxy")),
+        Route(pattern: "/proxy/*rest", handling: RouteProbe("proxy")),
         Route(
             method: Method.get,
-            pattern: RoutePattern("/proxy/health"),
+            pattern: "/proxy/health",
             handling: RouteProbe("health")
         ),
-        Route(pattern: RoutePattern("/notes"), handling: RouteProbe("any note")),
-        Route(method: Method.get, pattern: RoutePattern("/notes"), handling: RouteProbe("notes")),
+        Route(pattern: "/notes", handling: RouteProbe("any note")),
+        Route(method: Method.get, pattern: "/notes", handling: RouteProbe("notes")),
     ];
     let table = RouteDispatch(Routes(routes: routes, fallback: RouteProbe("fallback")));
     test.is(await table.answer(Method.get, "/proxy/health"), "health");
@@ -1208,23 +1194,14 @@ async test "a route for every method gives way to the request's own method" {
     test.is(await table.answer(Method.get, "/notes"), "notes");
     test.is(await table.answer(Method.head, "/notes"), "notes");
     test.is(await table.answer(Method.delete, "/notes"), "any note");
-    test.is(
-        try {
-            routes[0].method();
-            "a method";
-        }
-        catch InvalidRoute.because(reason) {
-            reason;
-        },
-        "a route for every method has no one method"
-    );
-    test.is(routes[0].method_token(), "");
-    test.is(routes[1].method_token(), "GET");
-    test.throws(InvalidRoute) {
+    test.is(routes[0]::Entry::method, Maybe<Method>.none);
+    test.is(routes[1]::Entry::method, Maybe.some(Method.get));
+    test.is(routes[1]::Entry::pattern, "/proxy/health");
+    test.throws(InvalidArgument) {
         Routes(
             routes: [
-                Route(pattern: RoutePattern("/a/:x"), handling: RouteProbe("a")),
-                Route(pattern: RoutePattern("/a/:y"), handling: RouteProbe("b")),
+                Route(pattern: "/a/:x", handling: RouteProbe("a")),
+                Route(pattern: "/a/:y", handling: RouteProbe("b")),
             ],
             fallback: RouteProbe("fallback")
         );
@@ -1235,7 +1212,7 @@ async test "a table takes more than 256 routes" {
     let routes is @Route = (0..300).map() -> index {
         Route(
             method: Method.get,
-            pattern: RoutePattern("/items/" + index.string() + "/:part"),
+            pattern: "/items/" + index.string() + "/:part",
             handling: RouteProbe("item " + index.string())
         );
     };
@@ -1247,10 +1224,10 @@ async test "a table takes more than 256 routes" {
 
 async test "a table redirects a path to its declared form with or without the final slash" {
     let routes is @Route = [
-        Route(method: Method.get, pattern: RoutePattern("/notes"), handling: RouteProbe("notes")),
+        Route(method: Method.get, pattern: "/notes", handling: RouteProbe("notes")),
         Route(
             method: Method.post,
-            pattern: RoutePattern("/drafts/"),
+            pattern: "/drafts/",
             handling: RouteProbe("drafts")
         ),
     ];
@@ -1268,4 +1245,14 @@ async test "a table redirects a path to its declared form with or without the fi
     test.is(await redirecting.answer(Method.post, "/drafts"), "308 /drafts/");
     test.is(await redirecting.answer(Method.get, "/other/"), "fallback");
     test.is(await redirecting.answer(Method.get, "/"), "fallback");
+}
+
+async test "a table of routes alone answers 404 to any other path" {
+    let table = RouteDispatch(
+        Routes(Route(Method.get, "/a", RouteProbe("a")), Route("/b", RouteProbe("b")))
+    );
+    test.is(await table.answer(Method.get, "/a"), "a");
+    test.is(await table.answer(Method.delete, "/b"), "b");
+    test.is(await table.answer(Method.get, "/c"), "404");
+    test.is(await table.answer(Method.get, "/%00"), "400");
 }

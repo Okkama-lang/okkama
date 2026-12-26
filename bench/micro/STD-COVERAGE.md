@@ -36,7 +36,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `collections/list` | heap-top, random-list-removal |
 | `collections/ordering` | sorted, collections-sorted, collections-ordering-search |
 | `collections/repetition` | repeated, collections-views-reversed |
-| `collections/sequence` | http-static-indexes, imap-metadata-uids |
+| `collections/sequence` | imap-metadata-uids |
 | `collections/set` | keyed-set, ordered-set-union, collections-set-union, collections-set-difference, collections-set-edits |
 | `collections/views` | views-filtered-chunked, collections-views-bounds, collections-views-transform, collections-views-reversed |
 | `compare` | compare-keys |
@@ -91,7 +91,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http2-body-known, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http1-body-check-known, http2-fields, http-trailers-check, http1-reading-head, http2-reading-frame, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, smtp-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http1-message-writing-output, http1-body-bytes, http1-session-response, http2-session-response, http-conversation-response, http-redirect-response, http-cache-response, http2-preface-settings, imap-exchange-perform, http2-input-run, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http-exchange-body, websocket-server-memory, web-routing-dispatch |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http2-body-known, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http1-body-check-known, http2-fields, http-trailers-check, http1-reading-head, http2-reading-frame, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, smtp-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http1-message-writing-output, http1-body-bytes, http1-session-response, http2-session-response, http-conversation-response, http-redirect-response, http-cache-response, http2-preface-settings, imap-exchange-perform, http2-input-run, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
 | `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
@@ -106,7 +106,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/digest` | http-digest-exchange |
 | `http/endpoint` | http-endpoint-allowed, websocket-client-limits, http-endpoint-selection |
 | `http/exchange` | web-testing-get, http-request-context-parameters, http-redirect-response, http-cache-response, http-exchange-body |
-| `http/form` | http-form-parameters, http-form-read |
+| `http/form` | http-form-read |
 | `http/handler` | — |
 | `http/http1_body` | http1-body-bytes, http1-body-remainder |
 | `http/http1_body_check` | http1-body-check-known |

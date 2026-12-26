@@ -1718,7 +1718,7 @@
     },
     {
       "id": "STD.HTTP.FORM",
-      "title": "std http/form public contract (FormDraining, FormLimitExceeded, FormLimits, FormPart, FormText, InvalidFormLimits, InvalidMultipartForm, MissingFormFilename, MultipartFormClosed, MultipartFormEnded, MultipartPartUnread, MultipartParts, ParsedMultipartForm, ParsedUrlEncodedForm, UnsupportedFormCharset)",
+      "title": "std http/form public contract (FormLimits, FormPart, MultipartForm, filename, name)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/form.ok"
@@ -2054,7 +2054,7 @@
     },
     {
       "id": "STD.HTTP.ROUTING",
-      "title": "std http/routing public contract (InvalidRoute, Route, RouteMatch, RoutePattern, RouteRejecting, RouteSegment, RouteSegmentKind, Routes, SlashPolicy)",
+      "title": "std http/routing public contract (Route, RoutePattern, RouteRejecting, Routes, SlashPolicy)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/routing.ok"
@@ -2118,7 +2118,7 @@
     },
     {
       "id": "STD.HTTP.STATIC",
-      "title": "std http/static public contract (FileTags, InvalidStaticPath, InvalidStaticPolicy, StaticFileChanged, StaticFiles, StaticIndexFile, StaticPolicy, StaticRepresentation)",
+      "title": "std http/static public contract (FileTags, StaticFileChanged, StaticFiles, StaticPolicy)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/static.ok"

@@ -14,7 +14,6 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "http/static" take StaticFiles, StaticPolicy;
-import "mime/types" take StandardMediaTypes;
 import "random/source" take PcgRandom;
 import "web/routing" take Files, RouteChain;
 
@@ -82,33 +81,22 @@ object Bench {
             let root = FileRoot(temporary);
             let static = StaticFiles(
                 root: root,
-                media: StandardMediaTypes(),
-                policy: StaticPolicy(),
                 random: PcgRandom(v),
                 clock: FixedClock()
             );
             let request = Request(url: "http://example.test/index.html?n=" + x);
-            let response = static.file_response(request, "index.html");
+            let response = static.response(request, "index.html");
             let handled = await static.handling(request, Context().value());
-            let indexes = static.index([], true);
-            let entry = root.entry(["index.html"]);
-            let companions = static.companions(
-                ["index.html"],
-                "index.html",
-                false,
-                entry.stat(),
-                true
-            );
-            let directory = root.entry([]);
-            let listing = static.listing(directory, request);
+            let policy = StaticPolicy(indexes: ["none.html"], listing: true, precompressed: true);
+            let listing = StaticFiles(root: root, policy: policy).response(Request(url: "http://example.test/"));
+            let packed = StaticFiles(root: root, policy: StaticPolicy(precompressed: true)).response(request);
             let routes = Files("/assets", root).routes("", RouteChain());
             let contribution = (response.body().length() else 0) +
-                (handled.response().body().length() else 0) + indexes.size() + companions.size() +
-                listing::Head::code + routes.size();
+                (handled.response().body().length() else 0) + policy.indexes().size() +
+                listing::Head::code + routes.size() + (packed.body().length() else 0) - 7;
             response.body().reading().close();
             handled.response().body().reading().close();
-            entry.close();
-            directory.close();
+            packed.body().reading().close();
             root.close();
             sum = sum.add(contribution);
         }

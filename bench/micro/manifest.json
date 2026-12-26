@@ -3186,8 +3186,7 @@
     ],
     "actions": [
       "http/routing:RoutePattern.match",
-      "http/routing:RoutePattern.new",
-      "http/routing:RouteMatch.parameters"
+      "http/routing:RoutePattern.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3228,13 +3227,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/static",
-      "collections/sequence"
+      "http/static"
     ],
     "actions": [
       "http/static:StaticPolicy.indexes",
-      "http/static:StaticPolicy.new",
-      "collections/sequence:Sequencing.first"
+      "http/static:StaticPolicy.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4144,18 +4141,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/form",
       "http",
       "url/query"
     ],
     "actions": [
-      "http/form:ParsedUrlEncodedForm.parameters",
-      "http/form:ParsedUrlEncodedForm.new",
-      "http/form:ParsedUrlEncodedForm.close",
-      "http/form:FormLimits.new",
-      "http:TextBody.new",
-      "http:TextBody.opening",
-      "http:BodyOpening.reading",
+      "http:Request.form",
+      "http:Request.new",
       "url/query:QueryParameters.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -4327,9 +4318,7 @@
       "web/routing:Get.routes",
       "web/routing:Get.new",
       "web/routing:RouteChain.new",
-      "web/routing:RouteChain.endpoint",
-      "http/routing:Route.pattern",
-      "http/routing:RoutePattern.string"
+      "web/routing:RouteChain.endpoint"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -7308,13 +7297,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/form"
+      "http/form",
+      "http"
     ],
     "actions": [
-      "http/form:FormText.new",
-      "http/form:FormText.text",
-      "http/form:ParsedMultipartForm.new",
-      "http/form:ParsedUrlEncodedForm.read"
+      "http/form:MultipartForm.new",
+      "http/form:MultipartForm.next",
+      "http/form:FormPart.text",
+      "http:Request.form"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7786,12 +7776,9 @@
       "web/routing"
     ],
     "actions": [
-      "http/static:StaticFiles.companions",
-      "http/static:StaticFiles.file_response",
       "http/static:StaticFiles.handling",
-      "http/static:StaticFiles.index",
-      "http/static:StaticFiles.listing",
       "http/static:StaticFiles.new",
+      "http/static:StaticFiles.response",
       "web/routing:Files.new",
       "web/routing:Files.routes"
     ],
@@ -7939,15 +7926,12 @@
       "http/routing"
     ],
     "actions": [
-      "http/routing:Route.method",
-      "http/routing:Route.method_token",
       "http/routing:Route.new",
-      "http/routing:RoutePattern.matches",
-      "http/routing:RoutePattern.matching",
+      "http/routing:RoutePattern.match",
+      "http/routing:RoutePattern.names",
       "http/routing:RoutePattern.overlaps",
-      "http/routing:RouteSegment.new",
+      "http/routing:RoutePattern.path",
       "http/routing:Routes.handling",
-      "http/routing:Routes.invoke",
       "http/routing:Routes.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."

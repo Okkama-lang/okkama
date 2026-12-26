@@ -18,11 +18,11 @@ module web/request v1.0.0;
 // route() the pattern of the route that matched, for labels (#1268).
 
 import "http" take ByteBody, Header, Headers, HttpError, HttpVersion, MediaType, Method, Request,
-    RequestTarget, RequestTargetKind, Responding;
+    RequestTarget, RequestTargetKind;
 import "http/request_context" take HttpRequestContext;
 import "http/cookie" take Cookies;
-import "http/routing" take RoutePattern, RouteSegmentKind;
-import "url/percent" take PercentEncoded, UrlComponent;
+import "http/routing" take RoutePattern;
+import "error" take InvalidArgument;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
 
 import "url/query" take QueryParameters, QueryLimitExceeded;
@@ -588,58 +588,15 @@ object WebLinks {
     // unknown name, a parameter the pattern lacks, or one it needs and lacks.
     link(name is string, parameters is @RouteParameter) is string {
         confirm patterns.has(name) else throw InvalidWebLink.because("no route is named " + name);
-        let parts = RoutePattern(patterns[name]).parts();
-        let declared is @string = parts.filter() -> part {
-            part::Segment::kind != RouteSegmentKind.literal;
-        }.map() -> part {
-            part::Segment::text;
-        };
-        for parameters -> parameter {
-            confirm declared.contains(parameter::Pair::name)
-                else throw InvalidWebLink.because(
-                    "the route " + name + " has no parameter " + parameter::Pair::name
-                );
-        }
         let given is %string:string = parameters.reduce([:]) -> kept, parameter {
             kept + [parameter::Pair::name: parameter::Pair::value];
         };
-        let start is @string = [];
-        let pieces is @string = parts.reduce(start) -> kept, part {
-            let kind = part::Segment::kind;
-            let text = part::Segment::text;
-            if kind == RouteSegmentKind.literal {
-                kept + [
-                    PercentEncoded(origin: text, component: UrlComponent.path_segment).string()
-                ];
-            }
-            else {
-                confirm given.has(text)
-                    else throw InvalidWebLink.because("a link to " + name + " needs " + text);
-                let value = given[text];
-                if kind == RouteSegmentKind.wildcard {
-                    if value == "" {
-                        kept;
-                    }
-                    else {
-                        let segments is @string = value.split("/").map() -> segment {
-                            PercentEncoded(origin: segment, component: UrlComponent.path_segment)
-                                .string();
-                        };
-                        kept + segments;
-                    }
-                }
-                else {
-                    confirm value != ""
-                        else throw InvalidWebLink.because(
-                            "parameter " + text + " of " + name + " is empty"
-                        );
-                    kept + [
-                        PercentEncoded(origin: value, component: UrlComponent.path_segment).string()
-                    ];
-                }
-            }
-        };
-        "/" + pieces.join("/");
+        try {
+            RoutePattern(patterns[name]).path(given);
+        }
+        catch InvalidArgument.because(reason) {
+            throw InvalidWebLink.because("the route " + name + ": " + reason);
+        }
     }
 }
 

@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = StaticPolicy(["index"+x+".html"],false,false).indexes().first().length();
+        let contribution = StaticPolicy(indexes: ["index"+x+".html"]).indexes()[0].length();
         self.run(i + 1, n, acc + contribution);
     }
 }

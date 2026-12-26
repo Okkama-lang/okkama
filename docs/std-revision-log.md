@@ -8,6 +8,60 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 9, forms, routes and static files: #1759. Done 2026-12-27
+
+`form`, `routing`, `static`, `Request.form` in `http`, and what `web` makes of them.
+
+**What was wrong.** To take a file from a form a program needed eight names of `http/form`, the boundary out of `Content-Type` by
+its own means, and an exception for the end. Parts had to be read whether they were wanted or not. The body was kept as text of
+one character per byte and cut anew for every read. A route took its pattern as an object, had a method that threw, and showed
+the segments its table is made of. A policy of static files took none, three or seven arguments.
+
+**API.** The table is in the changelog. `MultipartForm` has `next()`, so it is a source for `for await`; `FormPart` gives its
+content as `text()`, `bytes()`, `saved()` (a `TemporaryFile`, or the one it is given) or `body()`. `FormPart(name:, body:,
+filename:, headers:)` makes one by hand, for a test. `RoutePattern.path(parameters)` is `match(path)` in the other direction, and
+`web`'s links use it. Gone from sight: `RouteSegment`, `RouteSegmentKind`, `RouteMatch`, `StaticIndexFile`,
+`StaticRepresentation`, `InvalidStaticPath`, `MultipartParts`, `FormDraining`.
+
+**Behaves differently.**
+- A field that names no charset is UTF-8, not US-ASCII (#1758, also in 0.12.6).
+- What is not read of a part is skipped, up to `total_bytes`. Closing its body leaves the form open.
+- A file may be read as text. An unknown charset or bytes that are not in it are `HttpError.message` with the name of the part.
+- In a quoted name a backslash is taken off a quote and a backslash only, and `%22` is a quote: so browsers write them.
+- `Request.form` has one limit, for the whole body; the limits for one field and one name are gone with `ParsedUrlEncodedForm`.
+- `StaticFiles.response(request)` answers 404 and 400 as `handling` does, where `response(request, now)` threw.
+- A file or a directory that the program names does not depend on the final slash of the request (#1760, also in 0.12.6).
+- A listing has no limit of bytes: `names` bounds it.
+- A `Routes` without `fallback:` answers 404 with no body.
+
+**Speed**, release build.
+
+| | Before | After |
+|---|---|---|
+| A file of 8 MB in a form, read in pieces of 64 KiB | 23.6 ms | 1.2 ms |
+| `RoutePattern(…).match(…)`, both made anew | 1.69 µs | 1.49 µs |
+| `Get(…).routes(…)` of `web` | 0.83 µs | 0.63 µs |
+| `web-routing-dispatch`: a table, a request through it and more | 23.9 µs | 24.0 µs |
+| A link by the name of a route | 1.70 µs | 1.77 µs |
+| `StaticFiles` answers a small file | 27 µs | 27 µs |
+
+The body stays bytes, and the delimiter is looked for by the runtime (`bytes_find`) once per piece that comes.
+
+**Decided.**
+- No error of its own for a form: what a client sent is an `HttpError` as everywhere in `http`, and says by its variant whether the
+  answer is 400, 413 or 415.
+- No waiting for a read in progress after `close()` (`settled()` is gone): the form starts no tasks of its own any more, and a read
+  that is cancelled closes the form.
+- `filename*` stays refused in a form, as RFC 7578 has it.
+- `Route` takes its pattern as text only. Two ways to write the same route are one too many.
+
+**Tests.** Inline: a form cut into pieces of 1, 2, 3, 7, 19 bytes and whole; every limit; every way to break the format; paths from
+patterns and back; directories, listings and companions of static files. Benchmarks: `http-form-read`, `http-form-parameters`,
+`http-routing-*`, `http-static-*`. They do other work than before, so their numbers do not compare across this change.
+
+**Left for later.** A client has nothing to send a form with files with. `web` gives its handlers no `multipart()`, and what
+a form throws in a handler does not become its 400, 413 or 415 there: with `web`.
+
 ## `http`, part 8, handlers and the server: #1757. Done 2026-12-27
 
 `handler`, `server_policy`, `server`, the server half of `websocket_server`, and what `web` makes of them.

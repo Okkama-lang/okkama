@@ -422,7 +422,7 @@
    ],
    [
     "http/form",
-    "Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data` (RFC 7578)."
+    "A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of."
    ],
    [
     "http/handler",
@@ -506,7 +506,7 @@
    ],
    [
     "http/routing",
-    "Routing: patterns, routes and a table that picks the handler."
+    "Routing: a table that gives each request to the handler of its path and method."
    ],
    [
     "http/server",

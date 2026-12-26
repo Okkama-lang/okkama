@@ -2,7 +2,7 @@ module web/around v1.0.0;
 
 import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRoutes, Around, Get,
     Scope;
-import "http/routing" take Route, RoutePattern, SlashPolicy;
+import "http/routing" take Route, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
 import "http" take Answering, ByteBody, Header, Headers, HttpError, HttpVersion, Method,
     OneShotBody, Request, RequestTarget, Responding, Response, Status, StatusCode;
@@ -140,7 +140,7 @@ object Cors does WebRouting {
         [
             Route(
                 method: Method.options,
-                pattern: RoutePattern(prefix + "/*preflight"),
+                pattern: prefix + "/*preflight",
                 handling: CorsPreflight(origin)
             )
         ];

@@ -3,8 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/form" take FormLimits, ParsedUrlEncodedForm;
-import "http" take TextBody;
+import "http" take ByteBody, Method, Request;
+import "encoding/utf" take Utf8Encoded;
 import "url/query" take QueryParameters;
 
 
@@ -18,11 +18,9 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let reader = TextBody("id="+x+"&name=a%20b").opening().reading();
-            let parser = ParsedUrlEncodedForm(reader,FormLimits());
-            let value = await parser.parameters();
+            let request = Request(url: "http://example.test/", method: Method.post, body: ByteBody(Utf8Encoded("id="+x+"&name=a%20b").bytes()));
+            let value = await request.form();
             let contribution = value.int("id");
-            parser.close();
             sum = sum.add(contribution);
         }
         sum.total();

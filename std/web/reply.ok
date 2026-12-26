@@ -9,12 +9,11 @@ import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
 import "async/channel" take Channel, Receiving;
-import "http/static" take StaticFiles, StaticPolicy;
+import "http/static" take StaticFiles;
 import "fs/root" take FileRoot;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "testing/time" take ManualClock;
-import "mime/types" take StandardMediaTypes;
 import "web/request" take WebRequest;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
@@ -349,11 +348,9 @@ object FileReply does Responding {
     response() is Response {
         let files = StaticFiles(
             root: root,
-            media: StandardMediaTypes(),
-            policy: StaticPolicy(),
             clock: clock
         );
-        let answer = files.file_response(request.request(), path);
+        let answer = files.response(request.request(), path);
         let extra = given.items();
         let fields = (0..extra.size()).reduce(answer::Head::headers) -> kept, index {
             let field = extra.item(index);

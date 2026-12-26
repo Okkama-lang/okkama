@@ -120,7 +120,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   (`EntityTag`, `EntityTags`, `ByteRanges`, `Preconditions`), which `http/static` uses. Part 7 (#1756): `http/cache`
   (`Caching`, `MemoryCache`, `CachedResponse`), `http/cache_control`, over `http/internal/cache_rules`. Part 8
   (#1757): `http/handler` (`Handling` answers with `Answering` of `http`: a `Response` or a `WebSocketUpgrade`),
-  `http/server_policy`, `http/server`. The next parts are listed in the std revision log.
+  `http/server_policy`, `http/server`. Part 9 (#1759): `http/form` (`MultipartForm`, `FormPart`; `Request.form()`),
+  `http/routing` (`Routes`, `Route`, `RoutePattern`), `http/static` (`StaticFiles`, `StaticPolicy`). The next parts are listed
+  in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

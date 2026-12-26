@@ -17,11 +17,6 @@ http/endpoint/EndpointAllowing
 http/endpoint/HttpEndpointSelection
 http/exchange/ExchangeHop
 http/exchange/Exchanging
-http/form/FormDraining
-http/form/FormPart
-http/form/FormText
-http/form/MultipartParts
-http/form/ParsedUrlEncodedForm
 http/handler/Handling
 http/handler/WebSocketHandling
 http/http1_body/Http1IncomingBody
@@ -102,14 +97,10 @@ http/proxy/Proxying
 http/request_context/ExchangeWatching
 http/request_context/HttpRequestContext
 http/robots/FetchedRobots
-http/routing/RouteMatch
 http/routing/RouteRejecting
-http/routing/RouteSegment
 http/sse/EventBody
 http/sse/EventDraining
 http/sse/EventStreamHeaders
-http/static/StaticIndexFile
-http/static/StaticRepresentation
 http/websocket/WebSocketClose
 http/websocket/WebSocketConnection
 http/websocket/WebSocketLimits

@@ -18,7 +18,7 @@ object Bench {
         let scope = Scope("/api",resource);
         let routes = scope.routes("",RouteChain());
         let other = Route(Method.options,"/a"+x,endpoint.answer).routes("",RouteChain());
-        let contribution = direct.size()+routes.size()+other[0].pattern().string().length()+routes[0].pattern().string().length();
+        let contribution = direct.size()+routes.size()+other[0]::Entry::pattern.string().length()+routes[0]::Entry::pattern.string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

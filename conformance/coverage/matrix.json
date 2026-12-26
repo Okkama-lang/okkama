@@ -16853,7 +16853,7 @@
     "std/http/form.ok"
    ],
    "status": "mandatory",
-   "title": "std http/form public contract (FormDraining, FormLimitExceeded, FormLimits, FormPart, FormText, InvalidFormLimits, InvalidMultipartForm, MissingFormFilename, MultipartFormClosed, MultipartFormEnded, MultipartPartUnread, MultipartParts, ParsedMultipartForm, ParsedUrlEncodedForm, UnsupportedFormCharset)"
+   "title": "std http/form public contract (FormLimits, FormPart, MultipartForm, filename, name)"
   },
   {
    "aspects": {
@@ -19157,7 +19157,7 @@
     "std/http/routing.ok"
    ],
    "status": "mandatory",
-   "title": "std http/routing public contract (InvalidRoute, Route, RouteMatch, RoutePattern, RouteRejecting, RouteSegment, RouteSegmentKind, Routes, SlashPolicy)"
+   "title": "std http/routing public contract (Route, RoutePattern, RouteRejecting, Routes, SlashPolicy)"
   },
   {
    "aspects": {
@@ -19301,7 +19301,7 @@
     "std/http/static.ok"
    ],
    "status": "mandatory",
-   "title": "std http/static public contract (FileTags, InvalidStaticPath, InvalidStaticPolicy, StaticFileChanged, StaticFiles, StaticIndexFile, StaticPolicy, StaticRepresentation)"
+   "title": "std http/static public contract (FileTags, StaticFileChanged, StaticFiles, StaticPolicy)"
   },
   {
    "aspects": {
@@ -34807,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "0ed3b2e1892e96347e8a5fff5af0b09d52111c046fcb4dfad71c91cce18bc427"
+ "suite_tree_sha256": "15afe983e84c3efc31f8b3f3163a096f4adcaf421c02624fb391ebd6306e5843"
 }

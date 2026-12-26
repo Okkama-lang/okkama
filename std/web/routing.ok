@@ -17,8 +17,6 @@ import "web/request" take WebRequest, WebLinks, RouteParameter, WebRoute;
 import "http/static" take StaticFiles, StaticPolicy, FileTags;
 import "fs/root" take FileRoot;
 import "fs" take Directory, File, TemporaryDirectory;
-import "mime/types" take StandardMediaTypes;
-import "random/source" take SecureRandom;
 import "time/clock" take Timing, SystemClock;
 import "web/exception" take Exception, ProblemReply;
 
@@ -546,10 +544,10 @@ object Resource does WebRouting {
             collected + routing.routes(full, inner);
         };
         for all -> route {
-            confirm route.pattern().string() == full
+            confirm route::Entry::pattern == full
                 else throw InvalidWebRoute.because(
                     "a route in the resource " + full + " takes no path of its own: " +
-                        route.pattern().string()
+                        route::Entry::pattern
                 );
         }
         all;
@@ -680,17 +678,7 @@ object Files does WebRouting {
         self.path = path;
         files = StaticFiles(
             root: root,
-            media: StandardMediaTypes(),
-            policy: StaticPolicy(
-                indexes: ["index.html"],
-                listing: false,
-                precompressed: false,
-                ranges: 16,
-                names: 1024,
-                cache: cache,
-                tags: tags
-            ),
-            random: SecureRandom(),
+            policy: StaticPolicy(cache: cache, tags: tags),
             parameter: "file",
             clock: clock
         );
@@ -698,14 +686,14 @@ object Files does WebRouting {
 
     // The routes it adds under prefix; WebRoutes calls this.
     routes(prefix is string, chain is RouteChain) is @http_routing.Route {
-        let compiled = http_routing.RoutePattern(prefix + path + "/*file");
+        let pattern = prefix + path + "/*file";
         [
             http_routing.Route(
                 method: Method.get,
-                pattern: compiled,
+                pattern: pattern,
                 handling: WebEndpoint(
                     endpoint: chain.endpoint(FilesEndpoint(files).answer),
-                    route: WebRoute.template(compiled.string())
+                    route: WebRoute.template(pattern)
                 )
             ),
         ];
@@ -970,7 +958,7 @@ hidden object WebRouteTable {
         let plain = self.level(RouteChain());
         let first = self.compiled(plain);
         let named = first.filter() -> route {
-            route.name() != "";
+            route::Entry::name != "";
         };
         let chain = if named.size() == 0 {
             plain;
@@ -1010,7 +998,7 @@ hidden object WebRouteTable {
     // The patterns of the named routes by name; a name used twice is refused.
     hidden patterns(named is @http_routing.Route) is %string:string {
         let names is @string = named.map() -> route {
-            route.name();
+            route::Entry::name;
         };
         let ordered = names.ordering();
         for (0..ordered.size()) -> index {
@@ -1018,7 +1006,7 @@ hidden object WebRouteTable {
                 else throw InvalidWebRoute.because("two routes are named " + ordered[index]);
         }
         named.reduce([:]) -> kept, route {
-            kept + [route.name(): route.pattern().string()];
+            kept + [route::Entry::name: route::Entry::pattern];
         };
     }
 }
@@ -1235,17 +1223,16 @@ hidden object MethodRoute {
             else throw InvalidWebRoute.because(
                 "an empty route path is only valid inside a Scope or a Resource"
             );
-        let compiled = http_routing.RoutePattern(pattern);
         let handling = WebEndpoint(
             endpoint: chain.endpoint(endpoint),
-            route: WebRoute.template(compiled.string())
+            route: WebRoute.template(pattern)
         );
         let route = match method {
             case Maybe.some(one) {
-                http_routing.Route(method: one, pattern: compiled, handling: handling, name: name);
+                http_routing.Route(method: one, pattern: pattern, handling: handling, name: name);
             }
             else {
-                http_routing.Route(pattern: compiled, handling: handling, name: name);
+                http_routing.Route(pattern: pattern, handling: handling, name: name);
             }
         };
         [route];
@@ -1276,15 +1263,14 @@ object WebSocket does WebRouting {
             else throw InvalidWebRoute.because(
                 "an empty route path is only valid inside a Scope or a Resource"
             );
-        let compiled = http_routing.RoutePattern(pattern);
         [
             http_routing.Route(
                 method: Method.get,
-                pattern: compiled,
+                pattern: pattern,
                 handling: WebSocketEndpoint(
                     application: application,
                     chain: chain,
-                    route: WebRoute.template(compiled.string())
+                    route: WebRoute.template(pattern)
                 )
             ),
         ];

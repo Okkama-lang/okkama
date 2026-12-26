@@ -29851,7 +29851,7 @@ documented.
 | `http/digest` | Digest authentication (RFC 7616): the password itself is never sent. |
 | `http/endpoint` | Which addresses a client may connect to, checked after DNS and before the socket. |
 | `http/exchange` | What a client sends and gets back. |
-| `http/form` | Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data` (RFC 7578). |
+| `http/form` | A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of. |
 | `http/handler` | Handlers: what answers a request. |
 | `http/http1_body` | Reading an HTTP/1.1 body by its plan: fixed length, chunked with trailers, or until close. |
 | `http/http1_body_check` | Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits. |
@@ -29872,7 +29872,7 @@ documented.
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
 | `http/request_context` | What a handler knows about a request besides the request itself. |
 | `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
-| `http/routing` | Routing: patterns, routes and a table that picks the handler. |
+| `http/routing` | Routing: a table that gives each request to the handler of its path and method. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
