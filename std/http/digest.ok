@@ -25,12 +25,12 @@ import "http/header" take Header, HeaderName, Headers, HttpAsciiLowercase;
 import "http/message" take Request, Response;
 import "http/client_request" take HttpDirectRequest;
 import "crypto" take SecretBytes;
-import "encoding/single_byte" take AsciiEncoded, AsciiDecoded, Latin1Encoded, Latin1Decoded,
-    UnrepresentableAsciiCharacter, UnrepresentableLatin1Character;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take AsciiEncoded, Latin1Encoded, Latin1Decoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/hex" take HexEncoded, HexDecoded;
 import "unicode/normalization" take Normalized, NormalizationForm;
 import "url/percent" take PercentEncoded, UrlComponent;
-import "encoding/hex" take HexEncoded, HexDecoded, InvalidHex;
 import "runtime/crypto" as native_crypto;
 import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
@@ -73,7 +73,7 @@ object DigestCredentials {
             let text = try {
                 Utf8Decoded(raw_password).string();
             }
-            catch e is InvalidUtf8 {
+            catch e is EncodingError {
                 throw InvalidAuthentication.because("digest password UTF-8");
             };
             DigestText(text).bytes();
@@ -191,7 +191,7 @@ object DigestChallenge {
             try {
                 Utf8Decoded(Latin1Encoded(realm).bytes()).string();
             }
-            catch e is InvalidUtf8 {
+            catch e is EncodingError {
                 throw InvalidAuthentication.because("digest realm UTF-8");
             }
         }
@@ -356,7 +356,7 @@ object DigestAuthorization does HttpAuthorizing {
                 AsciiEncoded(name).bytes();
                 true;
             }
-            catch e is UnrepresentableAsciiCharacter {
+            catch e is EncodingError {
                 false;
             };
             if ascii {
@@ -413,7 +413,7 @@ hidden object DigestAscii {
         let bytes = try {
             AsciiEncoded(origin).bytes();
         }
-        catch e is UnrepresentableAsciiCharacter {
+        catch e is EncodingError {
             throw InvalidAuthentication.because("ASCII digest profile required");
         };
         for bytes -> octet {
@@ -473,7 +473,7 @@ hidden object DigestQuoted {
         let bytes = try {
             Latin1Encoded(origin).bytes();
         }
-        catch e is UnrepresentableLatin1Character {
+        catch e is EncodingError {
             throw InvalidAuthentication.because("digest wire octet");
         };
         for bytes -> octet {
@@ -818,7 +818,7 @@ object DigestServerProof {
         let actual = try {
             HexDecoded(value).bytes();
         }
-        catch e is InvalidHex {
+        catch e is EncodingError {
             throw InvalidAuthentication.because("digest server proof syntax");
         };
         let correct = try {

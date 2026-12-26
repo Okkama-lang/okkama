@@ -9,7 +9,7 @@ import "http/header" take Headers;
 import "http/method" take Method, MethodName;
 import "http/version" take Http1VersionText;
 import "io/stream" take AsyncWriting;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 
 // Canonical head bytes are fully bounded/validated before a lazy single write.
 // Sink is borrowed. Started failure may emit a prefix: discard the session.

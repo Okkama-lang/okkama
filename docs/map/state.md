@@ -69,6 +69,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   which `okkama fmt --check` uses too; handle in `sparrow-core/src/host/native_diff.rs`.
 - `digest` (#1720): `std/digest.ok`, `std/crypto/blake2.ok` and `std/crypto/hmac.ok` over `runtime/digest`; the states are
   `Hasher` of `okkama-native/src/ops.rs`, the handle is in `sparrow-core/src/host/native_crypto.rs`. Benchmarks `digest-*`.
+- `encoding` (#1721): `std/encoding/*.ok` over `runtime/{hex,base64,base32,base85,quoted_printable,utf,single_byte,pem,binary,
+  bytes}`; the codecs are `okkama-runtime-core/src/codec.rs`, the providers `sparrow-core/src/host/native_encoding.rs` and
+  `native_binary.rs`, the hot ones in `sparrow-core/src/natives.rs`. Benchmarks `encoding-*`, `utf16-encode`, `binary-*`.
 - `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
   time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
   through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,

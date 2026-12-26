@@ -19,7 +19,8 @@ module http/target v1.0.0;
 import "http/method" take Method;
 import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
 import "url/percent" take UrlComponent;
-import "encoding/single_byte" take AsciiEncoded, UnrepresentableAsciiCharacter;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take AsciiEncoded;
 import "strings/split" take SplitFirst;
 
 // Which form a target has.
@@ -315,7 +316,7 @@ object ParsedRequestTarget {
         try {
             AsciiEncoded(origin).bytes();
         }
-        catch e is UnrepresentableAsciiCharacter {
+        catch e is EncodingError {
             throw InvalidRequestTarget.because("ASCII wire target required");
         }
         confirm !origin.contains("#")

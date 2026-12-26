@@ -11,7 +11,7 @@ module http/cache_control v1.0.0;
 
 import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
 import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;
 
 // Preserve duplicates: a repeated freshness directive cannot authorize reuse.

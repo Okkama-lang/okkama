@@ -38,9 +38,10 @@ import "async/atomic" take Atomic;
 import "checksum" take Crc32;
 import "compression/deflate" take DeflateCompressed, DeflateDecompressed;
 import "compression" take CompressionError;
+import "encoding/error" take EncodingError;
 import "encoding/base64" take Base64Decoded;
-import "encoding/bytes" take ByteSearch;
-import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
+import "encoding/binary" take ByteSearch;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "fs/stat" take PermissionMode;
 import "io/buffer" take ByteBuffer;
@@ -319,7 +320,7 @@ hidden object ZipMember does ArchiveEntry {
         try {
             Utf8Decoded(origin.range(at, size)).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             "";
         }
     }
@@ -581,7 +582,7 @@ hidden object ZipWalk {
         try {
             Utf8Decoded(origin.range(from, size)).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw ArchiveError.unsupported("a name that is not UTF-8");
         }
     }

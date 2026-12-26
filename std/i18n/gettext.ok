@@ -20,7 +20,7 @@ import "math/decimal" take Decimal;
 import "strings/parse" take Number;
 import "runtime/decimal" take decimal_coefficient;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded, AsciiEncoded, AsciiDecoded;
+import "encoding/charset" take AsciiEncoded, AsciiDecoded, Latin1Encoded, Latin1Decoded;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "collections/iteration" take Cursor, CursorItems;

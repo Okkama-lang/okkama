@@ -47,9 +47,10 @@ import "async/atomic" take Atomic;
 import "collections/iteration" take Batching;
 import "compression" take CodedReading, CodedWriting;
 import "compression/gzip" take GzipCompressor, GzipDecompressed, GzipDecompressor;
+import "encoding/error" take EncodingError;
 import "encoding/base64" take Base64Decoded;
-import "encoding/bytes" take ByteRange, ByteSearch, InvalidByteDecimal;
-import "encoding/utf" take InvalidUtf8, Utf8Encoded;
+import "encoding/binary" take ByteSearch, ByteRange;
+import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidState;
 import "fs/stat" take PermissionMode;
 import "io/buffer" take ByteBuffer;
@@ -877,7 +878,7 @@ hidden object TarText {
         try {
             ByteRange(source: bytes, start: start, end: end).text();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw ArchiveError.unsupported("a name that is not UTF-8");
         }
     }
@@ -999,7 +1000,7 @@ hidden object TarRecords {
         let length = try {
             ByteRange(source: bytes, start: at, end: space).decimal();
         }
-        catch failure is InvalidByteDecimal {
+        catch failure is EncodingError {
             throw ArchiveError.malformed("a PAX record without a length");
         };
         let end = at + length - 1;

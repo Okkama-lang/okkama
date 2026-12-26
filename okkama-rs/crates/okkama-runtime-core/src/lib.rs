@@ -23,6 +23,8 @@ pub mod regex_dialect;
 use okkama_devtrace::env_switch;
 
 pub use okkama_runtime_abi as abi;
+#[cfg(feature = "providers")]
+pub mod codec;
 pub mod integer;
 pub mod lines;
 pub mod scalar;

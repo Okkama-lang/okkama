@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/charset" take Charset, AsciiEncoded, AsciiDecoded, Latin1Encoded, Latin1Decoded;
+import "encoding/error" take EncodingError;
+
+main() is int {
+    let c = Checks();
+    let numbers = (bytes is @byte) is @int { bytes.map() -> octet { octet.int(); }; };
+    // What a refused codec says: the encoding and the place.
+    let told = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch EncodingError.malformed(encoding, offset) { "malformed " + encoding + " " + offset.string(); }
+        catch EncodingError.unrepresentable(encoding, offset) { "unrepresentable " + encoding + " " + offset.string(); }
+        catch EncodingError.unknown(name) { "unknown " + name; };
+    };
+    c = c.same_text("a second name", Charset("latin1").name(), "ISO-8859-1");
+    c = c.same_text("case and separators", Charset("Utf_8").name(), "UTF-8");
+    c = c.same_ints("encoded by name", numbers(Charset("iso-8859-1").encoded("café")), [99, 97, 102, 233]);
+    c = c.same_text("decoded by name", Charset("utf-16le").decoded(@byte(48, 4)), "а");
+    c = c.same_ints("ASCII", numbers(AsciiEncoded("~").bytes()), [126]);
+    c = c.same_text("ASCII back", AsciiDecoded(@byte(0, 127)).string(), "\u{0}\u{7F}");
+    c = c.same_int("a control of Latin-1 stays itself", Latin1Decoded(@byte(128)).string().characters()[0].code(), 128);
+    c = c.same_ints("the last of Latin-1", numbers(Latin1Encoded("ÿ").bytes()), [255]);
+    c = c.same_text("not ASCII", told(() is void { let probe = AsciiEncoded("aé").bytes(); }), "unrepresentable US-ASCII 1");
+    c = c.same_text("not an ASCII byte", told(() is void { let probe = AsciiDecoded(@byte(97, 98, 128)).string(); }), "malformed US-ASCII 2");
+    c = c.same_text("not Latin-1", told(() is void { let probe = Latin1Encoded("ÿĀ").bytes(); }), "unrepresentable ISO-8859-1 1");
+    c = c.same_text("an unknown name", told(() is void { let probe = Charset("utf-16"); }), "unknown utf-16");
+    c.done();
+}

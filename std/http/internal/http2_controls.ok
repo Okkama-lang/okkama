@@ -6,8 +6,7 @@ module http/internal/http2_controls v1.0.0;
 
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2FrameRules, Http2Fault,
     Http2FaultScope;
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take IntegerBytes, ByteRange;
 import "http/internal/wire_bytes" take HttpWireBytes;
 
 // A received RST_STREAM.
@@ -20,7 +19,7 @@ object Http2Reset {
             else throw Http2Fault.detailed(Http2FaultScope.connection, 1, 0, "RST_STREAM required");
         Http2FrameRules(frame).check();
         stream = frame.header().stream();
-        code = Binary(bytes: frame.payload(), order: ByteOrder.big).int(Signedness.unsigned);
+        code = ByteRange(frame.payload()).int();
     }
 
     // The stream.
@@ -56,12 +55,7 @@ object Http2ResetFrame {
     frame() is Http2Frame {
         Http2Frame(
             header: Http2FrameHeader(3.byte(), 0.byte(), stream, 4),
-            payload: IntegerBytes(
-                value: code,
-                size: 4,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes()
+            payload: IntegerBytes(code, 4).bytes()
         );
     }
 }
@@ -107,10 +101,8 @@ object Http2GoAway {
             else throw Http2Fault.detailed(Http2FaultScope.connection, 1, 0, "GOAWAY required");
         Http2FrameRules(frame).check();
         let payload = frame.payload();
-        last_stream = Binary(bytes: payload.slice(0, 4), order: ByteOrder.big).int(
-            Signedness.unsigned
-        ) & 2147483647;
-        code = Binary(bytes: payload.slice(4, 8), order: ByteOrder.big).int(Signedness.unsigned);
+        last_stream = ByteRange(payload, 0, 4).int() & 2147483647;
+        code = ByteRange(payload, 4, 8).int();
         debug = payload.slice(8, payload.size());
     }
 
@@ -159,18 +151,8 @@ object Http2GoAwayFrame {
 
     // The frame.
     frame() is Http2Frame {
-        let id = IntegerBytes(
-            value: last_stream,
-            size: 4,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
-        let status = IntegerBytes(
-            value: code,
-            size: 4,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
+        let id = IntegerBytes(last_stream, 4).bytes();
+        let status = IntegerBytes(code, 4).bytes();
         let payload = HttpWireBytes(chunks: [id, status, debug], maximum: 8 + debug.size()).bytes();
         Http2Frame(
             header: Http2FrameHeader(7.byte(), 0.byte(), 0, payload.size()),

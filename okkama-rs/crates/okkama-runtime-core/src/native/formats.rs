@@ -6,21 +6,13 @@
 //! одиночных суррогатов здесь не срабатывают никогда.
 use super::Error;
 use super::support::{
-    failed, failure, handle, int, int_value, new_handle, string, string_array, text,
+    byte_array, bytes, failure, handle, int, int_value, new_handle, string, string_array, text,
 };
-use crate::{IntValue, Value, abi::Native};
+use crate::{IntValue, Value, abi::Native, codec};
 use std::cell::RefCell;
 
 fn operation(native: Native) -> &'static str {
     native.name()
-}
-
-fn chars_of(text: &str) -> Vec<char> {
-    text.chars().collect()
-}
-
-fn slice(points: &[char], from: usize, to: usize) -> String {
-    points[from..to].iter().collect()
 }
 
 // ---- runtime/io_decorators ----
@@ -30,236 +22,111 @@ struct Counter(RefCell<IntValue>);
 
 // ---- runtime/pem ----
 
-/// The value of a standard Base64 digit (`A-Z a-z 0-9 + /`).
-fn sextet(symbol: char) -> Option<u64> {
-    let value = match symbol {
-        'A'..='Z' => symbol as u32 - 'A' as u32,
-        'a'..='z' => symbol as u32 - 'a' as u32 + 26,
-        '0'..='9' => symbol as u32 - '0' as u32 + 52,
-        '+' => 62,
-        '/' => 63,
-        _ => return None,
-    };
-    Some(u64::from(value))
-}
-
-fn kind_invalid_offset(kind: &str) -> i64 {
-    let text = chars_of(kind);
-    if text.is_empty() {
-        return 0;
-    }
-    let mut separator = true;
-    for (offset, symbol) in text.iter().enumerate() {
-        if *symbol == ' ' || *symbol == '-' {
-            if separator || offset + 1 == text.len() {
-                return offset as i64;
-            }
-            separator = true;
-            continue;
-        }
-        if !(symbol.is_ascii_uppercase() || symbol.is_ascii_digit()) {
+/// `[A-Z0-9]+([ -][A-Z0-9]+)*`; the offset is in characters.
+fn kind_fault(kind: &str) -> i64 {
+    let mut separated = true;
+    for (offset, symbol) in kind.chars().enumerate() {
+        let separator = symbol == ' ' || symbol == '-';
+        if separator && separated || !separator && !(symbol.is_ascii_uppercase() || symbol.is_ascii_digit()) {
             return offset as i64;
         }
-        separator = false;
+        separated = separator;
     }
-    -1
+    match (kind.is_empty(), separated) {
+        (true, _) => 0,
+        (false, true) => kind.len() as i64 - 1,
+        (false, false) => -1,
+    }
 }
 
-fn base64_invalid(source: &[char]) -> i64 {
-    let size = source.len();
-    if size == 0 {
-        return -1;
-    }
-    let mut data_end = size;
-    let mut padding = 0;
-    let mut inside = false;
-    for (offset, symbol) in source.iter().enumerate() {
-        if *symbol == '=' {
-            if !inside {
-                inside = true;
-                data_end = offset;
-            }
-            padding += 1;
-            continue;
-        }
-        if inside || sextet(*symbol).is_none() {
-            return offset as i64;
-        }
-    }
-    if !size.is_multiple_of(4) {
-        return size as i64;
-    }
-    let expected = match data_end % 4 {
-        0 => 0,
-        2 => 2,
-        3 => 1,
-        _ => -1,
-    };
-    if expected < 0 || padding != expected {
-        return data_end as i64;
-    }
-    let mut buffer: u64 = 0;
-    let mut bits = 0;
-    for symbol in &source[..data_end] {
-        let digit = sextet(*symbol).expect("validated base64");
-        buffer = ((buffer << 6) | digit) & 0xffff_ffff;
-        bits += 6;
-        while bits >= 8 {
-            bits -= 8;
-        }
-    }
-    if bits > 0 && (buffer & ((1 << bits) - 1)) != 0 {
-        return data_end as i64 - 1;
-    }
-    -1
-}
-
-struct PemLine {
-    text: String,
-    start: usize,
-    end: usize,
-    length: usize,
-}
-
-struct PemBlock {
-    kind: String,
+struct PemBlock<'a> {
+    kind: &'a str,
     base64: String,
-    source: String,
+    source: &'a str,
 }
 
-fn pem_kind(line: &str) -> Option<&str> {
-    let kind = line.strip_prefix("-----BEGIN ")?.strip_suffix("-----")?;
-    // [A-Z0-9]+(?:[ -][A-Z0-9]+)*
-    let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
-    kind.split([' ', '-']).all(word).then_some(kind)
-}
-
-/// Смещение первой ошибки (или -1) и блоки.
-fn pem_parsed(origin: &str) -> (i64, Vec<PemBlock>) {
-    let source = chars_of(origin);
-    let size = source.len();
+/// The lines of `origin` with the byte each begins at; a lone CR is a fault.
+fn pem_lines(origin: &str) -> Result<Vec<(usize, &str)>, usize> {
     let mut lines = Vec::new();
-    let (mut start, mut offset) = (0, 0);
-    let line = |from: usize, stop: usize, end: usize| PemLine {
-        text: slice(&source, from, stop),
-        start: from,
-        end,
-        length: stop - from,
-    };
-    while offset < size {
-        let symbol = source[offset];
-        if symbol == '\r' {
-            if offset + 1 >= size || source[offset + 1] != '\n' {
-                return (offset as i64, Vec::new());
-            }
-            lines.push(line(start, offset, offset + 2));
-            offset += 2;
-            start = offset;
-            continue;
+    let mut start = 0;
+    for line in origin.split_inclusive('\n') {
+        let text = line.strip_suffix('\n').map_or(line, |text| text.strip_suffix('\r').unwrap_or(text));
+        if let Some(at) = text.find('\r') {
+            return Err(start + at);
         }
-        if symbol == '\n' {
-            lines.push(line(start, offset, offset + 1));
-            offset += 1;
-            start = offset;
-            continue;
-        }
-        offset += 1;
+        lines.push((start, text));
+        start += line.len();
     }
-    if start < size {
-        lines.push(line(start, size, size));
-    }
+    Ok(lines)
+}
+
+/// The blocks of `origin`, or the byte of the first fault.
+fn pem_parsed(origin: &str) -> Result<Vec<PemBlock<'_>>, usize> {
+    let lines = pem_lines(origin)?;
+    let mut lines = lines.iter().copied().peekable();
     let mut blocks = Vec::new();
-    let mut index = 0;
-    while index < lines.len() {
-        if lines[index].text.is_empty() {
-            index += 1;
+    while let Some((block, header)) = lines.next() {
+        if header.is_empty() {
             continue;
         }
-        let Some(kind) = pem_kind(&lines[index].text).map(str::to_string) else {
-            return (lines[index].start as i64, Vec::new());
-        };
-        let block_start = lines[index].start;
-        let mut block_end = lines[index].end;
-        let mut last_line_start = lines[index].start;
-        index += 1;
-        let mut body: Vec<char> = Vec::new();
-        let mut mapping = Vec::new();
-        let mut body_lines: Vec<(usize, usize)> = Vec::new();
-        let mut closed = false;
-        while index < lines.len() {
-            let current = &lines[index];
-            last_line_start = current.start;
-            if let Some(end_kind) = current
-                .text
-                .strip_prefix("-----END ")
-                .and_then(|rest| rest.strip_suffix("-----"))
-            {
-                if end_kind != kind {
-                    return ((current.start + 9) as i64, Vec::new());
+        let kind = header.strip_prefix("-----BEGIN ").and_then(|rest| rest.strip_suffix("-----"));
+        let kind = kind.filter(|kind| kind_fault(kind) == -1).ok_or(block)?;
+        let mut body = String::new();
+        // Where each line of the body begins, in `body` and in `origin`.
+        let mut starts = Vec::new();
+        loop {
+            let (start, line) = lines.next().ok_or(origin.len())?;
+            if let Some(end) = line.strip_prefix("-----END ").and_then(|rest| rest.strip_suffix("-----")) {
+                if end != kind {
+                    return Err(start + 9);
                 }
-                closed = true;
-                block_end = current.end;
-                index += 1;
                 break;
             }
-            if current.text.is_empty() || current.text.starts_with("-----BEGIN ") {
-                return (current.start as i64, Vec::new());
+            if line.is_empty() || line.starts_with("-----BEGIN ") {
+                return Err(start);
             }
-            if current.length > 64 {
-                return ((current.start + 64) as i64, Vec::new());
+            if let Some((at, _)) = line.char_indices().nth(64) {
+                return Err(start + at);
             }
-            body_lines.push((current.start, current.length));
-            for (column, point) in current.text.chars().enumerate() {
-                body.push(point);
-                mapping.push(current.start + column);
-            }
-            index += 1;
+            starts.push((body.len(), start));
+            body.push_str(line);
         }
-        if !closed {
-            return (size as i64, Vec::new());
-        }
-        for (at, length) in body_lines.iter().take(body_lines.len().saturating_sub(1)) {
-            if *length != 64 {
-                return ((at + length) as i64, Vec::new());
+        // Only the last line may be short.
+        let fault = codec::BASE64.fault(&body, true);
+        for pair in starts.windows(2) {
+            let length = pair[1].0 - pair[0].0;
+            if body[pair[0].0..pair[1].0].chars().count() != 64 {
+                return Err(pair[0].1 + length);
             }
         }
-        let error = base64_invalid(&body);
-        if error != -1 {
-            let at = if (error as usize) < mapping.len() {
-                mapping[error as usize]
-            } else if let Some((start, length)) = body_lines.last() {
-                start + length
-            } else {
-                last_line_start
-            };
-            return (at as i64, Vec::new());
+        if fault != -1 {
+            // The fault counts characters; before it the body is ASCII, so they are bytes.
+            let fault = fault as usize;
+            let (at, start) = starts.iter().rev().find(|(at, _)| *at <= fault).expect("a fault is in a line");
+            return Err(start + fault - at);
         }
-        blocks.push(PemBlock {
-            kind,
-            base64: body.into_iter().collect(),
-            source: slice(&source, block_start, block_end),
-        });
+        let end = lines.peek().map_or(origin.len(), |(next, _)| *next);
+        blocks.push(PemBlock { kind, base64: body, source: &origin[block..end] });
     }
-    (-1, blocks)
+    Ok(blocks)
 }
 
 /// The label and Base64 of every block, or the offset of the first error; `x509` reads its texts with it.
 #[cfg(feature = "host")]
 pub(super) fn pem_blocks(origin: &str) -> Result<Vec<(String, String)>, i64> {
-    let (offset, blocks) = pem_parsed(origin);
-    if offset != -1 {
-        return Err(offset);
-    }
-    Ok(blocks.into_iter().map(|block| (block.kind, block.base64)).collect())
+    let blocks = pem_parsed(origin).map_err(|byte| characters(origin, byte))?;
+    Ok(blocks.into_iter().map(|block| (block.kind.to_owned(), block.base64)).collect())
 }
 
-fn pem_block(native: Native, origin: &str, index: &IntValue) -> Result<PemBlock, Error> {
-    let (offset, mut blocks) = pem_parsed(origin);
-    if offset != -1 {
-        return Err(failed(native));
+fn characters(text: &str, bytes: usize) -> i64 {
+    text[..bytes].chars().count() as i64
+}
+
+fn pem_block(native: Native, origin: &str) -> Result<PemBlock<'_>, Error> {
+    match pem_parsed(origin).map(|mut blocks| (blocks.len(), blocks.pop())) {
+        Ok((1, Some(block))) => Ok(block),
+        _ => Err(failure("core.pem", "invalid_data", native, "the text is not one PEM block")),
     }
-    let at = super::support::small(index, blocks.len()).ok_or_else(|| failed(native))?;
-    Ok(blocks.swap_remove(at))
 }
 
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
@@ -307,35 +174,35 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             Ok(Value::Int(next))
         }
         // ---- pem ----
-        "pem_kind_invalid_offset" => Ok(int_value(kind_invalid_offset(string(&args[0])?))),
-        "pem_encode" => {
-            let (kind, base64) = (string(&args[0])?, chars_of(string(&args[1])?));
-            let mut out = format!("-----BEGIN {kind}-----\n");
-            for chunk in base64.chunks(64) {
-                out.extend(chunk);
+        "pem_kind_invalid_offset" => Ok(int_value(kind_fault(string(&args[0])?))),
+        "pem_text" => {
+            let kind = string(&args[0])?;
+            if kind_fault(kind) != -1 {
+                return Err(failure("core.pem", "invalid_data", native, "the text is not a PEM label"));
+            }
+            let base64 = codec::BASE64.text(&bytes(&args[1])?, true);
+            let mut out = String::with_capacity(base64.len() + base64.len() / 64 + 2 * kind.len() + 40);
+            out.extend(["-----BEGIN ", kind, "-----\n"]);
+            for line in base64.as_bytes().chunks(64) {
+                out.push_str(std::str::from_utf8(line).expect("Base64 is ASCII"));
                 out.push('\n');
             }
-            out.push_str(&format!("-----END {kind}-----\n"));
+            out.extend(["-----END ", kind, "-----\n"]);
             Ok(text(out))
         }
-        "pem_block_sources" => {
-            let (offset, blocks) = pem_parsed(string(&args[0])?);
-            if offset != -1 {
-                return Err(failure("core.pem", "invalid_data", native, "invalid PEM input"));
-            }
-            Ok(string_array(blocks.into_iter().map(|block| block.source)))
+        "pem_block_sources" => match pem_parsed(string(&args[0])?) {
+            Ok(blocks) => Ok(string_array(blocks.into_iter().map(|block| block.source.to_owned()))),
+            Err(_) => Err(failure("core.pem", "invalid_data", native, "invalid PEM input")),
+        },
+        "pem_invalid_offset" => {
+            let origin = string(&args[0])?;
+            Ok(int_value(pem_parsed(origin).err().map_or(-1, |byte| characters(origin, byte))))
         }
-        "pem_invalid_offset" => Ok(int_value(pem_parsed(string(&args[0])?).0)),
-        "pem_block_count" => {
-            let (offset, blocks) = pem_parsed(string(&args[0])?);
-            if offset != -1 {
-                return Err(failed(native));
-            }
-            Ok(int_value(blocks.len() as i64))
+        "pem_kind" => Ok(text(pem_block(native, string(&args[0])?)?.kind)),
+        "pem_data" => {
+            let block = pem_block(native, string(&args[0])?)?;
+            Ok(byte_array(codec::BASE64.bytes(&block.base64, true).expect("a read block is Base64")))
         }
-        "pem_block_source" => Ok(text(pem_block(native, string(&args[0])?, int(&args[1])?)?.source)),
-        "pem_block_kind" => Ok(text(pem_block(native, string(&args[0])?, int(&args[1])?)?.kind)),
-        "pem_block_base64" => Ok(text(pem_block(native, string(&args[0])?, int(&args[1])?)?.base64)),
         // ---- template ----
         "template_output_size" => {
             let maximum = int(&args[1])?;
@@ -364,31 +231,54 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64_invalid, chars_of, sextet};
+    use super::{characters, kind_fault, pem_parsed};
 
     #[test]
-    fn pem_sextet_is_the_standard_base64_alphabet() {
-        let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        for (value, symbol) in alphabet.chars().enumerate() {
-            assert_eq!(sextet(symbol), Some(value as u64));
-        }
-        for symbol in ['=', '-', '_', ' ', '\n', '\u{e9}', '\u{ff21}', '@', '[', '`', '{'] {
-            assert_eq!(sextet(symbol), None);
+    fn a_label_is_words_with_one_separator_between() {
+        for (kind, offset) in
+            [("A", -1), ("RSA PRIVATE-KEY 2", -1), ("", 0), (" A", 0), ("A ", 1), ("A--B", 2), ("Ab", 1), ("AÉ", 1), ("A-", 1)]
+        {
+            assert_eq!(kind_fault(kind), offset, "{kind:?}");
         }
     }
 
     #[test]
-    fn pem_base64_invalid_reports_the_first_offending_offset() {
-        let offset = |text: &str| base64_invalid(&chars_of(text));
-        assert_eq!(offset(""), -1);
-        assert_eq!(offset("QUJD"), -1);
-        assert_eq!(offset("QUI="), -1);
-        assert_eq!(offset("QQ=="), -1);
-        assert_eq!(offset("QU-D"), 2);
-        assert_eq!(offset("QUJ"), 3);
-        assert_eq!(offset("QUJ="), 2);
-        assert_eq!(offset("QR=="), 1);
-        assert_eq!(offset("Q==="), 1);
-        assert_eq!(offset("QQ=A"), 3);
+    fn blocks_keep_their_text_and_body() {
+        let line = "QUJD".repeat(16);
+        let text = format!("\n-----BEGIN A-----\r\n{line}\r\nQQ==\r\n-----END A-----\r\n\n-----BEGIN B C-----\n-----END B C-----");
+        let blocks = pem_parsed(&text).unwrap();
+        let seen: Vec<_> = blocks.iter().map(|block| (block.kind, block.base64.clone())).collect();
+        assert_eq!(seen, [("A", format!("{line}QQ==")), ("B C", String::new())]);
+        assert!(blocks[0].source.starts_with("-----BEGIN A") && blocks[0].source.ends_with("END A-----\r\n"));
+        assert_eq!(blocks[1].source, "-----BEGIN B C-----\n-----END B C-----");
+        assert_eq!(pem_parsed("\n\n").unwrap().len(), 0);
+    }
+
+    #[test]
+    fn the_first_fault_is_named_in_characters() {
+        let line = "QUJD".repeat(16);
+        let block = |body: &str| format!("-----BEGIN A-----\n{body}\n-----END A-----\n");
+        for (text, offset) in [
+            ("é".to_owned(), 0),
+            ("-----BEGIN a-----\n".into(), 0),
+            ("-----BEGIN A-----\n".into(), 18),
+            ("-----BEGIN A-----\nQQ==\n".into(), 23),
+            ("-----BEGIN A-----\n-----END B-----\n".into(), 27),
+            ("-----BEGIN A-----\rQQ==".into(), 17),
+            (block("QQ=\r="), 21),
+            (block("QQ==\n"), 23),
+            (block("Q-=="), 19),
+            (block("QUÉD"), 20),
+            (block("QUJ"), 21),
+            (block("QR=="), 19),
+            (block(&format!("{line}Q")), 82),
+            (block(&format!("{line}\nQUJ")), 86),
+            (block(&format!("{line}\nQ*JD")), 84),
+            (block("QUJD\nQUJD"), 22),
+            (block("QQ==") + "é", 39),
+        ] {
+            let fault = pem_parsed(&text).map(|blocks| blocks.len()).map_err(|byte| characters(&text, byte));
+            assert_eq!(fault, Err(offset), "{text:?}");
+        }
     }
 }

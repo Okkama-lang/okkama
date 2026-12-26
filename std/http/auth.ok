@@ -27,7 +27,8 @@ import "url/value" take ParsedUrl;
 import "http/target" take AbsoluteTarget;
 import "http/header" take Headers;
 import "http/method" take Method;
-import "encoding/single_byte" take AsciiEncoded, AsciiDecoded, UnrepresentableAsciiCharacter;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take AsciiEncoded, AsciiDecoded;
 import "encoding/base64" take Base64Encoded;
 
 // A username and a password for Basic authentication.
@@ -43,7 +44,7 @@ object BasicCredentials {
         let octets = try {
             AsciiEncoded(username).bytes();
         }
-        catch e is UnrepresentableAsciiCharacter {
+        catch e is EncodingError {
             throw InvalidAuthentication.because("ASCII username required");
         };
         let valid is bool = octets.reduce(true) -> valid, octet {

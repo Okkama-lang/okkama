@@ -5544,13 +5544,16 @@ separator: "=")` даёт `left()` `"name"` и `right()` `Maybe.some("John=Doe")
 текст, а `right()` — none, так что `"path"` и `"path?"` различаются.
 
 `encoding` переводит байты в текст и обратно только явно.
-`Utf8Encoded(origin: text).bytes()` и `Utf8Decoded(origin: bytes).string()`
-работают с UTF-8; UTF-16 и UTF-32 требуют `ByteOrder`. Base64 (стандартный или
-URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устроены так
-же: `…Encoded`/`…Decoded`. Декодеры строгие и называют смещение первой ошибки:
-`catch InvalidBase64.at(offset)`. `Binary(bytes:, order:)` читает
-`.int(signedness)` или `.float(width)`, а `IntegerBytes` и `FloatBytes` пишут;
-порядок байтов хоста не используется.
+`Utf8Encoded(text).bytes()` и `Utf8Decoded(bytes).string()` работают с UTF-8, а
+`.lenient()` читает повреждённый UTF-8, ставя U+FFFD в плохих местах; UTF-16 и
+UTF-32 идут от старшего байта, если не дать `ByteOrder.little`. Base64
+(стандартный или URL-safe, с дополнением или без), Base32, Base85, hex,
+quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`…Decoded`, а
+`Charset("iso-8859-1")` выбирает кодировку по имени. Декодеры строгие и
+называют кодировку и смещение первой ошибки:
+`catch EncodingError.malformed(encoding, offset)`. `IntegerBytes(8080, 2)` и
+`FloatBytes(2.5)` пишут числа, а `ByteRange(bytes, start, end)` читает их на
+месте: `.int()`, `.float()` и `.text()`; порядок байтов хоста не используется.
 
 `collections` персистентны: изменение возвращает новое значение. `Deque`
 читает и меняет свои концы (`first()`, `last()`, `prefix(x)`, `suffix(x)`,

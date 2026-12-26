@@ -12,7 +12,8 @@ module mime/media_type v1.0.0;
 
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "url/percent" take PercentEncoded, PercentDecoded, UrlComponent, InvalidPercentEncoding;
 import "strings/parse" take Number, InvalidInteger;
 import "io/buffer" take ByteBuffer;
@@ -774,7 +775,7 @@ hidden object MimeExtended {
         let decoded = try {
             Utf8Decoded(bytes).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw InvalidMediaType.located(offset, "invalid extended UTF-8");
         };
         for decoded.characters() -> character {

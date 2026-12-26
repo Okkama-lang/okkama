@@ -1,7 +1,8 @@
 module compression/internal/codec v1.0.0;
 
 import "compression" take Coding, CompressionError;
-import "encoding/utf" take InvalidUtf8, Utf8Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "runtime/compression" take CodecState, codec_open, codec_write, codec_finish,
     codec_remainder;
@@ -186,7 +187,7 @@ object NativeDecompressed {
         try {
             Utf8Decoded(output).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw CompressionError.not_text;
         };
     }

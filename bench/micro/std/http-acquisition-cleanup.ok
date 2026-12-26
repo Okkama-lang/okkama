@@ -4,7 +4,6 @@ import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
 import "http/body" take ByteBodyInput;
-import "encoding/utf" take Utf8Encoded;
 import "http/connection" take HttpAcquisitionCleanup;
 import "async/scope" take FutureGroup;
 import "async/event" take Event;

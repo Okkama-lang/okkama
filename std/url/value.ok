@@ -24,7 +24,7 @@ module url/value v1.0.0;
 
 import "url/query" take QueryParameters, QueryParameter, ParsedQuery;
 import "url/percent" take PercentEncoded, PercentDecoded, UrlComponent, InvalidPercentEncoding;
-import "encoding/utf" take InvalidUtf8;
+import "encoding/error" take EncodingError;
 import "error" take InvalidArgument;
 import "net/endpoint" take HostName, InvalidHostName;
 import "net/ip" take IpAddress, IpVersion, InvalidIpAddress;
@@ -655,7 +655,7 @@ hidden object ParsedUrlAuthority {
         catch InvalidPercentEncoding.at(offset) {
             throw InvalidUrl.located(offset, "invalid host escape");
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw InvalidUrl.located(0, "host escape requires valid UTF-8");
         };
         let port = if fields.size() == 2 {

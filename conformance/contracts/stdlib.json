@@ -1238,7 +1238,7 @@
     },
     {
       "id": "STD.ENCODING.BASE32",
-      "title": "std encoding/base32 public contract (Base32Decoded, Base32Encoded, InvalidBase32)",
+      "title": "std encoding/base32 public contract (Base32Decoded, Base32Encoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/base32.ok"
@@ -1254,7 +1254,7 @@
     },
     {
       "id": "STD.ENCODING.BASE64",
-      "title": "std encoding/base64 public contract (Base64Alphabet, Base64Decoded, Base64Encoded, InvalidBase64)",
+      "title": "std encoding/base64 public contract (Base64Alphabet, Base64Decoded, Base64Encoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/base64.ok"
@@ -1270,7 +1270,7 @@
     },
     {
       "id": "STD.ENCODING.BASE85",
-      "title": "std encoding/base85 public contract (Base85Alphabet, Base85Decoded, Base85Encoded, InvalidBase85)",
+      "title": "std encoding/base85 public contract (Base85Alphabet, Base85Decoded, Base85Encoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/base85.ok"
@@ -1286,7 +1286,7 @@
     },
     {
       "id": "STD.ENCODING.BINARY",
-      "title": "std encoding/binary public contract (Binary, FloatBytes, FloatWidth, IntegerBytes, Signedness)",
+      "title": "std encoding/binary public contract (ByteRange, ByteSearch, FloatBytes, FloatWidth, IntegerBytes, Signedness)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/binary.ok"
@@ -1301,11 +1301,27 @@
       }
     },
     {
-      "id": "STD.ENCODING.BYTES",
-      "title": "std encoding/bytes public contract (ByteRange, ByteSearch, InvalidByteDecimal)",
+      "id": "STD.ENCODING.CHARSET",
+      "title": "std encoding/charset public contract (AsciiDecoded, AsciiEncoded, Charset, Latin1Decoded, Latin1Encoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
-        "std/encoding/bytes.ok"
+        "std/encoding/charset.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.ENCODING.ERROR",
+      "title": "std encoding/error public contract (EncodingError)",
+      "family": "Standard library: encoding",
+      "spec_refs": [
+        "std/encoding/error.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1318,7 +1334,7 @@
     },
     {
       "id": "STD.ENCODING.HEX",
-      "title": "std encoding/hex public contract (HexDecoded, HexEncoded, InvalidHex)",
+      "title": "std encoding/hex public contract (HexDecoded, HexEncoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/hex.ok"
@@ -1334,7 +1350,7 @@
     },
     {
       "id": "STD.ENCODING.PEM",
-      "title": "std encoding/pem public contract (InvalidPem, PemBlock, PemBlocks, PemEncoded)",
+      "title": "std encoding/pem public contract (PemBlock, PemBlocks, PemEncoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/pem.ok"
@@ -1350,7 +1366,7 @@
     },
     {
       "id": "STD.ENCODING.QUOTED_PRINTABLE",
-      "title": "std encoding/quoted_printable public contract (InvalidQuotedPrintable, QuotedPrintableDecoded, QuotedPrintableEncoded)",
+      "title": "std encoding/quoted_printable public contract (QuotedPrintableDecoded, QuotedPrintableEncoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/quoted_printable.ok"
@@ -1365,24 +1381,8 @@
       }
     },
     {
-      "id": "STD.ENCODING.SINGLE_BYTE",
-      "title": "std encoding/single_byte public contract (AsciiDecoded, AsciiEncoded, InvalidAsciiByte, Latin1Decoded, Latin1Encoded, UnrepresentableAsciiCharacter, UnrepresentableLatin1Character)",
-      "family": "Standard library: encoding",
-      "spec_refs": [
-        "std/encoding/single_byte.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.ENCODING.UTF",
-      "title": "std encoding/utf public contract (ByteOrder, InvalidUtf16, InvalidUtf32, InvalidUtf8, Utf16Decoded, Utf16Encoded, Utf32Decoded, Utf32Encoded, Utf8Decoded, Utf8Encoded)",
+      "title": "std encoding/utf public contract (ByteOrder, Utf16Decoded, Utf16Encoded, Utf32Decoded, Utf32Encoded, Utf8Decoded, Utf8Encoded)",
       "family": "Standard library: encoding",
       "spec_refs": [
         "std/encoding/utf.ok"

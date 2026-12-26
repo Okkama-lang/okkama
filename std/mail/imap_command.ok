@@ -13,7 +13,7 @@ module mail/imap_command v1.0.0;
 // synchronizing literal after the server's continuation. ImapSession builds and
 // sends these for you.
 
-import "encoding/utf" take Utf8Decoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
 import "mail/imap_command_reading" take ImapTag;
 import "mail/imap_name" take ImapMailboxName;
@@ -23,7 +23,6 @@ import "mail/mailbox" take MailFlags, MailFlagKind, SystemMailFlag;
 import "mail/message" take MailMessage;
 import "collections/sequence" take Sequencing;
 import "mime/media_type" take MimeItems;
-import "encoding/utf" take Utf8Encoded;
 import "io/decorators" take ByteSnapshot;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument, InvalidState;

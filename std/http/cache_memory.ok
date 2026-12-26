@@ -27,7 +27,8 @@ import "http/media_type" take HttpMediaItems;
 import "time/clock" take Timing, MonotonicInstant, Instant;
 import "async/atomic" take Atomic;
 import "io/stream" take Closing;
-import "encoding/single_byte" take AsciiEncoded;
+import "encoding/charset" take AsciiEncoded;
+import "encoding/utf" take Utf8Encoded;
 import "compare" take Order;
 import "http/version" take HttpVersion;
 import "http/exchange" take ExchangeDetails;
@@ -35,7 +36,6 @@ import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "time/clock" take SystemClock;
-import "encoding/utf" take Utf8Encoded;
 
 // Explicit completed storage boundary: bytes/trailers are supplied only after
 // clean body EOF by a consuming adapter. This store never opens a live body.

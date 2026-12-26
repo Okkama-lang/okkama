@@ -298,43 +298,43 @@
   "encoding": [
    [
     "encoding/base32",
-    "Strict RFC 4648 Base32."
+    "Bytes as Base32 text (RFC 4648), eight characters for five bytes."
    ],
    [
     "encoding/base64",
-    "Strict RFC 4648 Base64 with explicit standard and URL-safe alphabets."
+    "Bytes as Base64 text (RFC 4648), four characters for three bytes."
    ],
    [
     "encoding/base85",
-    "Strict Base85 codecs with two genuinely implemented variants."
+    "Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation."
    ],
    [
     "encoding/binary",
-    "Explicit fixed-width numeric binary representations."
+    "Numbers as bytes, and bytes read in place: what the parser and the writer of a binary format need."
    ],
    [
-    "encoding/bytes",
-    "Parsing primitives over byte values: search and range views that read the bytes in place, without slicing them into new arrays first."
+    "encoding/charset",
+    "Text in a charset known by its name, and the two charsets of one byte for a character."
+   ],
+   [
+    "encoding/error",
+    "What every codec of encoding throws."
    ],
    [
     "encoding/hex",
-    "Strict hexadecimal encoding."
+    "Bytes as hexadecimal text, two digits for a byte."
    ],
    [
     "encoding/pem",
-    "Strict textual PEM containers."
+    "Bytes in a block of text with a label, as keys and certificates are kept."
    ],
    [
     "encoding/quoted_printable",
-    "Strict RFC 2045 quoted-printable over bytes."
-   ],
-   [
-    "encoding/single_byte",
-    "Immutable ASCII and ISO-8859-1 codecs."
+    "Bytes as quoted-printable (RFC 2045), the way mail writes text that is mostly ASCII."
    ],
    [
     "encoding/utf",
-    "Explicit, immutable UTF codecs."
+    "Text as the bytes of UTF-8, UTF-16 and UTF-32, and back."
    ]
   ],
   "fs": [
@@ -1258,7 +1258,7 @@
    ],
    [
     "runtime/binary",
-    "The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime."
+    "The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime."
    ],
    [
     "runtime/buffer",
@@ -1266,7 +1266,7 @@
    ],
    [
     "runtime/bytes",
-    "The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime."
+    "The native layer under encoding/binary and io/input: the calls those modules make into the host runtime."
    ],
    [
     "runtime/cbor",
@@ -1342,7 +1342,7 @@
    ],
    [
     "runtime/hex",
-    "The native layer under encoding/hex: the calls those modules make into the host runtime."
+    "The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime."
    ],
    [
     "runtime/host_crypto",
@@ -1398,7 +1398,7 @@
    ],
    [
     "runtime/pem",
-    "The native layer under encoding/pem: the calls that module makes into the host runtime."
+    "The native layer under encoding/pem: the calls those modules make into the host runtime."
    ],
    [
     "runtime/postgres",
@@ -1438,7 +1438,7 @@
    ],
    [
     "runtime/single_byte",
-    "The native layer under encoding/single_byte, http/http1_chunk, http/http1_head: the calls those modules make into the host runtime."
+    "The native layer under encoding/charset, http/http1_chunk and http/http1_head: the calls those modules make into the host runtime."
    ],
    [
     "runtime/snapshot",
@@ -1486,7 +1486,7 @@
    ],
    [
     "runtime/utf",
-    "The native layer under encoding/utf, http/sse, io/stdin, json: the calls those modules make into the host runtime."
+    "The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime."
    ],
    [
     "runtime/uuid",

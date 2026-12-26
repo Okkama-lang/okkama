@@ -12,7 +12,7 @@ import "http/proxy_policy" take ProxyPolicy, InvalidProxy;
 import "os/environment" take Environment;
 import "url/value" take UrlParts, ParsedUrl, UrlHostKind, MissingUrlPort;
 import "net/ip" take IpAddress, IpNetwork, InvalidIpAddress;
-import "encoding/single_byte" take AsciiEncoded;
+import "encoding/charset" take AsciiEncoded;
 import "encoding/utf" take Utf8Encoded;
 import "http/media_type" take HttpMediaItems;
 import "compare" take Order;

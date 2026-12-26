@@ -14,8 +14,8 @@ import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "compare" take Order;
 import "strings/parse" take Number;
-import "encoding/utf" take Utf8Encoded, Utf16Encoded, Utf32Encoded, ByteOrder;
-import "encoding/binary" take IntegerBytes, Binary, FloatBytes, FloatWidth, Signedness;
+import "encoding/utf" take Utf8Encoded, Utf16Encoded, Utf32Encoded;
+import "encoding/binary" take IntegerBytes, FloatBytes, ByteRange;
 import "encoding/base64" take Base64Encoded;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
@@ -196,12 +196,9 @@ hidden object PlistWireSession {
 
     escaped(value is string) is void {
         self.capacity(value.length());
-        let scalars = Utf32Encoded(origin: value, order: ByteOrder.big).bytes();
+        let scalars = Utf32Encoded(value).bytes();
         for (0..value.length()) -> index {
-            let code = Binary(bytes: scalars.slice(index * 4, index * 4 + 4), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+            let code = ByteRange(scalars, index * 4, index * 4 + 4).int();
             confirm code == 9
                 || code == 10
                 || code == 13
@@ -233,12 +230,7 @@ hidden object PlistWireSession {
     record(header is @byte, payload is @byte) is int {
         self.capacity(8 + header.size() + payload.size());
         let index = (offsets.content().size() / 8).int();
-        offsets.writing() <- IntegerBytes(
-            value: output.content().size(),
-            size: 8,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
+        offsets.writing() <- IntegerBytes(output.content().size(), 8).bytes();
         output.writing() <- header <- payload;
         index;
     }
@@ -249,7 +241,7 @@ hidden object PlistWireSession {
         if utf8.size() == value.length() {
             return self.record(PlistWireLength(marker: 80, count: utf8.size()).bytes(), utf8);
         }
-        let utf16 = Utf16Encoded(origin: value, order: ByteOrder.big).bytes();
+        let utf16 = Utf16Encoded(value).bytes();
         self.record(PlistWireLength(marker: 96, count: (utf16.size() / 2).int()).bytes(), utf16);
     }
 
@@ -282,21 +274,9 @@ hidden object PlistWireSession {
                 byte(0),
                 byte(8),
                 byte(8)
-            ] <- IntegerBytes(
-                value: count,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: root,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: table,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
+            ] <- IntegerBytes(count, 8).bytes() <- IntegerBytes(root, 8).bytes() <- IntegerBytes(
+                table,
+                8
             ).bytes();
         }
         confirm output.content().size() <= maximum_bytes
@@ -328,7 +308,7 @@ hidden object PlistWireValue does PlistWriting {
     record() is int {
         confirm event.content().size() == 1 && identity.content().size() == 8
             else throw InvalidPlistPrintProtocol.invalid;
-        Binary(bytes: identity.content().bytes(), order: ByteOrder.big).int(Signedness.unsigned);
+        ByteRange(identity.content().bytes()).int();
     }
 
     boolean(value is bool) is void {
@@ -381,7 +361,7 @@ hidden object PlistWireValue does PlistWriting {
             self.end(
                 session.record(
                     [byte(35)],
-                    FloatBytes(value: value, width: FloatWidth.bits64, order: ByteOrder.big).bytes()
+                    FloatBytes(value).bytes()
                 )
             );
         }
@@ -438,7 +418,7 @@ hidden object PlistWireValue does PlistWriting {
             self.end(
                 session.record(
                     [byte(51)],
-                    FloatBytes(value: number, width: FloatWidth.bits64, order: ByteOrder.big)
+                    FloatBytes(number)
                         .bytes()
                 )
             );
@@ -464,12 +444,7 @@ hidden object PlistWireValue does PlistWriting {
         for (0..size) -> index {
             let id = session.node(values.item(index), depth + 1);
             if !session.xml() {
-                refs.writing() <- IntegerBytes(
-                    value: id,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
+                refs.writing() <- IntegerBytes(id, 8).bytes();
             }
         }
         if session.xml() {
@@ -505,18 +480,8 @@ hidden object PlistWireValue does PlistWriting {
             let key = session.key(name, depth + 1);
             let value = session.node(member.value(), depth + 1);
             if !session.xml() {
-                keys.writing() <- IntegerBytes(
-                    value: key,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
-                refs.writing() <- IntegerBytes(
-                    value: value,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
+                keys.writing() <- IntegerBytes(key, 8).bytes();
+                refs.writing() <- IntegerBytes(value, 8).bytes();
             }
         }
         if session.xml() {
@@ -545,12 +510,7 @@ hidden object PlistWireValue does PlistWriting {
     }
 
     hidden end(index is int) is void {
-        identity.writing() <- IntegerBytes(
-            value: index,
-            size: 8,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
+        identity.writing() <- IntegerBytes(index, 8).bytes();
     }
 }
 

@@ -14,7 +14,8 @@ module http/media_type v1.0.0;
 
 import "http/token" take HttpToken, InvalidToken;
 import "http/header" take HttpAsciiLowercase;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Charset, Latin1Encoded, Latin1Decoded;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take Sorted, LowerBound;
 import "collections/list" take List, EmptyList;
@@ -39,7 +40,7 @@ object HttpMediaParameter does Comparing<HttpMediaParameter> {
         let bytes = try {
             Latin1Encoded(value).bytes();
         }
-        catch UnrepresentableLatin1Character.at(offset) {
+        catch EncodingError.unrepresentable(_, offset) {
             throw InvalidHttpMediaType.located(offset, "parameter is not an octet string");
         };
         for (0..bytes.size()) -> index {
@@ -317,7 +318,7 @@ object HttpMediaScanning {
         let wire = try {
             Latin1Encoded(origin).bytes();
         }
-        catch UnrepresentableLatin1Character.at(offset) {
+        catch EncodingError.unrepresentable(_, offset) {
             throw InvalidHttpMediaType.located(offset, "HTTP octet string required");
         };
         for (0..wire.size()) -> index {

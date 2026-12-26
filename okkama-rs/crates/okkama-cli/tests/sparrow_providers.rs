@@ -42,12 +42,13 @@ fn hex_round_trips_and_rejects_odd_input() {
 fn base64_alphabets_and_padding_follow_rfc_4648() {
     expect(
         "runtime/base64",
-        "native base64_encode(origin is @byte, alphabet is string) is string;
-         native base64_invalid_offset(origin is string, alphabet is string) is int;
-         native base64_decode(origin is string, alphabet is string) is @byte;",
+        "native base64_text(origin is @byte, url is bool, padded is bool) is string;
+         native base64_fault(origin is string, url is bool, padded is bool) is int;
+         native base64_bytes(origin is string, url is bool, padded is bool) is @byte;",
         r#"let data = [251.byte(), 255.byte()];
-           if base64_encode(data, "standard") == "+/8=" && base64_encode(data, "url") == "-_8="
-              && base64_decode("+/8=", "standard").size() == 2 && base64_invalid_offset("Zh==", "standard") == 1 { 42; } else { 0; }"#,
+           if base64_text(data, false, true) == "+/8=" && base64_text(data, true, true) == "-_8="
+              && base64_text(data, true, false) == "-_8" && base64_bytes("-_8", true, false).size() == 2
+              && base64_bytes("+/8=", false, true).size() == 2 && base64_fault("Zh==", false, true) == 1 { 42; } else { 0; }"#,
         "42",
     );
 }

@@ -28,7 +28,7 @@ import "time/local_datetime" take LocalDateTime;
 import "time/date" take Date;
 import "time/day" take TimeOfDay;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "strings/parse" take Number;
 import "html/entities" take EscapedHtml;

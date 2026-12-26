@@ -24,6 +24,35 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`encoding`: one error, usual defaults, a charset by its name, and faster codecs (#1721).**
+
+  ```okkama
+  import "encoding/base64" take Base64Decoded;
+  import "encoding/binary" take IntegerBytes, ByteRange;
+  import "encoding/charset" take Charset;
+  import "encoding/error" take EncodingError;
+  import "encoding/utf" take Utf8Decoded;
+
+  try { Utf8Decoded(Base64Decoded(text).bytes()).string(); }
+  catch EncodingError.malformed(encoding, offset) { … }        // one catch for the whole chain
+
+  Base64Decoded(origin: token, padding: false).bytes();        // without =
+  Utf8Decoded(log).lenient();                                  // U+FFFD in place of what is not UTF-8
+  Charset("iso-8859-1").decoded(body);
+  IntegerBytes(8080, 2).bytes();                               // unsigned and big-endian unless told
+  ByteRange(frame, 2, 6).float();
+  ```
+
+  Of 64 KB: Base64 is read in 24 µs (was 298), hex in 29 µs (was 382), UTF-16 in 6.7 µs (was 212). Breaking:
+  - `InvalidHex`, `InvalidBase64`, `InvalidBase32`, `InvalidBase85`, `InvalidUtf8`, `InvalidUtf16`, `InvalidUtf32`,
+    `InvalidQuotedPrintable`, `InvalidPem`, `InvalidByteDecimal` and `InvalidAsciiByte` are
+    `EncodingError.malformed(encoding, offset)`; `UnrepresentableAsciiCharacter` and `UnrepresentableLatin1Character` are
+    `EncodingError.unrepresentable(encoding, offset)`;
+  - `encoding/single_byte` is `encoding/charset`, `encoding/bytes` is part of `encoding/binary`;
+  - `Binary(bytes, order).int(signedness)` is `ByteRange(bytes).int(signedness, order)`, `float(width)` is `float(order)`:
+    the length says the width; `ByteRange.integer(…)` is `int(…)`.
+
+  Everything that makes bytes here is a `ByteSource`. A request body may be in any charset that `Charset` knows.
 - **`digest` is one module, and all of it runs in the runtime (#1720).**
 
   ```okkama
@@ -35,8 +64,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   Blake2b(origin: data, length: 20).hex();         // any length up to 64, 64 unless given
   ```
 
-  MD5 and SHA-1 were computed in Okkama: SHA-1 of 64 KB takes 68 µs (was 37 ms), MD5 0.24 ms (was 5.2 ms). SHA-256 of a
-  short text takes 0.55 µs (was 1.4). Breaking:
+  MD5 and SHA-1 were computed in Okkama: SHA-1 of 64 KB takes 27 µs (was 12 ms), MD5 93 µs (was 1.6 ms). SHA-256 of a
+  short text takes 0.28 µs (was 0.57). Breaking:
   - `digest/sha2`, `sha3`, `shake`, `blake2`, `legacy`, `read` and `state` are `digest`; `digest/host` and `digest/blocks`,
     which were insides, are gone;
   - `Blake2b(length, text)` is `Blake2b(text, length)`, `Blake2s` the same;

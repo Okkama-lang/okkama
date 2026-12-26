@@ -7,8 +7,8 @@ import "async/lock" take Lock;
 import "async/timeout" take Before, Within, TimedOut;
 import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "encoding/utf" take ByteOrder, Utf8Encoded;
-import "encoding/binary" take IntegerBytes, Signedness;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/binary" take IntegerBytes;
 import "io/input" take ByteInput;
 import "json" take Json, JsonField, ParsedJson, JsonError, JsonKind;
 import "cbor" take Cbor, CborEntry, ParsedCbor, CborError, CborKind;
@@ -16,7 +16,6 @@ import "os/command" take Commanding, InheritedCommand;
 import "os/process" take Process, ProcessFailure, ExitKind;
 import "fs/path" take Path;
 import "fs/temp" take TemporaryDirectory;
-import "runtime/utf" take utf8_valid_prefix, utf8_decode;
 import "testing/time" take ManualClock;
 
 // Code in any language, called from Okkama through a helper process (#1081):
@@ -332,12 +331,7 @@ hidden object PortFrame {
     }
 
     bytes() is @byte {
-        IntegerBytes(
-            value: body.size(),
-            size: 4,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big,
-        ).bytes() + body;
+        IntegerBytes(body.size(), 4).bytes() + body;
     }
 }
 
@@ -736,7 +730,7 @@ hidden object PortSession {
             [];
         }
         else {
-            let size = input.range(0, 4).integer(Signedness.unsigned, ByteOrder.big);
+            let size = input.range(0, 4).int();
             confirm size > 0 else throw PortBreach.reason("an empty frame");
             confirm size <= frame_limit
                 else throw PortBreach.reason(
@@ -822,8 +816,7 @@ hidden object PortSession {
     }
 }
 
-// The last lines of a helper's standard error as text: whole UTF-8 only,
-// trimmed.
+// The last lines of a helper's standard error as text, trimmed. The tail may begin inside a character, which goes.
 hidden object PortErrorTail {
     has bytes is @byte;
 
@@ -840,8 +833,7 @@ hidden object PortErrorTail {
                 found;
             }
         };
-        let rest = bytes.slice(start, bytes.size());
-        utf8_decode(rest.slice(0, utf8_valid_prefix(rest))).trim();
+        Utf8Decoded(bytes.slice(start, bytes.size())).lenient().trim();
     }
 }
 

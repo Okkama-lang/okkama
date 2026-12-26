@@ -12,7 +12,8 @@ import "time/clock" take Instant;
 import "time/date" take Date, InvalidDate;
 import "time/day" take TimeOfDay, InvalidTimeOfDay;
 import "time/local_datetime" take LocalDateTime;
-import "encoding/single_byte" take Latin1Encoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Latin1Encoded;
 import "cell" take Cell;
 
 // RFC 6265bis draft-22 cookie-date token algorithm. Weekday/timezone words are
@@ -32,7 +33,7 @@ object ParsedCookieDate {
         let octets = try {
             Latin1Encoded(origin).bytes();
         }
-        catch e is UnrepresentableLatin1Character {
+        catch e is EncodingError {
             throw InvalidCookieDate.because("octet source required");
         };
         // Tokens are the runs between delimiters: %x09, %x20-2F, %x3B-40,

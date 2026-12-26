@@ -12,7 +12,8 @@ import "collections/sequence" take Sequencing, EmptySequence;
 import "collections/iteration" take Cursor, Iterating;
 import "error" take InvalidArgument, OutOfRange;
 import "runtime/process" take process_arguments;
-import "encoding/utf" take Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded;
 
 // The arguments without the program name.
 object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
@@ -75,7 +76,7 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
             try {
                 Utf8Decoded(origin[index]).string();
             }
-            catch InvalidUtf8.at(offset) {
+            catch EncodingError.malformed(_, offset) {
                 throw ArgumentFailure.encoding(index, offset);
             }
         };

@@ -35,7 +35,7 @@ import "http/client_policy" take HttpLimits;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/single_byte" take Latin1Decoded;
+import "encoding/charset" take Latin1Decoded;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;

@@ -4,8 +4,7 @@ module http/http2_settings v1.0.0;
 //
 //     Http2Settings();                     // 4096 table, 65535 window, 16384 frames, 100 streams
 
-import "encoding/binary" take IntegerBytes, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take IntegerBytes;
 
 // Local bounded receive advertisements, not received peer settings and not an
 // H2 session. Zero table/window/stream cap is meaningful and permitted.
@@ -106,18 +105,8 @@ hidden object Http2Setting {
     }
 
     bytes() is @byte {
-        let key = IntegerBytes(
-            value: identifier,
-            size: 2,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
-        let data = IntegerBytes(
-            value: value,
-            size: 4,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
+        let key = IntegerBytes(identifier, 2).bytes();
+        let data = IntegerBytes(value, 4).bytes();
         (0..6).map() -> index {
             if index < 2 {
                 key[index];

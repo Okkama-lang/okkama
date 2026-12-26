@@ -13,7 +13,8 @@ module url/query v1.0.0;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
@@ -473,7 +474,7 @@ hidden object ParameterText {
         try {
             Utf8Decoded(output.content().bytes()).string();
         }
-        catch InvalidUtf8.at(offset) {
+        catch EncodingError.malformed(_, offset) {
             let cursor = ParameterPosition();
             loop {
                 if cursor.decoded() == offset {

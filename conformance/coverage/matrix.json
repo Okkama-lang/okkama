@@ -15497,10 +15497,14 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     },
@@ -15511,19 +15515,27 @@
     },
     "invalid": {
      "cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base32-vectors"
+      "L09.encoding.base32-vectors",
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     }
@@ -15536,16 +15548,18 @@
     "std/encoding/base32.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/base32 public contract (Base32Decoded, Base32Encoded, InvalidBase32)"
+   "title": "std encoding/base32 public contract (Base32Decoded, Base32Encoded)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.encoding.base64-rfc4648-vectors"
+      "L09.encoding.base64-rfc4648-vectors",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base64-rfc4648-vectors"
+      "L09.encoding.base64-rfc4648-vectors",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     },
@@ -15556,19 +15570,23 @@
     },
     "invalid": {
      "cases": [
-      "L09.encoding.base64-strict-decoding"
+      "L09.encoding.base64-strict-decoding",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base64-strict-decoding"
+      "L09.encoding.base64-strict-decoding",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.encoding.base64-rfc4648-vectors"
+      "L09.encoding.base64-rfc4648-vectors",
+      "L09.encoding.padding-and-lenient"
      ],
      "mandatory_cases": [
-      "L09.encoding.base64-rfc4648-vectors"
+      "L09.encoding.base64-rfc4648-vectors",
+      "L09.encoding.padding-and-lenient"
      ],
      "requirement": "required"
     }
@@ -15581,16 +15599,18 @@
     "std/encoding/base64.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/base64 public contract (Base64Alphabet, Base64Decoded, Base64Encoded, InvalidBase64)"
+   "title": "std encoding/base64 public contract (Base64Alphabet, Base64Decoded, Base64Encoded)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     },
@@ -15601,19 +15621,23 @@
     },
     "invalid": {
      "cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.base85-variants"
+      "L09.encoding.base85-variants",
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     }
@@ -15626,14 +15650,17 @@
     "std/encoding/base85.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/base85 public contract (Base85Alphabet, Base85Decoded, Base85Encoded, InvalidBase85)"
+   "title": "std encoding/base85 public contract (Base85Alphabet, Base85Decoded, Base85Encoded)"
   },
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.binary-numbers"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.binary-numbers"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -15642,15 +15669,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.binary-numbers"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.binary-numbers"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.binary-numbers"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.binary-numbers"
+     ],
      "requirement": "required"
     }
    },
@@ -15662,14 +15695,17 @@
     "std/encoding/binary.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/binary public contract (Binary, FloatBytes, FloatWidth, IntegerBytes, Signedness)"
+   "title": "std encoding/binary public contract (ByteRange, ByteSearch, FloatBytes, FloatWidth, IntegerBytes, Signedness)"
   },
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.charset-by-name"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.charset-by-name"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -15678,36 +15714,42 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.charset-by-name"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.charset-by-name"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.charset-by-name"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.charset-by-name"
+     ],
      "requirement": "required"
     }
    },
-   "contract": "STD.ENCODING.BYTES",
+   "contract": "STD.ENCODING.CHARSET",
    "discrepancies": [],
    "family": "Standard library: encoding",
    "scope": "stdlib",
    "spec_refs": [
-    "std/encoding/bytes.ok"
+    "std/encoding/charset.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/bytes public contract (ByteRange, ByteSearch, InvalidByteDecimal)"
+   "title": "std encoding/charset public contract (AsciiDecoded, AsciiEncoded, Charset, Latin1Decoded, Latin1Encoded)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     },
@@ -15718,19 +15760,70 @@
     },
     "invalid": {
      "cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
      ],
      "mandatory_cases": [
-      "L09.encoding.hex"
+      "L09.encoding.one-error"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.ENCODING.ERROR",
+   "discrepancies": [],
+   "family": "Standard library: encoding",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/encoding/error.ok"
+   ],
+   "status": "mandatory",
+   "title": "std encoding/error public contract (EncodingError)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.hex",
+      "L09.encoding.one-error"
      ],
      "requirement": "required"
     }
@@ -15743,14 +15836,17 @@
     "std/encoding/hex.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/hex public contract (HexDecoded, HexEncoded, InvalidHex)"
+   "title": "std encoding/hex public contract (HexDecoded, HexEncoded)"
   },
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.pem-blocks"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.pem-blocks"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -15759,15 +15855,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.pem-blocks"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.pem-blocks"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.encoding.pem-blocks"
+     ],
+     "mandatory_cases": [
+      "L09.encoding.pem-blocks"
+     ],
      "requirement": "required"
     }
    },
@@ -15779,15 +15881,17 @@
     "std/encoding/pem.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/pem public contract (InvalidPem, PemBlock, PemBlocks, PemEncoded)"
+   "title": "std encoding/pem public contract (PemBlock, PemBlocks, PemEncoded)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "requirement": "required"
@@ -15799,18 +15903,22 @@
     },
     "invalid": {
      "cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
       "L09.encoding.quoted-printable"
      ],
      "requirement": "required"
@@ -15824,51 +15932,19 @@
     "std/encoding/quoted_printable.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/quoted_printable public contract (InvalidQuotedPrintable, QuotedPrintableDecoded, QuotedPrintableEncoded)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.ENCODING.SINGLE_BYTE",
-   "discrepancies": [],
-   "family": "Standard library: encoding",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/encoding/single_byte.ok"
-   ],
-   "status": "mandatory",
-   "title": "std encoding/single_byte public contract (AsciiDecoded, AsciiEncoded, InvalidAsciiByte, Latin1Decoded, Latin1Encoded, UnrepresentableAsciiCharacter, UnrepresentableLatin1Character)"
+   "title": "std encoding/quoted_printable public contract (QuotedPrintableDecoded, QuotedPrintableEncoded)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "requirement": "required"
@@ -15880,18 +15956,26 @@
     },
     "invalid": {
      "cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "mandatory_cases": [
+      "L09.encoding.one-error",
+      "L09.encoding.padding-and-lenient",
       "L09.encoding.utf-codecs"
      ],
      "requirement": "required"
@@ -15905,7 +15989,7 @@
     "std/encoding/utf.ok"
    ],
    "status": "mandatory",
-   "title": "std encoding/utf public contract (ByteOrder, InvalidUtf16, InvalidUtf32, InvalidUtf8, Utf16Decoded, Utf16Encoded, Utf32Decoded, Utf32Encoded, Utf8Decoded, Utf8Encoded)"
+   "title": "std encoding/utf public contract (ByteOrder, Utf16Decoded, Utf16Encoded, Utf32Decoded, Utf32Encoded, Utf8Decoded, Utf8Encoded)"
   },
   {
    "aspects": {
@@ -34453,18 +34537,6 @@
    "STD.DB.POSTGRES [normal]",
    "STD.DB.POSTGRES [boundary]",
    "STD.DB.POSTGRES [invalid]",
-   "STD.ENCODING.BINARY [normal]",
-   "STD.ENCODING.BINARY [boundary]",
-   "STD.ENCODING.BINARY [invalid]",
-   "STD.ENCODING.BYTES [normal]",
-   "STD.ENCODING.BYTES [boundary]",
-   "STD.ENCODING.BYTES [invalid]",
-   "STD.ENCODING.PEM [normal]",
-   "STD.ENCODING.PEM [boundary]",
-   "STD.ENCODING.PEM [invalid]",
-   "STD.ENCODING.SINGLE_BYTE [normal]",
-   "STD.ENCODING.SINGLE_BYTE [boundary]",
-   "STD.ENCODING.SINGLE_BYTE [invalid]",
    "STD.ERROR [normal]",
    "STD.ERROR [boundary]",
    "STD.ERROR [invalid]",
@@ -35351,10 +35423,6 @@
    "STD.DB.INTERNAL.POSTGRES_WIRE",
    "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
-   "STD.ENCODING.BINARY",
-   "STD.ENCODING.BYTES",
-   "STD.ENCODING.PEM",
-   "STD.ENCODING.SINGLE_BYTE",
    "STD.ERROR",
    "STD.FS.GLOB",
    "STD.FS.LINK",
@@ -35631,5 +35699,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "272bdadbf07b5455ae26efe667cb96fb0aaeb01ba6162fecc479a46da9962b25"
+ "suite_tree_sha256": "da485d83f1dc84b8838ac931098e83fabebfb4cc69130558d07eb86108c1d581"
 }

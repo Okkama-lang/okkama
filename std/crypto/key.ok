@@ -18,7 +18,8 @@ module crypto/key v1.0.0;
 
 import "crypto" take SecretBytes, Entropy, SystemEntropy, SecureHash, CryptoError;
 import "crypto/internal/host" take HostOperation, HostInt, HostHash;
-import "encoding/pem" take PemEncoded, PemBlock, InvalidPem;
+import "encoding/error" take EncodingError;
+import "encoding/pem" take PemEncoded, PemBlock;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/hex" take HexEncoded, HexDecoded;
 import "strings/parse" take Number;
@@ -819,7 +820,7 @@ hidden object PrivatePem {
                 }
             };
         }
-        catch failure is InvalidPem {
+        catch failure is EncodingError {
             throw CryptoError.invalid("not a PEM text");
         }
     }
@@ -840,7 +841,7 @@ hidden object PublicPem {
                 else throw CryptoError.invalid("expected PUBLIC KEY in PEM, not " + block.kind());
             block.bytes();
         }
-        catch failure is InvalidPem {
+        catch failure is EncodingError {
             throw CryptoError.invalid("not a PEM text");
         }
     }

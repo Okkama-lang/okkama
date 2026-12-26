@@ -4,7 +4,6 @@ import "../support/harness" take Measurement;
 
 import "crypto/cipher" take XChaCha20Poly1305;
 import "crypto" take SecretBytes, CryptoError;
-import "encoding/utf" take Utf8Encoded;
 
 // XChaCha20-Poly1305 with a 24-byte nonce: bytes and text sealed and opened; a flipped ciphertext byte refused.
 object Bench {

@@ -21,7 +21,7 @@ import "db/internal/postgres_auth" take Md5Password, ScramExchange, ScramFailure
 import "db/internal/postgres_wire" take PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16,
     PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure;
 import "encoding/base64" take Base64Encoded;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take Closing;
 import "math/decimal" take Decimal;
 import "runtime/postgres" as native_pg;

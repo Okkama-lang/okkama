@@ -6,7 +6,7 @@ module http/cache_admission v1.0.0;
 import "http/method" take MethodName;
 import "http/message" take Request;
 import "http/cache_memory" take CachedHttpEntry;
-import "encoding/single_byte" take Latin1Encoded;
+import "encoding/charset" take Latin1Encoded;
 import "encoding/hex" take HexEncoded;
 import "runtime/crypto" as native_crypto;
 import "io/buffer" take ByteBuffer;

@@ -18,7 +18,7 @@ module http/header v1.0.0;
 // HeaderLimits (1024 fields and 1 MiB by default).
 
 import "http/token" take HttpToken, InvalidToken;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "collections/sequence" take Sequencing;
 import "compare" take Comparing, Order;
 import "error" take InvalidArgument;

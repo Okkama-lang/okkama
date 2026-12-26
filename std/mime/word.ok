@@ -6,9 +6,10 @@ module mime/word v1.0.0;
 //     DecodedWords("=?utf-8?b?R3LDvMOfZQ==?=").string(); // "Grüße"
 
 import "mime/media_type" take MimeToken, InvalidMediaType, MimeItems, MimePosition;
-import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
-import "encoding/hex" take HexDecoded, InvalidHex;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Encoded, Base64Decoded;
+import "encoding/hex" take HexDecoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
@@ -271,7 +272,7 @@ object ParsedEncodedWord {
             try {
                 Base64Decoded(fields[3]).bytes();
             }
-            catch InvalidBase64.at(offset) {
+            catch EncodingError.malformed(_, offset) {
                 throw InvalidEncodedWord.located(offset + begin + offset, "invalid B encoding");
             }
         }
@@ -283,7 +284,7 @@ object ParsedEncodedWord {
         let text = try {
             Utf8Decoded(bytes).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw InvalidEncodedWord.located(offset, "invalid UTF-8 word");
         };
         try {
@@ -321,7 +322,7 @@ hidden object QWordBytes {
                 let bytes = try {
                     HexDecoded(origin.slice(index + 1, index + 3)).bytes();
                 }
-                catch failure is InvalidHex {
+                catch failure is EncodingError {
                     throw InvalidEncodedWord.located(offset + index, "invalid Q escape");
                 };
                 writer.write(bytes);

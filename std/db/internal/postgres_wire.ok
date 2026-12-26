@@ -9,7 +9,7 @@ module db/internal/postgres_wire v1.0.0;
 // an offset, so each message costs its own size; a message longer than
 // 1 GiB or a closed stream is PgWireFailure. Nothing here interprets message
 // semantics: db/internal/postgres owns the conversation. Integers and strings are read
-// in place (encoding/bytes); DataRow messages can be taken raw, many at once,
+// in place (encoding/binary); DataRow messages can be taken raw, many at once,
 // for a result page.
 
 import "runtime/buffer" take BufferState, buffer_state_create, buffer_state_read,
@@ -17,9 +17,8 @@ import "runtime/buffer" take BufferState, buffer_state_create, buffer_state_read
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "io/buffer" take ByteBuffer;
 import "io/input" take ByteInput;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, ByteOrder;
-import "encoding/binary" take Signedness;
-import "encoding/bytes" take ByteRange, ByteSearch;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/binary" take Signedness, ByteSearch, ByteRange;
 import "async/atomic" take Atomic;
 import "cell" take Cell;
 
@@ -162,19 +161,13 @@ object PgFields {
     // The next Int16.
     int16() is int {
         let start = self.advance(2);
-        ByteRange(source: body, start: start, end: start + 2).integer(
-            Signedness.signed,
-            ByteOrder.big
-        );
+        ByteRange(body, start, start + 2).int(Signedness.signed);
     }
 
     // The next Int32.
     int32() is int {
         let start = self.advance(4);
-        ByteRange(source: body, start: start, end: start + 4).integer(
-            Signedness.signed,
-            ByteOrder.big
-        );
+        ByteRange(body, start, start + 4).int(Signedness.signed);
     }
 
     // The next NUL-terminated string.
@@ -255,7 +248,7 @@ object PgInput {
             last if count.value() >= limit
                 || input.available() < at + 5
                 || input.peek(at) != 68.byte();
-            let length = input.range(at + 1, at + 5).integer(Signedness.signed, ByteOrder.big);
+            let length = input.range(at + 1, at + 5).int(Signedness.signed);
             confirm length >= 4 && length <= 1073741824
                 else throw PgWireFailure.because("invalid message length");
             last if input.available() < at + 1 + length;
@@ -284,7 +277,7 @@ object PgInput {
         if input.available() < 5 {
             return -1;
         }
-        let length = input.range(1, 5).integer(Signedness.signed, ByteOrder.big);
+        let length = input.range(1, 5).int(Signedness.signed);
         confirm length >= 4 && length <= 1073741824
             else throw PgWireFailure.because("invalid message length");
         length;

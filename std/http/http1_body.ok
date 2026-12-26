@@ -13,7 +13,7 @@ import "net/unix" take UnixPaired;
 import "io/stream" take AsyncReading, Closing, InvalidReadLimit;
 import "io/decorators" take InvalidReading;
 import "io/buffer" take ByteBuffer;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "strings/parse" take Number;
 import "compare" take Order;
 import "async/atomic" take Atomic;

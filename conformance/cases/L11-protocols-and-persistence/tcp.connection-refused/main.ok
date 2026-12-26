@@ -7,7 +7,6 @@ import "net/ip" take IpAddress;
 import "net/failure" take NetworkFailure;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "io/decorators" take ByteSnapshot;
 
 async main() is int {

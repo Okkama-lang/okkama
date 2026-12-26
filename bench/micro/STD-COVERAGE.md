@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-356 of 402 non-runtime module files have an explicitly declared measured action.
+355 of 402 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -78,12 +78,12 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/base32` | base32-encode, encoding-base-decode |
 | `encoding/base64` | base64-encode, encoding-base-decode |
 | `encoding/base85` | base85-encode, base85-decode |
-| `encoding/binary` | binary-int-round-trip, binary-float-round-trip, byte-range-integer |
-| `encoding/bytes` | byte-search, byte-range-integer, encoding-byte-text |
+| `encoding/binary` | binary-int-round-trip, binary-float-round-trip, byte-search, byte-range-integer, encoding-byte-text |
+| `encoding/charset` | latin1-decode, ascii-encode, encoding-byte-text |
+| `encoding/error` | — |
 | `encoding/hex` | hex-encode, hex-decode |
 | `encoding/pem` | pem-encode, pem-parse, encoding-pem-cursor |
 | `encoding/quoted_printable` | qp-encode, qp-decode |
-| `encoding/single_byte` | latin1-decode, ascii-encode, encoding-byte-text |
 | `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, http1-reading-head, imap-reading-read, smtp-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, http1-body-bytes, http-proxy-tunnel-ready, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs/directory` | fs-temporary-tree, fs-entries, fs-tree-links |

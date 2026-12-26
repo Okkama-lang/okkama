@@ -25,9 +25,10 @@ import "crypto/internal/host" take HostHash;
 import "crypto/key" take SigningKey, VerifyingKey, SignatureAlgorithm, RsaPublicKey, RsaPrivateKey,
     RsaPkcs1Signing, RsaPssSigning, RsaPkcs1Verifying, EcdsaPrivateKey, EcdsaPublicKey, EcdsaCurve,
     Ed25519PrivateKey;
-import "encoding/base64" take Base64Encoded, Base64Decoded, Base64Alphabet, InvalidBase64;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Alphabet, Base64Encoded, Base64Decoded;
 import "encoding/hex" take HexDecoded;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "json" take Json, JsonField, JsonKind, ParsedJson, JsonError;
 import "testing/time" take ManualClock;
@@ -602,7 +603,7 @@ hidden object JwtSegment {
     }
 
     string() is string {
-        Base64Encoded(origin: origin, alphabet: Base64Alphabet.url).string().replace("=", "");
+        Base64Encoded(origin: origin, alphabet: Base64Alphabet.url, padding: false).string();
     }
 }
 
@@ -616,23 +617,10 @@ hidden object JwtSegmentBytes {
     }
 
     bytes() is @byte {
-        confirm !origin.contains("=") && origin.length() % 4 != 1
-            else throw JwtError.invalid("the " + part + " is not base64url");
-        let padded = origin + match origin.length() % 4 {
-            case 2 {
-                "==";
-            }
-            case 3 {
-                "=";
-            }
-            else {
-                "";
-            }
-        };
         try {
-            Base64Decoded(origin: padded, alphabet: Base64Alphabet.url).bytes();
+            Base64Decoded(origin: origin, alphabet: Base64Alphabet.url, padding: false).bytes();
         }
-        catch failure is InvalidBase64 {
+        catch failure is EncodingError {
             throw JwtError.invalid("the " + part + " is not base64url");
         }
     }
@@ -652,7 +640,7 @@ hidden object JwtSegmentJson {
         let value = try {
             ParsedJson(Utf8Decoded(bytes).string()).root();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw JwtError.invalid("the " + part + " is not UTF-8");
         }
         catch failure is JsonError {

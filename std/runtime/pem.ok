@@ -1,34 +1,28 @@
 module runtime/pem v1.0.0;
 
-// The native layer under encoding/pem: the calls that module makes into the host
-// runtime. Programs use encoding/pem instead; these declarations may change with
-// the runtime.
+// The native layer under encoding/pem: the calls those modules make into the host runtime. Programs use those modules
+// instead; these declarations may change with the runtime.
 //
-// Portable strict textual PEM boundary for encoding/pem.
+// PEM text. What is not in the encoding is a NativeFailure with the code invalid_data; the fault names the place and is
+// asked only then.
 
-// Where kind stops being a valid PEM label, or -1.
+// The character at which kind stops being a label, or -1.
 native pem_kind_invalid_offset(kind is string) is int;
 
-// A PEM block of kind around base64.
-native pem_encode(kind is string, base64 is string) is string;
+// data in a block of kind.
+native pem_text(kind is string, data is @byte) is string;
 
-// Where origin stops being PEM, or -1.
+// The character at which origin stops being PEM, or -1.
 native pem_invalid_offset(origin is string) is int;
 
-// How many blocks origin holds.
-native pem_block_count(origin is string) is int;
-
-// The text of each block.
+// The text of each block of origin.
 native pem_block_sources(origin is string) is @string;
 
-// The text of block index.
-native pem_block_source(origin is string, index is int) is string;
+// The label of the one block of origin; more or fewer are refused.
+native pem_kind(origin is string) is string;
 
-// The label of block index.
-native pem_block_kind(origin is string, index is int) is string;
-
-// The Base64 of block index.
-native pem_block_base64(origin is string, index is int) is string;
+// The bytes of the one block of origin; more or fewer are refused.
+native pem_data(origin is string) is @byte;
 
 test "bulk snapshot rejects malformed native input portably" {
     test.ok(try {

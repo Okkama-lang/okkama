@@ -20,7 +20,7 @@ import "url/value" take ParsedUrl;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/single_byte" take Latin1Decoded;
+import "encoding/charset" take Latin1Decoded;
 
 // Borrowed raw halves. Reading one byte at a time avoids consuming a tunnel
 // prefix that the native TLS handshake must receive from the same TCP stream.

@@ -2175,12 +2175,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "encoding/single_byte"
+      "encoding/charset"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/single_byte:Latin1Decoded.new",
-      "encoding/single_byte:Latin1Decoded.string"
+      "encoding/charset:Latin1Decoded.new",
+      "encoding/charset:Latin1Decoded.string"
     ]
   },
   "ascii-encode": {
@@ -2189,12 +2189,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "encoding/single_byte"
+      "encoding/charset"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/single_byte:AsciiEncoded.bytes",
-      "encoding/single_byte:AsciiEncoded.new"
+      "encoding/charset:AsciiEncoded.bytes",
+      "encoding/charset:AsciiEncoded.new"
     ]
   },
   "binary-int-round-trip": {
@@ -2207,8 +2207,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/binary:Binary.int",
-      "encoding/binary:Binary.new",
+      "encoding/binary:ByteRange.int",
+      "encoding/binary:ByteRange.new",
       "encoding/binary:IntegerBytes.bytes",
       "encoding/binary:IntegerBytes.new"
     ]
@@ -2223,8 +2223,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/binary:Binary.float",
-      "encoding/binary:Binary.new",
+      "encoding/binary:ByteRange.float",
+      "encoding/binary:ByteRange.new",
       "encoding/binary:FloatBytes.bytes",
       "encoding/binary:FloatBytes.new"
     ]
@@ -2627,12 +2627,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "encoding/bytes"
+      "encoding/binary"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/bytes:ByteSearch.from",
-      "encoding/bytes:ByteSearch.new"
+      "encoding/binary:ByteSearch.from",
+      "encoding/binary:ByteSearch.new"
     ]
   },
   "byte-range-integer": {
@@ -2641,13 +2641,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "encoding/binary",
-      "encoding/bytes"
+      "encoding/binary"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "encoding/bytes:ByteRange.integer",
-      "encoding/bytes:ByteRange.new"
+      "encoding/binary:ByteRange.int",
+      "encoding/binary:ByteRange.new"
     ]
   },
   "combinations-count": {
@@ -10993,15 +10992,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "encoding/bytes",
-      "encoding/single_byte",
+      "encoding/binary",
+      "encoding/charset",
       "encoding/utf"
     ],
     "actions": [
-      "encoding/bytes:ByteRange.decimal",
-      "encoding/bytes:ByteRange.text",
-      "encoding/single_byte:AsciiDecoded.string",
-      "encoding/single_byte:Latin1Encoded.bytes"
+      "encoding/binary:ByteRange.decimal",
+      "encoding/binary:ByteRange.text",
+      "encoding/charset:AsciiDecoded.string",
+      "encoding/charset:Latin1Encoded.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

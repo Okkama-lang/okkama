@@ -1,6 +1,6 @@
 module os/command_capture v1.0.0;
 
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take ByteSource;
 import "io/decorators" take ByteSnapshot;
 import "fs/path" take Path;
@@ -153,7 +153,7 @@ object CompletedCommand {
     }
 
     // What the process wrote to stdout and stderr, as UTF-8 text. Output that
-    // is not UTF-8 throws InvalidUtf8 here; ::Bytes keeps it exact.
+    // is not UTF-8 throws EncodingError here; ::Bytes keeps it exact.
     cap Captured {
         output is string {
             Utf8Decoded(captured_output).string();

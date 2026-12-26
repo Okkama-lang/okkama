@@ -1,0 +1,31 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/base32" take Base32Decoded;
+import "encoding/base64" take Base64Decoded;
+import "encoding/base85" take Base85Alphabet, Base85Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/hex" take HexDecoded;
+import "encoding/quoted_printable" take QuotedPrintableDecoded;
+import "encoding/utf" take Utf8Decoded, Utf16Decoded, Utf32Decoded;
+
+main() is int {
+    let c = Checks();
+    // What a refused codec says: the encoding and the place.
+    let told = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch EncodingError.malformed(encoding, offset) { "malformed " + encoding + " " + offset.string(); }
+        catch EncodingError.unrepresentable(encoding, offset) { "unrepresentable " + encoding + " " + offset.string(); }
+        catch EncodingError.unknown(name) { "unknown " + name; };
+    };
+    c = c.same_text("empty text is every encoding", told(() is void { let probe = HexDecoded("").bytes(); let more = Base64Decoded("").bytes(); }), "accepted");
+    c = c.same_text("hex", told(() is void { let probe = HexDecoded("12x4").bytes(); }), "malformed hex 2");
+    c = c.same_text("Base64", told(() is void { let probe = Base64Decoded("Zm9v!A==").bytes(); }), "malformed Base64 4");
+    c = c.same_text("Base32", told(() is void { let probe = Base32Decoded("MZXW6YT1").bytes(); }), "malformed Base32 7");
+    c = c.same_text("Base85", told(() is void { let probe = Base85Decoded("ab cd", Base85Alphabet.rfc1924).bytes(); }), "malformed Base85 2");
+    c = c.same_text("quoted-printable", told(() is void { let probe = QuotedPrintableDecoded(@byte(97, 61, 90, 90)).bytes(); }), "malformed quoted-printable 1");
+    c = c.same_text("UTF-8", told(() is void { let probe = Utf8Decoded(@byte(97, 192, 128)).string(); }), "malformed UTF-8 1");
+    c = c.same_text("half of a pair", told(() is void { let probe = Utf16Decoded(@byte(0, 97, 216, 0)).string(); }), "malformed UTF-16 2");
+    c = c.same_text("past the last scalar", told(() is void { let probe = Utf32Decoded(@byte(0, 17, 0, 0)).string(); }), "malformed UTF-32 0");
+    c.done();
+}

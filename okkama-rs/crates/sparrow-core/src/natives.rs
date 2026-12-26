@@ -41,7 +41,7 @@ pub fn supported(native: Native) -> bool {
             | Native::BytesBytesDecimalInvalid
             | Native::BytesBytesDecimal
             | Native::BytesBytesEqual
-            | Native::BytesBytesIntegerFits
+            | Native::BytesBytesFloat
             | Native::BytesBytesInteger
             | Native::BytesBytesJoin
     ) || crate::host::supported(native)
@@ -160,14 +160,12 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
             if !runtime.heap.is_bytes(array) {
                 return host(runtime, native, arguments);
             }
-            let bytes = runtime.heap.bytes(array);
-            let valid = std::str::from_utf8(bytes).map_or_else(|e| e.valid_up_to(), |_| bytes.len());
             if native == Native::Utf8ValidPrefix {
+                let bytes = runtime.heap.bytes(array);
+                let valid = std::str::from_utf8(bytes).map_or_else(|e| e.valid_up_to(), |_| bytes.len());
                 return Ok((runtime.heap.int(valid as i64), Repr::Int));
             }
-            if valid != bytes.len() {
-                return host(runtime, native, arguments);
-            }
+            // Bytes that are not UTF-8 are the host's to refuse.
             match runtime.heap.text_from_bytes(array) {
                 Some(text) => Ok((text, Repr::Ref)),
                 None => host(runtime, native, arguments),
@@ -179,7 +177,7 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
         | Native::BytesBytesDecimalInvalid
         | Native::BytesBytesDecimal
         | Native::BytesBytesEqual
-        | Native::BytesBytesIntegerFits
+        | Native::BytesBytesFloat
         | Native::BytesBytesInteger
         | Native::BytesBytesJoin => bytes(runtime, native, arguments),
         // #1691: read where the bytes are. A seed out of range is the host's to refuse.
@@ -213,15 +211,15 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
     }
 }
 
-/// `runtime/bytes`: views of a byte range without copying it (`encoding/bytes`
-/// checks ranges first; out-of-range arguments are refused here too).
+/// `runtime/bytes`: a range of bytes read where it is (`encoding/binary` checks the range first; one outside the source
+/// is refused here too).
 fn bytes(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Result<(Word, Repr), Refusal> {
     let refuse = || Refusal::Failure(FailureKind::Program(format!("Native invocation \"{}\" failed", native.symbol())));
     let source = arguments[0];
     let length = runtime.heap.byte_view(source).len();
+    let bound = |word: Word| runtime.small_or_big(word).and_then(|n| usize::try_from(n).ok()).filter(|&n| n <= length);
     if native == Native::BytesBytesFind {
-        let start = runtime.small_or_big(arguments[2]).and_then(|s| usize::try_from(s).ok()).filter(|&s| s <= length);
-        let start = start.ok_or_else(refuse)?;
+        let start = bound(arguments[2]).ok_or_else(refuse)?;
         let found = {
             let (haystack, needle) = (runtime.heap.byte_view(source), runtime.heap.byte_view(arguments[1]));
             if needle.is_empty() {
@@ -232,8 +230,7 @@ fn bytes(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Result<(W
         return Ok((runtime.heap.int(found), Repr::Int));
     }
     if native == Native::BytesBytesJoin {
-        let start = runtime.small_or_big(arguments[1]).and_then(|s| usize::try_from(s).ok()).filter(|&s| s <= length);
-        let start = start.ok_or_else(refuse)?;
+        let start = bound(arguments[1]).ok_or_else(refuse)?;
         let joined = {
             let (head, tail) = (runtime.heap.byte_view(source), runtime.heap.byte_view(arguments[2]));
             let mut joined = Vec::with_capacity(length - start + tail.len());
@@ -243,89 +240,100 @@ fn bytes(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Result<(W
         };
         return Ok((runtime.heap.allocate_bytes(&joined), Repr::Ref));
     }
-    let bound = |word: Word| runtime.small_or_big(word).and_then(|n| usize::try_from(n).ok());
     let (Some(start), Some(end)) = (bound(arguments[1]), bound(arguments[2])) else {
         return Err(refuse());
     };
-    if start > end || end > length {
+    if start > end {
         return Err(refuse());
     }
-    let int = |runtime: &mut Runtime, n: i64| Ok((runtime.heap.int(n), Repr::Int));
-    match native {
-        Native::BytesBytesUtf8Invalid => {
-            let invalid = {
-                let view = runtime.heap.byte_view(source);
-                std::str::from_utf8(&view[start..end]).err().map_or(-1, |e| e.valid_up_to() as i64)
-            };
-            int(runtime, invalid)
-        }
-        Native::BytesBytesText => {
-            runtime.heap.text_from_byte_range(source, start, end).map(|t| (t, Repr::Ref)).ok_or_else(refuse)
-        }
-        Native::BytesBytesDecimalInvalid | Native::BytesBytesDecimal => {
-            // ASCII decimal, optional leading '-': the offset (within the
-            // range) of the first byte that breaks it, or -1.
-            let decimal = native == Native::BytesBytesDecimal;
-            let (invalid, value) = {
-                let view = runtime.heap.byte_view(source);
-                let digits = &view[start..end];
-                let sign = usize::from(digits.first() == Some(&b'-'));
-                let invalid = match digits[sign..].iter().position(|b| !b.is_ascii_digit()) {
-                    Some(at) => (sign + at) as i64,
-                    None if digits.len() == sign => sign as i64,
-                    None => -1,
-                };
-                // Up to 18 digits fit an i64 without overflow checks; longer
-                // values are BigInts (Err).
-                let value = (decimal && invalid < 0).then(|| {
-                    if digits.len() - sign <= 18 {
-                        let n = digits[sign..].iter().fold(0i64, |n, &b| n * 10 + i64::from(b - b'0'));
-                        Ok(if sign == 1 { -n } else { n })
-                    } else {
-                        Err(num_bigint::BigInt::parse_bytes(digits, 10).expect("ASCII decimal"))
-                    }
-                });
-                (invalid, value)
-            };
-            match value {
-                _ if !decimal => int(runtime, invalid),
-                Some(Ok(n)) => int(runtime, n),
-                Some(Err(n)) => Ok((runtime.heap.big(n), Repr::Int)),
-                None => Err(refuse()),
-            }
-        }
-        Native::BytesBytesEqual => {
-            let equal = {
-                let (view, other) = (runtime.heap.byte_view(source), runtime.heap.byte_view(arguments[3]));
-                view[start..end] == *other
-            };
-            Ok((u64::from(equal), Repr::Raw))
-        }
-        _ => {
-            // Fixed-width integer: two's complement or magnitude, as
-            // `encoding/binary` decodes it; it must fit the signed 64-bit int.
-            let (signed, big) = (arguments[3] != 0, arguments[4] != 0);
-            let value = {
-                let view = runtime.heap.byte_view(source);
-                let digits = &view[start..end];
-                if digits.is_empty() {
-                    None
-                } else {
-                    let n = match (signed, big) {
-                        (true, true) => num_bigint::BigInt::from_signed_bytes_be(digits),
-                        (true, false) => num_bigint::BigInt::from_signed_bytes_le(digits),
-                        (false, true) => num_bigint::BigInt::from_bytes_be(num_bigint::Sign::Plus, digits),
-                        (false, false) => num_bigint::BigInt::from_bytes_le(num_bigint::Sign::Plus, digits),
-                    };
-                    num_traits::ToPrimitive::to_i64(&n)
-                }
-            };
-            if native == Native::BytesBytesIntegerFits {
-                return Ok((u64::from(value.is_some()), Repr::Raw));
-            }
-            int(runtime, value.ok_or_else(refuse)?)
-        }
+    enum Read {
+        Int(i64),
+        Big(num_bigint::BigInt),
+        Raw(u64),
+        Refused(&'static str),
     }
+    let read = {
+        let view = runtime.heap.byte_view(source);
+        let range = &view[start..end];
+        match native {
+            Native::BytesBytesUtf8Invalid => {
+                Read::Int(std::str::from_utf8(range).err().map_or(-1, |error| error.valid_up_to() as i64))
+            }
+            Native::BytesBytesText => {
+                drop(view);
+                return match runtime.heap.text_from_byte_range(source, start, end) {
+                    Some(text) => Ok((text, Repr::Ref)),
+                    None => Err(refused(runtime, native, "Bytes are not valid UTF-8")),
+                };
+            }
+            Native::BytesBytesDecimalInvalid => Read::Int(decimal_fault(range)),
+            Native::BytesBytesDecimal if decimal_fault(range) >= 0 => Read::Refused("The range is not a decimal integer"),
+            Native::BytesBytesDecimal => {
+                let sign = usize::from(range[0] == b'-');
+                // Up to 18 digits fit an i64 without a check.
+                if range.len() - sign <= 18 {
+                    let n = range[sign..].iter().fold(0, |n, digit| n * 10 + i64::from(digit - b'0'));
+                    Read::Int(if sign == 1 { -n } else { n })
+                } else {
+                    Read::Big(num_bigint::BigInt::parse_bytes(range, 10).expect("ASCII decimal"))
+                }
+            }
+            Native::BytesBytesEqual => Read::Raw(u64::from(*range == *runtime.heap.byte_view(arguments[3]))),
+            Native::BytesBytesFloat => {
+                let big = arguments[3] != 0;
+                let value = if let Ok(bytes) = <[u8; 4]>::try_from(range) {
+                    Some(f64::from(if big { f32::from_be_bytes(bytes) } else { f32::from_le_bytes(bytes) }))
+                } else if let Ok(bytes) = <[u8; 8]>::try_from(range) {
+                    Some(if big { f64::from_be_bytes(bytes) } else { f64::from_le_bytes(bytes) })
+                } else {
+                    None
+                };
+                match value.filter(|value| value.is_finite()) {
+                    Some(value) => Read::Raw(value.to_bits()),
+                    None => Read::Refused("The range is not a finite float"),
+                }
+            }
+            _ => match fixed_integer(range, arguments[3] != 0, arguments[4] != 0) {
+                Some(value) => Read::Int(value),
+                None => Read::Refused("The integer is outside 64 bits"),
+            },
+        }
+    };
+    match read {
+        Read::Int(value) => Ok((runtime.heap.int(value), Repr::Int)),
+        Read::Big(value) => Ok((runtime.heap.big(value), Repr::Int)),
+        Read::Raw(word) => Ok((word, Repr::Raw)),
+        Read::Refused(message) => Err(refused(runtime, native, message)),
+    }
+}
+
+/// `invalid_data` of `runtime/bytes`.
+fn refused(runtime: &mut Runtime, native: Native, message: &str) -> Refusal {
+    Refusal::Failure(runtime.native_failure("core.bytes", "invalid_data", native.symbol(), message))
+}
+
+/// Where the bytes stop being an ASCII decimal integer, or -1.
+fn decimal_fault(bytes: &[u8]) -> i64 {
+    let sign = usize::from(bytes.first() == Some(&b'-'));
+    match bytes[sign..].iter().position(|byte| !byte.is_ascii_digit()) {
+        Some(at) => (sign + at) as i64,
+        None if bytes.len() == sign => sign as i64,
+        None => -1,
+    }
+}
+
+/// The integer of all the bytes, two's complement or magnitude, if it is one of 64 bits. Bytes past the eighth may only
+/// repeat the sign.
+fn fixed_integer(bytes: &[u8], signed: bool, big: bool) -> Option<i64> {
+    let at = |index: usize| if big { bytes[bytes.len() - 1 - index] } else { bytes[index] };
+    let top = at(bytes.len().checked_sub(1)?);
+    let fill = if signed && top >= 128 { 255 } else { 0 };
+    if (8..bytes.len()).any(|index| at(index) != fill) {
+        return None;
+    }
+    let value = i64::from_le_bytes(std::array::from_fn(|index| if index < bytes.len() { at(index) } else { fill }));
+    // The bit that is the sign here was a bit of the magnitude there, or the bytes past the eighth disagree with it.
+    ((value < 0) == (fill == 255)).then_some(value)
 }
 
 /// First occurrence of a non-empty `needle`. Protocol delimiters are a byte
@@ -416,5 +424,36 @@ pub(crate) fn missing_native(symbol: &str) -> String {
         format!("native provider is not implemented: {symbol}")
     } else {
         format!("Native symbol \"{symbol}\" is not registered")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use num_bigint::{BigInt, Sign};
+    use num_traits::ToPrimitive;
+
+    /// A fixed-width integer is what the big integers read, at every edge and in both orders.
+    #[test]
+    fn fixed_integers_are_the_exact_ones() {
+        for size in 1..=11 {
+            for fill in [0, 1, 127, 128, 254, 255] {
+                for edge in 0..size {
+                    for byte in [0, 1, 127, 128, 255] {
+                        let mut bytes = vec![fill; size];
+                        bytes[edge] = byte;
+                        let read = [
+                            (true, true, BigInt::from_signed_bytes_be(&bytes)),
+                            (true, false, BigInt::from_signed_bytes_le(&bytes)),
+                            (false, true, BigInt::from_bytes_be(Sign::Plus, &bytes)),
+                            (false, false, BigInt::from_bytes_le(Sign::Plus, &bytes)),
+                        ];
+                        for (signed, big, expected) in read {
+                            assert_eq!(super::fixed_integer(&bytes, signed, big), expected.to_i64(), "{bytes:?} {signed} {big}");
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(super::fixed_integer(&[], true, true), None);
     }
 }

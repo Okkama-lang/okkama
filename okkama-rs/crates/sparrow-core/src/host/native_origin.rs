@@ -224,7 +224,7 @@ mod tests {
                 | Native::BytesBytesDecimalInvalid
                 | Native::BytesBytesDecimal
                 | Native::BytesBytesEqual
-                | Native::BytesBytesIntegerFits
+                | Native::BytesBytesFloat
                 | Native::BytesBytesInteger
                 | Native::BytesBytesJoin
         )

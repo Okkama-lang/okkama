@@ -8,6 +8,72 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `encoding`: #1721. Done 2026-12-26
+
+**What was wrong.** Thirteen error enums with one payload, so that a chain of two codecs took two catches. Base64 without `=`
+could not be written or read, and three modules cut and added it by hand. Only a strict `Utf8Decoded`: `io/stdin` and
+`http/sse` had each written the same decoder with U+FFFD, quadratic in the bad bytes. No codec by a name: `fs/file` and
+`mime/part` had a table each. Two ways to read a number from bytes. Byte order and signedness had to be written every time.
+Every decoder read its input twice, and a PEM block was parsed up to six times.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `InvalidHex`, `InvalidBase64`, `InvalidBase32`, `InvalidBase85`, `InvalidUtf8`, `InvalidUtf16`, `InvalidUtf32`, `InvalidQuotedPrintable`, `InvalidPem`, `InvalidByteDecimal`, `InvalidAsciiByte`, each `.at(offset)` | `EncodingError.malformed(encoding, offset)` in `encoding/error` |
+| `UnrepresentableAsciiCharacter.at(offset)`, `UnrepresentableLatin1Character.at(offset)` | `EncodingError.unrepresentable(encoding, offset)` |
+| `encoding/single_byte` | `encoding/charset` |
+| | `Charset(name)` with `name()`, `encoded(text)`, `decoded(bytes)`; `EncodingError.unknown(name)` |
+| `encoding/bytes` (`ByteRange`, `ByteSearch`) | in `encoding/binary` |
+| `Binary(bytes, order).int(signedness)` | `ByteRange(bytes).int(signedness, order)` |
+| `Binary(bytes, order).float(width)` | `ByteRange(bytes).float(order)`; the length says the width |
+| `ByteRange(…).integer(signedness, order)` | `ByteRange(…).int(signedness, order)` |
+| `IntegerBytes(value, size, signedness, order)`, `FloatBytes(value, width, order)`, all required | unsigned, `bits64` and big-endian unless given |
+| `Utf16Encoded(text, order)` and the other three, order required | big-endian unless given |
+| | `padding is bool = true` in Base64 and Base32 |
+| | `Utf8Decoded(bytes).lenient()` |
+| | everything that makes bytes is a `ByteSource` |
+
+The names in the errors are `hex`, `Base64`, `Base32`, `Base85`, `quoted-printable`, `UTF-8`, `UTF-16`, `UTF-32`, `US-ASCII`,
+`ISO-8859-1`, `PEM` and `decimal`.
+
+**Behaves differently.** `text()` of an HTTP exchange and a mail part know every charset of `Charset`. The natives were
+renamed (`base64_text`, `utf16_encoded`, …): they take `bool` where they took a word for the order or the alphabet.
+
+**Speed**, release build, 64 KB unless said, µs; the best of three runs, the three programs in turn.
+
+| | Before | After | Python |
+|---|---|---|---|
+| Base64, write / read | 108 / 298 | 30 / 24 | 25 / 24 |
+| Base64 of 32 bytes, write / read | 0.11 / 0.24 | 0.07 / 0.07 | 0.16 / 0.25 |
+| Base32, write / read | 125 / 358 | 31 / 28 | 23 / 26 |
+| Base85, write / read | 105 / 254 | 45 / 25 | 28 / 75 |
+| hex, write / read | 58 / 382 | 25 / 29 | 3.4 / 46 |
+| quoted-printable, write / read | 208 / 173 | 134 / 25 | 361 / 31 |
+| UTF-16, write / read | 63 / 212 | 6.3 / 6.7 | 10 / 14 |
+| Latin-1, write / read | 78 / 40 | 5.2 / 5.4 | 0.8 / 3.2 |
+| UTF-8, write / read | 3.8 / 7.5 | 3.7 / 3.7 | 1.3 / 3.1 |
+| UTF-8, Cyrillic, read | 106 | 37 | 51 |
+| an integer of two bytes, write / read | 0.11 / 0.14 | 0.05 / 0.02 | 0.05 / 0.10 |
+
+**Decided.**
+- The codecs stay separate modules. One module of them all would add 2 ms to the start of every program that uses UTF-8
+  (11.7 → 13.6 ms).
+- One error for the domain; the name of the encoding is a string in it, so that a codec of a package can use it too.
+- Decoders are strict. Only UTF-8 has `lenient()`, and only by that name.
+- `Charset("utf-16")` is unknown: without a byte order mark nobody can tell the order. Windows-1252 is not ISO-8859-1.
+- A decoder reads its input once; the native that finds the place of the fault is asked only after a refusal.
+
+**In the runtime.** The codecs are `okkama-runtime-core/src/codec.rs`; `sparrow-core/src/host/native_encoding.rs` is their
+only provider, and the PEM reader uses the same Base64.
+
+**Tests.** Inline in all ten modules; OCS `L09.encoding.binary-numbers`, `charset-by-name`, `pem-blocks`, `one-error`,
+`padding-and-lenient`. Benchmarks: `encoding-*`, `utf16-encode`, `latin1-decode`, `binary-*`, `byte-*`.
+
+**Left for later.** For `fs`: `encoding` of `File` is a string with a list of its own, and could be a `Charset`. For `http` and
+`mime`: `UnsupportedBodyCharset`, `UnsupportedMimeCharset` and `WordCharset` of `mime/word` could go. `crypto/x509` reads the
+Base64 of its PEM itself, because it forgives white space.
+
 ## `digest`: #1720. Done 2026-12-26
 
 **What was wrong.** Nine modules for one idea, two of them insides. MD5 and SHA-1 were computed in Okkama, block by block. A
@@ -35,15 +101,16 @@ lengths of the 64 it has. A keyed BLAKE2 stood with the plain digests and could 
 
 | | Before | After | Python |
 |---|---|---|---|
-| SHA-256 of a short text, hex | 1.4 µs | 0.55 µs | 1.4 µs |
-| the same in two pieces | 1.8 µs | 1.1 µs | |
-| SHA3-256 of a short text, hex | 1.8 µs | 0.9 µs | 2.3 µs |
-| MD5 of a short text, hex | 6.1 µs | 0.75 µs | 1.5 µs |
-| SHA-1 of a short text, hex | 35 µs | 0.61 µs | 1.2 µs |
-| MD5, 64 KB | 5155 µs | 239 µs | 401 µs |
-| SHA-1, 64 KB | 37,342 µs | 68 µs | 115 µs |
+| SHA-256 of a short text, hex | 0.57 µs | 0.28 µs | 0.31 µs |
+| the same in two pieces | 0.70 µs | 0.55 µs | |
+| SHA3-256 of a short text, hex | 0.63 µs | 0.39 µs | 0.52 µs |
+| MD5 of a short text, hex | 2.2 µs | 0.31 µs | 0.33 µs |
+| SHA-1 of a short text, hex | 12.6 µs | 0.24 µs | 0.30 µs |
+| MD5, 64 KB | 1644 µs | 93 µs | 116 µs |
+| SHA-1, 64 KB | 12,178 µs | 27 µs | 30 µs |
 
-Long inputs to the other algorithms take what they took: SHA-256 1.1 to 1.4 ms for 1 MB.
+Long inputs to the other algorithms take what they took: SHA-256 0.44 to 0.46 ms for 1 MB. (Measured again on 2026-12-26 with
+#1721: the first figures were taken on a loaded machine and were two to three times too high in every column.)
 
 **Decided.**
 - One object for an algorithm, not `Digest(algorithm, …)`: the name says what is computed, and a role takes any of them.

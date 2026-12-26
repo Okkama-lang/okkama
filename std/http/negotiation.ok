@@ -18,6 +18,7 @@ module http/negotiation v1.0.0;
 
 import "compare" take Comparing, Order;
 import "encoding/utf" take Utf8Encoded;
+import "encoding/charset" take Latin1Encoded;
 import "http/token" take HttpToken, InvalidToken;
 import "http/header" take Header, HeaderName, InvalidHeader, HttpAsciiLowercase;
 import "http/content_coding" take ContentCoding;
@@ -26,7 +27,6 @@ import "collections/ordering" take Sorted, LowerBound;
 import "error" take InvalidArgument;
 import "http/media_type" take HttpMediaType, HttpMediaParameters, HttpMediaParameter,
     HttpMediaLimits, HttpMediaScanning, InvalidHttpMediaType, HttpMediaLimitExceeded;
-import "encoding/single_byte" take Latin1Encoded;
 import "collections/list" take List, EmptyList;
 import "locale/tag" take Locale;
 import "locale/match" take BasicLanguageRange, LanguagePrefixes, InvalidLanguageRange;

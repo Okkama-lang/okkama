@@ -14,7 +14,7 @@ module mail/smtp_reply v1.0.0;
 import "collections/sequence" take Sequencing;
 import "mime/media_type" take MimeItems, MimePosition;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take AsciiDecoded;
+import "encoding/charset" take AsciiDecoded;
 import "strings/join" take Joined;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;

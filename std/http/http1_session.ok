@@ -33,7 +33,7 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "error" take InvalidState, InvalidArgument;
-import "encoding/single_byte" take Latin1Encoded;
+import "encoding/charset" take Latin1Encoded;
 
 // One explicit transport owner, no pipelining. Admission remains held by the
 // response body until verified EOF. Failed/abandoned bodies discard transport.

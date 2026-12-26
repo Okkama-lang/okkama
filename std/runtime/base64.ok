@@ -1,16 +1,16 @@
 module runtime/base64 v1.0.0;
 
-// The native layer under encoding/base64: the calls those modules make into the
-// host runtime. Programs use those modules instead; these declarations may
-// change with the runtime.
+// The native layer under encoding/base64: the calls those modules make into the host runtime. Programs use those
+// modules instead; these declarations may change with the runtime.
 //
-// Portable strict RFC 4648 Base64 boundary for encoding/base64.
+// Base64 of RFC 4648, with + and / or, when url, - and _; padded text ends with = up to a multiple of four. What is not
+// in the encoding is a NativeFailure with the code invalid_data; the fault names the place and is asked only then.
 
-// origin in Base64 with alphabet (standard or URL-safe).
-native base64_encode(origin is @byte, alphabet is string) is string;
+// origin in Base64.
+native base64_text(origin is @byte, url is bool, padded is bool) is string;
 
-// Where origin stops being Base64 in alphabet, or -1.
-native base64_invalid_offset(origin is string, alphabet is string) is int;
+// The bytes of origin.
+native base64_bytes(origin is string, url is bool, padded is bool) is @byte;
 
-// The bytes of Base64 origin.
-native base64_decode(origin is string, alphabet is string) is @byte;
+// The character at which origin stops being Base64, or -1.
+native base64_fault(origin is string, url is bool, padded is bool) is int;

@@ -12,12 +12,12 @@ fn lower(body: &str) -> ir::Module {
         native utf8_encode(origin is string) is @byte;
         native utf8_decode(origin is @byte) is string;
         native utf8_valid_prefix(origin is @byte) is int;
-        native utf16_encode(origin is string, order is string) is @byte;
-        native utf16_decode(origin is @byte, order is string) is string;
-        native utf16_valid_prefix(origin is @byte, order is string) is int;
-        native utf32_encode(origin is string, order is string) is @byte;
-        native utf32_decode(origin is @byte, order is string) is string;
-        native utf32_valid_prefix(origin is @byte, order is string) is int;
+        native utf16_encoded(origin is string, big is bool) is @byte;
+        native utf16_text(origin is @byte, big is bool) is string;
+        native utf16_prefix(origin is @byte, big is bool) is int;
+        native utf32_encoded(origin is string, big is bool) is @byte;
+        native utf32_text(origin is @byte, big is bool) is string;
+        native utf32_prefix(origin is @byte, big is bool) is int;
         main() is int {{ {body} }}"#
         ),
     )
@@ -73,41 +73,37 @@ fn native_identity_and_signature_are_checked_before_execution() {
     assert!(
         matches!(codegen::sparrow::generate(&module), Err(error) if error.message.contains("does not match the signature"))
     );
-    let module = lower(r#"utf16_encode("x", "middle").size();"#);
-    assert!(!matches!(support::sparrow(&module), support::Ending::Value(_)));
-
 }
 
 #[test]
 fn utf_native_calls_preserve_scalars_and_byte_order() {
     expect(r#"utf8_encode("Aé🙂").size();"#, "7");
-    for encoding in ["utf8", "utf16", "utf32"] {
-        for order in ["big", "little"] {
-            let order = if encoding == "utf8" {
-                String::new()
-            } else {
-                format!(", \"{order}\"")
-            };
-            expect(
-                &format!(
-                    "let text = \"Aé🙂\"; let bytes = {encoding}_encode(text{order}); if {encoding}_decode(bytes{order}) == text {{ {encoding}_valid_prefix(bytes{order}) - bytes.size() + 42; }} else {{ 0; }}"
-                ),
-                "42",
-            );
-        }
+    for (encoded, text, prefix, order) in [
+        ("utf8_encode", "utf8_decode", "utf8_valid_prefix", ""),
+        ("utf16_encoded", "utf16_text", "utf16_prefix", ", true"),
+        ("utf16_encoded", "utf16_text", "utf16_prefix", ", false"),
+        ("utf32_encoded", "utf32_text", "utf32_prefix", ", true"),
+        ("utf32_encoded", "utf32_text", "utf32_prefix", ", false"),
+    ] {
+        expect(
+            &format!(
+                "let text = \"Aé🙂\"; let bytes = {encoded}(text{order}); if {text}(bytes{order}) == text {{ {prefix}(bytes{order}) - bytes.size() + 42; }} else {{ 0; }}"
+            ),
+            "42",
+        );
     }
     expect(
-        r#"let bs = utf16_encode("A", "big"); bs[0].int() + bs[1].int();"#,
+        r#"let bs = utf16_encoded("A", true); bs[0].int() + bs[1].int();"#,
         "65",
     );
     expect(
-        r#"let bs = utf32_encode("A", "little"); bs[0].int();"#,
+        r#"let bs = utf32_encoded("A", false); bs[0].int();"#,
         "65",
     );
     expect(r#"utf8_valid_prefix(@byte(65, 192, 128));"#, "1");
-    expect(r#"utf16_valid_prefix(@byte(0, 65, 216, 0), "big");"#, "2");
+    expect(r#"utf16_prefix(@byte(0, 65, 216, 0), true);"#, "2");
     expect(
-        r#"utf32_valid_prefix(@byte(0, 0, 0, 65, 0, 17, 0, 0), "big");"#,
+        r#"utf32_prefix(@byte(0, 0, 0, 65, 0, 17, 0, 0), true);"#,
         "4",
     );
 }
@@ -121,13 +117,13 @@ fn malformed_native_data_keeps_structured_failure_fields() {
             "UTF-8",
         ),
         (
-            r#"utf16_decode(@byte(216, 0), "big").length();"#,
-            "utf16_decode/2",
+            r#"utf16_text(@byte(216, 0), true).length();"#,
+            "utf16_text/2",
             "UTF-16BE",
         ),
         (
-            r#"utf32_decode(@byte(0, 0, 17, 0), "little").length();"#,
-            "utf32_decode/2",
+            r#"utf32_text(@byte(0, 0, 17, 0), false).length();"#,
+            "utf32_text/2",
             "UTF-32LE",
         ),
     ] {
@@ -161,7 +157,7 @@ fn native_failure_is_caught_as_concrete_type_or_error_role() {
 fn sparrow_native_failure_unwinds_cleanup() {
     for body in [
         r#"defer utf8_decode(@byte(255)); panic "primary";"#,
-        r#"defer utf16_decode(@byte(0), "big"); utf8_decode(@byte(255)); 0;"#,
+        r#"defer utf16_text(@byte(0), true); utf8_decode(@byte(255)); 0;"#,
     ] {
         let module = lower(body);
         let report = support::report(&module);

@@ -13,8 +13,9 @@ import "http/target" take OriginTarget, RequestTargetKind;
 import "http/version" take HttpVersion;
 import "http/http1_head" take Http1RequestHead;
 import "url/value" take UrlParts, UrlHostKind;
-import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
-import "encoding/single_byte" take AsciiEncoded;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Encoded, Base64Decoded;
+import "encoding/charset" take AsciiEncoded;
 import "digest" take Sha1;
 
 // The nonce is checked canonical standard Base64, exactly sixteen bytes.
@@ -27,7 +28,7 @@ hidden object WebSocketAccept {
         let bytes = try {
             Base64Decoded(key).bytes();
         }
-        catch e is InvalidBase64 {
+        catch e is EncodingError {
             throw WebSocketFailure.because("nonce encoding");
         };
         confirm bytes.size() == 16 else throw WebSocketFailure.because("nonce width");

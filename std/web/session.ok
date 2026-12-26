@@ -398,7 +398,7 @@ hidden object SessionText {
     }
 
     string() is string {
-        Base64Encoded(origin: bytes, alphabet: Base64Alphabet.url).string().replace("=", "");
+        Base64Encoded(origin: bytes, alphabet: Base64Alphabet.url, padding: false).string();
     }
 }
 

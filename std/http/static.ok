@@ -32,7 +32,9 @@ import "http/date" take HttpDate, ParsedHttpDate, InvalidHttpDate;
 import "http/negotiation" take AcceptedContentCodings, NoAcceptableValue, InvalidNegotiation;
 import "http/content_coding" take ContentCoding;
 import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidPercentEncoding;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/hex" take HexEncoded;
 import "html/entities" take EscapedHtml;
 import "collections/sequence" take Sequencing;
 import "strings/parse" take Number;
@@ -41,7 +43,6 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "io/stream" take InvalidReadLimit;
 import "random/source" take Randomizing, SecureRandom;
-import "encoding/hex" take HexEncoded;
 import "time/clock" take Timing, SystemClock, Instant;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;
@@ -276,7 +277,7 @@ hidden object StaticPath {
                 catch e is InvalidPercentEncoding {
                     throw InvalidStaticPath.invalid;
                 }
-                catch e is InvalidUtf8 {
+                catch e is EncodingError {
                     throw InvalidStaticPath.invalid;
                 };
             };

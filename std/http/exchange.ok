@@ -29,8 +29,9 @@ import "http/media_type" take HttpMediaType;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading;
 import "io/transfer" take Copy;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "encoding/single_byte" take AsciiDecoded, Latin1Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded;
+import "encoding/charset" take Charset;
 import "json" take Json, ParsedJson;
 
 // How a response travelled: the endpoints, the version and TLS.
@@ -227,26 +228,16 @@ object ClientResponse {
         joined.content().bytes();
     }
 
-    // The whole body as text, decoded by the charset of its Content-Type:
-    // UTF-8 when there is none; US-ASCII and ISO-8859-1 are also read.
+    // The whole body as text in the charset of its Content-Type, any of encoding/charset; UTF-8 when it names none.
     async text() is string {
-        let charset = BodyCharset(response::Head::headers).name();
-        let bytes = await self.bytes();
-        if charset == "us-ascii" {
-            AsciiDecoded(bytes).string();
-        }
-        else if charset == "iso-8859-1" {
-            Latin1Decoded(bytes).string();
-        }
-        else {
-            Utf8Decoded(bytes).string();
-        }
+        let charset = BodyCharset(response::Head::headers).charset();
+        charset.decoded(await self.bytes());
     }
 
     // The whole body parsed as JSON. A UTF-8 body goes to the parser as bytes
     // (#135); a body in another charset is decoded first.
     async json() is Json {
-        if BodyCharset(response::Head::headers).name() == "utf-8" {
+        if BodyCharset(response::Head::headers).charset().name() == "UTF-8" {
             ParsedJson(await self.bytes()).root();
         }
         else {
@@ -255,7 +246,7 @@ object ClientResponse {
     }
 }
 
-// The charset named by a Content-Type field, lowercase; "utf-8" without one.
+// The charset named by a Content-Type field; UTF-8 without one.
 hidden object BodyCharset {
     has headers is Headers;
 
@@ -263,19 +254,21 @@ hidden object BodyCharset {
         self.headers = headers;
     }
 
-    name() is string {
+    charset() is Charset {
         let field = HeaderName("Content-Type");
         if !headers.membership(field) {
-            return "utf-8";
+            return Charset("UTF-8");
         }
         let parameters = HttpMediaType(headers.first(field)).parameters();
         if !parameters.membership("charset") {
-            return "utf-8";
+            return Charset("UTF-8");
         }
-        let name = HttpAsciiLowercase(parameters.first("charset")).string();
-        confirm name == "utf-8" || name == "us-ascii" || name == "iso-8859-1"
-            else throw UnsupportedBodyCharset.named(name);
-        name;
+        try {
+            Charset(parameters.first("charset"));
+        }
+        catch EncodingError.unknown(name) {
+            throw UnsupportedBodyCharset.named(name);
+        }
     }
 }
 

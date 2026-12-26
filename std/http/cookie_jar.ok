@@ -27,7 +27,8 @@ import "io/stream" take Closing;
 import "fs/file" take File;
 import "fs/entry" take FileEntry;
 import "io/buffer" take ByteBuffer;
-import "encoding/single_byte" take AsciiEncoded, AsciiDecoded, InvalidAsciiByte;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take AsciiEncoded, AsciiDecoded;
 import "collections/set" take OrderedSet, Set;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
@@ -646,7 +647,7 @@ object LoadedCookieJar {
         let text = try {
             AsciiDecoded(output.content().bytes()).string();
         }
-        catch e is InvalidAsciiByte {
+        catch e is EncodingError {
             throw InvalidCookieStore.because("ASCII file required");
         };
         MemoryCookieJar(clock).restored(text);

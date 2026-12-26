@@ -7,7 +7,8 @@ module http/internal/hpack_tables v1.0.0;
 
 import "http/internal/hpack_static" take HpackStaticEntries;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
-import "encoding/single_byte" take Latin1Encoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Latin1Encoded;
 import "async/atomic" take Atomic;
 
 // Opaque octet strings. Compression accepts pseudo-fields and control octets;
@@ -65,7 +66,7 @@ hidden object HpackOctetText {
         try {
             Latin1Encoded(origin).bytes();
         }
-        catch failure is UnrepresentableLatin1Character {
+        catch failure is EncodingError {
             throw Http2Fault.detailed(
                 Http2FaultScope.connection,
                 9,

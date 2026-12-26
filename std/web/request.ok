@@ -34,7 +34,8 @@ import "url/form" take ParsedForm, InvalidFormEncoding;
 import "json" take Json, JsonKind, JsonKindName, JsonLocation, JsonMaybeReader, ParsedJson,
     JsonError;
 import "math/decimal" take Decimal;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "web/exception" take Exception;
 import "async/atomic" take Atomic;
 import "http/exchange" take ExchangeDetails;
@@ -193,7 +194,7 @@ object WebRequest {
         try {
             Utf8Decoded(content).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw Exception.status(400, "request body is not valid UTF-8");
         }
     }

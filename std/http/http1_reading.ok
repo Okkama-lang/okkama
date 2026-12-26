@@ -10,6 +10,7 @@ module http/http1_reading v1.0.0;
 
 import "http/body" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
+import "encoding/charset" take Latin1Decoded;
 import "http/status" take Status;
 import "http/http1_head" take Http1Limits, Http1LimitExceeded, Http1RequestHead, Http1ResponseHead,
     ParsedHttp1RequestHead, ParsedHttp1ResponseHead;
@@ -17,7 +18,6 @@ import "http/message" take InvalidHttpMessage;
 import "io/stream" take AsyncReading;
 import "io/decorators" take InvalidReading;
 import "async/atomic" take Atomic;
-import "encoding/single_byte" take Latin1Decoded;
 import "async/scope" take FutureScope, Supervising;
 
 // Reads one request head from a stream.

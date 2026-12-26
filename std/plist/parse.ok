@@ -18,10 +18,10 @@ import "plist/value" take PlistValue, PlistBoolean, PlistInteger, PlistReal, Pli
 import "collections/list" take List, EmptyList;
 import "math/decimal" take Decimal, InvalidDecimal;
 import "compare" take Order;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded, Utf16Decoded, Utf32Decoded, ByteOrder,
-    InvalidUtf8, InvalidUtf16;
-import "encoding/binary" take IntegerBytes, Binary, Signedness, FloatWidth;
-import "encoding/base64" take Base64Decoded, InvalidBase64;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Decoded, Utf32Decoded;
+import "encoding/binary" take IntegerBytes, ByteRange;
+import "encoding/base64" take Base64Decoded;
 import "time/rfc3339" take Rfc3339;
 import "xml/internal/events" take XmlTokens, XmlEvents;
 import "time/clock" take Instant;
@@ -86,7 +86,7 @@ object ParsedPlist {
         let source = try {
             Utf8Decoded(origin.slice(base, origin.size())).string();
         }
-        catch InvalidUtf8.at(offset) {
+        catch EncodingError.malformed(_, offset) {
             throw InvalidPlist.located(base + offset, "invalid UTF-8");
         };
         PlistXmlEvents(
@@ -435,11 +435,8 @@ object PlistXmlSource {
                         };
                         confirm PlistXmlCharacter(scalar).valid()
                             else throw self.failure(at + index, "invalid character reference");
-                        Utf32Decoded(
-                            origin: IntegerBytes(scalar, 4, Signedness.unsigned, ByteOrder.big)
-                                .bytes(),
-                            order: ByteOrder.big
-                        ).string();
+                        Utf32Decoded(IntegerBytes(scalar, 4)
+                            .bytes()).string();
                     }
                 };
                 pieces = pieces.following(value);
@@ -1066,7 +1063,7 @@ hidden object PlistBinaryDocument {
         );
         try {
             if unicode {
-                Utf16Decoded(origin: payload, order: ByteOrder.big).string();
+                Utf16Decoded(payload).string();
             }
             else {
                 for payload -> part {
@@ -1206,15 +1203,7 @@ hidden object PlistBinaryDocument {
                         };
                         confirm marker == 34 || marker == 35 || marker == 51
                             else throw InvalidPlist.located(start, "unsupported float width");
-                        let number = Binary(
-                            bytes: bytes.span(start + 1, width, end),
-                            order: ByteOrder.big
-                        ).float(if width == 4 {
-                            FloatWidth.bits32;
-                        }
-                        else {
-                            FloatWidth.bits64;
-                        });
+                        let number = ByteRange(bytes.span(start + 1, width, end)).float();
                         if marker == 51 {
                             PlistDate(
                                 Instant(

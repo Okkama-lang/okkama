@@ -15,7 +15,8 @@ import "fs/file" take File;
 import "fs/error" take FileError;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
@@ -497,7 +498,7 @@ hidden object MediaDatabaseEntries {
         let text = try {
             Utf8Decoded(origin).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw InvalidMediaTypeDatabase.located(0, "invalid UTF-8 input");
         };
         let lines = text.split("\n");

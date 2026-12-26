@@ -18,7 +18,10 @@ import "crypto/x509" take Certificate, CertificateChain, CertificateError, Certi
     CertificateIdentity, CertificateIdentityKind, TrustStore, TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
-import "encoding/single_byte" take Latin1Encoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Latin1Encoded;
+import "encoding/pem" take PemBlock, PemBlocks;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "runtime/tls_transport" as tls;
 import "net/tcp" take TcpConnection;
 import "net/stream" take TlsTcpOrigin, ConnectionEndpoints, StreamWriteCleanup;
@@ -30,12 +33,10 @@ import "async/lock" take Lock, LockGuard;
 import "async/scope" take FutureGroup;
 import "io/stream" take AsyncReading, AsyncWriting, Closing, ByteSource, InvalidReadLimit;
 import "error" take InvalidState;
-import "encoding/pem" take PemBlocks, PemBlock, InvalidPem;
 import "crypto" take SecretBytes;
 import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
 import "net/ip" take IpAddress;
 import "io/decorators" take ByteSnapshot;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;
 
@@ -81,7 +82,7 @@ object TlsClientPolicy {
             try {
                 Latin1Encoded(value).bytes();
             }
-            catch e is UnrepresentableLatin1Character {
+            catch e is EncodingError {
                 throw InvalidTlsPolicy.because("protocol octets");
             }
             value;
@@ -258,7 +259,7 @@ hidden object TlsIdentityText {
             };
             found;
         }
-        catch failure is InvalidPem {
+        catch failure is EncodingError {
             throw InvalidTlsIdentity.because("the certificates are not PEM");
         };
         confirm blocks.size() > 0 && blocks.size() <= 16
@@ -276,7 +277,7 @@ hidden object TlsIdentityText {
         let block = try {
             PemBlock(key);
         }
-        catch failure is InvalidPem {
+        catch failure is EncodingError {
             throw InvalidTlsIdentity.because("the key is not one PEM block");
         };
         confirm block.kind() == "PRIVATE KEY"

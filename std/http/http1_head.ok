@@ -21,7 +21,7 @@ import "http/version" take HttpVersion, ParsedHttp1Version, UnsupportedHttpVersi
 import "http/header" take Headers, Header, HeaderName, HeaderLimits, InvalidHeader;
 import "http/body" take BodyOpening, EmptyBody;
 import "url/value" take InvalidUrl, UrlParts;
-import "encoding/single_byte" take Latin1Encoded;
+import "encoding/charset" take Latin1Encoded;
 import "runtime/single_byte" take latin1_representable_prefix, ascii_representable_prefix;
 
 // How large an HTTP/1.1 message may be.

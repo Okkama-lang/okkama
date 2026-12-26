@@ -92,6 +92,7 @@ pub fn string_map(entries: impl IntoIterator<Item = (String, String)>) -> Value 
 }
 
 /// Индекс `int` в `0..limit` (Java `int`), иначе None.
+#[cfg(feature = "host")]
 pub fn small(value: &IntValue, limit: usize) -> Option<usize> {
     value
         .to_i64()

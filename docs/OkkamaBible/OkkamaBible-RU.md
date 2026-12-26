@@ -3679,12 +3679,13 @@ let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```
 
-`encoding/utf` даёт UTF-8, UTF-16 и UTF-32 (две последние — с явным порядком
-байтов: сериализованные данные никогда не наследуют машинный), а
-`encoding/single_byte` — ASCII и Latin-1. Декодирование *строгое*: неверный
-вход — ошибка с указанием смещения, а не молчаливая замена на символ U+FFFD.
-Программа, которой замена нужна, — например, просмотрщик логов, — просит её
-явно.
+`encoding/utf` даёт UTF-8, UTF-16 и UTF-32 (две последние — от старшего байта
+к младшему, если программа не сказала иначе: сериализованные данные никогда не
+наследуют машинный порядок), а `encoding/charset` — ASCII, Latin-1 и любую из
+них по имени, для текста, который приходит с меткой: `Charset("iso-8859-1")`.
+Декодирование *строгое*: неверный вход — ошибка с указанием смещения, а не
+молчаливая замена на символ U+FFFD. Программа, которой замена нужна, —
+например, просмотрщик логов, — просит её явно: `Utf8Decoded(bytes).lenient()`.
 
 Это разделение — урок двух десятилетий ошибок с кодировками. Python 2
 позволял байтовым строкам и тексту смешиваться неявно, и код работал, пока не
@@ -23535,21 +23536,25 @@ Okkama в том, что библиотека без них читается л�
 
 Модули кодировок показывают стиль в самом малом виде. Каждый кодек — два
 объекта, названных по тому, что они держат, когда работа сделана:
-`Base64Encoded(origin: bytes).string()` — это текст, а
-`Base64Decoded(origin: text).bytes()` — байты; `Utf8Encoded`,
+`Base64Encoded(bytes).string()` — это текст, а
+`Base64Decoded(text).bytes()` — байты; `Utf8Encoded`,
 `Utf8Decoded`, `QuotedPrintableEncoded`, `Base85Decoded` и остальные
-устроены так же. То, что меняется, — алфавит, порядок байтов, — это
-именованные аргументы (`Base64Alphabet.url`, `ByteOrder.little`), а не второе
-семейство объектов. В Base64 по умолчанию стандартный алфавит; UTF-16 и
-UTF-32 требуют явного порядка байтов, а Base85 — алфавита.
+устроены так же. То, что меняется, — алфавит, дополнение, порядок байтов, —
+это аргументы (`Base64Alphabet.url`, `padding: false`, `ByteOrder.little`), а
+не второе семейство объектов. Где есть привычный ответ, он и стоит по
+умолчанию: в Base64 — стандартный алфавит с дополнением, в UTF-16 и UTF-32 —
+порядок от старшего байта к младшему. У Base85 такого нет, и алфавит он
+требует.
 
 Декодирование строгое. Вход, который не является в точности кодировкой,
-падает с ошибкой своей области, несущей смещение первого нарушения:
-`InvalidBase64.at(offset)`, `InvalidUtf8.at(offset)`. Для текстового входа
-смещения считают скаляры Unicode, для байтового — байты, так что они
-указывают на то, что видит человек во входе. «Снисходительного» режима,
-который чинит, пропускает или заменяет, нет: декодер, который угадывает,
-производит данные, о которых никто не просил.
+падает с единственной ошибкой области, несущей имя кодировки и смещение
+первого нарушения: `EncodingError.malformed(encoding, offset)`. Для текстового
+входа смещения считают скаляры Unicode, для байтового — байты, так что они
+указывают на то, что видит человек во входе. Сам по себе ни один декодер не
+чинит, не пропускает и не заменяет: тот, который угадывает, производит данные,
+о которых никто не просил. Единственное исключение просят по имени:
+`Utf8Decoded(bytes).lenient()` ставит U+FFFD там, где байты — не UTF-8, для
+журнала или потока, чьё повреждение не должно останавливать читателя.
 
 Объекты тонкие; работу делают нативы, и то, как она сделана, не входит в
 API. 0.5.8 переписала большую часть из них, не изменив ни одного
@@ -30036,16 +30041,16 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `encoding/base32` | Strict RFC 4648 Base32. |
-| `encoding/base64` | Strict RFC 4648 Base64 with explicit standard and URL-safe alphabets. |
-| `encoding/base85` | Strict Base85 codecs with two genuinely implemented variants. |
-| `encoding/binary` | Explicit fixed-width numeric binary representations. |
-| `encoding/bytes` | Parsing primitives over byte values: search and range views that read the bytes in place, without slicing them into new arrays first. |
-| `encoding/hex` | Strict hexadecimal encoding. |
-| `encoding/pem` | Strict textual PEM containers. |
-| `encoding/quoted_printable` | Strict RFC 2045 quoted-printable over bytes. |
-| `encoding/single_byte` | Immutable ASCII and ISO-8859-1 codecs. |
-| `encoding/utf` | Explicit, immutable UTF codecs. |
+| `encoding/base32` | Bytes as Base32 text (RFC 4648), eight characters for five bytes. |
+| `encoding/base64` | Bytes as Base64 text (RFC 4648), four characters for three bytes. |
+| `encoding/base85` | Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation. |
+| `encoding/binary` | Numbers as bytes, and bytes read in place: what the parser and the writer of a binary format need. |
+| `encoding/charset` | Text in a charset known by its name, and the two charsets of one byte for a character. |
+| `encoding/error` | What every codec of encoding throws. |
+| `encoding/hex` | Bytes as hexadecimal text, two digits for a byte. |
+| `encoding/pem` | Bytes in a block of text with a label, as keys and certificates are kept. |
+| `encoding/quoted_printable` | Bytes as quoted-printable (RFC 2045), the way mail writes text that is mostly ASCII. |
+| `encoding/utf` | Text as the bytes of UTF-8, UTF-16 and UTF-32, and back. |
 
 ### `fs`
 
@@ -30366,9 +30371,9 @@ is a role`, раздел 4.7).
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
 | `runtime/bigint` | The native layer under numbers/bigint: the calls those modules make into the host runtime. |
-| `runtime/binary` | The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime. |
+| `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
-| `runtime/bytes` | The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime. |
+| `runtime/bytes` | The native layer under encoding/binary and io/input: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
@@ -30387,7 +30392,7 @@ is a role`, раздел 4.7).
 | `runtime/format` | The native layer under numbers/float: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
-| `runtime/hex` | The native layer under encoding/hex: the calls those modules make into the host runtime. |
+| `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
 | `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
@@ -30401,7 +30406,7 @@ is a role`, раздел 4.7).
 | `runtime/network` | The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
-| `runtime/pem` | The native layer under encoding/pem: the calls that module makes into the host runtime. |
+| `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
 | `runtime/process` | The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
@@ -30411,7 +30416,7 @@ is a role`, раздел 4.7).
 | `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
-| `runtime/single_byte` | The native layer under encoding/single_byte, http/http1_chunk, http/http1_head: the calls those modules make into the host runtime. |
+| `runtime/single_byte` | The native layer under encoding/charset, http/http1_chunk and http/http1_head: the calls those modules make into the host runtime. |
 | `runtime/snapshot` | The native layer under testing/snapshot: the calls those modules make into the host runtime. |
 | `runtime/statistics` | The native layer under statistics: the calls those modules make into the host runtime. |
 | `runtime/stdio` | The native layer under io/stdin, io/stdout: the calls those modules make into the host runtime. |
@@ -30423,7 +30428,7 @@ is a role`, раздел 4.7).
 | `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
-| `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin, json: the calls those modules make into the host runtime. |
+| `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
 | `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
 

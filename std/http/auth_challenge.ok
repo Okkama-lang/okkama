@@ -12,7 +12,8 @@ module http/auth_challenge v1.0.0;
 
 import "http/header" take HttpAsciiLowercase;
 import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;
 
 // One `name=value` parameter of a challenge.
@@ -150,7 +151,7 @@ hidden object AuthenticationChallengeScanning {
         let wire = try {
             Latin1Encoded(origin).bytes();
         }
-        catch e is UnrepresentableLatin1Character {
+        catch e is EncodingError {
             throw InvalidAuthenticationChallenge.because("invalid octet");
         };
         for wire -> octet {

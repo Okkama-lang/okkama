@@ -18,7 +18,8 @@ import "strings/parse" take Number;
 
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/single_byte" take Latin1Encoded, UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Latin1Encoded;
 import "error" take InvalidArgument;
 import "collections/ordering" take SortedBy;
 import "compare" take Order;
@@ -36,7 +37,7 @@ object EntityTag {
         let bytes = try {
             Latin1Encoded(value).bytes();
         }
-        catch UnrepresentableLatin1Character.at(offset) {
+        catch EncodingError.unrepresentable(_, offset) {
             throw InvalidEntityTag.located(offset, "validator is not an octet string");
         };
         for (0..bytes.size()) -> index {
@@ -203,7 +204,7 @@ object ParsedEntityTags {
         let codes = try {
             self.codes();
         }
-        catch UnrepresentableLatin1Character.at(offset) {
+        catch EncodingError.unrepresentable(_, offset) {
             throw InvalidEntityTag.located(offset, "field is not an octet string");
         };
         let position = ConditionalPosition(index: self.space(0), slots: 1);
@@ -562,7 +563,7 @@ hidden object ByteRangeParsing {
         try {
             Latin1Encoded(origin).bytes();
         }
-        catch failure is UnrepresentableLatin1Character {
+        catch failure is EncodingError {
             throw InvalidRange.because("field is not an octet string");
         }
         let field = ConditionalText(origin).string();
@@ -603,7 +604,7 @@ hidden object ConditionalDecimal {
         let bytes = try {
             Latin1Encoded(origin).bytes();
         }
-        catch failure is UnrepresentableLatin1Character {
+        catch failure is EncodingError {
             throw InvalidRange.because("ASCII decimal required");
         };
         for bytes -> octet {

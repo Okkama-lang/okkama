@@ -5,7 +5,6 @@ import "../support/harness" take Measurement;
 import "os/process" take Process, ExitKind, Signal;
 import "os/command" take InheritedCommand;
 import "fs/path" take Path;
-import "encoding/utf" take Utf8Encoded;
 
 // /bin/cat through its input and output readers, error output read; another cat signalled and closed while running.
 object Bench {

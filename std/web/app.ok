@@ -26,7 +26,6 @@ import "async/atomic" take Atomic;
 import "logging/level" take LogLevel;
 import "testing/time" take ManualClock;
 import "compression/gzip" take GzipDecompressed;
-import "encoding/utf" take Utf8Decoded;
 import "web/request" take WebRequest;
 import "http/method" take MethodName;
 import "web/reply" take TextReply;

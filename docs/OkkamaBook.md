@@ -5343,13 +5343,16 @@ separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`,
 whole text and `right()` is none, so `"path"` and `"path?"` stay apart.
 
 `encoding` crosses between bytes and text explicitly.
-`Utf8Encoded(origin: text).bytes()` and `Utf8Decoded(origin: bytes).string()`
-convert UTF-8; UTF-16 and UTF-32 take a `ByteOrder`. Base64 (standard or
-URL-safe), Base32, Base85, hex, quoted-printable, ASCII and Latin-1 follow the
-same `…Encoded`/`…Decoded` shape. Decoders are strict and name the offset of
-the first error: `catch InvalidBase64.at(offset)`. `Binary(bytes:, order:)`
-reads `.int(signedness)` or `.float(width)`, and `IntegerBytes` and
-`FloatBytes` write; host byte order is never used.
+`Utf8Encoded(text).bytes()` and `Utf8Decoded(bytes).string()` convert UTF-8,
+and `.lenient()` reads damaged UTF-8 with U+FFFD in the bad places; UTF-16 and
+UTF-32 are big-endian unless given `ByteOrder.little`. Base64 (standard or
+URL-safe, padded or not), Base32, Base85, hex, quoted-printable, ASCII and
+Latin-1 follow the same `…Encoded`/`…Decoded` shape, and
+`Charset("iso-8859-1")` picks one by its name. Decoders are strict and name the
+encoding and the offset of the first error:
+`catch EncodingError.malformed(encoding, offset)`. `IntegerBytes(8080, 2)` and
+`FloatBytes(2.5)` write numbers, and `ByteRange(bytes, start, end)` reads them
+in place with `.int()`, `.float()` and `.text()`; host byte order is never used.
 
 `collections` are persistent: a change returns a new value. A `Deque` reads
 and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,

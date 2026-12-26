@@ -1,0 +1,34 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/binary" take IntegerBytes, FloatBytes, FloatWidth, Signedness, ByteRange, ByteSearch;
+import "encoding/utf" take ByteOrder, Utf8Encoded;
+import "error" take InvalidArgument, OutOfRange;
+
+main() is int {
+    let c = Checks();
+    let numbers = (bytes is @byte) is @int { bytes.map() -> octet { octet.int(); }; };
+    let refused = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch InvalidArgument.because(reason) { "argument"; }
+        catch OutOfRange.because(reason) { "range"; };
+    };
+    c = c.same_ints("big-endian unless told otherwise", numbers(IntegerBytes(8080, 2).bytes()), [31, 144]);
+    c = c.same_ints("little-endian", numbers(IntegerBytes(8080, 2, Signedness.unsigned, ByteOrder.little).bytes()), [144, 31]);
+    c = c.same_ints("two's complement", numbers(IntegerBytes(-3, 1, Signedness.signed).bytes()), [253]);
+    c = c.same_ints("the least of eight bytes", numbers(IntegerBytes(-9223372036854775808, 8, Signedness.signed).bytes()), [128, 0, 0, 0, 0, 0, 0, 0]);
+    c = c.same_ints("a float of four bytes", numbers(FloatBytes(2.5, FloatWidth.bits32).bytes()), [64, 32, 0, 0]);
+    c = c.same_ints("a float of eight", numbers(FloatBytes(2.5).bytes()), [64, 4, 0, 0, 0, 0, 0, 0]);
+    let frame = @byte(31, 144, 64, 32, 0, 0, 253, 111, 107);
+    c = c.same_int("a range as an integer", ByteRange(frame, 0, 2).int(), 8080);
+    c = c.same_float("a range as a float", ByteRange(frame, 2, 6).float(), 2.5);
+    c = c.same_int("signed", ByteRange(frame, 6, 7).int(Signedness.signed), -3);
+    c = c.same_int("unsigned", ByteRange(frame, 6, 7).int(), 253);
+    c = c.same_text("a range as text", ByteRange(frame, 7, 9).text(), "ok");
+    c = c.same_int("a pattern found", ByteSearch(frame, Utf8Encoded("ok").bytes()).from(0), 7);
+    c = c.same_int("a pattern absent", ByteSearch(frame, Utf8Encoded("no").bytes()).from(0), -1);
+    c = c.same_text("a value too large", refused(() is void { let probe = IntegerBytes(256, 1).bytes(); }), "argument");
+    c = c.same_text("a negative value unsigned", refused(() is void { let probe = IntegerBytes(-1, 4).bytes(); }), "argument");
+    c = c.same_text("a range past the end", refused(() is void { let probe = ByteRange(frame, 8, 10); }), "range");
+    c.done();
+}

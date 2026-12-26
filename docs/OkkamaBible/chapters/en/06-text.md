@@ -186,12 +186,13 @@ let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```
 
-`encoding/utf` provides UTF-8, UTF-16 and UTF-32 (the last two with an
-explicit byte order — serialised data never inherits the machine's), and
-`encoding/single_byte` provides ASCII and Latin-1. Decoding is *strict*:
-invalid input is an error naming the offset, never a silent U+FFFD
-replacement character. A program that wants replacement — a log viewer, for
-example — asks for it.
+`encoding/utf` provides UTF-8, UTF-16 and UTF-32 (the last two big-endian
+unless the program says otherwise — serialised data never inherits the
+machine's order), and `encoding/charset` provides ASCII, Latin-1 and any of
+them by name, for text that arrives with a label: `Charset("iso-8859-1")`.
+Decoding is *strict*: invalid input is an error naming the offset, never a
+silent U+FFFD replacement character. A program that wants replacement — a log
+viewer, for example — asks for it: `Utf8Decoded(bytes).lenient()`.
 
 This separation is the lesson of two decades of encoding bugs. Python 2 let
 byte strings and text mix implicitly, and code worked until it met its first

@@ -9,9 +9,9 @@ module mime/transfer v1.0.0;
 import "io/stream" take ByteSource;
 import "io/decorators" take ByteSnapshot;
 import "io/buffer" take ByteBuffer;
-import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
-import "encoding/quoted_printable" take QuotedPrintableEncoded, QuotedPrintableDecoded,
-    InvalidQuotedPrintable;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Encoded, Base64Decoded;
+import "encoding/quoted_printable" take QuotedPrintableEncoded, QuotedPrintableDecoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument;
 
@@ -95,7 +95,7 @@ object TransferDecodedBody does ByteSource {
                 try {
                     QuotedPrintableDecoded(snapshot).bytes();
                 }
-                catch InvalidQuotedPrintable.at(offset) {
+                catch EncodingError.malformed(_, offset) {
                     throw InvalidTransferEncoding.located(offset, "invalid quoted-printable");
                 }
             }
@@ -233,7 +233,7 @@ hidden object MimeBase64Decoded {
         try {
             Base64Decoded(Utf8Decoded(buffer.content().bytes()).string()).bytes();
         }
-        catch InvalidBase64.at(offset) {
+        catch EncodingError.malformed(_, offset) {
             throw InvalidTransferEncoding.located(self.source_offset(offset), "invalid Base64");
         }
     }

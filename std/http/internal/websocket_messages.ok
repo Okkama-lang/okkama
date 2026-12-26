@@ -10,9 +10,9 @@ import "http/websocket" take WebSocketLimits, WebSocketMessage, TextWebSocketMes
 import "io/stream" take Closing;
 import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
-import "encoding/utf" take Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "strings/parse" take Number;
-import "encoding/utf" take Utf8Encoded;
 
 // One owner per incoming message sequence. Control frames leave this state
 // intact and are handled by the connection. No repeated payload concatenation.
@@ -78,7 +78,7 @@ object WebSocketMessageAssembly does Closing {
             let text = try {
                 Utf8Decoded(payload).string();
             }
-            catch e is InvalidUtf8 {
+            catch e is EncodingError {
                 throw WebSocketFailure.because("invalid text UTF-8");
             };
             TextWebSocketMessage(text);
@@ -119,7 +119,7 @@ object ParsedWebSocketClose {
         let reason = try {
             Utf8Decoded(origin.slice(2, origin.size())).string();
         }
-        catch e is InvalidUtf8 {
+        catch e is EncodingError {
             throw WebSocketFailure.because("invalid close UTF-8");
         };
         WebSocketClose(code: code, reason: reason);

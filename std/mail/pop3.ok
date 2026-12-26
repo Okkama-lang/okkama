@@ -18,7 +18,7 @@ import "mail/pop3_reply" take PopReply;
 import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/single_byte" take Latin1Decoded;
+import "encoding/charset" take Latin1Decoded;
 import "mime/media_type" take MimeItems;
 import "error" take InvalidArgument;
 

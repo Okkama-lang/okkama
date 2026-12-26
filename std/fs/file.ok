@@ -8,9 +8,8 @@ import "io/stream" take ByteSource, Reading, ReadingText, Closing, Writing, Writ
     IncompleteWrite, InvalidReadLimit;
 import "io/stdin" take EndOfInput;
 import "collections/iteration" take Batching;
-import "encoding/utf" take Utf8Encoded, Utf16Encoded, Utf32Encoded, ByteOrder;
-import "encoding/single_byte" take AsciiEncoded, Latin1Encoded, UnrepresentableAsciiCharacter,
-    UnrepresentableLatin1Character;
+import "encoding/error" take EncodingError;
+import "encoding/charset" take Charset;
 import "runtime/fs" take FileState, file_state_open, file_state_lock, file_state_locked,
     path_encode, file_state_read_line, file_state_read_lines, file_state_read_text,
     file_state_closed, file_state_read, file_state_write, file_state_write_text,
@@ -511,36 +510,11 @@ hidden object EncodedFileText {
     }
 
     bytes() is @byte {
-        if encoding == "utf-8" {
-            Utf8Encoded(text).bytes();
+        try {
+            Charset(encoding).encoded(text);
         }
-        else if encoding == "utf-16-le" {
-            Utf16Encoded(origin: text, order: ByteOrder.little).bytes();
-        }
-        else if encoding == "utf-16-be" {
-            Utf16Encoded(origin: text, order: ByteOrder.big).bytes();
-        }
-        else if encoding == "utf-32-le" {
-            Utf32Encoded(origin: text, order: ByteOrder.little).bytes();
-        }
-        else if encoding == "utf-32-be" {
-            Utf32Encoded(origin: text, order: ByteOrder.big).bytes();
-        }
-        else if encoding == "ascii" {
-            try {
-                AsciiEncoded(text).bytes();
-            }
-            catch failure is UnrepresentableAsciiCharacter {
-                throw FileError.invalid_text(location);
-            }
-        }
-        else {
-            try {
-                Latin1Encoded(text).bytes();
-            }
-            catch failure is UnrepresentableLatin1Character {
-                throw FileError.invalid_text(location);
-            }
+        catch failure is EncodingError {
+            throw FileError.invalid_text(location);
         }
     }
 }

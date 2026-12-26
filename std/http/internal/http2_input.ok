@@ -16,8 +16,7 @@ import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
 import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2PingReply, Http2GoAway,
     Http2GoAwayProgress;
 import "io/stream" take AsyncReading;
-import "encoding/binary" take Binary, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take ByteRange;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "error" take InvalidState;
@@ -430,13 +429,8 @@ object Http2ConnectionInput {
             let payload = frame.payload();
             for (0..(payload.size() / 6).int()) -> row {
                 let offset = row * 6;
-                let id = Binary(bytes: payload.slice(offset, offset + 2), order: ByteOrder.big).int(
-                    Signedness.unsigned
-                );
-                let value = Binary(
-                    bytes: payload.slice(offset + 2, offset + 6),
-                    order: ByteOrder.big
-                ).int(Signedness.unsigned);
+                let id = ByteRange(payload, offset, offset + 2).int();
+                let value = ByteRange(payload, offset + 2, offset + 6).int();
                 let previous = peer.value();
                 let following = previous.setting(id, value, from_server);
                 receiver.settings(previous, following);

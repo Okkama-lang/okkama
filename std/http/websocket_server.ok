@@ -42,7 +42,7 @@ import "http/websocket_origin" take SameOriginWebSockets;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
-import "encoding/single_byte" take Latin1Decoded;
+import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
 import "time/clock" take SystemClock;
 

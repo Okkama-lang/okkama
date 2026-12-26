@@ -2,7 +2,8 @@ module io/transfer v1.0.0;
 
 import "io/stream" take ByteSource, Reading, Writing, AsyncReading, AsyncWriting, InvalidReadLimit;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "async/atomic" take Atomic;
 
 // A source read to its end, and bytes carried from a source to a destination
@@ -244,7 +245,7 @@ async test "text is decoded once, so a character may straddle pieces" {
         [bytes.slice(0, 1), bytes.slice(1, 3), bytes.slice(3, bytes.size())]
     );
     test.is(await ReadUntilEnd(origin: source, limit: 64).text(), "чай");
-    test.throws(InvalidUtf8) {
+    test.throws(EncodingError) {
         await ReadUntilEnd(origin: TransferPieces([[byte(255)]]), limit: 8).text();
     };
 }

@@ -1,0 +1,91 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.encoding.one-error",
+  "title": "Every codec refuses with the encoding and the offset",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.ENCODING.ERROR",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.HEX",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.BASE32",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.BASE85",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.QUOTED_PRINTABLE",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.UTF",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - empty text is every encoding\nok 2 - hex\nok 3 - Base64\nok 4 - Base32\nok 5 - Base85\nok 6 - quoted-printable\nok 7 - UTF-8\nok 8 - half of a pair\nok 9 - past the last scalar\nchecks: 9, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/encoding/error.ok",
+    "std/encoding/hex.ok",
+    "std/encoding/base32.ok",
+    "std/encoding/base85.ok",
+    "std/encoding/quoted_printable.ok",
+    "std/encoding/utf.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1721)",
+    "expected_basis": "The offset of the first character or byte that no encoder of RFC 4648, RFC 2045 or Unicode 3.9 (D92, D91, D90) writes."
+  },
+  "status": "mandatory"
+}

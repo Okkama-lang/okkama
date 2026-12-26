@@ -5,8 +5,7 @@ module http/internal/websocket_frame v1.0.0;
 // Internal to the http modules; programs do not import it.
 
 import "http/websocket" take WebSocketFailure;
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take IntegerBytes, ByteRange;
 import "http/internal/wire_bytes" take HttpWireBytes;
 import "runtime/binary" take binary_masked_slice;
 import "io/buffer" take ByteBuffer;
@@ -89,21 +88,11 @@ object WebSocketFrameHeader {
             0;
         }).byte();
         let extended is @byte = if indicator == 126 {
-            IntegerBytes(
-                value: length,
-                size: 2,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes();
+            IntegerBytes(length, 2).bytes();
         }
         else {
             if indicator == 127 {
-                IntegerBytes(
-                    value: length,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
+                IntegerBytes(length, 8).bytes();
             }
             else {
                 let empty is @byte = [];
@@ -193,8 +182,7 @@ object ParsedWebSocketFrameHeader {
             indicator;
         }
         else {
-            Binary(bytes: origin.slice(2, 2 + width), order: ByteOrder.big)
-                .int(Signedness.unsigned);
+            ByteRange(origin, 2, 2 + width).int();
         };
         confirm (indicator != 126 || length >= 126) && (indicator != 127 || length >= 65536)
             else throw WebSocketFailure.because("nonminimal payload length");

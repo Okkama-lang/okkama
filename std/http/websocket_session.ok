@@ -14,8 +14,7 @@ import "http/internal/websocket_frame" take WebSocketFrame;
 import "http/internal/wire_bytes" take HttpWireBytes;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/binary" take IntegerBytes, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take IntegerBytes;
 import "random/source" take Randomizing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -332,7 +331,7 @@ hidden object WebSocketSessionState {
                     let bounded is Within<bool> = Within(
                         origin: output.control(
                             8,
-                            IntegerBytes(1002, 2, Signedness.unsigned, ByteOrder.big).bytes()
+                            IntegerBytes(1002, 2).bytes()
                         ).delivered(),
                         limit: close_timeout,
                         clock: clock
@@ -388,12 +387,7 @@ hidden object WebSocketSessionState {
             incoming.sending().close();
             let payload = HttpWireBytes(
                 chunks: [
-                    IntegerBytes(
-                        value: value::Close::code,
-                        size: 2,
-                        signedness: Signedness.unsigned,
-                        order: ByteOrder.big
-                    ).bytes(),
+                    IntegerBytes(value::Close::code, 2).bytes(),
                     Utf8Encoded(value::Close::reason).bytes()
                 ],
                 maximum: 125

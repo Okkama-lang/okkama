@@ -501,20 +501,23 @@ library of five hundred modules drifts fast.
 
 The encoding modules show the style at its smallest. Every codec is two
 objects, named for what they hold once the work is done:
-`Base64Encoded(origin: bytes).string()` is the text, and
-`Base64Decoded(origin: text).bytes()` the bytes; `Utf8Encoded`,
+`Base64Encoded(bytes).string()` is the text, and
+`Base64Decoded(text).bytes()` the bytes; `Utf8Encoded`,
 `Utf8Decoded`, `QuotedPrintableEncoded`, `Base85Decoded` and the rest
-follow the same shape. Choices that vary — an alphabet, a byte order — are
-named arguments (`Base64Alphabet.url`, `ByteOrder.little`), never a second
-family of objects. Base64 defaults to the standard alphabet; UTF-16 and
-UTF-32 require an explicit byte order, and Base85 requires an alphabet.
+follow the same shape. Choices that vary — an alphabet, the padding, a byte
+order — are arguments (`Base64Alphabet.url`, `padding: false`,
+`ByteOrder.little`), never a second family of objects. What has a usual
+answer defaults to it: Base64 to the standard alphabet with padding, UTF-16
+and UTF-32 to big-endian. Base85 has none, and requires an alphabet.
 
-Decoding is strict. Input that is not exactly the encoding fails with the
-domain's error, carrying the offset of the first violation:
-`InvalidBase64.at(offset)`, `InvalidUtf8.at(offset)`. Offsets count Unicode
-scalars for text inputs and bytes for byte inputs, so they point at what a
-person sees in the input. There is no "lenient" mode that repairs, skips or
-replaces: a decoder that guesses produces data nobody asked for.
+Decoding is strict. Input that is not exactly the encoding fails with the one
+error of the domain, carrying the name of the encoding and the offset of the
+first violation: `EncodingError.malformed(encoding, offset)`. Offsets count
+Unicode scalars for text inputs and bytes for byte inputs, so they point at
+what a person sees in the input. No decoder repairs, skips or replaces on its
+own: one that guesses produces data nobody asked for. The single exception is
+asked for by name — `Utf8Decoded(bytes).lenient()` puts U+FFFD where the bytes
+are not UTF-8, for a log or a stream whose damage must not stop the reader.
 
 The objects are thin; the work is done by natives, and how it is done is
 not part of the API. 0.5.8 rewrote most of them without changing a single

@@ -17,7 +17,7 @@ import "http/target" take RequestTarget, RequestTargetKind, AbsoluteTarget, Pars
 import "http/header" take Headers, Header, HeaderName, HeaderLimits, Http2Headers,
     HttpAsciiLowercase, InvalidHeader;
 import "url/value" take UrlParts, ParsedUrl, MissingUrlPort, UrlHostKind, InvalidUrl;
-import "encoding/single_byte" take Latin1Encoded;
+import "encoding/charset" take Latin1Encoded;
 import "async/atomic" take Atomic;
 
 // Pure outbound control-data mapping. Bodies are deliberately unobserved.

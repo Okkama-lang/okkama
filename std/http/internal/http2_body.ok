@@ -17,13 +17,13 @@ import "http/internal/http2_flow" take Http2DataPayload, Http2FlowWindow;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
 import "runtime/buffer" as buffer;
 import "compare" take Order;
-import "encoding/single_byte" take Latin1Encoded;
+import "encoding/charset" take Latin1Encoded;
+import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "io/stream" take InvalidReadLimit;
 import "error" take InvalidState;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
-import "encoding/utf" take Utf8Encoded;
 
 // Owner charges connection DATA before calling data(), and queues returned
 // credit synchronously. Buffer owns only this stream's storage/read lifetime.

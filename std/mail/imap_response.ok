@@ -20,7 +20,7 @@ import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "mime/media_type" take MimeItems, MimePosition;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take AsciiDecoded;
+import "encoding/charset" take AsciiDecoded;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take ByteSnapshot;

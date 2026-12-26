@@ -29,7 +29,7 @@ import "io/stream" take WritingText;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "crypto" take ConstantTimeEqual;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;

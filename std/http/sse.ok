@@ -20,8 +20,7 @@ import "http/body" take ByteBody, BodyOpening, BodyReading, BodyClosed, BodyAlre
     UnknownBodyLength, TrailersUnavailable;
 import "http/header" take Headers, Header, HeaderName;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
-import "runtime/utf" take utf8_valid_prefix;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "time/duration" take Duration;
 import "strings/parse" take Number;
 import "compare" take Order;
@@ -514,7 +513,7 @@ object ServerEvents {
                 let raw = text.slice(0, at);
                 skip_lf.replace(text.slice(at, at + 1) == "\r");
                 tail.replace(text.slice(at + 1, text.length()));
-                let decoded = EventUtf8(Latin1Encoded(raw).bytes()).string();
+                let decoded = Utf8Decoded(Latin1Encoded(raw).bytes()).lenient();
                 if !started.ready() {
                     started.set();
                     if decoded != "" && decoded.starts_with("﻿") {
@@ -556,91 +555,6 @@ hidden object EventReadCleanup {
     close() is void {
         if !complete.ready() && !owner.closed() {
             owner.close();
-        }
-    }
-}
-
-// WHATWG replacement decoding at line boundaries. Native strict prefix scans
-// preserve maximal well-formed runs; malformed maximal subparts consume once.
-// The bytes of a line as text: well-formed UTF-8 as it is, each ill-formed
-// sequence as U+FFFD. The bytes are read in place (#166).
-hidden object EventUtf8 {
-    has origin is @byte;
-
-    EventUtf8(origin is @byte) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        let prefix = utf8_valid_prefix(origin);
-        if prefix == origin.size() {
-            return Utf8Decoded(origin).string();
-        }
-        let at = Atomic(prefix);
-        let result = Atomic(Utf8Decoded(origin.slice(0, prefix)).string());
-        loop {
-            let start = at.value();
-            if start == origin.size() {
-                return result.value();
-            }
-            let lead = origin[start].int();
-            let width = if lead >= 194 && lead <= 223 {
-                2;
-            }
-            else {
-                if lead >= 224 && lead <= 239 {
-                    3;
-                }
-                else {
-                    if lead >= 240 && lead <= 244 {
-                        4;
-                    }
-                    else {
-                        1;
-                    }
-                }
-            };
-            let consumed = Atomic(1);
-            for (1..width) -> index {
-                if start + index >= origin.size() {
-                    last;
-                }
-                let code = origin[start + index].int();
-                let lower = if index == 1 && lead == 224 {
-                    160;
-                }
-                else {
-                    if index == 1 && lead == 240 {
-                        144;
-                    }
-                    else {
-                        128;
-                    }
-                };
-                let upper = if index == 1 && lead == 237 {
-                    159;
-                }
-                else {
-                    if index == 1 && lead == 244 {
-                        143;
-                    }
-                    else {
-                        191;
-                    }
-                };
-                if code < lower || code > upper {
-                    last;
-                }
-                consumed.replace(consumed.value() + 1);
-            }
-            let text = if (width == 1 && lead < 128) || (width > 1 && consumed.value() == width) {
-                Utf8Decoded(origin.slice(start, start + width)).string();
-            }
-            else {
-                "�";
-            };
-            result.replace(result.value() + text);
-            at.replace(start + consumed.value());
         }
     }
 }

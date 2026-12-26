@@ -3,7 +3,8 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "fs/file" take File, FileMode;
 import "fs/path" take Path;
-import "encoding/utf" take Utf8Decoded, InvalidUtf8;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded;
 import "json" take ParsedJson, JsonError;
 import "io/decorators" take ByteSnapshot;
 
@@ -16,7 +17,7 @@ main() is int {
     }
     let raw = File(path: Path("blob.bin")).binary().bytes();
     out.writeln(raw.size().string());
-    let decoded = try { Utf8Decoded(origin: raw).string(); } catch InvalidUtf8.at(offset) { "invalid utf-8 at " + offset.string(); };
+    let decoded = try { Utf8Decoded(origin: raw).string(); } catch EncodingError.malformed(_, offset) { "invalid utf-8 at " + offset.string(); };
     out.writeln(decoded);
     let deep = try {
         ParsedJson(origin: "[[[1]]]", maximum_depth: 2).root().items().size().string();

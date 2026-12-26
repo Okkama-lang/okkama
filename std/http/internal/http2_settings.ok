@@ -5,8 +5,7 @@ module http/internal/http2_settings v1.0.0;
 // Internal to the http modules; programs do not import it.
 
 import "http/internal/http2_frame" take Http2Frame, Http2FrameRules, Http2Fault, Http2FaultScope;
-import "encoding/binary" take Binary, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take ByteRange;
 
 // Peer advertisements are observations, not local allocation requests.
 object Http2PeerSettings {
@@ -151,14 +150,8 @@ object ReceivedHttp2Settings {
         let state = previous;
         for (0..(payload.size() / 6).int()) -> row {
             let offset = row * 6;
-            let identifier = Binary(bytes: payload.slice(offset, offset + 2), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
-            let value = Binary(bytes: payload.slice(offset + 2, offset + 6), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+            let identifier = ByteRange(payload, offset, offset + 2).int();
+            let value = ByteRange(payload, offset + 2, offset + 6).int();
             state = state.setting(identifier, value, from_server);
         }
         state;

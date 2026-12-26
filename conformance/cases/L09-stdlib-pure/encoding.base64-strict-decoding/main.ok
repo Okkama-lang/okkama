@@ -1,11 +1,12 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "encoding/base64" take Base64Decoded, InvalidBase64;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Decoded;
 
 main() is int {
     let c = Checks();
-    c = c.same_text("incomplete quantum", try { let probe = Base64Decoded(origin: "Zm9").bytes(); "no error"; } catch InvalidBase64.at(offset) { "offset " + offset.string(); }, "offset 3");
-    c = c.same_text("whitespace", try { let probe = Base64Decoded(origin: "Zm9v YQ==").bytes(); "no error"; } catch InvalidBase64.at(offset) { "offset " + offset.string(); }, "offset 4");
+    c = c.same_text("incomplete quantum", try { let probe = Base64Decoded(origin: "Zm9").bytes(); "no error"; } catch EncodingError.malformed(_, offset) { "offset " + offset.string(); }, "offset 3");
+    c = c.same_text("whitespace", try { let probe = Base64Decoded(origin: "Zm9v YQ==").bytes(); "no error"; } catch EncodingError.malformed(_, offset) { "offset " + offset.string(); }, "offset 4");
     c.done();
 }

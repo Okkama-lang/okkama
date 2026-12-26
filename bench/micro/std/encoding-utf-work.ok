@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded, Utf32Encoded,
-    Utf32Decoded, ByteOrder;
+import "encoding/utf" take ByteOrder, Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded, Utf32Encoded, Utf32Decoded;
 
 object Bench {
     Bench();
@@ -15,10 +14,10 @@ object Bench {
         let v = i % 23 + 1;
         let x = v.string();
         let text = "é😀" + x;
-        let data = Utf32Encoded(text, ByteOrder.big).bytes();
+        let data = Utf32Encoded(text).bytes();
         let a = Utf8Decoded(Utf8Encoded(text).bytes()).string();
         let b = Utf16Decoded(Utf16Encoded(text, ByteOrder.little).bytes(), ByteOrder.little).string();
-        let c = Utf32Decoded(data, ByteOrder.big).string();
+        let c = Utf32Decoded(data).string();
         let result = a.characters().reduce(0) -> s, c {
             s + c.code();
         } + b.length() + c.length() + data.reduce(0) -> s, b {

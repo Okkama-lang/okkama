@@ -7,7 +7,6 @@ import "fs/error" take FileError;
 import "fs/path" take Path;
 import "fs/directory" take Directory, DirectoryEntries;
 import "fs/temp" take TemporaryDirectory;
-import "encoding/utf" take Utf8Decoded;
 
 main() is int {
     {

@@ -1,0 +1,64 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.encoding.padding-and-lenient",
+  "title": "Unpadded Base64 and Base32, and UTF-8 read whatever it is",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.ENCODING.BASE64",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.BASE32",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.ENCODING.UTF",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - padded\nok 2 - not padded\nok 3 - read without padding\nok 4 - Base32 not padded\nok 5 - Base32 back\nok 6 - padding is refused where there is none\nok 7 - padding is asked where it belongs\nok 8 - lenient leaves good text\nok 9 - one mark for a cut-off character\nok 10 - one for each byte that begins nothing\nchecks: 10, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/encoding/base64.ok",
+    "std/encoding/base32.ok",
+    "std/encoding/utf.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1721)",
+    "expected_basis": "RFC 4648 sections 3.2, 5 and 10; one U+FFFD for each maximal subpart (Unicode 3.9, WHATWG Encoding)."
+  },
+  "status": "mandatory"
+}

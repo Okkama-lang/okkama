@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A codec reads once, and all of them refuse with one error (#1721, 2026-12-26)
+
+- `EncodingError` of `encoding/error` is the error of every codec, with the name of the encoding and the offset. A module over
+  a codec gives its own error only when it says more than that.
+- Codecs in Rust are `okkama-runtime-core/src/codec.rs`; a second Base64, hex or UTF-16 is not written. The place of a fault is
+  computed only after a refusal.
+- Decoders are strict; `Utf8Decoded.lenient()` is the one exception, asked for by name.
+- The modules of `encoding` stay apart: a program that needs UTF-8 must not load them all.
+
 ## A digest is computed by the runtime, in one module (#1720, 2026-12-26)
 
 - `digest` has one object for an algorithm, and every state is `Hasher` of `okkama-native`: no algorithm in Okkama itself.

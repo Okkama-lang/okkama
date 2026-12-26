@@ -9,6 +9,7 @@ use crate::host::{
 };
 use num_traits::ToPrimitive;
 use okkama_runtime_abi::Native;
+use okkama_runtime_core::codec;
 use std::{
     cell::{Cell, RefCell},
     io::{Read, Seek, SeekFrom, Write},
@@ -197,34 +198,20 @@ fn encoding(s: &str) -> Option<(usize, bool)> {
     })
 }
 fn decode(n: Native, bytes: &[u8], name: &str) -> Result<String, ProviderError> {
-    let (width, big) = encoding(name).expect("validated encoding");
-    if width == 0 {
-        if name == "ascii" && !bytes.is_ascii() {
-            return Err(fail(n, "invalid_data", "Invalid ASCII text"));
+    match encoding(name).expect("validated encoding") {
+        (0, _) if name == "ascii" && !bytes.is_ascii() => Err(fail(n, "invalid_data", "Invalid ASCII text")),
+        (0, _) => Ok(codec::latin1_text(bytes)),
+        (width, big) => {
+            codec::utf_text(bytes, width, big).ok_or_else(|| fail(n, "invalid_data", "Invalid encoded text"))
         }
-        return Ok(bytes.iter().map(|b| char::from(*b)).collect());
     }
-    let (text, used) = crate::host::native_text::decode_prefix(bytes, width, big);
-    if used != bytes.len() {
-        return Err(fail(n, "invalid_data", "Invalid encoded text"));
-    }
-    Ok(text)
 }
 fn encode(n: Native, text: &str, name: &str) -> Result<Vec<u8>, ProviderError> {
-    let (width, big) = encoding(name).expect("validated encoding");
-    if width != 0 {
-        return Ok(crate::host::native_text::encode(text, width, big));
+    match encoding(name).expect("validated encoding") {
+        (0, _) => codec::narrow_bytes(text, if name == "ascii" { 0x7f } else { 0xff })
+            .ok_or_else(|| fail(n, "invalid_data", "Text cannot be encoded")),
+        (width, big) => Ok(codec::utf_bytes(text, width, big)),
     }
-    let max = if name == "ascii" { 127 } else { 255 };
-    text.chars()
-        .map(|c| {
-            if c as u32 <= max {
-                Ok(c as u8)
-            } else {
-                Err(fail(n, "invalid_data", "Text cannot be encoded"))
-            }
-        })
-        .collect()
 }
 pub(crate) fn handles(n: Native) -> bool {
     use Native::*;

@@ -28,7 +28,8 @@ module archive v1.0.0;
 // ArchiveError.
 
 import "async/atomic" take Atomic;
-import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "fs/stat" take PermissionMode;
 import "time/clock" take Instant;
@@ -237,7 +238,7 @@ object ArchiveText {
         try {
             Utf8Decoded(bytes).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw ArchiveError.not_text(path);
         }
     }

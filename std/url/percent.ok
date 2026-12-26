@@ -7,8 +7,9 @@ module url/percent v1.0.0;
 //
 // What is kept as it is depends on the component the text goes in.
 
+import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/hex" take HexDecoded, InvalidHex;
+import "encoding/hex" take HexDecoded;
 import "io/buffer" take ByteBuffer;
 
 // Whole-component choices preserve their grammatical separators. Use data for
@@ -96,7 +97,7 @@ object PercentEncoded {
 }
 
 // Percent grammar is checked when observed. Literal Unicode contributes UTF-8;
-// '+' stays '+'. bytes() supports binary output; string() preserves InvalidUtf8.
+// '+' stays '+'. bytes() supports binary output; string() preserves EncodingError.
 object PercentDecoded {
     has origin is string;
 
@@ -122,7 +123,7 @@ object PercentDecoded {
             let octets = try {
                 HexDecoded(part.slice(0, 2)).bytes();
             }
-            catch failure is InvalidHex {
+            catch failure is EncodingError {
                 throw InvalidPercentEncoding.at(at);
             };
             writer.write(octets);

@@ -4,12 +4,6 @@ natives! {
     Utf8Encode = 1, "runtime/utf@1::utf8_encode/1", "(string) -> @byte";
     Utf8Decode = 2, "runtime/utf@1::utf8_decode/1", "(@byte) -> string";
     Utf8ValidPrefix = 3, "runtime/utf@1::utf8_valid_prefix/1", "(@byte) -> int";
-    Utf16Encode = 4, "runtime/utf@1::utf16_encode/2", "(string, string) -> @byte";
-    Utf16Decode = 5, "runtime/utf@1::utf16_decode/2", "(@byte, string) -> string";
-    Utf16ValidPrefix = 6, "runtime/utf@1::utf16_valid_prefix/2", "(@byte, string) -> int";
-    Utf32Encode = 7, "runtime/utf@1::utf32_encode/2", "(string, string) -> @byte";
-    Utf32Decode = 8, "runtime/utf@1::utf32_decode/2", "(@byte, string) -> string";
-    Utf32ValidPrefix = 9, "runtime/utf@1::utf32_valid_prefix/2", "(@byte, string) -> int";
     StdoutWrite = 10, "runtime/stdio@1::stdout_write/1", "(@byte) -> int";
     StderrWrite = 11, "runtime/stdio@1::stderr_write/1", "(@byte) -> int";
     StdinRead = 12, "runtime/stdio@1::stdin_read/1", "(int) -> @byte";
@@ -18,15 +12,6 @@ natives! {
     HexEncode = 18, "runtime/hex@1::hex_encode/1", "(@byte) -> string";
     HexValidPrefix = 19, "runtime/hex@1::hex_valid_prefix/1", "(string) -> int";
     HexDecode = 20, "runtime/hex@1::hex_decode/1", "(string) -> @byte";
-    Base32Encode = 21, "runtime/base32@1::base32_encode/1", "(@byte) -> string";
-    Base32InvalidOffset = 22, "runtime/base32@1::base32_invalid_offset/1", "(string) -> int";
-    Base32Decode = 23, "runtime/base32@1::base32_decode/1", "(string) -> @byte";
-    Base64Encode = 24, "runtime/base64@1::base64_encode/2", "(@byte, string) -> string";
-    Base64InvalidOffset = 25, "runtime/base64@1::base64_invalid_offset/2", "(string, string) -> int";
-    Base64Decode = 26, "runtime/base64@1::base64_decode/2", "(string, string) -> @byte";
-    Base85Encode = 27, "runtime/base85@1::base85_encode/2", "(@byte, string) -> string";
-    Base85InvalidOffset = 28, "runtime/base85@1::base85_invalid_offset/2", "(string, string) -> int";
-    Base85Decode = 29, "runtime/base85@1::base85_decode/2", "(string, string) -> @byte";
     QuotedPrintableEncode = 30, "runtime/quoted_printable@1::quoted_printable_encode/1", "(@byte) -> @byte";
     QuotedPrintableInvalidOffset = 31, "runtime/quoted_printable@1::quoted_printable_invalid_offset/1", "(@byte) -> int";
     QuotedPrintableDecode = 32, "runtime/quoted_printable@1::quoted_printable_decode/1", "(@byte) -> @byte";
@@ -71,14 +56,6 @@ natives! {
     ApplicationTerminalResizeNext = 82, "runtime/application@1::terminal_resize_next/1", "async (runtime.application::TerminalResizeState) -> @int";
     ApplicationTerminalResizeClosed = 83, "runtime/application@1::terminal_resize_closed/1", "(runtime.application::TerminalResizeState) -> bool";
     ApplicationTerminalResizeClose = 84, "runtime/application@1::terminal_resize_close/1", "(runtime.application::TerminalResizeState) -> bool";
-    BinaryBinaryIntegerFits = 85, "runtime/binary@1::binary_integer_fits/3", "(int, int, string) -> bool";
-    BinaryBinaryIntegerBytes = 86, "runtime/binary@1::binary_integer_bytes/4", "(int, int, string, string) -> @byte";
-    BinaryBinaryIntegerFromBytesFits = 87, "runtime/binary@1::binary_integer_from_bytes_fits/3", "(@byte, string, string) -> bool";
-    BinaryBinaryIntegerFromBytes = 88, "runtime/binary@1::binary_integer_from_bytes/3", "(@byte, string, string) -> int";
-    BinaryBinaryFloatFits = 89, "runtime/binary@1::binary_float_fits/2", "(float, int) -> bool";
-    BinaryBinaryFloatBytes = 90, "runtime/binary@1::binary_float_bytes/3", "(float, int, string) -> @byte";
-    BinaryBinaryFloatFinite = 91, "runtime/binary@1::binary_float_finite/3", "(@byte, int, string) -> bool";
-    BinaryBinaryFloatFromBytes = 92, "runtime/binary@1::binary_float_from_bytes/3", "(@byte, int, string) -> float";
     BinaryBinaryMaskedSlice = 93, "runtime/binary@1::binary_masked_slice/5", "(@byte, @byte, int, int, int) -> @byte";
     CollationCollationKey = 94, "runtime/collation@1::collation_key/7", "(string, string, string, int, int, bool, bool) -> @byte";
     CollectionsStringStarMatch = 95, "runtime/collections@1::string_star_match/4", "(string, string, bool, int) -> bool";
@@ -265,13 +242,8 @@ natives! {
     NetworkUnixListenerClose = 340, "runtime/network@1::unix_listener_close/1", "(runtime.network::ListenerState) -> bool";
     NetworkUnixListenerClosed = 341, "runtime/network@1::unix_listener_closed/1", "(runtime.network::ListenerState) -> bool";
     PemPemKindInvalidOffset = 342, "runtime/pem@1::pem_kind_invalid_offset/1", "(string) -> int";
-    PemPemEncode = 343, "runtime/pem@1::pem_encode/2", "(string, string) -> string";
     PemPemInvalidOffset = 344, "runtime/pem@1::pem_invalid_offset/1", "(string) -> int";
-    PemPemBlockCount = 345, "runtime/pem@1::pem_block_count/1", "(string) -> int";
     PemPemBlockSources = 346, "runtime/pem@1::pem_block_sources/1", "(string) -> @string";
-    PemPemBlockSource = 347, "runtime/pem@1::pem_block_source/2", "(string, int) -> string";
-    PemPemBlockKind = 348, "runtime/pem@1::pem_block_kind/2", "(string, int) -> string";
-    PemPemBlockBase64 = 349, "runtime/pem@1::pem_block_base64/2", "(string, int) -> string";
     ProcessProcessArguments = 350, "runtime/process@1::process_arguments/0", "() -> @@byte";
     ProcessProcessCurrentId = 351, "runtime/process@1::process_current_id/0", "() -> int";
     ProcessProcessStateCreate = 352, "runtime/process@1::process_state_create/0", "() -> runtime.process::ProcessState";
@@ -454,7 +426,6 @@ natives! {
     BytesBytesDecimalInvalid = 608, "runtime/bytes@1::bytes_decimal_invalid/3", "(@byte, int, int) -> int";
     BytesBytesDecimal = 609, "runtime/bytes@1::bytes_decimal/3", "(@byte, int, int) -> int";
     BytesBytesEqual = 610, "runtime/bytes@1::bytes_equal/4", "(@byte, int, int, @byte) -> bool";
-    BytesBytesIntegerFits = 611, "runtime/bytes@1::bytes_integer_fits/5", "(@byte, int, int, bool, bool) -> bool";
     BytesBytesInteger = 612, "runtime/bytes@1::bytes_integer/5", "(@byte, int, int, bool, bool) -> int";
     BytesBytesJoin = 613, "runtime/bytes@1::bytes_join/3", "(@byte, int, @byte) -> @byte";
     PostgresPgPage = 614, "runtime/postgres@1::pg_page/3", "(@byte, int, @int) -> runtime.postgres::PgPageState";
@@ -611,5 +582,27 @@ natives! {
     DigestDigestAfterText = 779, "runtime/digest@1::digest_after_text/2", "(runtime.digest::DigestState, string) -> runtime.digest::DigestState";
     DigestDigestValue = 780, "runtime/digest@1::digest_value/1", "(runtime.digest::DigestState) -> @byte";
     DigestDigestHex = 781, "runtime/digest@1::digest_hex/1", "(runtime.digest::DigestState) -> string";
+    Base32Base32Text = 782, "runtime/base32@1::base32_text/2", "(@byte, bool) -> string";
+    Base32Base32Bytes = 783, "runtime/base32@1::base32_bytes/2", "(string, bool) -> @byte";
+    Base32Base32Fault = 784, "runtime/base32@1::base32_fault/2", "(string, bool) -> int";
+    Base64Base64Text = 785, "runtime/base64@1::base64_text/3", "(@byte, bool, bool) -> string";
+    Base64Base64Bytes = 786, "runtime/base64@1::base64_bytes/3", "(string, bool, bool) -> @byte";
+    Base64Base64Fault = 787, "runtime/base64@1::base64_fault/3", "(string, bool, bool) -> int";
+    Base85Base85Text = 788, "runtime/base85@1::base85_text/2", "(@byte, bool) -> string";
+    Base85Base85Bytes = 789, "runtime/base85@1::base85_bytes/2", "(string, bool) -> @byte";
+    Base85Base85Fault = 790, "runtime/base85@1::base85_fault/2", "(string, bool) -> int";
+    BinaryBinaryInteger = 791, "runtime/binary@1::binary_integer/4", "(int, int, bool, bool) -> @byte";
+    BinaryBinaryFloat = 792, "runtime/binary@1::binary_float/3", "(float, bool, bool) -> @byte";
+    BytesBytesFloat = 793, "runtime/bytes@1::bytes_float/4", "(@byte, int, int, bool) -> float";
+    PemPemText = 794, "runtime/pem@1::pem_text/2", "(string, @byte) -> string";
+    PemPemKind = 795, "runtime/pem@1::pem_kind/1", "(string) -> string";
+    PemPemData = 796, "runtime/pem@1::pem_data/1", "(string) -> @byte";
+    UtfUtf8Lenient = 797, "runtime/utf@1::utf8_lenient/1", "(@byte) -> string";
+    UtfUtf16Encoded = 798, "runtime/utf@1::utf16_encoded/2", "(string, bool) -> @byte";
+    UtfUtf16Text = 799, "runtime/utf@1::utf16_text/2", "(@byte, bool) -> string";
+    UtfUtf16Prefix = 800, "runtime/utf@1::utf16_prefix/2", "(@byte, bool) -> int";
+    UtfUtf32Encoded = 801, "runtime/utf@1::utf32_encoded/2", "(string, bool) -> @byte";
+    UtfUtf32Text = 802, "runtime/utf@1::utf32_text/2", "(@byte, bool) -> string";
+    UtfUtf32Prefix = 803, "runtime/utf@1::utf32_prefix/2", "(@byte, bool) -> int";
 }
-// retired: 15, 16, 17, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

@@ -1,30 +1,28 @@
 module runtime/single_byte v1.0.0;
 
-// The native layer under encoding/single_byte, http/http1_chunk,
-// http/http1_head: the calls those modules make into the host runtime. Programs
-// use those modules instead; these declarations may change with the runtime.
+// The native layer under encoding/charset, http/http1_chunk and http/http1_head: the calls those modules make into the
+// host runtime. Programs use those modules instead; these declarations may change with the runtime.
 //
-// Portable ASCII and ISO-8859-1 boundary for encoding/single_byte.
-// Backend locale, native code pages and operating-system defaults never
-// participate in these operations.
+// ASCII and ISO-8859-1. What the other side cannot hold is a NativeFailure with the code invalid_data; the prefix names
+// the place and is asked only then.
 
-// How many characters of origin ASCII can hold.
+// How many characters of origin, from its start, ASCII holds.
 native ascii_representable_prefix(origin is string) is int;
 
 // origin in ASCII.
 native ascii_encode(origin is string) is @byte;
 
-// How many bytes of origin are ASCII.
+// How many bytes of origin, from its start, are ASCII.
 native ascii_valid_prefix(origin is @byte) is int;
 
 // ASCII bytes as text.
 native ascii_decode(origin is @byte) is string;
 
-// How many characters of origin Latin-1 can hold.
+// How many characters of origin, from its start, ISO-8859-1 holds.
 native latin1_representable_prefix(origin is string) is int;
 
-// origin in Latin-1.
+// origin in ISO-8859-1.
 native latin1_encode(origin is string) is @byte;
 
-// Latin-1 bytes as text.
+// Every byte as the character of its number.
 native latin1_decode(origin is @byte) is string;

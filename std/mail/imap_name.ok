@@ -11,9 +11,9 @@ module mail/imap_name v1.0.0;
 // refused in names. Quoting protects syntax, not LIST wildcards. By default a
 // name has at most 4096 characters.
 
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded, ByteOrder,
-    InvalidUtf16;
-import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded;
+import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "mime/media_type" take MimePosition;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
@@ -177,9 +177,8 @@ hidden object ImapUtf7Run {
     }
 
     string() is string {
-        let encoded = Base64Encoded(Utf16Encoded(origin: origin, order: ByteOrder.big).bytes())
-            .string();
-        "&" + encoded.replace("=", "").replace("/", ",") + "-";
+        let encoded = Base64Encoded(origin: Utf16Encoded(origin).bytes(), padding: false).string();
+        "&" + encoded.replace("/", ",") + "-";
     }
 }
 
@@ -265,29 +264,18 @@ hidden object ImapUtf7Shift {
                     "invalid modified Base64 alphabet"
                 );
         }
-        let remainder = origin.length() % 4;
-        confirm remainder != 1 else throw InvalidImapUtf7.located(offset, "invalid Base64 quantum");
-        let padded = origin.replace(",", "/") + (if remainder == 2 {
-            "==";
-        }
-        else {
-            if remainder == 3 {
-                "=";
-            }
-            else {
-                "";
-            }
-        });
+        confirm origin.length() % 4 != 1
+            else throw InvalidImapUtf7.located(offset, "invalid Base64 quantum");
         let bytes = try {
-            Base64Decoded(padded).bytes();
+            Base64Decoded(origin: origin.replace(",", "/"), padding: false).bytes();
         }
-        catch failure is InvalidBase64 {
+        catch failure is EncodingError {
             throw InvalidImapUtf7.located(offset, "invalid Base64 padding bits");
         };
         try {
-            Utf16Decoded(origin: bytes, order: ByteOrder.big).string();
+            Utf16Decoded(bytes).string();
         }
-        catch failure is InvalidUtf16 {
+        catch failure is EncodingError {
             throw InvalidImapUtf7.located(offset, "invalid UTF-16BE shift");
         }
     }

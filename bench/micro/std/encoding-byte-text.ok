@@ -2,9 +2,9 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "encoding/bytes" take ByteRange;
+import "encoding/binary" take ByteRange;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/single_byte" take AsciiDecoded, Latin1Encoded;
+import "encoding/charset" take AsciiDecoded, Latin1Encoded;
 
 object Bench {
     Bench();

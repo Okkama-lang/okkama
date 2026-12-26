@@ -2,7 +2,7 @@ module io/input v1.0.0;
 
 import "io/stream" take AsyncReading;
 import "async/atomic" take Atomic;
-import "encoding/bytes" take ByteSearch, ByteRange;
+import "encoding/binary" take ByteSearch, ByteRange;
 import "error" take InvalidArgument, OutOfRange;
 import "runtime/bytes" take bytes_join;
 

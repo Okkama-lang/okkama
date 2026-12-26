@@ -1,16 +1,16 @@
 module runtime/base32 v1.0.0;
 
-// The native layer under encoding/base32: the calls those modules make into the
-// host runtime. Programs use those modules instead; these declarations may
-// change with the runtime.
+// The native layer under encoding/base32: the calls those modules make into the host runtime. Programs use those
+// modules instead; these declarations may change with the runtime.
 //
-// Portable strict RFC 4648 Base32 boundary for encoding/base32.
+// Base32 of RFC 4648; padded text ends with = up to a multiple of eight. What is not in the encoding is a NativeFailure
+// with the code invalid_data; the fault names the place and is asked only then.
 
-// origin in Base32 (RFC 4648).
-native base32_encode(origin is @byte) is string;
+// origin in Base32.
+native base32_text(origin is @byte, padded is bool) is string;
 
-// Where origin stops being Base32, or -1.
-native base32_invalid_offset(origin is string) is int;
+// The bytes of origin.
+native base32_bytes(origin is string, padded is bool) is @byte;
 
-// The bytes of Base32 origin.
-native base32_decode(origin is string) is @byte;
+// The character at which origin stops being Base32, or -1.
+native base32_fault(origin is string, padded is bool) is int;

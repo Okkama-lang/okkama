@@ -5,7 +5,6 @@ import "../support/harness" take Measurement;
 import "os/process" take Process, ExitKind, Signal;
 import "os/command" take InheritedCommand;
 import "fs/path" take Path;
-import "encoding/utf" take Utf8Encoded;
 import "os/run" take Run;
 
 // A cat process handing out its stream set; echo run for bytes and for its completion.

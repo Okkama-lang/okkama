@@ -36,7 +36,8 @@ native is reviewed with the public module that uses it. The generated `locale/in
    nonsense and bugs. Milestone of the current version, card on the board.
 5. **Implement it.** Tests that pin the behaviour first. A breaking change is fine: there is no outside code before the beta.
    Nothing is removed from std: a capability stays, its form may change.
-6. **Measure again** and write the numbers into the ticket. A module does not get slower.
+6. **Measure again** and write the numbers into the ticket. A module does not get slower. The old build, the new one and
+   Python run in turn, three times, in one sitting: figures of different hours differ by the load of the machine.
 7. **Everything that belongs to it** in the same change: users in std, examples and packages; Book, Bible and `/man/`
    comments; CHANGELOG with before/after; the std inventory; the maps.
 8. **Write the entry in the [log](std-revision-log.md)**: what was wrong, the old and the new API name by name, the numbers,
@@ -71,7 +72,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `debug` | 1 | 230 | #1717 | done 2026-12-26 |
 | `diff` | 1 | 697 | #1719 | done 2026-12-26 |
 | `digest` | 9 | 1856 | #1720 | done 2026-12-26 |
-| `encoding` | 10 | 1855 |  |  |
+| `encoding` | 10 | 1855 | #1721 | done 2026-12-26 |
 | `error` | 1 | 20 |  |  |
 | `fs` | 12 | 4233 |  |  |
 | `html` | 2 | 3622 |  |  |

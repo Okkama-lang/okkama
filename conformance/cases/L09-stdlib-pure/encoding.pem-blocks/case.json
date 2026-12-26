@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.encoding.pem-blocks",
+  "title": "PEM blocks written, read one by one and refused",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.ENCODING.PEM",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - written\nok 2 - the label\nok 3 - the bytes\nok 4 - CR LF is read\nok 5 - lines of 64\nok 6 - blocks in order\nok 7 - no blocks\nok 8 - a lowercase label\nok 9 - two blocks where one is asked\nok 10 - text before a block\nchecks: 10, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/encoding/pem.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1721)",
+    "expected_basis": "RFC 7468: the label between the encapsulation boundaries, Base64 (RFC 4648) in lines of 64 characters."
+  },
+  "status": "mandatory"
+}
