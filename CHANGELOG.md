@@ -11,6 +11,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `FormText` reads a field of a multipart form that names no charset as UTF-8, which is what browsers send. A field with any
   letter beyond ASCII failed with `InvalidAsciiByte` (#1758).
 - `FileReply` sends its file on a route that ends with a slash too. The answer to `GET /report/` was 404 (#1760).
+- A server answers a request that opens no WebSocket: 403 for an `Origin` that it does not take, 426 for a plain GET or another
+  version of the protocol, 400 for a malformed one. It closed the connection without a word (#1762).
+- A WebSocket may be closed with any code from 3000 to 3999. A client that closed with 3001 was answered with 1002, a violation
+  (#1762).
 
 ## [0.12.5] — 2026-12-27
 

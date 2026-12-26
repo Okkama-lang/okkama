@@ -28,6 +28,9 @@ import "http/http1_reading" take Http1HeadRead;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead;
 import "http/http1_writing" take Http1ResponseHeadWriting;
 import "http/body" take EmptyBody;
+import "http/header" take Header, HeaderName, Headers;
+import "http/status" take Status;
+import "http/version" take HttpVersion;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "url/value" take UrlParts, ParsedUrl;
 import "time/duration" take Duration;
@@ -42,7 +45,7 @@ import "http/websocket_origin" take SameOriginWebSockets;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
-import "encoding/single_byte" take Latin1Decoded;
+import "encoding/single_byte" take Latin1Decoded, Latin1Encoded;
 import "encoding/utf" take Utf8Encoded;
 import "time/clock" take SystemClock;
 
@@ -172,9 +175,17 @@ hidden object WebSocketServerOpening {
         let cleanup = WebSocketServerUnpublished(owner: owner, published: published);
         defer cleanup.close();
         let request = head.head();
-        let handshake = WebSocketServerHandshake(request);
-        confirm upgrade.access().allowed(request.request(EmptyBody()), destination)
-            else throw WebSocketFailure.because("Origin denied");
+        let handshake = try {
+            WebSocketServerHandshake(request);
+        }
+        catch failure is WebSocketFailure {
+            await self.refuse(self.malformed(request.headers()));
+            throw failure;
+        };
+        if !upgrade.access().allowed(request.request(EmptyBody()), destination) {
+            await self.refuse(Status.forbidden);
+            throw WebSocketFailure.because("Origin denied");
+        }
         let selected = WebSocketServerProtocol(
             offered: handshake.protocols(),
             supported: upgrade.protocols()
@@ -203,6 +214,37 @@ hidden object WebSocketServerOpening {
         );
         published.set();
         session;
+    }
+
+    // Answers with status in place of a connection, and says what the server speaks here.
+    hidden async refuse(status is Status) is void {
+        await Http1ResponseHeadWriting(
+            origin: output,
+            head: Http1ResponseHead(
+                status: status,
+                headers: Headers(
+                    Header(name: HeaderName("Connection"), value: "Upgrade, close"),
+                    Header(name: HeaderName("Upgrade"), value: "websocket"),
+                    Header(name: HeaderName("Sec-WebSocket-Version"), value: "13"),
+                    Header(name: HeaderName("Content-Length"), value: "0")
+                ),
+                version: HttpVersion.http_1_1
+            ),
+            method: head.head()::Head::method
+        ).output();
+    }
+
+    // The status for a request that is no handshake: 426 when it asks for no WebSocket or for another version, 400 otherwise.
+    hidden malformed(headers is Headers) is Status {
+        let versions = headers.values(HeaderName("Sec-WebSocket-Version"));
+        if headers.membership(HeaderName("Upgrade"))
+            && versions.size() == 1
+            && versions.item(0) == "13" {
+            Status.bad_request;
+        }
+        else {
+            Status.upgrade_required;
+        }
     }
 }
 
@@ -360,27 +402,37 @@ async test "an accepted upgrade answers 101 with the first offered protocol and 
     test.ok(output.text().contains("Sec-WebSocket-Protocol: v2"));
 }
 
-async test "an upgrade from another origin is refused and its transport closed" {
-    let input = UpgradeHolding(UpgradeTestRequest("Origin: http://evil.test\r\n").wire());
-    let output = UpgradeTestOutput();
-    let head = await Http1RequestHeadReading(input).head();
-    let upgrade = WebSocketUpgrade(
-        protocols: [],
-        limits: WebSocketLimits(),
-        access: SameOriginWebSockets(),
-        deadline: Duration(seconds: 5.rat())
-    );
-    test.throws(WebSocketFailure) {
-        await WebSocketAccepting(
-            input: input,
-            output: output,
-            owner: input,
-            head: head,
-            destination: ParsedUrl("http://example.test/").parts(),
-            upgrade: upgrade,
-            clock: SystemClock()
-        ).connection();
-    };
-    test.ok(input.closed());
-    test.is(output.text(), "");
+async test "a request that opens no connection is answered with a status, then its transport closes" {
+    let upgrade = UpgradeTestRequest("Origin: http://example.test\r\n").wire();
+    let text = Latin1Decoded(upgrade.slice(0, upgrade.size() - 8)).string();
+    let refused = [
+        Latin1Decoded(UpgradeTestRequest("Origin: http://evil.test\r\n").wire()).string(): "403 ",
+        text.replace("Version: 13", "Version: 8"): "426 ",
+        "GET /chat HTTP/1.1\r\nHost: example.test\r\n\r\n": "426 ",
+        text.replace("dGhl", "dG=="): "400 ",
+    ];
+    for refused.keys() -> wire {
+        let input = UpgradeHolding(Latin1Encoded(wire).bytes());
+        let output = UpgradeTestOutput();
+        let head = await Http1RequestHeadReading(input).head();
+        test.throws(WebSocketFailure) {
+            await WebSocketAccepting(
+                input: input,
+                output: output,
+                owner: input,
+                head: head,
+                destination: ParsedUrl("http://example.test/").parts(),
+                upgrade: WebSocketUpgrade(
+                    protocols: [],
+                    limits: WebSocketLimits(),
+                    access: SameOriginWebSockets(),
+                    deadline: Duration(seconds: 5.rat())
+                ),
+                clock: SystemClock()
+            ).connection();
+        };
+        test.ok(input.closed());
+        test.ok(output.text().starts_with("HTTP/1.1 " + refused[wire]));
+        test.ok(output.text().contains("Sec-WebSocket-Version: 13\r\n"));
+    }
 }
