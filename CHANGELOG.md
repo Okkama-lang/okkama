@@ -10,6 +10,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - `HtmlEvents` reads a page whose tags have no `>` in time proportional to its length. The end of each tag was looked for up
   to the end of the page: 12 KB of `<a ` took 74 ms and take 0.6 ms (#1738).
+- `Compression` of `web/around` sends the reply without compression when `Accept-Encoding` cannot be read, such as
+  `gzip;q=high`. The client got 500 instead of the page (#1740).
 
 ## [0.12.4] — 2026-12-26
 
