@@ -986,6 +986,10 @@ pub enum Start {
 
 fn with_host<T>(runtime: &mut Runtime, tokio: bool, body: impl FnOnce(&mut Heap) -> T) -> T {
     let mut host = runtime.host.take().expect("native host");
+    #[cfg(test)]
+    if crate::natives::PANIC_IN_HOST.with(|next| next.replace(false)) {
+        panic!("host failure");
+    }
     // Tokio resources created or polled by providers need the runtime context.
     #[cfg(feature = "host")]
     let handle = tokio.then(|| runtime.io.tokio().handle().clone());

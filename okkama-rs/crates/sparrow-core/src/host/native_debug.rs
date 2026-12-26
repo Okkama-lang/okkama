@@ -12,12 +12,24 @@ use crate::ops::{AnyBox, MapValue};
 use crate::program::Kind;
 use crate::word::{UNBOUND, Word};
 use okkama_runtime_core::Value;
+use okkama_runtime_abi::Native;
+use okkama_runtime_core::testing::{display_name, literal, variant_name};
 use okkama_runtime_core::heap::{ArrayHeap, Closure, Map, MapKey, ObjectHeap};
 use okkama_sparrow::{Type as T, TypeRef};
 use std::rc::Rc;
 
 /// Nesting beyond this is shown as a native value instead of recursing.
 const DEPTH: usize = 64;
+
+/// How much of what an enum carries is shown: levels and items, as `Dumper` has them unless told.
+const SHOWN_DEPTH: usize = 8;
+const SHOWN_ITEMS: usize = 100;
+
+/// An answer of [`Heap::debug_case`].
+pub(crate) enum CaseAnswer {
+    Text(String),
+    Zero,
+}
 
 /// A value resolved from a word and its static type.
 enum Node {
@@ -28,6 +40,9 @@ enum Node {
     Array(Word, TypeRef),
     Map(Word, TypeRef, TypeRef),
     Object(Word, u32),
+    /// A case of an enum with data (#1716): the enum, the case, and the object that holds what it carries.
+    Case(u32, usize, Word),
+    Range(Word),
     Action,
     Opaque,
 }
@@ -41,11 +56,12 @@ impl Heap {
             .iter()
             .map(|o| (o.name.clone(), o.fields.iter().map(|(name, _)| name.clone()).collect()))
             .collect();
-        let enums = program
-            .enums
-            .iter()
-            .map(|e| (e.name.rsplit("::").next().unwrap_or(&e.name).to_string(), e.cases.clone()))
-            .collect();
+        // The enums with data follow the plain ones: `value_to_origin` counts on it.
+        let plain = program.enums.iter().map(|e| (e.name.rsplit("::").next().unwrap_or(&e.name).to_string(), e.cases.clone()));
+        let with_data = program.variants.iter().map(|variant| {
+            (display_name(&variant.name), variant.cases.iter().map(|(name, _)| name.clone()).collect())
+        });
+        let enums = plain.chain(with_data).collect();
         self.origin.objects = objects;
         self.origin.enums = enums;
     }
@@ -64,6 +80,8 @@ impl Heap {
             Some(T::Array(element)) => Node::Array(word, *element),
             Some(T::Map(key, item)) => Node::Map(word, *key, *item),
             Some(T::Object(o) | T::Successor(o)) => Node::Object(word, o.0),
+            Some(T::Variant(variant)) => self.case(word, Some(variant.0)).unwrap_or(Node::Opaque),
+            Some(T::Range) => Node::Range(word),
             Some(T::Fn { .. }) => Node::Action,
             Some(T::Any) => match self.core().payload::<AnyBox>(word) {
                 Some(any) => self.node(any.value, any.ty),
@@ -72,12 +90,161 @@ impl Heap {
             Some(T::Role(_)) if word != UNBOUND => {
                 let header = self.core().header_of(word);
                 match heap::kind(header) {
-                    heap::OBJECT => Node::Object(word, heap::payload(header)),
+                    heap::OBJECT => self.case(word, None).unwrap_or(Node::Object(word, heap::payload(header))),
                     heap::CLOSURE => Node::Action,
                     _ => Node::Opaque,
                 }
             }
             _ => Node::Opaque,
+        }
+    }
+
+    /// The case of enum `variant` (of any enum without one) that the object at `word` holds.
+    fn case(&self, word: Word, variant: Option<u32>) -> Option<Node> {
+        let object = heap::payload(self.core().header_of(word));
+        let variants = &self.program().variants;
+        let position = |variant: u32| {
+            let case = variants.get(variant as usize)?.cases.iter().position(|(_, case)| case.0 == object)?;
+            Some(Node::Case(variant, case, word))
+        };
+        match variant {
+            Some(variant) => position(variant),
+            None => (0..variants.len() as u32).find_map(position),
+        }
+    }
+
+    /// `data_kind`, `data_type`, `data_size` and `data_leaf` of a range or of a case of an enum with data (#1716), which
+    /// have no origin value; `None` for the others.
+    pub(crate) fn debug_case(&self, native: Native, slot: Slot) -> Option<CaseAnswer> {
+        let any = self.core().payload::<AnyBox>(slot.bits)?;
+        let (word, ty) = (any.value, any.ty);
+        let (kind, name) = match self.node(word, ty) {
+            Node::Case(variant, ..) => ("enum", display_name(&self.program().variants[variant as usize].name)),
+            Node::Range(_) => ("range", "range".to_string()),
+            _ => return None,
+        };
+        Some(match native {
+            Native::DebugDataKind => CaseAnswer::Text(kind.into()),
+            Native::DebugDataType => CaseAnswer::Text(name),
+            Native::DebugDataSize => CaseAnswer::Zero,
+            Native::DebugDataLeaf => {
+                let mut out = String::new();
+                self.line(word, ty, 0, &mut out);
+                CaseAnswer::Text(out)
+            }
+            _ => return None,
+        })
+    }
+
+    /// A value on one line, as `Dumper` writes the parts of what an enum carries.
+    fn line(&self, word: Word, ty: TypeRef, depth: usize, out: &mut String) {
+        let integer = |word: Word| match self.core().integer(word) {
+            heap::Integer::Small(value) => value.to_string(),
+            heap::Integer::Big(value) => value.to_string(),
+        };
+        let program = self.program();
+        let node = self.node(word, ty);
+        if depth >= SHOWN_DEPTH && matches!(node, Node::Array(..) | Node::Map(..) | Node::Object(..) | Node::Case(..)) {
+            out.push_str("...");
+            return;
+        }
+        let between = |index: usize, out: &mut String| if index > 0 { out.push_str(", ") };
+        match node {
+            Node::Scalar(word, Shape::Int) => out.push_str(&integer(word)),
+            Node::Scalar(word, Shape::Bool) => out.push_str(if word == 0 { "false" } else { "true" }),
+            Node::Scalar(word, Shape::Byte) => out.push_str(&format!("byte({})", word as u8)),
+            Node::Scalar(word, Shape::Char) => {
+                let text = literal(&char::from_u32(word as u32).unwrap_or(char::REPLACEMENT_CHARACTER).to_string());
+                out.push_str(&format!("'{}'", &text[1..text.len() - 1]));
+            }
+            Node::Scalar(word, Shape::Float) => {
+                let value = f64::from_bits(word);
+                let text = crate::scalar::float_text(value);
+                let whole = value.is_finite() && !text.contains(['.', 'e']);
+                out.push_str(&text);
+                out.push_str(if whole { ".0" } else { "" });
+            }
+            Node::Scalar(word, _) => out.push_str(&literal(self.core().text(word))),
+            Node::Rat(word) => {
+                let rational = self.core().payload::<crate::ops::Rational>(word);
+                out.push_str(&rational.map_or_else(String::new, |rational| rational.0.to_string()));
+            }
+            Node::Enum(declaration, case) => {
+                let declared = &program.enums[declaration as usize];
+                out.push_str(&variant_name(&declared.name, declared.cases.get(case as usize).map_or("?", |name| name)));
+            }
+            Node::Range(word) => {
+                if let Some(range) = self.core().payload::<crate::ops::RangeValue>(word) {
+                    let dots = if range.inclusive { "..=" } else { ".." };
+                    out.push_str(&format!("{}{dots}{}", integer(range.start), integer(range.end)));
+                }
+            }
+            Node::Array(word, element) => {
+                out.push('[');
+                for (index, &item) in self.core().elements(word).iter().take(SHOWN_ITEMS).enumerate() {
+                    between(index, out);
+                    self.line(item, element, depth + 1, out);
+                }
+                self.rest(heap::payload(self.core().header_of(word)) as usize, out);
+                out.push(']');
+            }
+            Node::Map(word, key, item) => {
+                out.push('{');
+                if let Some(map) = self.core().payload::<MapValue>(word) {
+                    for (index, &(k, v)) in map.entries.values().take(SHOWN_ITEMS).enumerate() {
+                        between(index, out);
+                        self.line(k, key, depth + 1, out);
+                        out.push_str(": ");
+                        self.line(v, item, depth + 1, out);
+                    }
+                    self.rest(map.entries.len(), out);
+                }
+                out.push('}');
+            }
+            Node::Object(word, descriptor) => {
+                out.push_str(&display_name(&program.objects[descriptor as usize].name));
+                out.push_str(" {");
+                self.fields(word, descriptor, true, depth, out);
+                out.push('}');
+            }
+            Node::Case(variant, case, word) => {
+                let declared = &program.variants[variant as usize];
+                let (name, object) = &declared.cases[case];
+                out.push_str(&variant_name(&declared.name, name));
+                if !program.objects[object.0 as usize].fields.is_empty() {
+                    out.push('(');
+                    self.fields(word, object.0, false, depth, out);
+                    out.push(')');
+                }
+            }
+            Node::Action => out.push_str("<action>"),
+            Node::Opaque => out.push_str("<native>"),
+        }
+    }
+
+    /// `, ... 5 more` for the items past [`SHOWN_ITEMS`].
+    fn rest(&self, count: usize, out: &mut String) {
+        if count > SHOWN_ITEMS {
+            out.push_str(&format!(", ... {} more", count - SHOWN_ITEMS));
+        }
+    }
+
+    fn fields(&self, word: Word, object: u32, named: bool, depth: usize, out: &mut String) {
+        let program = self.program();
+        let fields = program.objects[object as usize].fields.iter().enumerate();
+        for (position, (index, (name, ty))) in fields.filter(|(_, (name, _))| !crate::ops::is_once_slot(name)).enumerate() {
+            if position > 0 {
+                out.push_str(", ");
+            }
+            if named {
+                out.push_str(&format!("{name}: "));
+            }
+            let value = self.core().field(word, index);
+            if value == crate::word::unbound(Kind::of(program, *ty).repr()) {
+                out.push_str("<not bound>");
+            } else {
+                self.line(value, *ty, depth + 1, out);
+            }
         }
     }
 
@@ -160,6 +327,11 @@ impl Heap {
                 }
                 ObjectHeap.allocate(descriptor as usize, values)
             }
+            // Only for the type of an array or map around it (`@Status`); its own questions go to `debug_case`.
+            Node::Case(variant, case, _) if !dumping || program.objects[program.variants[variant as usize].cases[case].1.0 as usize].fields.is_empty() => {
+                Value::Enum { declaration: program.enums.len() + variant as usize, case }
+            }
+            Node::Case(..) | Node::Range(_) => Value::Handle(Rc::new(())),
             Node::Action => Value::Fn(Rc::new(Closure { function: 0, captures: Vec::new(), worker: None })),
             Node::Opaque => Value::Handle(Rc::new(())),
         })

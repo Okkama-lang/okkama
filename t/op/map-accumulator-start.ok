@@ -1,0 +1,60 @@
+module t v1.0.0;
+
+// A map accumulator that starts from a name bound to `[:]` (#1710): the map
+// grows in place, and the name stays the empty map.
+
+import "tap" take Tap;
+
+object Places {
+    has names is @string;
+
+    Places(:names);
+
+    // The empty map is taken along by an anonymous action.
+    counted() is () is int {
+        let nothing is %string:int = [:];
+        () is int {
+            names.reduce(nothing) -> known, name {
+                known + [name: (known[name] else 0) + 1];
+            }.size() * 10 + nothing.size();
+        };
+    }
+}
+
+main() is int {
+    let t = Tap(9);
+    let names = ["b", "a", "b"];
+    let nothing is %string:int = [:];
+
+    let places = names.reduce(nothing) -> known, name {
+        known + [name: known.size()];
+    };
+    t = t.is(places.keys().join(","), "a,b", "both names are in the map");
+    t = t.ok(places["b"] == 2, "a later value replaces");
+    t = t.ok(nothing.size() == 0, "the name is still the empty map");
+
+    let again = names.reduce(nothing) -> known, name {
+        known + [name + "!": 1];
+    };
+    t = t.is(again.keys().join(","), "a!,b!", "a second reduce starts from nothing");
+    t = t.ok(places.size() == 2, "and does not touch the first result");
+
+    let no_names is @string = [];
+    let empty = no_names.reduce(nothing) -> known, name {
+        known + [name: 1];
+    };
+    t = t.ok(empty.size() == 0, "no steps give the empty map");
+
+    let nested = names.reduce(nothing) -> known, name {
+        let inner = names.reduce(nothing) -> some, other {
+            some + [name + other: 1];
+        };
+        known + [name: inner.size()];
+    };
+    t = t.ok(nested["a"] == 2 && nested["b"] == 2, "one name starts an outer and an inner map");
+
+    let counted = Places(names: names).counted();
+    t = t.ok(counted() == 20, "captured, it is empty too");
+    t = t.ok(counted() == 20, "at every call");
+    t.done();
+}

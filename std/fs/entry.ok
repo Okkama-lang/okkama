@@ -1,12 +1,12 @@
 module fs/entry v1.0.0;
 
 import "fs/path" take Path;
-import "fs/stat" take FileKind, FileStat, FileStatFromMap;
+import "fs/stat" take FileKind, FileStat, FileStatFromMap, MissingCreationTime;
 import "fs/error" take FileError, FileFailure;
-import "runtime/fs" take path_encode, stat, unlink, rename, rename_noreplace, copy_file, chmod,
-    path_decode, temporary_directory_create, temporary_directory_path, temporary_directory_close,
-    temporary_file_create, temporary_file_path, temporary_file_preserve, file_state_write,
-    file_state_flush, file_state_close;
+import "runtime/fs" take path_encode, stat, lstat, unlink, rename, rename_noreplace, copy_file,
+    chmod, path_decode, temporary_directory_create, temporary_directory_path,
+    temporary_directory_close, temporary_file_create, temporary_file_path, temporary_file_preserve,
+    file_state_write, file_state_flush, file_state_close;
 
 // A path on disk, opened or not: whether something is there, what it is, and
 // removing, moving or copying it. Reading and writing go through fs/file.
@@ -40,7 +40,7 @@ object FileEntry {
     // Whether anything is there; a broken link counts.
     existence() is bool {
         try {
-            stat(path_encode(origin.string()));
+            lstat(path_encode(origin.string()));
             true;
         }
         catch failure is NativeFailure {
@@ -150,6 +150,14 @@ test "an entry tells whether something is there, what it is and how big" {
     test.is(entry.stat()::Shape::kind, FileKind.file);
     test.is(entry.stat()::Shape::size, 3);
     test.ok(entry.stat().mode().owner()::Access::readable);
+    // Where the file system keeps it, the time it was made is there and not after the last change.
+    let times = entry.stat().times();
+    test.ok(try {
+        times.creation() <= times.change();
+    }
+    catch MissingCreationTime.missing {
+        true;
+    });
     let folder = FileEntry(path: root);
     test.ok(folder.existence());
     test.is(folder.stat()::Shape::kind, FileKind.directory);

@@ -353,10 +353,16 @@ impl Heap {
         match n {
             FsFileStateRead => {
                 let limit = self.bigint(a[1])?.into_owned();
-                if limit <= 0.into() {
-                    return Err(fail(n, "invalid_input", "Read limit must be positive"));
+                if limit < 0.into() {
+                    return Err(fail(n, "invalid_input", "Read limit must not be negative"));
                 }
                 state.prepare(n, &cwd, false, false)?;
+                // 0 is everything that is left (#1724).
+                if limit == 0.into() {
+                    let mut bytes = Vec::new();
+                    state.opened(n, &cwd)?.open(n)?.read_to_end(&mut bytes).map_err(|e| host(n, e))?;
+                    return Ok(self.native_byte_array(bytes)?);
+                }
                 let mut bytes = vec![0; limit.to_i64().unwrap_or(i64::MAX).min(1 << 26) as usize];
                 let size = state
                     .opened(n, &cwd)?

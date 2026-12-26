@@ -306,7 +306,7 @@ impl Heap {
                     ("accessed_sec", m.atime()),
                     ("modified_sec", m.mtime()),
                     ("changed_sec", m.ctime()),
-                    ("created_sec", -1),
+                    ("created_sec", crate::host::native_directory::created_seconds(&m)),
                     ("device", m.dev() as i64),
                     ("inode", m.ino() as i64),
                 ];

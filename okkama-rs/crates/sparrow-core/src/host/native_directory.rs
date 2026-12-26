@@ -16,6 +16,15 @@ fn names(path: &Path) -> std::io::Result<Vec<String>> {
     out.sort();
     Ok(out)
 }
+/// When it was made, in seconds since 1970; -1 where the file system does not say (#1729).
+#[cfg(unix)]
+pub(crate) fn created_seconds(meta: &fs::Metadata) -> i64 {
+    meta.created()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|since| i64::try_from(since.as_secs()).ok())
+        .unwrap_or(-1)
+}
 pub(crate) fn handles(n: Native) -> bool {
     use Native::*;
     matches!(
@@ -171,7 +180,11 @@ impl Heap {
                 } else {
                     fs::symlink_metadata(path)
                 }
-                .map_err(|e| host(n, e))?;
+                .map_err(|e| match e.kind() {
+                    // Nothing is below a file (#1723).
+                    std::io::ErrorKind::NotADirectory => fail(n, "not_found", "Cannot stat path"),
+                    _ => host(n, e),
+                })?;
                 #[cfg(unix)]
                 {
                     let kind = match meta.mode() & 0o170000 {
@@ -191,7 +204,7 @@ impl Heap {
                         ("accessed_sec", meta.atime()),
                         ("modified_sec", meta.mtime()),
                         ("changed_sec", meta.ctime()),
-                        ("created_sec", -1),
+                        ("created_sec", created_seconds(&meta)),
                         ("device", meta.dev() as i64),
                         ("inode", meta.ino() as i64),
                     ];

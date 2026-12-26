@@ -1194,7 +1194,36 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     (from..=haystack.len().saturating_sub(needle.len())).find(|&at| haystack[at..].starts_with(needle))
 }
 
+/// The roots macOS itself trusts (#1713), asked for once in a process: it takes tens of milliseconds. A root that cannot
+/// be read is left out, a system that gives none is asked again.
+#[cfg(target_os = "macos")]
+fn platform_roots(native: Native) -> Option<&'static [Vec<u8>]> {
+    static ROOTS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+    if ROOTS.get().is_none() {
+        let mut roots = okkama_native::roots::system_roots()?;
+        roots.retain(|der| host_check(native, der).is_ok());
+        roots.sort_unstable();
+        roots.dedup();
+        if roots.is_empty() {
+            return None;
+        }
+        let _ = ROOTS.set(roots);
+    }
+    ROOTS.get().map(Vec::as_slice)
+}
+
+/// Whether the environment names the roots, which goes before everything else.
+#[cfg(target_os = "macos")]
+fn roots_named() -> bool {
+    let environment = crate::host::environment();
+    ["SSL_CERT_FILE", "SSL_CERT_DIR"].iter().any(|name| environment.get(*name).is_some_and(|value| !value.is_empty()))
+}
+
 fn system_certificates(native: Native) -> Result<Value, Error> {
+    #[cfg(target_os = "macos")]
+    if !roots_named() && let Some(roots) = platform_roots(native) {
+        return Ok(array(roots.iter().map(|der| byte_array(der.clone())).collect()));
+    }
     let files = root_files(native)?;
     let mut roots = Vec::new();
     let mut seen = HashSet::new();

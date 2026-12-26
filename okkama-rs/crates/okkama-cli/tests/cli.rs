@@ -1172,7 +1172,7 @@ fn ir_refuses_an_unknown_pass_in_either_option() {
 }
 
 #[test]
-fn ir_reports_unsupported_and_invalid_code_without_partial_output() {
+fn ir_reports_invalid_code_without_partial_output() {
     for (source, kind, expected) in [
         (
             "module app v1.0.0; main() is int { 1 + missing; }",
@@ -1183,11 +1183,6 @@ fn ir_reports_unsupported_and_invalid_code_without_partial_output() {
             "module app v1.0.0; main() is int {}",
             "semantic error",
             "must produce a return value",
-        ),
-        (
-            "module app v1.0.0; main() is int { let xs is @any = [1..3, \"a\"]; 0; }",
-            "lowering error",
-            "ranges inside `@any` literals",
         ),
         (
             "module app v1.0.0; main() is string { 1; }",
@@ -1296,10 +1291,6 @@ fn build_reports_frontend_errors_before_invoking_the_backend() {
         (
             "module app v1.0.0; main() is int { \"open }",
             "lexical error",
-        ),
-        (
-            "module app v1.0.0; main() is int { let xs is @any = [1..3, \"a\"]; 0; }",
-            "lowering error",
         ),
         (
             "module app v1.0.0; main() is int { true; }",

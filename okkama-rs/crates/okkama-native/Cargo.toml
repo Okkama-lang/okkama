@@ -51,7 +51,8 @@ getrandom = { version = "0.4.3", features = ["wasm_js"] }
 
 # unsafe разрешён только в
 # `rsa_public` (низкоуровневая проверка подписей RSA через aws-lc), в
-# `secure` (arc4random_buf на системах Apple) и в одном тесте `ops`
+# `secure` (arc4random_buf на системах Apple), в `roots` (корни macOS из её
+# Security framework, #1713) и в одном тесте `ops`
 # (#1026: `drop_in_place`, чтобы проверить, что сид Ed25519 обнуляется; #1097).
 [lints.rust]
 unsafe_code = "deny"

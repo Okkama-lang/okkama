@@ -234,7 +234,7 @@ object CertificateFailureCode {
 
 // Only result() reads selected system CA locations. Every call acquires a new
 // immutable snapshot, allowing its owning client/policy to choose its lifetime.
-// The operating system's trusted roots, read each time they are asked for.
+// The operating system's trusted roots: the files of SSL_CERT_FILE and SSL_CERT_DIR when set, else what the system trusts.
 object SystemTrustStore does TrustStore {
     // The system's roots.
     SystemTrustStore();
