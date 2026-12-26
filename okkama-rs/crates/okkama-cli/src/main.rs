@@ -69,11 +69,11 @@ const EXIT_TEST_RUN: u8 = 4;
 const HELP: &str = "\
 okkama — Okkama language front end and IR
 
-AI agents: start with `okkama agents` (language, workflow, idioms, style, design, layout, std).
+AI agents: start with `okkama agents` (language, workflow, idioms, style, design, layout, evaluate, std).
 Before a design, a substantive change or a review, read `okkama agents idioms` in full.
 
 USAGE:
-    okkama agents [language|style|workflow|std|design|layout|idioms] | okkama agents init [DIR]
+    okkama agents [language|style|workflow|std|design|layout|idioms|evaluate] | okkama agents init [DIR]
     okkama tokens <FILE|-> [--format text|json]
     okkama ast <FILE|-> [--format tree|json] [--spans] [--mode full|production] [--prune-tests]
     okkama check <FILE|->
@@ -94,7 +94,7 @@ USAGE:
 
 COMMANDS:
     agents    For AI agents: the language, its style guide, std, the
-              workflow, the idioms, design and layout; `init` writes a project's AGENTS.md
+              workflow, the idioms, design, layout and evaluation; `init` writes AGENTS.md
     tokens    Print the token stream of a source file
     ast       Parse a source file and print its syntax tree
     check     Check a program and its imports; report every compile-time error

@@ -11,6 +11,9 @@ The tools do not judge a design. For a substantive task (design, coding, refacto
 3. Before you deliver, go through `okkama agents idioms --checklist` against the actual result, and the checklists of
    `okkama agents design` and `okkama agents layout` where they apply. Report the decisions that matter, briefly.
 
+An explicit request to evaluate or compare designs has a method of its own, `okkama agents evaluate`. Other work needs no
+numerical report.
+
 A lookup or a mechanical edit needs none of this; if it grows into a decision, start at step 1. An output your tool
 clipped was not read: get the rest first. If a guide is missing, say so and do not guess it from its title.
 

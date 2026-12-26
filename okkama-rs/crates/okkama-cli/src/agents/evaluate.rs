@@ -4,6 +4,7 @@
 
 use super::{guide_of, idioms, parts, quote, quote_all, sections, title};
 use crate::Outcome;
+use std::collections::BTreeSet;
 
 const EVALUATE: &str = include_str!("../../../../../docs/agents/evaluate.md");
 
@@ -87,18 +88,15 @@ pub(super) fn view(what: Option<&str>, checklist: bool, json: bool) -> Outcome {
     ))
 }
 
-/// The IDs with one of `prefixes` that a text names, each once, in the order of the text.
-fn references<'a>(text: &'a str, prefixes: &[&str]) -> Vec<&'a str> {
-    let mut found = Vec::new();
-    for word in text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-') {
-        let is_id = word.split_once('-').is_some_and(|(prefix, number)| {
+/// The IDs with one of `prefixes` that a text names, each once, sorted.
+fn references<'a>(text: &'a str, prefixes: &[&str]) -> BTreeSet<&'a str> {
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+    let is_id = |word: &&str| {
+        word.split_once('-').is_some_and(|(prefix, number)| {
             prefixes.contains(&prefix) && !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-        });
-        if is_id && !found.contains(&word) {
-            found.push(word);
-        }
-    }
-    found
+        })
+    };
+    words.filter(is_id).collect()
 }
 
 fn unknown(what: &str) -> String {

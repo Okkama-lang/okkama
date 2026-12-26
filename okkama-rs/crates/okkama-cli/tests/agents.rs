@@ -29,14 +29,14 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
         assert!(page.contains(needle), "{needle}: {page}");
     }
     assert!(page.contains(&tree::std_dir().display().to_string()), "the std directory: {page}");
-    for section in ["language", "style", "workflow", "std", "design", "layout", "idioms", "init"] {
+    for section in ["language", "style", "workflow", "std", "design", "layout", "idioms", "evaluate", "init"] {
         assert!(page.contains(&format!("okkama agents {section}")), "{section}: {page}");
     }
     let (code, json, _) = agents(&["--format", "json"]);
     assert_eq!(code, Some(0));
     assert!(json.starts_with(&format!("{{\"okkama\":\"{}\"", env!("CARGO_PKG_VERSION"))), "{json}");
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout", "idioms"]));
+    assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout", "idioms", "evaluate"]));
     assert_eq!(json["checklists"]["design"], serde_json::json!(ids("AD", 9)));
     assert_eq!(json["checklists"]["layout"], serde_json::json!(ids("PL", 8)));
     // Every section the list names, and every checklist, is there to be read.
@@ -553,4 +553,222 @@ fn init_check_finds_a_file_of_an_earlier_build_of_the_same_version() {
         std::fs::write(&file, fresh).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1734: a view of `okkama agents evaluate`.
+fn evaluate(args: &[&str]) -> String {
+    let (code, text, err) = agents(&[&["evaluate"], args].concat());
+    assert_eq!(code, Some(0), "{args:?}: {err}");
+    text
+}
+
+/// What follows the title of a view, and for a card the line that points to the rules of the scale.
+fn evaluate_body(view: &str) -> &str {
+    let body = view.split_once("\n\n").unwrap().1;
+    if body.starts_with("How to choose") { body.split_once("\n\n").unwrap().1 } else { body }
+}
+
+/// The rows of the Markdown tables of a text, without their heads: the cells of each.
+fn table_rows(text: &str) -> Vec<Vec<&str>> {
+    let rows = text.lines().filter(|line| line.starts_with("| "));
+    rows.map(|line| line.trim_matches('|').split(" | ").map(str::trim).collect()).collect()
+}
+
+const EVALUATE_PARTS: [&str; 7] = ["protocol", "evidence", "idioms", "design", "scoring", "calibration", "report"];
+
+/// #1734: Design Evaluation v0.2. Every card is whole: a mark for each of 0, 1, 2, N/A and missing evidence, or the
+/// eleven levels, 110 in all, no two alike.
+#[test]
+fn the_evaluation_guide_has_18_idiom_cards_and_ten_properties_of_11_levels() {
+    let full = evaluate(&[]);
+    assert_eq!(full, include_str!("../../../../docs/agents/evaluate.md"), "the guide is embedded whole");
+    assert!(full.starts_with("# Okkama design evaluation (v0.2)\n"), "{full}");
+    assert!(full.contains("awaits independent validation"));
+    let cards: Vec<&str> = full
+        .lines()
+        .filter_map(|line| line.strip_prefix("### "))
+        .filter(|line| line.starts_with("OI-") || line.starts_with("D-"))
+        .collect();
+    let expected: Vec<String> = IDIOMS.iter().map(|id| id.to_string()).chain(ids("D", 10)).collect();
+    assert_eq!(cards.iter().map(|line| line.split(" · ").next().unwrap()).collect::<Vec<_>>(), expected);
+    let report = evaluate(&["report"]);
+    let known: Vec<String> = [expected.clone(), ids("AD", 9), ids("PL", 8)].concat();
+    let mut levels = std::collections::BTreeSet::new();
+    for (id, heading) in expected.iter().zip(&cards) {
+        let view = evaluate(&[id]);
+        let card = evaluate_body(&view);
+        assert!(card.starts_with(&format!("### {heading}\n")) && full.contains(card.trim_end()), "{id}: {view}");
+        assert_eq!(card.matches("### ").count(), 1, "{id} is one card");
+        assert_eq!(report.matches(&format!("\n| {heading} | | | |\n")).count(), 1, "{id} has its row in the report");
+        if id.starts_with("OI-") {
+            assert!(card.contains(&format!("`okkama agents idioms {id}`")), "{id} points to its definition");
+            assert_eq!(agents(&["idioms", id]).0, Some(0), "{id} has a definition");
+            for part in ["**Applies when.** ", "**What to check.** ", "- **2** — ", "- **1** — ", "- **0** — ", "- **N/A** — "] {
+                assert_eq!(card.matches(&format!("\n{part}")).count(), 1, "{id}: {part}");
+            }
+            assert_eq!(card.matches("\n- **Insufficient evidence** — ").count(), 1, "{id}");
+        } else {
+            assert!(card.contains("\n**Criterion.** ") && card.contains("\n**Evidence.** "), "{id}");
+            let rows = table_rows(card);
+            assert_eq!(rows[0], ["Score", "Observable grounds"], "{id}");
+            assert_eq!(rows[1..].iter().map(|row| row[0].to_string()).collect::<Vec<_>>(), (0..=10).map(|n| n.to_string()).collect::<Vec<_>>());
+            for row in &rows[1..] {
+                assert!(row.len() == 2 && row[1].len() > 30 && row[1].ends_with('.'), "{id}: {row:?}");
+                levels.insert(row[1].to_string());
+            }
+        }
+        // The references of a card are what its text names, and they exist.
+        let found = json(&["evaluate", id]);
+        assert_eq!((found["view"].as_str(), found["id"].as_str()), (Some("card"), Some(id.as_str())));
+        let line = card.lines().find(|line| line.contains("References: ")).unwrap_or_else(|| panic!("{id}: no references"));
+        let named = line.split_once("References: ").unwrap().1.trim_end_matches('.');
+        let mut listed = Vec::new();
+        for field in ["idioms", "checklists", "properties"] {
+            listed.extend(found["references"][field].as_array().unwrap().iter().map(|value| value.as_str().unwrap().to_string()));
+        }
+        for name in named.split(", ") {
+            assert!(listed.iter().any(|other| other == name), "{id}: {name} in {listed:?}");
+        }
+        assert!(listed.iter().all(|other| known.contains(other) && other != id), "{id}: {listed:?}");
+    }
+    assert_eq!(levels.len(), 110, "every level has a description of its own");
+}
+
+#[test]
+fn the_views_of_the_evaluation_guide_agree() {
+    let full = evaluate(&[]);
+    let mut covered = 0;
+    for (number, args) in EVALUATE_PARTS.iter().map(|part| [*part]).chain([["--checklist"]]).enumerate() {
+        let view = evaluate(&args);
+        let body = evaluate_body(&view);
+        assert!(view.starts_with("# Okkama design evaluation (v0.2)\n\n"), "{args:?}: {view}");
+        assert!(body.starts_with(&format!("## {}. ", number + 1)) && full.contains(body.trim_end()), "{args:?}: {view}");
+        assert_eq!(body.matches("\n## ").count(), 0, "{args:?} is one section");
+        assert!(full.contains(&format!("`okkama agents evaluate {}`", args[0])), "{args:?} is in the index");
+        covered += body.trim_end().len() + 2;
+    }
+    let start = full.find("## 1. ").unwrap();
+    assert_eq!(covered, full.len() - start + 1, "the parts hold everything from section 1 on");
+    // The JSON has the text of the Markdown view, the version and the ordered IDs.
+    let expected: Vec<String> = IDIOMS.iter().map(|id| id.to_string()).chain(ids("D", 10)).collect();
+    let views = EVALUATE_PARTS.iter().map(|part| (vec![*part], *part));
+    for (args, name) in [(vec![], "guide"), (vec!["--checklist"], "checklist"), (vec!["OI-007"], "card"), (vec!["D-08"], "card")]
+        .into_iter()
+        .chain(views)
+    {
+        let found = json(&[&["evaluate"], &args[..]].concat());
+        assert_eq!((found["section"].as_str(), found["view"].as_str()), (Some("evaluate"), Some(name)), "{args:?}");
+        assert_eq!(found["version"], "0.2");
+        assert_eq!(found["ids"], serde_json::json!(expected));
+        assert_eq!(found["markdown"], evaluate(&args).as_str(), "{args:?}");
+        assert_eq!(found["id"].is_null(), name != "card", "{args:?}");
+    }
+    let named = json(&["evaluate"])["references"].clone();
+    assert_eq!((&named["idioms"], &named["properties"]), (&serde_json::json!(IDIOMS), &serde_json::json!(ids("D", 10))));
+    let entry = json(&[]);
+    assert_eq!((&entry["evaluate"]["version"], &entry["evaluate"]["ids"]), (&"0.2".into(), &serde_json::json!(expected)));
+    for part in entry["evaluate"]["parts"].as_array().unwrap() {
+        assert!(part == "checklist" || EVALUATE_PARTS.contains(&part.as_str().unwrap()), "{part}");
+    }
+}
+
+#[test]
+fn the_evaluation_checklist_and_report_are_complete() {
+    let checklist = evaluate(&["--checklist"]);
+    let items: Vec<&str> = checklist.lines().filter(|line| line.starts_with("- [ ] ")).collect();
+    assert_eq!(items.len(), 10, "{checklist}");
+    assert!(items.iter().all(|item| item.contains('?')), "{checklist}");
+    let report = evaluate(&["report"]);
+    for heading in ["7.1. Scope and conclusion", "7.2. Ownership of decisions", "7.3. Observations", "7.4. Two profiles", "7.5. Priorities"] {
+        assert_eq!(report.matches(&format!("\n### {heading}\n")).count(), 1, "{heading}");
+    }
+    let rows = table_rows(&report);
+    assert_eq!(rows.iter().filter(|row| row[0].starts_with("OI-")).count(), 18);
+    assert_eq!(rows.iter().filter(|row| row[0].starts_with("D-")).count(), 10);
+    assert!(report.contains("**OI total** — ") && report.contains("**D total** — "), "{report}");
+}
+
+/// The guide's own examples, computed again.
+#[test]
+fn the_worked_examples_of_the_evaluation_guide_are_right() {
+    // The text without its line breaks.
+    let flat = |part: &str| evaluate(&[part]).split_whitespace().collect::<Vec<_>>().join(" ");
+    let scoring = flat("scoring");
+    assert!(scoring.contains("11 twos, 4 ones, 1 zero, 1 N/A and 1 insufficient evidence: 18 rows in total"), "{scoring}");
+    let (sum, scored) = (11 * 2 + 4, 11 + 4 + 1);
+    assert_eq!(scored + 2, 18);
+    // 81.25 is rounded half up, in tenths.
+    let tenths = (2 * sum * 1000 / (2 * scored) + 1) / 2;
+    let percent = format!("{}.{}", tenths / 10, tenths % 10);
+    assert_eq!(percent, "81.3");
+    assert!(scoring.contains(&format!("the result is {sum}/{} → {percent}%", 2 * scored)), "{percent}: {scoring}");
+    assert!(scoring.contains(&format!("nine scores give 67 points and one row has insufficient evidence. Publish 67/{}", 9 * 10)));
+    let calibration = flat("calibration");
+    let band = |score: i32| if score <= 2 { 0 } else { (score - 1) / 2 };
+    let pairs = [(7, 8), (7, 9), (8, 9)];
+    let count = |test: &dyn Fn(i32, i32) -> bool| pairs.iter().filter(|(one, other)| test(*one, *other)).count();
+    let line = format!(
+        "Exact matches are {}/3, within one point {}/3, in the same band {}/3. The mean absolute difference is {}/3.",
+        count(&|one, other| one == other),
+        count(&|one, other| (one - other).abs() <= 1),
+        count(&|one, other| band(one) == band(other)),
+        pairs.iter().map(|(one, other)| (one - other).abs()).sum::<i32>()
+    );
+    assert!(line.contains("0/3, within one point 2/3, in the same band 1/3") && calibration.contains(&line), "{line}: {calibration}");
+    assert!(calibration.contains("the mean absolute deviation from it is 2/3, and the mean bias of these three scores is zero"));
+    assert!(calibration.contains("4 TP, 1 FP, 2 FN and 9 TN. Then precision is 4/5, recall 4/6 and the share of false positives 1/10"));
+}
+
+#[test]
+fn a_wrong_evaluation_request_says_what_to_run() {
+    for (args, message) in [
+        (&["evaluate", "D-11"][..], "unknown ID or part `D-11`: `okkama agents evaluate` has the parts protocol, evidence"),
+        (&["evaluate", "OI-999"], "--checklist and the IDs OI-001, OI-002"),
+        (&["evaluate", "nonsense"], "unknown ID or part `nonsense`"),
+        (&["evaluate", "d-04"], "run `okkama agents evaluate D-04`"),
+        (&["evaluate", "OI-048"], "`OI-048` is a reserved number"),
+        (&["evaluate", "AD-02"], "run `okkama agents design AD-02`"),
+        (&["evaluate", "PL-03"], "run `okkama agents layout PL-03`"),
+        (&["evaluate", "checklist"], "run `okkama agents evaluate --checklist`"),
+        (&["evaluate", "D-04", "--checklist"], "drop `D-04` or --checklist"),
+        (&["evaluate", "report", "--checklist"], "drop `report` or --checklist"),
+        (&["evaluate", "D-04", "D-05"], "one section"),
+        (&["evaluate", "--force"], "go with `okkama agents init`"),
+        (&["evaluate", "--format", "xml"], "--format needs markdown or json"),
+        (&["evaluate", "--score"], "unknown option `--score`"),
+        (&["D-04"], "run `okkama agents evaluate D-04`"),
+        (&["design", "D-04"], "run `okkama agents evaluate D-04`"),
+        (&["idioms", "D-04"], "run `okkama agents evaluate D-04`"),
+        (&["style", "D-04"], "run `okkama agents evaluate D-04`"),
+        // An idiom without a section is its definition.
+        (&["OI-013"], "run `okkama agents idioms OI-013`"),
+    ] {
+        let (code, out, err) = agents(args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+}
+
+/// #1734: the guide is for an explicit evaluation; ordinary work is not sent there.
+#[test]
+fn the_entry_points_offer_the_evaluation_for_an_explicit_request_only() {
+    let (_, usage, _) = agents(&["--help"]);
+    let (_, page, _) = agents(&[]);
+    let dir = std::env::temp_dir().join(format!("okkama-agents-evaluate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(agents(&["init", dir.to_str().unwrap()]).0, Some(0));
+    let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    // The command writes nothing where it runs.
+    let output = tree::okkama().args(["agents", "evaluate"]).current_dir(&dir).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+    for (name, text) in [("help", usage), ("entry", page), ("AGENTS.md", written)] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("okkama agents evaluate"), "{name}: {text}");
+        assert!(text.contains("explicit request"), "{name}: {text}");
+        assert!(name == "AGENTS.md" || text.contains("no numerical report"), "{name}: {text}");
+    }
 }

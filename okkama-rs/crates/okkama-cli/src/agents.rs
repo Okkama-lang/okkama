@@ -1,9 +1,11 @@
 //! `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 //! itself teaches an agent the language: an entry page, the language reference (#1188), the style guide (#1189), the
 //! workflow and the std map, the application design and project layout guides with their checklists (#1680), the
-//! accepted idioms (#1730, `agents/idioms.rs`), plus `okkama agents init`, which writes a project's AGENTS.md. The texts live in `docs/agents/` and are built into the
+//! accepted idioms (#1730, `agents/idioms.rs`), the design evaluation guide (#1734, `agents/evaluate.rs`), plus
+//! `okkama agents init`, which writes a project's AGENTS.md. The texts live in `docs/agents/` and are built into the
 //! binary, so they always describe this very toolchain. Checklists are read out of the guides' Markdown.
 
+mod evaluate;
 mod idioms;
 
 use crate::Outcome;
@@ -18,7 +20,7 @@ const LAYOUT: &str = include_str!("../../../../docs/agents/layout.md");
 /// The guides that have checklists: the section name, its text and the prefix of its checklist IDs.
 const GUIDES: [(&str, &str, &str); 2] = [("design", DESIGN, "AD-"), ("layout", LAYOUT, "PL-")];
 
-const SECTIONS: &str = "language, style, workflow, std, design, layout, idioms or init";
+const SECTIONS: &str = "language, style, workflow, std, design, layout, idioms, evaluate or init";
 
 /// The line `okkama agents init` stamps into what it writes; `--check` reads the version back.
 const STAMP: &str = "<!-- written by `okkama agents init`, okkama ";
@@ -28,6 +30,7 @@ pub(crate) const HELP: &str = "okkama agents — the entry point for AI agents
 USAGE:
     okkama agents [SECTION] [--format markdown|json]
     okkama agents idioms|design|layout [ID | --checklist] [--format markdown|json]
+    okkama agents evaluate [PART | ID | --checklist] [--format markdown|json]
     okkama agents init [DIR] [--claude] [--force]
     okkama agents init [DIR] --check [--claude]
 
@@ -47,6 +50,8 @@ SECTIONS:
                 tests and delivery (checklists PL-01..PL-08)
     idioms      The accepted idioms (OI-NNN), all of them in one pass: a short
                 definition, when it applies, the question to ask, its limit
+    evaluate    How to evaluate or compare designs, only on an explicit request:
+                protocol, scores for the idioms and ten properties, report
 
 Before you propose a design or a verdict (design, coding, refactoring, tests,
 module boundaries, review), read `okkama agents idioms` in full, then open the
@@ -56,6 +61,11 @@ design and layout also take an ID, which prints the section that holds that
 checklist, or --checklist, which prints the checklists alone. idioms takes an
 ID, which prints the accepted text with an example and exceptions, or
 --checklist, one question per idiom for the last pass before delivery.
+
+evaluate prints the review method and nothing else: you read the code and give
+the scores. It takes a PART (protocol, evidence, idioms, design, scoring,
+calibration, report), an ID (D-04, OI-013: how to score it), or --checklist.
+Ordinary coding and refactoring need no numerical report.
 
 init writes AGENTS.md into DIR (default: the current directory): what to read
 and run, stamped with this okkama's version. --claude also writes CLAUDE.md
@@ -92,8 +102,8 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
     if section != Some("init") && (force || claude || check) {
         return Outcome::usage("--force, --claude and --check go with `okkama agents init`");
     }
-    if checklist && section != Some("idioms") && !GUIDES.iter().any(|(name, ..)| section == Some(*name)) {
-        return Outcome::usage("--checklist goes with `okkama agents idioms`, `okkama agents design` or `okkama agents layout`");
+    if checklist && !matches!(section, Some("idioms" | "evaluate")) && !GUIDES.iter().any(|(name, ..)| section == Some(*name)) {
+        return Outcome::usage("--checklist goes with `okkama agents idioms`, `design`, `layout` or `evaluate`");
     }
     match (section, rest) {
         (None, []) if json => Outcome::success(entry_json(stdlib)),
@@ -114,6 +124,7 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
             guide(name, rest.first().map(String::as_str), checklist, json)
         }
         (Some("idioms"), rest) if rest.len() <= 1 => idioms::view(rest.first().map(String::as_str), checklist, json),
+        (Some("evaluate"), rest) if rest.len() <= 1 => evaluate::view(rest.first().map(String::as_str), checklist, json),
         (Some("init"), dirs) if dirs.len() <= 1 => {
             if json {
                 return Outcome::usage("init writes files; --format does not apply");
@@ -132,27 +143,31 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
 /// Why a command line that names no view is refused, with the command that was probably meant.
 fn wrong_section(section: &str, rest: &[String]) -> String {
     if let Some(guide) = guide_of(section) {
-        let kind = if guide == "idioms" { "an idiom" } else { "a checklist" };
+        let kind = match guide {
+            "idioms" => "an idiom",
+            "evaluate" => "a design property",
+            _ => "a checklist",
+        };
         return format!("`{section}` is {kind}, not a section: run `okkama agents {guide} {section}`");
     }
     if let Some(message) = idioms::reserved(section) {
         return message;
     }
-    if !matches!(section, "language" | "style" | "workflow" | "std" | "design" | "layout" | "idioms" | "init") {
+    if !matches!(section, "language" | "style" | "workflow" | "std" | "design" | "layout" | "idioms" | "evaluate" | "init") {
         return format!("unknown section `{section}`: {SECTIONS}");
     }
     if let Some((id, guide)) = rest.iter().find_map(|id| Some((id, guide_of(id)?)))
-        && !matches!(section, "design" | "layout" | "idioms" | "init")
+        && !matches!(section, "design" | "layout" | "idioms" | "evaluate" | "init")
     {
         return format!("`okkama agents {section}` takes no ID: run `okkama agents {guide} {id}`");
     }
-    "okkama agents takes one section (idioms, design and layout also one ID, init one directory)".to_string()
+    "okkama agents takes one section (idioms, design, layout and evaluate also one ID, init one directory)".to_string()
 }
 
-/// The section that has the checklist or the idiom `id`.
+/// The section that has the checklist, the idiom or the design property `id`.
 fn guide_of(id: &str) -> Option<&'static str> {
     let guide = GUIDES.iter().find(|(_, text, _)| checklists(text).iter().any(|(found, _)| *found == id)).map(|(name, ..)| *name);
-    guide.or_else(|| idioms::has(id).then_some("idioms"))
+    guide.or_else(|| idioms::has(id).then_some("idioms")).or_else(|| evaluate::has_property(id).then_some("evaluate"))
 }
 
 fn section_outcome(json: bool, name: &str, fields: &str, text: &str) -> Outcome {
@@ -282,6 +297,10 @@ A trivial edit needs only the workflow. Before you deliver a substantive change 
     okkama agents design --checklist        (one of them: okkama agents design AD-06)
     okkama agents layout --checklist        (one of them: okkama agents layout PL-03)
 
+Only for an explicit request to evaluate or compare designs; other work needs no numerical report:
+
+    okkama agents evaluate        how to review and score a design (one card: okkama agents evaluate D-04)
+
     okkama agents init [DIR]      write AGENTS.md for a project (--claude: CLAUDE.md too)
 
 ## Workflow
@@ -313,11 +332,12 @@ fn entry_json(stdlib: &Path) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{{\"okkama\":{},\"std\":{},\"sections\":[\"language\",\"style\",\"workflow\",\"std\",\"design\",\"layout\",\"idioms\"],\"entry\":{},\"checklists\":{{{checklist_ids}}},\"idioms\":{}}}\n",
+        "{{\"okkama\":{},\"std\":{},\"sections\":[\"language\",\"style\",\"workflow\",\"std\",\"design\",\"layout\",\"idioms\",\"evaluate\"],\"entry\":{},\"checklists\":{{{checklist_ids}}},\"idioms\":{},\"evaluate\":{}}}\n",
         quote(version()),
         quote(&stdlib.display().to_string()),
         quote(&entry(stdlib)),
-        idioms::discovery()
+        idioms::discovery(),
+        evaluate::discovery()
     )
 }
 
@@ -363,7 +383,7 @@ Before you propose a design or a verdict (design, coding, refactoring, tests, mo
 - adding, moving or splitting files and modules: `okkama agents layout`;
 - using the standard library: `okkama agents std`, then `okkama man MODULE [NAME]`.
 
-A trivial edit needs only the workflow.
+A trivial edit needs only the workflow. `okkama agents evaluate` is only for an explicit request to evaluate or compare designs.
 
 ## Every change
 
