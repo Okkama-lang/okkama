@@ -69,7 +69,6 @@ http/internal/client_pool/PoolChoice
 http/internal/client_pool/PoolLease
 http/internal/client_pool/PoolOperation
 http/internal/client_pool/PoolStart
-http/internal/client_pool/PoolTransport
 http/internal/client_pool/PooledBody
 http/internal/conversation/HttpConversation
 http/internal/conversation/HttpConversationConnecting
