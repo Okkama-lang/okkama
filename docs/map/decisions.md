@@ -170,6 +170,21 @@ drains what it waits for.
 - The catalogue is MIT, this repository GPL-3.0-only: the notice stays with the records and in `THIRD-PARTY-NOTICES`.
 - `init --check` compares the whole generated text, not only the version, because builds of one version differ.
 
+## A long guide of `okkama agents` is read in steps; a review is read-only (#1736, 2026-12-26; owner's decision)
+
+- No implicit paging and no second copy: `okkama agents NAME` still prints the whole guide, and the index, the sections
+  and the steps are cut out of the same text by its headings (those in code fences are not headings). A heading without a
+  printed number has its place as the number; section 0 is everything before section 1. A number is not a checklist ID:
+  `design 2` is a section, `design AD-02` the section that holds the checklist. Names and IDs stay the usual commands.
+- A step prints at most 24 KiB with its navigation, because common tools show 30 000 bytes; a section is never cut, one
+  that is too long goes by its parts, evenly.
+- A request to review, explain, compare or evaluate never permits edits or running the project. `check`, `lint` and
+  `fmt --check` only read; `blade check` and `blade test` run `[[generate]]` steps first, so they are not for a review.
+- `accessor` is a question. Lint sees a returned field; whether a client has taken over a rule shows only at the call. No
+  list of permitted names, no automatic rewrite. Exit statuses did not change.
+- The evaluation keeps version 0.2 and its scales; a clarification raises the revision (0.2.1), named in the results and
+  in the JSON.
+
 ## What `okkama agents` says is checked against the toolchain and the accepted idioms (#1680, 2026-12-25)
 
 - The guides describe the toolchain of this build. Where an accepted idiom (okkama-idioms) and the draft style guide

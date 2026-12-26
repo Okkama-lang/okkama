@@ -38,6 +38,15 @@ UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own opt
 `bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
 `okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
 
+## #1736 — `okkama agents`: long guides in steps, read-only reviews, the accessor question, evaluate 0.2.1 (2026-12-26)
+
+Done, by the owner's comment in the ticket. `okkama-cli/src/agents/reading.rs` derives an index, numbered selectors
+(`3`, `3.5`, `3-3.5`) and a route of steps of at most 24 KiB from each guide's headings; std goes by groups. Tests: the steps
+joined are the source byte for byte, every size in the index is what its command prints, and a reader whose tool shows
+30 000 bytes gets from `okkama --help` to every guide. The number of KB and the first step at the start of each long guide
+are text in `docs/agents/*.md`: after an edit that changes them `a_reader_with_a_clipping_tool_reaches_every_guide` names
+the right ones. The rerun with four agents is the owner's.
+
 ## #1730, #1732–#1734 — `okkama agents`: idioms, design v0.6, layout v0.4, evaluate v0.2 (2026-12-26)
 
 - `docs/agents/idioms/OI-NNN.md`: our guidance, a marker line, the accepted text byte for byte; `manifest.json` pins the

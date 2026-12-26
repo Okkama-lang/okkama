@@ -534,6 +534,23 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- The long guides of `okkama agents` can be read in pieces, by a tool that shows only so much of an output (#1736):
+  `okkama agents language --index` lists the sections with their sizes and the steps to read the guide in, each at most
+  24 KiB and ending with the command of the next one. `okkama agents language 3.5`, `style 1.2` or `design 0-5` prints a
+  section or a range, `okkama agents std http` one group of std's modules, `okkama agents idioms OI-013 --accepted` the
+  accepted text alone. The entry page, the help and the start of each long guide give the size and the first step.
+  Before, `language` printed 90 KB at once. The full guides, IDs, names and JSON fields stay; the JSON gains `bytes`,
+  `index` and `reading`.
+- `okkama agents`, its workflow, the evaluation protocol and the written `AGENTS.md` separate a change from a review
+  (#1736): a request for a review is no permission to edit or to run the project. A table says which commands only read
+  (`check`, `lint`, `fmt --check`) and which may write or run code (`blade check` and `blade test` run generators).
+  `okkama agents init --check` reports an `AGENTS.md` written before this.
+- The `accessor` note of `okkama lint` asks instead of ordering (#1736): "Does the caller need the promised value, or is it
+  making a decision that belongs to `Invoice`? A semantic query can legitimately return a stored value." The code, the
+  severity, the place and the idiom are as before. `okkama --help` says that lint exits 1 for errors and warnings and 0
+  for notes alone, and that `fmt --check` exits 1 when a file would change.
+- The evaluation guide is at revision 0.2.1 (#1736), with the same scales: two neighbouring OI marks that fit the same facts
+  give the lower one, a missing fact stays insufficient evidence, and D-08 shows a one-file program at 8, 9 and 10.
 - `okkama agents idioms` prints the 18 accepted idioms, offline (#1730): a short definition of each with when it applies,
   the question to ask and its limit; `idioms OI-013` the accepted text with an example, a counterexample and exceptions;
   `--checklist` one question per idiom; each also as JSON with the revision of the catalogue. The entry page, the help,
