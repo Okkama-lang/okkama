@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http" take BodyReading, ByteBody;
-import "http/body_coding" take BrotliEncodedBody, BrotliDecodedBody;
+import "http/coding" take EncodedBody, DecodedBody;
 object Parts { has values is @byte; Parts(:values); add(part is @byte) is ^Parts { ^values = values + part; } bytes() is @byte { values; } } object Drain { Drain(); async bytes(reading is BodyReading) is @byte { let result = Parts(values: []); loop { let part = await reading.bytes(128); last if part.size()==0; result = result.add(part); } reading.close(); result.bytes(); } }
 object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
 
@@ -13,10 +13,10 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let encoded = BrotliEncodedBody(ByteBody([v.byte(),(v+1).byte()]));
+            let encoded = EncodedBody(ByteBody([v.byte(),(v+1).byte()]),"br");
             let compressed = encoded.reading();
             let packed = await Drain().bytes(compressed);
-            let decoded = BrotliDecodedBody(ByteBody(packed),128);
+            let decoded = DecodedBody(ByteBody(packed),"br",128);
             let reading = decoded.reading();
             let unpacked = await Drain().bytes(reading);
             let contribution = unpacked.reduce(0) -> s,b { s+b.int(); };

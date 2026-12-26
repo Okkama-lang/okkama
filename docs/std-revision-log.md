@@ -8,6 +8,81 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 2, what a message says about its content: #1741. Done 2026-12-26
+
+Media types, negotiation, codings, dates.
+
+**What was wrong.** To choose between gzip and br a program made an object of every name, put them in an array, and caught an
+exception when none suited. A quality was a `rat` inside a `Quality` inside a `WeightedValue`. An absent field needed another
+constructor than a sent one. `http/media_type` showed eight objects of its own parser. A date was read by one object and
+written by another. gzip and br had two objects each, a third was needed to choose, and all four said that they could be read
+again when they could not. There were thirteen error enums.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `http/media_type`, `http/token` | `http` |
+| `HttpMediaType(text)`, `type.parameters().first("charset")` | `MediaType(text)`, `type.parameter("charset")`, a `Maybe` |
+| `HttpMediaType(name, HttpMediaParameters(…))` | `MediaType("multipart/form-data", ["boundary": "a b"])` |
+| `MediaRange(text).matches(type)` | `MediaType("text/*").includes(type)` |
+| `HttpToken(text)` throwing `InvalidToken` | `HttpToken(text).valid()` |
+| `ParsedHttpDate(text).instant()`, `ParsedHttpDate(origin:, reference:)`, `HttpDate(origin: instant)` | `HttpDate(text)`, `HttpDate(text, received)`, `HttpDate(instant)` |
+| `AcceptedContentCodings` | `AcceptedCodings` |
+| `accepted.preference([ContentCoding("br"), ContentCoding("gzip")])` throwing `NoAcceptableValue` | `accepted.preferred("br", "gzip") is Maybe<string>` |
+| `accepted.quality(HttpMediaType("text/html")).weight()`, `acceptable()` | `accepted.quality("text/html")`, a float; `accepted.accepts("text/html")` |
+| the four objects made from a text | from `Headers`, from a text, or from `Preference("text/html"), Preference("*/*", 0.1)` |
+| `Quality`, `ParsedQuality`, `WeightedValue`, `WeightedLanguageRange`, `CharsetName`, `MediaSpecificity`, `MediaMatch`, `NegotiationLimits`, `MediaNegotiationLimits` | `Preference`, or gone |
+| `http/body_coding`: `GzipEncodedBody(body)`, `BrotliEncodedBody(body)` | `http/coding`: `EncodedBody(body, "gzip")`, `EncodedBody(body, "br", level: 5)` |
+| `GzipDecodedBody(body, limit)`, `BrotliDecodedBody(body, limit)` | `DecodedBody(body, coding, limit)`, the coding as `Content-Encoding` has it |
+| `ContentCoding(text)` of `http/content_coding` | a string |
+| `InvalidHttpMediaType`, `HttpMediaLimitExceeded` | `HttpError.media_type(text)` |
+| `InvalidHttpDate`, `HttpDateReferenceRequired` | `HttpError.date(text)` |
+| `InvalidNegotiation`, `InvalidQuality`, `InvalidWeightedValue`, `InvalidContentCoding`, `NegotiationLimitExceeded` | `HttpError.field(name, reason)`, `HttpError.too_many(name)` |
+| `NoAcceptableValue`, `MissingNegotiationField`, `MissingHttpMediaParameter` | `Maybe`; a field that was not sent accepts everything |
+
+**Behaves differently.**
+- Of names with one quality the one that the client named more exactly is taken, then the first of the program. It was the
+  first of the client, which lists what it knows and not what it likes best. Languages keep the order of the client: there the
+  order is a wish.
+- `identity` that the field does not list is wanted least, so `AcceptedCodings("gzip;q=0.5").preferred("identity", "gzip")` is
+  gzip.
+- A coding named twice counts by its first mention. It was an error.
+- `EncodedBody` and `DecodedBody` start again from their source, when the source can.
+- A quoted text with an escaped backslash before its closing quote ends where it should, in every list of a field.
+- `Compression` of `web/around` sends the page as it is when `Accept-Encoding` cannot be read. It answered 500 (#1740, fixed in
+  0.12.5 too).
+
+**Speed**, release build, µs, the best of three runs of both versions in turn.
+
+| | Before | After |
+|---|---|---|
+| read `Accept-Language` and choose | 7.54 | 2.32 |
+| the same for `Accept` | 8.77 | 4.94 |
+| the same for `Accept-Encoding` | 4.29 | 2.37 |
+| write a date | 2.82 | 0.78 |
+| read a date | 2.10 | 0.85 |
+| read a media type with two parameters | 3.22 | 2.57 |
+| write a cookie | 12.89 | 6.01 |
+| an answer from the cache | 31.3 | 25.5 |
+| a file served | 249 | 233 |
+| a body through gzip and back | 6.20 | 6.41 |
+
+The 64 benchmarks of `http` and `web` that touch these modules are 12 % faster (geometric mean). The programs of
+`http-negotiation-media` and `http-media-type` changed with the API: the first no longer makes a range and a match by hand.
+
+**Decided.**
+- `MediaType` and `HttpToken` are in `http`: every part of it needs them. Negotiation, codings and dates stay modules, because a
+  handler that does not negotiate does not need them.
+- A coding is a string. Content-Encoding, Accept-Encoding and `EncodedBody` then speak of the same thing.
+- The limits of negotiation are not set any more: a field is at most 8192 long, and `Headers` has its own limits before that.
+- `http/internal/scanning` keeps what authentication, the cache and the proxy still take from the old parser of media types. It
+  goes with their parts.
+
+**Tests.** Inline in the four modules; benchmarks `http-media-*`, `http-negotiation-*`, `http-date-*`, `http-token-valid`,
+`http-body-gzip`, `http-body-brotli*`, `http-body-coding-contained`. `http-quality` and `http-content-coding-string` are gone with
+their objects.
+
 ## `http`, part 1, the messages: #1739. Done 2026-12-26
 
 `http` has 105 modules and is reviewed part by part. This part is the vocabulary of all the others.
@@ -80,8 +155,7 @@ All 194 benchmarks of `http` and `web` together are 7 % faster (geometric mean).
 **Tests.** Inline in `std/http.ok`; benchmarks `http-header-*`, `http-target-*`, `http-message-new`, `http-method-semantics`,
 `http-version`, `http-status-phrase`, `http-body-*`.
 
-**Left for later**, in the order of the parts: media types, negotiation, codings, date (`GzipEncodedBody` says that it can be
-read again and cannot; many internals of `media_type` are public); the client; the cache; the server, where a handler has to
+**Left for later**, in the order of the parts: media types, negotiation, codings, dates (part 2, above); the client; the cache; the server, where a handler has to
 wrap its `Response` in `ResponseHandling`; the insides of HTTP/1 and HTTP/2; WebSocket, events, XML-RPC, robots.
 
 ## `html`: #1737. Done 2026-12-26

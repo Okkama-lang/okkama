@@ -65,8 +65,6 @@ module http v1.0.0;
 // What is wrong in a message is an HttpError. A body read after close(), a one-shot body opened twice and trailers asked
 // for before the end are InvalidState.
 
-import "http/token" take HttpToken, InvalidToken;
-import "http/media_type" take HttpMediaType;
 import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
 import "url/percent" take UrlComponent;
 import "url/query" take QueryParameters, QueryParameter;
@@ -109,7 +107,11 @@ enum HttpError is Error = (
     // The fields declare a Content-Type that the content's own contradicts.
     content_type(declared is string, content is string),
     // A body is longer than limit bytes.
-    body_limit(limit is int)
+    body_limit(limit is int),
+    // Text that is not a media type.
+    media_type(text is string),
+    // Text that is not a date, or one with a year of two digits and nothing to count it from.
+    date(text is string)
 );
 
 // An HTTP method; other(name) is an extension token. Its text and what it promises come from MethodName.
@@ -158,12 +160,7 @@ object MethodName {
                 Method.connect;
             }
             else {
-                try {
-                    HttpToken(token);
-                }
-                catch failure is InvalidToken {
-                    throw HttpError.method(token);
-                }
+                confirm HttpToken(token).valid() else throw HttpError.method(token);
                 Method.other(token);
             }
         };
@@ -1005,12 +1002,8 @@ object Header does HeaderField {
     // name with value; HttpError.field for a name that is not a token, and for a value with a control or a character beyond
     // one byte. Spaces and tabs around the value are removed.
     Header(name is string, value is string) {
-        try {
-            HttpToken(name);
-        }
-        catch failure is InvalidToken {
-            throw HttpError.field(name, "field name must be an HTTP token");
-        }
+        confirm HttpToken(name).valid()
+            else throw HttpError.field(name, "field name must be an HTTP token");
         self.name = name;
         // A token is ASCII, where lower() is the ASCII mapping.
         key = name.lower();
@@ -1174,11 +1167,11 @@ object Headers does Adding<Header, Headers>, Subtracting<string, Headers> {
     list(name is string) is @string {
         let lines = self.values(name);
         if lines.size() == 1 {
-            return HeaderListMembers(lines[0]).members();
+            return HeaderListMembers(lines[0], ",").members();
         }
         let empty is @string = [];
         lines.reduce(empty) -> members, line {
-            members + HeaderListMembers(line).members();
+            members + HeaderListMembers(line, ",").members();
         };
     }
 
@@ -1268,36 +1261,43 @@ object HeaderMaybeReader {
     }
 }
 
-// The members of one list field value: runs without a comma, where a quoted string counts as one character.
+// The pieces of a field value between separators, trimmed and without the empty ones; a quoted string stays whole.
 hidden object HeaderListMembers {
-    has origin is string;
+    has origin, separator is string;
 
-    HeaderListMembers(origin is string) {
+    HeaderListMembers(origin is string, separator is string) {
         self.origin = origin;
+        self.separator = separator;
     }
 
     members() is @string {
         if !origin.contains("\"") {
-            return self.kept(origin.split(","));
+            return self.kept(origin.split(separator));
         }
-        // The escaped quotes are set aside as a character no field value holds (one above Latin-1); then the value
-        // alternates between text outside and inside quotes at each double quote.
-        let pieces = origin.replace("\\\"", "\u{100}").split("\"");
+        // The escaped backslashes and quotes are set aside as characters no field value holds (above Latin-1); then the
+        // value alternates between text outside and inside quotes at each double quote.
+        let pieces = origin.replace("\\\\", "\u{101}").replace("\\\"", "\u{100}").split("\"");
         let start is @string = [""];
         let joined is @string = (0..pieces.size()).reduce(start) -> members, index {
             let piece = pieces[index];
             let open = members.slice(0, members.size() - 1);
             let current = members[members.size() - 1];
             if index % 2 == 1 {
-                open + [current + "\"" + piece + "\""];
+                // A quote that nothing closes stays open.
+                open + [current + "\"" + piece + if index == pieces.size() - 1 {
+                    "";
+                }
+                else {
+                    "\"";
+                }];
             }
             else {
-                let parts = piece.split(",");
+                let parts = piece.split(separator);
                 open + [current + parts[0]] + parts.slice(1, parts.size());
             }
         };
         let restored is @string = joined.map() -> member {
-            member.replace("\u{100}", "\\\"");
+            member.replace("\u{100}", "\\\"").replace("\u{101}", "\\\\");
         };
         self.kept(restored);
     }
@@ -1308,6 +1308,165 @@ hidden object HeaderListMembers {
         };
         trimmed.filter() -> member {
             member != "";
+        };
+    }
+}
+
+// Whether a text is a token, a word of HTTP (RFC 9110 5.6.2): a method, the name of a field, of a coding, of a cookie.
+//
+//     HttpToken("X-Trace").valid();        // true
+//     HttpToken("two words").valid();      // false
+object HttpToken {
+    has text is string;
+
+    // The token text would be.
+    HttpToken(text is string) {
+        self.text = text;
+    }
+
+    // Whether it is one.
+    valid() is bool {
+        text =~ m/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+    }
+}
+
+// A media type, the value of Content-Type (RFC 9110 8.3.1).
+//
+//     let type = MediaType("Text/HTML; charset=\"UTF-8\"");
+//     type::Type::name;                                             // "text/html"
+//     type.parameter("charset") else "";                            // "utf-8"
+//     type.string();                                                // "text/html; charset=utf-8"
+//     MediaType("multipart/form-data", ["boundary": "a b"]);        // multipart/form-data; boundary="a b"
+//     MediaType("text/*").includes(type);                           // true: Accept names ranges
+//
+// The type, the names of the parameters and the charset are in lower case, whatever the text has. mime/media_type reads the
+// types of mail, whose parameters may be split and encoded.
+object MediaType {
+    has name, type, subtype is string;
+    has parameters is %string:string;
+
+    // Reads text; HttpError.media_type when it is not one, is longer than 8192 or gives a parameter twice.
+    MediaType(text is string) {
+        confirm text.length() <= 8192
+            && text =~ m/^[ \t]*(?<major>[A-Za-z0-9!#$%&'*+.^_`|~-]+)\/(?<minor>[A-Za-z0-9!#$%&'*+.^_`|~-]+)[ \t]*(?<rest>(?:;[\t\x{20}-\x{7e}\x{80}-\x{ff}]*)?)$/
+            && (major != "*" || minor == "*")
+            else throw HttpError.media_type(text);
+        type = major.lower();
+        subtype = minor.lower();
+        name = (major + "/" + minor).lower();
+        parameters = if rest == "" {
+            [:];
+        }
+        else {
+            MediaParameters(text, rest).values();
+        };
+    }
+
+    // name with parameters.
+    MediaType(name is string, parameters is %string:string) {
+        let written = parameters.keys().map() -> key {
+            MediaParameter(key, parameters[key]).string();
+        };
+        let read = MediaType(([name] + written).join("; "));
+        self.name = read::Type::name;
+        type = read::Type::type;
+        subtype = read::Type::subtype;
+        self.parameters = read.parameters();
+    }
+
+    // The value of a parameter, or none.
+    parameter(name is string) is Maybe<string> {
+        let key = name.lower();
+        if parameters.has(key) {
+            Maybe.some(parameters[key]);
+        }
+        else {
+            Maybe<string>.none;
+        }
+    }
+
+    // Every parameter by its name.
+    parameters() is %string:string {
+        parameters;
+    }
+
+    // Whether other is of this type: `*/*` includes every one, `text/*` those of text, and other has to have the parameters
+    // of this one. A quality, `q`, is not compared.
+    includes(other is MediaType) is bool {
+        (type == "*" || type == other::Type::type)
+            && (subtype == "*" || subtype == other::Type::subtype)
+            && parameters.keys().reduce(true) -> held, key {
+                held && (key == "q" || other.parameter(key) == Maybe.some(parameters[key]));
+            };
+    }
+
+    // The type as a field has it, the parameters in the order of their names.
+    string() is string {
+        let written = parameters.keys().map() -> key {
+            MediaParameter(key, parameters[key]).string();
+        };
+        ([name] + written).join("; ");
+    }
+
+    // `text/html`, and its halves.
+    cap Type {
+        name is string {
+            name;
+        }
+
+        type is string {
+            type;
+        }
+
+        subtype is string {
+            subtype;
+        }
+    }
+}
+
+// `name=value`, with quotes around a value that is not a token.
+hidden object MediaParameter {
+    has name, value is string;
+
+    MediaParameter(name is string, value is string) {
+        self.name = name;
+        self.value = value;
+    }
+
+    string() is string {
+        if HttpToken(value).valid() {
+            name + "=" + value;
+        }
+        else {
+            name + "=\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        }
+    }
+}
+
+// The parameters after the name of the type text, `; charset=utf-8`.
+hidden object MediaParameters {
+    has text, rest is string;
+
+    MediaParameters(text is string, rest is string) {
+        self.text = text;
+        self.rest = rest;
+    }
+
+    values() is %string:string {
+        let empty is %string:string = [:];
+        HeaderListMembers(rest, ";").members().reduce(empty) -> read, member {
+            confirm member =~ m/^(?<word>[A-Za-z0-9!#$%&'*+.^_`|~-]+)=(?:(?<token>[A-Za-z0-9!#$%&'*+.^_`|~-]+)|"(?<quoted>(?:[^"\\]|\\.)*)")$/
+                else throw HttpError.media_type(text);
+            let key = word.lower();
+            let value = token else (quoted else "") =~ s/\\(.)/$1/g;
+            confirm !read.has(key) && (key != "charset" || HttpToken(value).valid())
+                else throw HttpError.media_type(text);
+            read + [key: if key == "charset" {
+                value.lower();
+            }
+            else {
+                value;
+            }];
         };
     }
 }
@@ -2473,7 +2632,8 @@ hidden object ContentFields {
             origin + Header(name: "Content-Type", value: media_type);
         }
         else {
-            confirm ContentTypeMatch(declared: named[0], content: media_type).compatible()
+            // The declared type may have more parameters than the content's.
+            confirm named[0] == media_type || MediaType(media_type).includes(MediaType(named[0]))
                 else throw HttpError.content_type(named[0], media_type);
             origin;
         };
@@ -2498,33 +2658,6 @@ hidden object ContentFields {
                 typed;
             }
         };
-    }
-}
-
-// Whether a declared Content-Type fits the content's: the same type and subtype (case-insensitive), and every parameter of
-// the content's with the same value (charset case-insensitive); the declared one may add more.
-hidden object ContentTypeMatch {
-    has declared, content is string;
-
-    ContentTypeMatch(declared is string, content is string) {
-        self.declared = declared;
-        self.content = content;
-    }
-
-    compatible() is bool {
-        if declared == content {
-            return true;
-        }
-        let given = HttpMediaType(declared);
-        let wanted = HttpMediaType(content);
-        let same = given::Type::type == wanted::Type::type
-            && given::Type::subtype == wanted::Type::subtype;
-        same
-            && wanted.parameters().entries().reduce(true) -> carried, parameter {
-                carried
-                    && given.parameters().membership(parameter.name())
-                    && given.parameters().first(parameter.name()) == parameter.value();
-            };
     }
 }
 
@@ -3205,4 +3338,95 @@ hidden object StreamedContent does Content {
         let input = ByteBodyInput(Utf8Encoded(text).bytes());
         OneShotBody(StreamBodyReading(input: input, owner: input, trailers: Headers()));
     }
+}
+
+test "a token is a run of token characters" {
+    for ["X-Custom_1.v2", "gzip", "*", "!#$%&'*+-.^_`|~"] -> text {
+        test.ok(HttpToken(text).valid());
+    }
+    for ["", "a b", "a:b", "é", "a/b", "a\n", "a\"", "a,b"] -> text {
+        test.ok(!HttpToken(text).valid());
+    }
+}
+
+test "a media type is read in lower case, with its parameters in the order of their names" {
+    let type = MediaType(" Text/PLAIN ; z=One;; Charset=\"UTF-8\" ");
+    test.is(type.string(), "text/plain; charset=utf-8; z=One");
+    test.is(type, MediaType("text/plain;charset=utf-8;z=One"));
+    test.is(type::Type::name, "text/plain");
+    test.is(type::Type::type, "text");
+    test.is(type::Type::subtype, "plain");
+    test.is(type.parameter("Charset"), Maybe.some("utf-8"));
+    test.is(type.parameter("boundary"), Maybe<string>.none);
+    test.is(MediaType("text/html").string(), "text/html");
+    test.is(MediaType("text/html;").parameters().size(), 0);
+}
+
+test "a quoted parameter keeps its separators, and is written in quotes again" {
+    let type = MediaType("multipart/mixed; boundary=\"a;b=\\\"c\\\\\"; x=1");
+    test.is(type.parameter("boundary"), Maybe.some("a;b=\"c\\"));
+    test.is(type.parameter("x"), Maybe.some("1"));
+    test.is(MediaType(type.string()), type);
+    test.is(MediaType("text/plain; a=\"\"").parameter("a"), Maybe.some(""));
+    let made = MediaType("Multipart/form-data", ["Boundary": "a b"]);
+    test.is(made.string(), "multipart/form-data; boundary=\"a b\"");
+    test.is(MediaType("text/html", ["charset": "UTF-8"]), MediaType("text/html; charset=utf-8"));
+}
+
+test "a range includes the types under it that have its parameters" {
+    let page = MediaType("text/html; charset=utf-8; level=1");
+    for [
+        "*/*",
+        "text/*",
+        "text/html",
+        "text/*;level=1",
+        "text/html;charset=UTF-8",
+        "text/html;q=0.5"
+    ] -> range {
+        test.ok(MediaType(range).includes(page));
+    }
+    for ["image/*", "text/plain", "text/html;level=2", "*/*;x=1"] -> range {
+        test.ok(!MediaType(range).includes(page));
+    }
+}
+
+test "text that is not a media type is refused" {
+    let refused = (text is string) is bool {
+        try {
+            MediaType(text);
+            false;
+        }
+        catch HttpError.media_type(given) {
+            given == text;
+        }
+    };
+    for [
+        "",
+        "text",
+        "text/",
+        "/html",
+        "*/html",
+        "text/html/x",
+        "te xt/html",
+        "text/html, text/plain",
+        "text/html; a",
+        "text/html; a=",
+        "text/html; a =1",
+        "text/html; a=b c",
+        "text/html; a=\"b",
+        "text/html; a=1; A=2",
+        "text/html; charset=\"a b\"",
+        "text/html; a=\"\u{1}\"",
+        "text/html\n",
+        "text/html; a=\"é€\"",
+        "é/html"
+    ] -> text {
+        test.ok(refused(text));
+    }
+    test.ok(refused("a/" + "b".repeat(8191)));
+}
+
+test "a list field with an escaped backslash before a closing quote" {
+    let headers = Headers(Header("X-List", "\"a\\\\\", \"b,\\\"c\", d"));
+    test.is(headers.list("X-List"), ["\"a\\\\\"", "\"b,\\\"c\"", "d"]);
 }

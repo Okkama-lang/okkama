@@ -80,14 +80,14 @@ HTTP244_PROGRAMS = frozenset({
     'http-body-opening', 'http-cache-admission-join', 'http-cache-control-seconds',
     'http-cache-freshness-age', 'http-cache-memory-headers', 'http-cache-response',
     'http-cache-validation-request', 'http-client-policy-http1', 'http-client-protocols-selected',
-    'http-client-request', 'http-content-coding-string', 'http-conversation-response',
+    'http-client-request', 'http-conversation-response',
     'http-cookie-client-context', 'http-cookie-jar-store', 'http-cookie-pair', 'http-cookie-policy-matches',
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
     'http-form-parameters', 'http-handler-response', 'http-header-int', 'http-message-new',
     'http-proxy-policy-url', 'http-proxy-request', 'http-proxy-tunnel-ready', 'http-redirect-response',
     'http-request-context-parameters', 'http-retry-response', 'http-robots-allowed', 'http-routing-match',
     'http-server-policy-handling-timeout', 'http-sse-retry', 'http-static-indexes',
-    'http-tls-session-version', 'http-token-string', 'http-trailers-check',
+    'http-tls-session-version', 'http-token-valid', 'http-trailers-check',
     'http-transport-observation-begin', 'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
     'http1-body-bytes', 'http1-body-check-known', 'http1-body-writing-output', 'http1-chunk-size',
     'http1-continue-begun', 'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
@@ -367,7 +367,6 @@ def contribution(name, i):
         # RFC 9110 section 8.8.3.2: W/"b1" weakly matches "b1"; a strong match needs two strong tags.
         return (2+(1 if i%3==1 else 0))%7
     if name=='http-request-target':return (len('/search/'+str(i))+len('q='+str(i)))%7
-    if name=='http-quality':return (100*(i%10)+10*((i//10)%10))%7
     if name=='calendar-month':
         year,month=2000+i%30,1+i%12
         return (len(calendar.Calendar(0).monthdatescalendar(year,month))+calendar.monthrange(year,month)[1])%7
@@ -654,7 +653,6 @@ def http244_contribution(name, i):
     # Подготовка прямого HTTP request
     if name == 'http-client-request': return len("/a"+x)
     # Валидация и lowercase content coding
-    if name == 'http-content-coding-string': return ord("x")+len("x-coding"+x)
     # Рендеринг cookie pair
     if name == 'http-cookie-pair': return len("sid="+x)
     # Граница сегмента пути cookie
@@ -710,7 +708,7 @@ def http244_contribution(name, i):
     # Проверка имён index в static policy без файлов
     if name == 'http-static-indexes': return len("index"+x+".html")
     # Проверка HTTP token
-    if name == 'http-token-string': return len("X-token-"+x)
+    if name == 'http-token-valid': return len(x)
     # Состояние наблюдения первых response bytes
     if name == 'http-transport-observation-begin': return v if i%2==0 else 0
     # Парсинг и рендеринг HTTP version
@@ -911,13 +909,13 @@ WORK244_ORACLES = {
     'http-conditional-ranges': lambda i, v, x: len("bytes="+x+"-"+str(v+2)+", -1")+5+v,
     'http-header-queries': lambda i, v, x: v+2*len(x)+7,
     'http-header-transforms': lambda i, v, x: v+2,
-    'http-media-parameters': lambda i, v, x: 21+3*len(x)+v,
-    'http-media-scanning': lambda i, v, x: len(x)+2*v+1,
-    'http-negotiation-quality': lambda i, v, x: 3*len(("0."+str(v).zfill(3)).rstrip("0"))+16+v,
+    'http-media-parameters': lambda i, v, x: len('text/plain; note="a "')+len(x)+2+len(x)+1,
+    'http-media-includes': lambda i, v, x: v,
+    'http-negotiation-preference': lambda i, v, x: len("gzip;q="+("0."+str(v).zfill(3)).rstrip("0")+", br")+4+v,
     'http-negotiation-codings': lambda i, v, x: v+1+11+len(("0."+str(v).zfill(3)).rstrip("0")),
     'http-negotiation-charsets': lambda i, v, x: v+1+13+len(("0."+str(v).zfill(3)).rstrip("0")),
     'http-negotiation-languages': lambda i, v, x: v+1+7+len(("0."+str(v).zfill(3)).rstrip("0")),
-    'http-negotiation-media': lambda i, v, x: 2*v+37+2*len(("0."+str(v).zfill(3)).rstrip("0")),
+    'http-negotiation-media': lambda i, v, x: v+1+len('text/plain;q=')+len(("0."+str(v).zfill(3)).rstrip("0"))+len('text/plain'),
     'http-auth-challenge-fields': lambda i, v, x: v+1+len(x),
     'http-auth-scoped': lambda i, v, x: 3*len("Bearer token"+x)+len("Basic "+base64.b64encode(("u:"+x).encode()).decode())+1,
     'http-cookie-render': lambda i, v, x: 2*(4+len(x)+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly"))+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly")+2+100+v+len("sid"+x+"=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),

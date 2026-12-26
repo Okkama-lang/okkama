@@ -22921,9 +22921,8 @@ Five rules follow from it.
 
 Data that really is data still answers questions rather than exposing
 columns: a parsed `Accept-Encoding` header answers
-`AcceptedContentCodings("gzip;q=0.8, br").preference([ContentCoding("gzip"),
-ContentCoding("br")])` with the coding to use, `br`, not with a list of
-tokens and their weights.
+`AcceptedCodings("gzip;q=0.8, br").preferred("gzip", "br")` with the coding to
+use, `br`, not with a list of tokens and their weights.
 
 ## 22.4 Flat, short, one way
 
@@ -29840,7 +29839,6 @@ documented.
 |---|---|
 | `http/auth` | Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials, sent only inside a scope. |
 | `http/auth_challenge` | WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers. |
-| `http/body_coding` | Bodies with a content coding applied as they are read (#186, #184): what a server sends as Content-Encoding: gzip or br, and what a client gets back from it. |
 | `http/cache` | A private HTTP cache around a client (RFC 9111). |
 | `http/cache_admission` | One request at a time per cache key: concurrent misses for one URL wait for the first to fill the cache. |
 | `http/cache_control` | Cache-Control directives (RFC 9111 §5.2). |
@@ -29851,16 +29849,16 @@ documented.
 | `http/client_policy` | What a client allows itself: limits, timeouts, protocols, connections and endpoints. |
 | `http/client_protocols` | Which HTTP version a client speaks on a connection: what ALPN selected on TLS, or the configured one on cleartext. |
 | `http/client_request` | A request checked before it leaves: an absolute http or https URL and at most one Host, matching it. |
+| `http/coding` | A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing. |
 | `http/conditional` | Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges. |
 | `http/connection` | HTTP/1 connections for a client: TCP to an address already checked, racing the candidates a little apart, then TLS when the URL is https. |
-| `http/content_coding` | Content codings (RFC 9110 §8.4): the names in Content-Encoding and Accept-Encoding. |
 | `http/conversation` | Conversations: one connection speaking HTTP/1.1 or HTTP/2, as a client pool holds them. |
 | `http/cookie` | Cookies (RFC 6265bis): Set-Cookie on the way out, Cookie on the way in. |
 | `http/cookie_client` | Sending and keeping cookies around a client. |
 | `http/cookie_date` | Cookie dates: the forgiving Expires grammar of RFC 6265bis. |
 | `http/cookie_jar` | Cookie jars: where a client keeps cookies between requests. |
 | `http/cookie_policy` | Which cookies go where: domain and path matching (RFC 6265bis) and the context of a request. |
-| `http/date` | HTTP dates (RFC 9110 §5.6.7): `Thu, 01 Jan 1970 00:00:00 GMT`. |
+| `http/date` | HTTP dates (RFC 9110 5.6.7), in Date, Last-Modified, Expires and the cookies: `Sun, 06 Nov 1994 08:49:37 GMT`. |
 | `http/digest` | Digest authentication (RFC 7616) with SHA-256 and SHA-512-256, qop=auth. |
 | `http/endpoint` | Which addresses a client may connect to, checked after DNS and before the socket. |
 | `http/environment_proxy` | The proxy the environment names: http_proxy, https_proxy (or HTTPS_PROXY), all_proxy (or ALL_PROXY) and no_proxy (or NO_PROXY). |
@@ -29883,8 +29881,7 @@ documented.
 | `http/http2_session` | The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings. |
 | `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
 | `http/http2_tls` | HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough. |
-| `http/media_type` | Media types as HTTP uses them (RFC 9110 §8.3.1): Content-Type and the like. |
-| `http/negotiation` | Content negotiation (RFC 9110 §12): Accept, Accept-Encoding, Accept-Charset and Accept-Language. |
+| `http/negotiation` | What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset. |
 | `http/proxy` | A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end. |
 | `http/proxy_connection` | Connections through a proxy for one client pool. |
 | `http/proxy_policy` | An HTTP proxy and its credentials. |
@@ -29901,7 +29898,6 @@ documented.
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
 | `http/tls_session` | HTTP/1.1 over a verified TLS connection, once ALPN agrees: `http/1.1`, or no ALPN at all. |
-| `http/token` | Tokens (RFC 9110 §5.6.2): the words of HTTP. |
 | `http/transport_observation` | Whether a response started to arrive on an HTTP/1 connection. |
 | `http/websocket` | WebSocket connections (RFC 6455): messages, limits and close codes. |
 | `http/websocket_client` | Opening a WebSocket connection as a client. |

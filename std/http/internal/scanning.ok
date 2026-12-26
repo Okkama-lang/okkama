@@ -1,0 +1,125 @@
+module http/internal/scanning v1.0.0;
+
+// Steps of the readers of fields that go octet by octet: auth_challenge, cache_control and cache_memory. They go when those
+// modules are revised (#1739).
+
+import "collections/list" take List, EmptyList;
+import "error" take InvalidArgument;
+
+// Text scanned up to an end.
+object HttpMediaScanned {
+    has text is string;
+    has end is int;
+
+    // As given.
+    HttpMediaScanned(text is string, end is int) {
+        confirm end >= 0 else throw InvalidArgument.because("negative HTTP scan end");
+        self.text = text;
+        self.end = end;
+    }
+
+    // The text.
+    text() is string {
+        text;
+    }
+
+    // Where it ended.
+    end() is int {
+        end;
+    }
+}
+
+// A position while scanning.
+object HttpMediaPosition {
+    has index, slots is int;
+
+    // At index.
+    HttpMediaPosition(index is int, slots is int) {
+        confirm index >= 0 && slots >= 0
+            else throw InvalidArgument.because("negative HTTP media position");
+        self.index = index;
+        self.slots = slots;
+    }
+
+    // The index.
+    index() is int {
+        index;
+    }
+
+    // How many parameters so far.
+    slots() is int {
+        slots;
+    }
+
+    // At index.
+    following(index is int) is ^HttpMediaPosition {
+        ^index = index;
+    }
+
+    // At index, after a separator.
+    separator(index is int) is ^HttpMediaPosition {
+        ^index = index;
+        ^slots = slots + 1;
+    }
+}
+
+// Items gathered while scanning.
+object HttpMediaItems<T> {
+    has reversed is List<T>;
+
+    // No items.
+    HttpMediaItems() {
+        let empty is List<T> = EmptyList();
+        reversed = empty;
+    }
+
+    // These items and one more.
+    following(item is T) is ^HttpMediaItems<T> {
+        ^reversed = reversed.prefix(item);
+    }
+
+    // The items.
+    values() is @T {
+        let reverse is @T = reversed.map() -> item {
+            item;
+        };
+        let values is @T = (0..reverse.size()).map() -> index {
+            reverse[reverse.size() - index - 1];
+        };
+        values;
+    }
+}
+
+// One octet to classify.
+object HttpMediaOctet {
+    has code is int;
+
+    // The octet.
+    HttpMediaOctet(code is int) {
+        confirm code >= 0 && code <= 255
+            else throw InvalidArgument.because("HTTP octet outside 0..255");
+        self.code = code;
+    }
+
+    // Whether it is a tchar.
+    token() is bool {
+        (code >= 48 && code <= 57)
+            || (code >= 65 && code <= 90)
+            || (code >= 97 && code <= 122)
+            || code == 33
+            || code == 35
+            || code == 36
+            || code == 37
+            || code == 38
+            || code == 39
+            || code == 42
+            || code == 43
+            || code == 45
+            || code == 46
+            || code == 94
+            || code == 95
+            || code == 96
+            || code == 124
+            || code == 126;
+    }
+}

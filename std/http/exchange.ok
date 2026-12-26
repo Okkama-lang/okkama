@@ -14,14 +14,13 @@ module http/exchange v1.0.0;
 
 import "url/value" take UrlParts, MissingUrlPort;
 import "net/ip" take IpAddress;
-import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, Method, Request, Response,
-    Status, StatusClass;
+import "http" take BodyReading, ByteBody, Content, Header, Headers, HttpVersion, MediaType, Method,
+    Request, Response, Status, StatusClass;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
 import "collections/sequence" take Sequencing;
 import "error" take InvalidArgument;
-import "http/media_type" take HttpMediaType;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading;
 import "io/transfer" take Copy;
@@ -255,12 +254,8 @@ hidden object BodyCharset {
         if !headers.has(field) {
             return Charset("UTF-8");
         }
-        let parameters = HttpMediaType(headers.text(field)).parameters();
-        if !parameters.membership("charset") {
-            return Charset("UTF-8");
-        }
         try {
-            Charset(parameters.first("charset"));
+            Charset(MediaType(headers.text(field)).parameter("charset") else "UTF-8");
         }
         catch EncodingError.unknown(name) {
             throw UnsupportedBodyCharset.named(name);

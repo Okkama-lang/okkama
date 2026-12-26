@@ -294,7 +294,7 @@
     },
     {
       "id": "STD.HTTP",
-      "title": "std http public contract (BodyOpening, BodyReading, ByteBody, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody, Header, HeaderField, HeaderLimits, HeaderMaybeReader, Headers, HttpError, HttpVersion, JsonBody, Method, MethodName, OneShotBody, Request, RequestHead, RequestTarget, RequestTargetKind, Responding, Response, ResponseHead, Status, StatusClass, StatusCode, StreamBodyReading, TextBody, VersionName)",
+      "title": "std http public contract (Header, HeaderField, HeaderLimits, HeaderMaybeReader, Headers, HttpError, HttpToken, HttpVersion, MediaType, Method, MethodName, Status, StatusClass, StatusCode, VersionName)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http.ok"
@@ -1525,22 +1525,6 @@
       }
     },
     {
-      "id": "STD.HTTP.BODY_CODING",
-      "title": "std http/body_coding public contract (BrotliDecodedBody, BrotliEncodedBody, GzipDecodedBody, GzipEncodedBody)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/body_coding.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.CACHE",
       "title": "std http/cache public contract (Caching)",
       "family": "Standard library: http",
@@ -1701,6 +1685,22 @@
       }
     },
     {
+      "id": "STD.HTTP.CODING",
+      "title": "std http/coding public contract (DecodedBody, EncodedBody)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/coding.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.CONDITIONAL",
       "title": "std http/conditional public contract (ByteRange, ByteRanges, ConditionalItems, ConditionalLimitExceeded, ConditionalLimits, EntityTag, EntityTags, InvalidEntityTag, InvalidRange, ParsedEntityTags)",
       "family": "Standard library: http",
@@ -1722,22 +1722,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/connection.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CONTENT_CODING",
-      "title": "std http/content_coding public contract (ContentCoding, InvalidContentCoding)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/content_coding.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1846,7 +1830,7 @@
     },
     {
       "id": "STD.HTTP.DATE",
-      "title": "std http/date public contract (HttpDate, HttpDateReferenceRequired, InvalidHttpDate, ParsedHttpDate)",
+      "title": "std http/date public contract (HttpDate)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/date.ok"
@@ -2213,24 +2197,8 @@
       }
     },
     {
-      "id": "STD.HTTP.MEDIA_TYPE",
-      "title": "std http/media_type public contract (HttpMediaFields, HttpMediaItems, HttpMediaLimitExceeded, HttpMediaLimits, HttpMediaOctet, HttpMediaParameter, HttpMediaParameters, HttpMediaPosition, HttpMediaScanned, HttpMediaScanning, HttpMediaType, HttpMediaWireParameter, InvalidHttpMediaType, MissingHttpMediaParameter)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/media_type.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.NEGOTIATION",
-      "title": "std http/negotiation public contract (AcceptedCharsets, AcceptedContentCodings, AcceptedLanguages, AcceptedMediaTypes, CharsetName, InvalidNegotiation, InvalidQuality, InvalidWeightedValue, MediaMatch, MediaNegotiationLimits, MediaRange, MediaSpecificity, MissingNegotiationField, NegotiationLimitExceeded, NegotiationLimits, NoAcceptableValue, ParsedQuality, Quality, WeightedLanguageRange, WeightedValue)",
+      "title": "std http/negotiation public contract (AcceptedCharsets, AcceptedCodings, AcceptedLanguages, AcceptedMediaTypes, Preference)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/negotiation.ok"
@@ -2490,22 +2458,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/tls_session.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.TOKEN",
-      "title": "std http/token public contract (HttpToken, InvalidToken)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/token.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2938,6 +2890,22 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_settings.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.SCANNING",
+      "title": "std http/internal/scanning public contract (HttpMediaItems, HttpMediaOctet, HttpMediaPosition, HttpMediaScanned)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/scanning.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

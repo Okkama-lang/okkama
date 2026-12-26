@@ -1,19 +1,20 @@
+// #244: http-media-includes; independent checksum in oracles.py.
 module bench/micro v1.0.0;
-
 import "../support/harness" take Measurement;
-
-import "http/negotiation" take ParsedQuality;
+import "http" take MediaType;
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let text = "0." + (i % 10).string() + ((i / 10).int() % 10).string();
-        let weight = ParsedQuality(text).quality().weight();
-        self.run(i + 1, n, acc + (weight * 1000.rat()).int() % 7);
+        let v = i % 251 + 1;
+        let x = v.string();
+        let type = MediaType("text/plain; note="+x);
+        let contribution = (if MediaType("text/*").includes(type) { v; } else { 0; })
+         + (if MediaType("text/html").includes(type) { 1000; } else { 0; });
+        self.run(i + 1, n, acc + contribution);
     }
 }
-
 main() is int {
     let measure = Measurement();
     let bench = Bench();

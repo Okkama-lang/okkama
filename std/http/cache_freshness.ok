@@ -11,8 +11,8 @@ module http/cache_freshness v1.0.0;
 // revalidation.
 
 import "http" take Headers;
+import "http/date" take HttpDate;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
-import "http/date" take ParsedHttpDate;
 import "time/clock" take Instant, MonotonicInstant;
 import "time/duration" take Duration;
 
@@ -162,7 +162,7 @@ hidden object CacheFreshnessObservations {
         let dates = headers.values("Date");
         confirm dates.size() <= 1 else throw InvalidCacheMetadata.invalid;
         let observed = if dates.size() == 1 {
-            ParsedHttpDate(origin: dates.item(0), reference: received).instant();
+            HttpDate(text: dates.item(0), reference: received).instant();
         }
         else {
             received;
@@ -185,7 +185,7 @@ hidden object CacheFreshnessObservations {
             let expires = headers.values("Expires");
             confirm expires.size() <= 1 else throw InvalidCacheMetadata.invalid;
             if expires.size() == 1 {
-                let difference = ParsedHttpDate(origin: expires.item(0), reference: received)
+                let difference = HttpDate(text: expires.item(0), reference: received)
                     .instant()
                     .minus(
                         observed

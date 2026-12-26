@@ -4,15 +4,14 @@ module http/cache_validation v1.0.0;
 // request, and the entry a 304 refreshes. Caching uses it.
 
 import "http" take ByteBody, Header, Headers, HttpVersion, Request, Response, Status;
+import "http/date" take HttpDate;
 import "http/cache_memory" take CachedHttpEntry, CacheStoredHeaders;
 import "http/cache_freshness" take CacheResponseTiming;
 import "http/exchange" take ClientResponse;
 import "http/conditional" take ParsedEntityTags, EntityTag;
-import "http/date" take ParsedHttpDate, HttpDate;
 import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "time/clock" take MonotonicInstant;
 import "compare" take Order;
-import "http/media_type" take HttpMediaItems;
 import "http/exchange" take ExchangeDetails;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -49,7 +48,7 @@ object CacheValidation {
         let dates = fields.values("Last-Modified");
         let dates_checked is @string = try {
             confirm dates.size() == 1 else throw InvalidCacheRevalidation.invalid;
-            ParsedHttpDate(origin: dates.item(0), reference: entry.timing().received()).instant();
+            HttpDate(text: dates.item(0), reference: entry.timing().received()).instant();
             [dates.item(0)];
         }
         catch e is Error {
@@ -124,13 +123,13 @@ object CacheValidation {
             confirm dates.size() <= 1 else throw InvalidCacheRevalidation.invalid;
             if dates.size() == 1 {
                 let changed = try {
-                    ParsedHttpDate(origin: dates.item(0), reference: timing.received()).instant();
+                    HttpDate(text: dates.item(0), reference: timing.received()).instant();
                 }
                 catch e is Error {
                     throw InvalidCacheRevalidation.invalid;
                 };
-                let stored = ParsedHttpDate(
-                    origin: modified[0],
+                let stored = HttpDate(
+                    text: modified[0],
                     reference: entry.timing().received()
                 ).instant();
                 confirm changed.order(stored) == Order.equal

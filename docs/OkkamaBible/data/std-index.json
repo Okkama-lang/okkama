@@ -373,10 +373,6 @@
     "WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers."
    ],
    [
-    "http/body_coding",
-    "Bodies with a content coding applied as they are read (#186, #184): what a server sends as Content-Encoding: gzip or br, and what a client gets back from it."
-   ],
-   [
     "http/cache",
     "A private HTTP cache around a client (RFC 9111)."
    ],
@@ -417,16 +413,16 @@
     "A request checked before it leaves: an absolute http or https URL and at most one Host, matching it."
    ],
    [
+    "http/coding",
+    "A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing."
+   ],
+   [
     "http/conditional",
     "Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges."
    ],
    [
     "http/connection",
     "HTTP/1 connections for a client: TCP to an address already checked, racing the candidates a little apart, then TLS when the URL is https."
-   ],
-   [
-    "http/content_coding",
-    "Content codings (RFC 9110 §8.4): the names in Content-Encoding and Accept-Encoding."
    ],
    [
     "http/conversation",
@@ -454,7 +450,7 @@
    ],
    [
     "http/date",
-    "HTTP dates (RFC 9110 §5.6.7): `Thu, 01 Jan 1970 00:00:00 GMT`."
+    "HTTP dates (RFC 9110 5.6.7), in Date, Last-Modified, Expires and the cookies: `Sun, 06 Nov 1994 08:49:37 GMT`."
    ],
    [
     "http/digest",
@@ -545,12 +541,8 @@
     "HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough."
    ],
    [
-    "http/media_type",
-    "Media types as HTTP uses them (RFC 9110 §8.3.1): Content-Type and the like."
-   ],
-   [
     "http/negotiation",
-    "Content negotiation (RFC 9110 §12): Accept, Accept-Encoding, Accept-Charset and Accept-Language."
+    "What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset."
    ],
    [
     "http/proxy",
@@ -615,10 +607,6 @@
    [
     "http/tls_session",
     "HTTP/1.1 over a verified TLS connection, once ALPN agrees: `http/1.1`, or no ALPN at all."
-   ],
-   [
-    "http/token",
-    "Tokens (RFC 9110 §5.6.2): the words of HTTP."
    ],
    [
     "http/transport_observation",

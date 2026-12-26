@@ -1,8 +1,7 @@
 // #244: http-negotiation-codings; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/negotiation" take AcceptedContentCodings, CharsetName;
-import "http/content_coding" take ContentCoding;
+import "http/negotiation" take AcceptedCodings;
 
 object Bench {
     Bench();
@@ -11,10 +10,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let quality = "0."+(1000+v).string().slice(1,4);
-        let accepted = AcceptedContentCodings("gzip;q="+quality);
-        let choice = ContentCoding("gzip");
-        let selected = accepted.preference([choice]);
-        let contribution = (accepted.quality(choice).weight()*1000.rat()).int()+accepted.values().size()+accepted.string().length()+selected.string().length();
+        let accepted = AcceptedCodings("gzip;q="+quality);
+        let selected = accepted.preferred("gzip") else "";
+        let contribution = (accepted.quality("gzip")*1000.0+0.5).int()+accepted.items().size()+accepted.string().length()+selected.length();
         self.run(i + 1, n, acc + contribution);
     }
 }

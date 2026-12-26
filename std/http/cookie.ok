@@ -19,12 +19,13 @@ module http/cookie v1.0.0;
 import "time/clock" take Instant;
 import "encoding/utf" take Utf8Encoded;
 import "net/endpoint" take HostName, InvalidHostName;
-import "http/token" take HttpToken, InvalidToken;
-import "http" take Header, HeaderField, Headers, Request, RequestTarget;
+import "error" take InvalidArgument;
+import "http" take Header, HeaderField, Headers, HttpToken, Request, RequestTarget, Response,
+    Status;
+import "http/date" take HttpDate;
 import "strings/parse" take Number, InvalidInteger;
 import "strings/split" take SplitFirst;
 import "time/duration" take Duration;
-import "http/date" take HttpDate, InvalidHttpDate;
 import "collections/set" take Set, OrderedSet;
 import "collections/iteration" take Cursor;
 import "collections/sequence" take Sequencing;
@@ -165,7 +166,7 @@ object CookieAttributes {
             let wire = try {
                 HttpDate(expiry.instant()).string();
             }
-            catch failure is InvalidHttpDate {
+            catch failure is InvalidArgument {
                 throw InvalidCookie.because("expiry is outside HTTP date range");
             };
             "; Expires=" + wire;
@@ -243,12 +244,8 @@ object Cookie {
             else throw InvalidCookie.because("cookie pair source limit exceeded");
         confirm name != "" || value != "" else throw InvalidCookie.because("empty cookie pair");
         if name != "" {
-            try {
-                HttpToken(name);
-            }
-            catch failure is InvalidToken {
-                throw InvalidCookie.because("cookie name token required");
-            }
+            confirm HttpToken(name).valid()
+                else throw InvalidCookie.because("cookie name token required");
         }
         confirm CookieValueWire(value).valid()
             else throw InvalidCookie.because("invalid cookie value octets");

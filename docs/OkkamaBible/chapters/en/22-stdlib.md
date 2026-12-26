@@ -110,9 +110,8 @@ Five rules follow from it.
 
 Data that really is data still answers questions rather than exposing
 columns: a parsed `Accept-Encoding` header answers
-`AcceptedContentCodings("gzip;q=0.8, br").preference([ContentCoding("gzip"),
-ContentCoding("br")])` with the coding to use, `br`, not with a list of
-tokens and their weights.
+`AcceptedCodings("gzip;q=0.8, br").preferred("gzip", "br")` with the coding to
+use, `br`, not with a list of tokens and their weights.
 
 ## 22.4 Flat, short, one way
 

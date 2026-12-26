@@ -14,7 +14,7 @@ import "url/value" take UrlParts, ParsedUrl, UrlHostKind, MissingUrlPort;
 import "net/ip" take IpAddress, IpNetwork, InvalidIpAddress;
 import "encoding/charset" take AsciiEncoded;
 import "encoding/utf" take Utf8Encoded;
-import "http/media_type" take HttpMediaItems;
+import "http/internal/scanning" take HttpMediaItems;
 import "compare" take Order;
 
 // The proxy settings of an environment.

@@ -1,8 +1,7 @@
 // #244: http-media-parameters; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/media_type" take HttpMediaParameter, HttpMediaParameters, HttpMediaWireParameter, HttpMediaFields;
-import "compare" take Order;
+import "http" take MediaType;
 
 object Bench {
     Bench();
@@ -10,12 +9,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let p = HttpMediaParameter("note","a "+x);
-        let parameters = HttpMediaParameters(p);
-        let wire = HttpMediaWireParameter(p,true,v);
-        let fields = HttpMediaFields("text","plain",[wire],4);
-        let contribution = p.string().length()+parameters.string().length()+fields.parameters().first("note").length()+wire.offset()
-         + (if parameters.membership("NOTE") && p.order(p)==Order.equal { 1; } else { 0; });
+        let type = MediaType("text/plain",["note":"a "+x]);
+        let contribution = type.string().length()+(type.parameter("NOTE") else "").length()+type.parameters().size();
         self.run(i + 1, n, acc + contribution);
     }
 }

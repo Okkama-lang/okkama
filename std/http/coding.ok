@@ -1,0 +1,308 @@
+module http/coding v1.0.0;
+
+// A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes
+// nothing.
+//
+//     let coding = AcceptedCodings(request::Head::headers).preferred("br", "gzip", "identity") else "identity";
+//     EncodedBody(response.body(), coding);
+//     DecodedBody(page.body(), page::Head::headers.text("Content-Encoding"), limit: 10485760);
+//
+// The length of such a body is not known before its end, so HTTP/1.1 sends it in chunks. One already in memory is coded as a
+// whole by contained(). br needs the Brotli library of the system; without it reading is a CompressionError.
+
+import "http" take BodyOpening, BodyReading, ByteBody, Content, Headers, HttpError;
+import "http/negotiation" take AcceptedCodings;
+import "error" take InvalidState;
+import "compression/gzip" take GzipCompressor, GzipDecompressor, GzipDecompressed;
+import "compression/brotli" take BrotliCompressor, BrotliDecompressor, BrotliDecompressed;
+import "compression" take Coding, CompressionError;
+import "io/stream" take InvalidReadLimit;
+import "async/atomic" take Atomic;
+import "encoding/utf" take Utf8Encoded;
+
+// A body compressed while it is read.
+object EncodedBody does BodyOpening {
+    has origin is BodyOpening;
+    has coding is string;
+    has level is Maybe<int>;
+
+    // origin in coding: gzip at level 6, br at 5; HttpError.field for a coding that is not known here.
+    EncodedBody(origin is BodyOpening, coding is string) {
+        self.origin = origin;
+        self.coding = CodingName(coding).string();
+        level = Maybe<int>.none;
+    }
+
+    // origin in coding at level: 0 to 9 for gzip, 0 to 11 for br, more is smaller and slower.
+    EncodedBody(origin is BodyOpening, coding is string, level is int) {
+        self.origin = origin;
+        self.coding = CodingName(coding).string();
+        self.level = Maybe.some(level);
+    }
+
+    // None, unless the coding is identity.
+    length() is Maybe<int> {
+        if coding == "identity" {
+            origin.length();
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // Whether origin is.
+    replayable() is bool {
+        origin.replayable();
+    }
+
+    // Starts reading origin.
+    reading() is BodyReading {
+        if coding == "identity" {
+            origin.reading();
+        }
+        else {
+            CodedBodyReading(origin.reading(), self.codec());
+        }
+    }
+
+    // The whole body in its coding, when origin is in memory.
+    contained() is Maybe<@byte> {
+        match origin.contained() {
+            case Maybe.some(bytes) if coding != "identity" {
+                let codec = self.codec();
+                Maybe.some(codec.write(bytes) + codec.finish());
+            }
+            else {
+                origin.contained();
+            }
+        }
+    }
+
+    hidden codec() is Coding {
+        if coding == "br" {
+            BrotliCompressor(level: level else 5);
+        }
+        else {
+            GzipCompressor(level: level else 6);
+        }
+    }
+}
+
+// A body decompressed while it is read. More than its limit, and a body damaged or cut short, are a CompressionError of the
+// read that meets them.
+object DecodedBody does BodyOpening {
+    has origin is BodyOpening;
+    has coding is string;
+    has limit is int;
+
+    // origin, which is in coding, as at most limit bytes; HttpError.field for a coding that is not known here.
+    DecodedBody(origin is BodyOpening, coding is string, limit is int) {
+        self.origin = origin;
+        self.coding = CodingName(coding).string();
+        self.limit = limit;
+    }
+
+    // None, unless the coding is identity.
+    length() is Maybe<int> {
+        if coding == "identity" {
+            origin.length();
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // Whether origin is.
+    replayable() is bool {
+        origin.replayable();
+    }
+
+    // Starts reading origin.
+    reading() is BodyReading {
+        match coding {
+            case "identity": origin.reading();
+            case "br": CodedBodyReading(origin.reading(), BrotliDecompressor(limit: limit));
+            case _: CodedBodyReading(origin.reading(), GzipDecompressor(limit: limit));
+        }
+    }
+
+    // None, unless the coding is identity: a decoded body is read with its limit.
+    contained() is Maybe<@byte> {
+        if coding == "identity" {
+            origin.contained();
+        }
+        else {
+            Maybe<@byte>.none;
+        }
+    }
+}
+
+// The name of a coding this module has.
+hidden object CodingName {
+    has origin is string;
+
+    CodingName(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        match origin.trim().lower() {
+            case "gzip", "x-gzip": "gzip";
+            case "br": "br";
+            case "identity", "": "identity";
+            case _: throw HttpError.field("Content-Encoding", "unknown coding: " + origin);
+        }
+    }
+}
+
+// Reads the origin in 64 KiB pieces through one codec and hands out its output.
+hidden object CodedBodyReading does BodyReading {
+    has origin is BodyReading;
+    has codec is Coding;
+    has ready is Atomic<@byte>;
+    has ended, shut is Atomic<bool>;
+
+    CodedBodyReading(origin is BodyReading, codec is Coding) {
+        self.origin = origin;
+        self.codec = codec;
+        let empty is @byte = [];
+        ready = Atomic(empty);
+        ended = Atomic(false);
+        shut = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm !shut.value() else throw InvalidState.because("the body is closed");
+        loop {
+            let waiting = ready.value();
+            if waiting.size() > 0 {
+                let taken = if waiting.size() < limit {
+                    waiting.size();
+                }
+                else {
+                    limit;
+                };
+                ready.replace(waiting.slice(taken, waiting.size()));
+                return waiting.slice(0, taken);
+            }
+            if ended.value() {
+                let empty is @byte = [];
+                return empty;
+            }
+            let chunk = await origin.bytes(65536);
+            if chunk.size() == 0 {
+                ready.replace(codec.finish());
+                ended.replace(true);
+            }
+            else {
+                ready.replace(codec.write(chunk));
+            }
+        }
+    }
+
+    trailers() is Headers {
+        origin.trailers();
+    }
+
+    closed() is bool {
+        shut.value();
+    }
+
+    close() is void {
+        if !shut.value() {
+            shut.replace(true);
+            origin.close();
+        }
+    }
+}
+
+// All of a body, in pieces of size.
+hidden object BodyBytes {
+    has body is BodyOpening;
+    has size is int;
+
+    BodyBytes(body is BodyOpening, size is int) {
+        self.body = body;
+        self.size = size;
+    }
+
+    async bytes() is @byte {
+        let reading = body.reading();
+        defer reading.close();
+        let empty is @byte = [];
+        let gathered = Atomic(empty);
+        loop {
+            let piece = await reading.bytes(size);
+            if piece.size() == 0 {
+                last;
+            }
+            gathered.replace(gathered.value() + piece);
+        }
+        gathered.value();
+    }
+}
+
+async test "a body is compressed and decompressed while it is read" {
+    let text = "The quick brown fox jumps over the lazy dog. ".repeat(3000);
+    let plain = ByteBody(Utf8Encoded(text).bytes());
+    let brotli = try {
+        BrotliCompressor();
+        true;
+    }
+    catch failure is CompressionError {
+        false;
+    };
+    let codings is @string = if brotli {
+        ["gzip", "br"];
+    }
+    else {
+        ["gzip"];
+    };
+    for codings -> coding {
+        let encoded = EncodedBody(plain, coding);
+        let packed = await BodyBytes(encoded, 1000).bytes();
+        test.ok(packed.size() * 10 < text.length());
+        test.is(encoded.length(), Maybe<int>.none);
+        let decoded = DecodedBody(ByteBody(packed), coding, text.length());
+        test.is(await BodyBytes(decoded, 4096).bytes(), Utf8Encoded(text).bytes());
+        // A body that can be read again can be coded again.
+        test.ok(encoded.replayable() && decoded.replayable());
+        test.is(await BodyBytes(encoded, 65536).bytes(), packed);
+        test.is(await BodyBytes(decoded, 65536).bytes(), Utf8Encoded(text).bytes());
+        let whole = encoded.contained() else [];
+        let unpacked = if coding == "br" {
+            BrotliDecompressed(whole).text();
+        }
+        else {
+            GzipDecompressed(whole).text();
+        };
+        test.is(unpacked, text);
+        test.throws(CompressionError) {
+            await BodyBytes(DecodedBody(ByteBody(packed), coding, 100), 4096).bytes();
+        };
+        test.throws(CompressionError) {
+            await BodyBytes(DecodedBody(ByteBody(packed.slice(0, 40)), coding, 100000), 4096)
+                .bytes();
+        };
+    }
+    if !brotli {
+        test.throws(CompressionError) {
+            EncodedBody(plain, "br").reading();
+        };
+    }
+}
+
+async test "a level is given to the codec, and identity changes nothing" {
+    let bytes = Utf8Encoded("milk ".repeat(2000)).bytes();
+    let stored = EncodedBody(ByteBody(bytes), "gzip", 0).contained() else [];
+    test.ok(stored.size() > bytes.size());
+    let same = EncodedBody(ByteBody(bytes), "identity");
+    test.is(same.length(), Maybe.some(bytes.size()));
+    test.is(same.contained(), Maybe.some(bytes));
+    test.is(await BodyBytes(same, 100000).bytes(), bytes);
+    test.is(await BodyBytes(DecodedBody(ByteBody(bytes), "", 10), 100000).bytes(), bytes);
+    test.throws(HttpError) {
+        EncodedBody(ByteBody(bytes), "zip");
+    };
+}

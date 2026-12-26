@@ -49,6 +49,7 @@ import "json" take Json, JsonField;
 import "http" take BodyOpening, BodyReading, ByteBodyInput, BytesBody, Content, EmptyBody, FormBody,
     Header, Headers, HttpError, HttpVersion, JsonBody, Method, OneShotBody, Request, RequestHead,
     RequestTarget, RequestTargetKind, Response, Status, StatusClass, StreamBodyReading, TextBody;
+import "http/coding" take DecodedBody;
 import "error" take InvalidState;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "net/tcp" take TcpListening, TcpListener, TcpConnection;
@@ -73,7 +74,6 @@ import "http/connection" take Http1Connecting, Http1Acquisition, HttpAcquisition
 import "http/http1_session" take Http1Exchange;
 import "http/endpoint" take HttpEndpointSelection, EndpointDenied, EndpointAllowing,
     PublicEndpoints, LoopbackEndpoints;
-import "http/body_coding" take GzipDecodedBody, BrotliDecodedBody;
 import "compression/brotli" take BrotliDecompressor;
 import "compression" take CompressionError;
 import "strings/parse" take Number;
@@ -337,13 +337,7 @@ hidden object DecodingExchanging does Exchanging {
         let decoded = Response(
             status: response::Head::status,
             headers: headers,
-            body: if gzip {
-                let decoded is BodyOpening = GzipDecodedBody(origin: response.body(), limit: limit);
-                decoded;
-            }
-            else {
-                BrotliDecodedBody(origin: response.body(), limit: limit);
-            },
+            body: DecodedBody(origin: response.body(), coding: coding, limit: limit),
             version: response::Head::version
         );
         ClientResponse(

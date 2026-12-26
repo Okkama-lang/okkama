@@ -10,7 +10,8 @@ module http/auth_challenge v1.0.0;
 // Input is bounded: 8192 bytes, 32 challenges and 32 parameters each, by
 // default.
 
-import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
+import "http/internal/scanning" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned,
+    HttpMediaItems;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;

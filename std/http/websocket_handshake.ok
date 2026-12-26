@@ -3,10 +3,9 @@ module http/websocket_handshake v1.0.0;
 // The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request,
 // the server's 101, and subprotocols. The client and server modules use it.
 
-import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget, RequestTargetKind,
-    Response, Status;
+import "http" take Header, Headers, HttpToken, HttpVersion, Method, Request, RequestTarget,
+    RequestTargetKind, Response, Status;
 import "http/websocket" take WebSocketFailure;
-import "http/token" take HttpToken, InvalidToken;
 import "http/http1_head" take Http1RequestHead;
 import "url/value" take UrlParts, UrlHostKind;
 import "encoding/error" take EncodingError;
@@ -50,12 +49,8 @@ object WebSocketProtocols {
             let value = origin[index];
             confirm value.length() > 0 && value.length() <= 256
                 else throw WebSocketFailure.because("subprotocol width");
-            try {
-                HttpToken(value);
-            }
-            catch e is InvalidToken {
-                throw WebSocketFailure.because("subprotocol token");
-            }
+            confirm HttpToken(value).valid()
+                else throw WebSocketFailure.because("subprotocol token");
             for (0..index) -> prior {
                 confirm origin[prior] != value
                     else throw WebSocketFailure.because("duplicate subprotocol");
@@ -129,12 +124,7 @@ hidden object WebSocketHandshakeFields {
         let tokens is @string = parts.map() -> part {
             let value = Header(name: name, value: part).value();
             confirm value != "" else throw WebSocketFailure.because("empty handshake token");
-            try {
-                HttpToken(value);
-            }
-            catch e is InvalidToken {
-                throw WebSocketFailure.because("handshake token");
-            }
+            confirm HttpToken(value).valid() else throw WebSocketFailure.because("handshake token");
             value;
         };
         tokens;

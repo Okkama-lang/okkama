@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## What a client accepts is asked in strings (#1741, 2026-12-26)
+
+- `AcceptedMediaTypes`, `AcceptedCodings`, `AcceptedLanguages`, `AcceptedCharsets` have one set of actions: `quality(name)`,
+  `accepts(name)`, `preferred(...names) is Maybe<string>`, `items()`, `string()`. No object for a name, no exception for "none".
+- Of equal names the one named more exactly wins, then the program's order; for languages the client's order.
+- An unreadable field is the client's mistake: a handler that can do without it goes on (`Compression`), one that cannot answers
+  400 (`http/static`).
+
 ## The words of HTTP are one module (#1739, 2026-12-26)
 
 - `http` has the messages and their parts; #120 stays: a head and a `Content` or a `BodyOpening` make a request, no builder.

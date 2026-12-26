@@ -12,8 +12,10 @@ module http/static v1.0.0;
 // default index.html is the index, there is no listing, at most 16 ranges and
 // 1024 names per directory. web/routing's Files is the usual way in.
 
-import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpVersion, Method,
-    MethodName, Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
+import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError, HttpVersion,
+    Method, MethodName, Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
+import "http/negotiation" take AcceptedCodings;
+import "http/date" take HttpDate;
 import "error" take InvalidState;
 import "fs/root" take FileRoot, RootedEntry;
 import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
@@ -23,9 +25,6 @@ import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
 import "http/conditional" take EntityTag, ParsedEntityTags, ByteRanges, ByteRange,
     ConditionalLimits, ConditionalItems, InvalidRange, InvalidEntityTag, ConditionalLimitExceeded;
-import "http/date" take HttpDate, ParsedHttpDate, InvalidHttpDate;
-import "http/negotiation" take AcceptedContentCodings, NoAcceptableValue, InvalidNegotiation;
-import "http/content_coding" take ContentCoding;
 import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidPercentEncoding;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -376,10 +375,10 @@ object StaticFiles does Handling {
         catch e is ConditionalLimitExceeded {
             Response(status: Status.bad_request);
         }
-        catch e is InvalidNegotiation {
+        catch StaticRefusal.unreadable {
             Response(status: Status.bad_request);
         }
-        catch e is NoAcceptableValue {
+        catch StaticRefusal.unacceptable {
             Response(
                 status: Status.not_acceptable,
                 headers: Headers(Header(name: "Vary", value: "Accept-Encoding"))
@@ -461,15 +460,20 @@ object StaticFiles does Handling {
         );
         let compression = StaticRepresentations(companions);
         defer compression.close();
+        let accepted = try {
+            AcceptedCodings(request::Head::headers);
+        }
+        catch e is HttpError {
+            throw StaticRefusal.unreadable;
+        };
         if policy::Settings::precompressed {
-            let preferences = StaticEncoding(request::Head::headers).codings();
-            let rows is @StaticRepresentation = [
-                StaticRepresentation(entry: source, coding: "identity")
-            ] + companions;
-            let available is @ContentCoding = rows.map() -> row {
-                ContentCoding(row.coding());
+            // The smaller ones first; without Accept-Encoding the file itself.
+            let codings is @string = companions.map() -> row {
+                row.coding();
             };
-            let selected = preferences.preference(available).string();
+            let selected = accepted.preferred(
+                (codings + ["identity"])...
+            ) else throw StaticRefusal.unacceptable;
             for companions -> row {
                 if row.coding() == selected {
                     owned.replace(row.entry(), selected, owned.name());
@@ -478,10 +482,7 @@ object StaticFiles does Handling {
             }
         }
         else {
-            confirm StaticEncoding(request::Head::headers).codings().quality(
-                ContentCoding("identity")
-            ).acceptable()
-                else throw NoAcceptableValue.none;
+            confirm accepted.accepts("identity") else throw StaticRefusal.unacceptable;
         }
         let file = owned.entry();
         let facts = if owned.coding() == "" {
@@ -886,26 +887,13 @@ hidden object StaticRepresentations {
     }
 }
 
-hidden object StaticEncoding {
-    has head is Headers;
-
-    StaticEncoding(head is Headers) {
-        self.head = head;
-    }
-
-    codings() is AcceptedContentCodings {
-        let fields = head.values("Accept-Encoding");
-        if fields.size() == 0 {
-            AcceptedContentCodings();
-        }
-        else {
-            let text is @string = fields.map() -> field {
-                field;
-            };
-            AcceptedContentCodings(text.join(","));
-        }
-    }
-}
+// Why a file that is there is not sent.
+hidden enum StaticRefusal is Error = (
+    // Accept-Encoding cannot be read.
+    unreadable,
+    // The client takes no coding that there is.
+    unacceptable
+);
 
 hidden object StaticValidator {
     has tag is EntityTag;
@@ -951,12 +939,10 @@ hidden object StaticPreconditions {
             if fields.size() == 1 {
                 let valid is @HttpDate = try {
                     [
-                        HttpDate(
-                            ParsedHttpDate(origin: fields.item(0), reference: reference).instant()
-                        )
+                        HttpDate(fields[0], reference)
                     ];
                 }
-                catch e is InvalidHttpDate {
+                catch HttpError.date(_) {
                     [];
                 };
                 if valid.size() == 1 && date.order(valid[0]) == Order.greater {
@@ -978,12 +964,10 @@ hidden object StaticPreconditions {
             if fields.size() == 1 {
                 let valid is @HttpDate = try {
                     [
-                        HttpDate(
-                            ParsedHttpDate(origin: fields.item(0), reference: reference).instant()
-                        )
+                        HttpDate(fields[0], reference)
                     ];
                 }
-                catch e is InvalidHttpDate {
+                catch HttpError.date(_) {
                     [];
                 };
                 if valid.size() == 1 && date.order(valid[0]) != Order.greater {

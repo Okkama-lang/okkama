@@ -10,7 +10,8 @@ module http/cache_control v1.0.0;
 // directives by default).
 
 import "http" take Header, Headers;
-import "http/media_type" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned, HttpMediaItems;
+import "http/internal/scanning" take HttpMediaOctet, HttpMediaPosition, HttpMediaScanned,
+    HttpMediaItems;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "io/buffer" take ByteBuffer;
 

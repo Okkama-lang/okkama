@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/body_coding" take GzipEncodedBody;
+import "http/coding" take EncodedBody;
 import "http" take TextBody;
 import "compression/gzip" take GzipDecompressed;
 
@@ -15,7 +15,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let packed = GzipEncodedBody(TextBody("body"+x).opening()).contained() else [];
+        let packed = EncodedBody(TextBody("body"+x).opening(),"gzip").contained() else [];
         let plain = GzipDecompressed(packed,1024).bytes();
         let contribution = plain.reduce(0) -> s, b { s + b.int(); };
         self.run(i + 1, n, acc + contribution);

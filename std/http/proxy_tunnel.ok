@@ -11,7 +11,7 @@ import "http/http1_reading" take Http1ResponseHeadReading, Http1HeadRead;
 import "http/http1_head" take Http1ResponseHead, Http1Limits;
 import "io/stream" take AsyncReading, AsyncWriting;
 import "url/value" take UrlParts;
-import "http/media_type" take HttpMediaPosition;
+import "http/internal/scanning" take HttpMediaPosition;
 
 import "url/value" take ParsedUrl;
 import "io/stream" take ByteSource;

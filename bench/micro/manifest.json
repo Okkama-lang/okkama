@@ -2473,14 +2473,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "http/media_type"
+      "http"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/media_type:HttpMediaParameters.first",
-      "http/media_type:HttpMediaType.new",
-      "http/media_type:HttpMediaType.parameters",
-      "http/media_type:HttpMediaType.string"
+      "http:MediaType.new",
+      "http:MediaType.parameter",
+      "http:MediaType.string"
     ]
   },
   "http-date-format": {
@@ -2507,8 +2506,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/date:ParsedHttpDate.instant",
-      "http/date:ParsedHttpDate.new"
+      "http/date:HttpDate.instant",
+      "http/date:HttpDate.new"
     ]
   },
   "http-status-phrase": {
@@ -2572,21 +2571,6 @@
       "http:RequestTarget.new",
       "http:RequestTarget.path",
       "http:RequestTarget.query"
-    ]
-  },
-  "http-quality": {
-    "path": "std/http-quality.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "http/negotiation"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "http/negotiation:ParsedQuality.new",
-      "http/negotiation:ParsedQuality.quality",
-      "http/negotiation:Quality.weight"
     ]
   },
   "calendar-month": {
@@ -2880,20 +2864,6 @@
       "http/client_request:HttpDirectRequest.new",
       "http:Request.new",
       "http:RequestTarget.path"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-content-coding-string": {
-    "path": "std/http-content-coding-string.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/content_coding"
-    ],
-    "actions": [
-      "http/content_coding:ContentCoding.string",
-      "http/content_coding:ContentCoding.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3320,17 +3290,17 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http-token-string": {
-    "path": "std/http-token-string.ok",
+  "http-token-valid": {
+    "path": "std/http-token-valid.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/token"
+      "http"
     ],
     "actions": [
-      "http/token:HttpToken.string",
-      "http/token:HttpToken.new"
+      "http:HttpToken.new",
+      "http:HttpToken.valid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4346,13 +4316,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body_coding",
+      "http/coding",
       "http",
       "compression/gzip"
     ],
     "actions": [
-      "http/body_coding:GzipEncodedBody.contained",
-      "http/body_coding:GzipEncodedBody.new",
+      "http/coding:EncodedBody.contained",
+      "http/coding:EncodedBody.new",
       "http:TextBody.new",
       "http:TextBody.opening",
       "compression/gzip:GzipDecompressed.new",
@@ -6375,13 +6345,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body_coding"
+      "http/coding"
     ],
     "actions": [
-      "http/body_coding:GzipDecodedBody.new",
-      "http/body_coding:GzipDecodedBody.reading",
-      "http/body_coding:GzipEncodedBody.new",
-      "http/body_coding:GzipEncodedBody.reading"
+      "http/coding:DecodedBody.new",
+      "http/coding:DecodedBody.reading",
+      "http/coding:EncodedBody.new",
+      "http/coding:EncodedBody.reading"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6391,13 +6361,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body_coding"
+      "http/coding"
     ],
     "actions": [
-      "http/body_coding:BrotliDecodedBody.new",
-      "http/body_coding:BrotliDecodedBody.reading",
-      "http/body_coding:BrotliEncodedBody.new",
-      "http/body_coding:BrotliEncodedBody.reading"
+      "http/coding:DecodedBody.new",
+      "http/coding:DecodedBody.reading",
+      "http/coding:EncodedBody.new",
+      "http/coding:EncodedBody.reading"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6407,10 +6377,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/body_coding"
+      "http/coding"
     ],
     "actions": [
-      "http/body_coding:BrotliEncodedBody.contained"
+      "http/coding:EncodedBody.contained"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6576,42 +6546,32 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/media_type"
+      "http"
     ],
     "actions": [
-      "http/media_type:HttpMediaFields.new",
-      "http/media_type:HttpMediaParameter.new",
-      "http/media_type:HttpMediaParameter.order",
-      "http/media_type:HttpMediaParameter.string",
-      "http/media_type:HttpMediaParameters.membership",
-      "http/media_type:HttpMediaParameters.new",
-      "http/media_type:HttpMediaParameters.string",
-      "http/media_type:HttpMediaWireParameter.new"
+      "http:MediaType.new",
+      "http:MediaType.parameter",
+      "http:MediaType.parameters",
+      "http:MediaType.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http-media-scanning": {
-    "path": "std/http-media-scanning.ok",
+  "http-media-includes": {
+    "path": "std/http-media-includes.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/media_type"
+      "http"
     ],
     "actions": [
-      "http/media_type:HttpMediaItems.new",
-      "http/media_type:HttpMediaItems.values",
-      "http/media_type:HttpMediaLimits.new",
-      "http/media_type:HttpMediaOctet.new",
-      "http/media_type:HttpMediaPosition.new",
-      "http/media_type:HttpMediaScanned.new",
-      "http/media_type:HttpMediaScanning.media_type",
-      "http/media_type:HttpMediaScanning.new"
+      "http:MediaType.includes",
+      "http:MediaType.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http-negotiation-quality": {
-    "path": "std/http-negotiation-quality.ok",
+  "http-negotiation-preference": {
+    "path": "std/http-negotiation-preference.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
@@ -6619,15 +6579,11 @@
       "http/negotiation"
     ],
     "actions": [
-      "http/negotiation:CharsetName.new",
-      "http/negotiation:CharsetName.order",
-      "http/negotiation:NegotiationLimits.new",
-      "http/negotiation:Quality.new",
-      "http/negotiation:Quality.order",
-      "http/negotiation:Quality.string",
-      "http/negotiation:WeightedLanguageRange.new",
-      "http/negotiation:WeightedLanguageRange.string",
-      "http/negotiation:WeightedValue.new"
+      "http/negotiation:AcceptedCodings.new",
+      "http/negotiation:AcceptedCodings.string",
+      "http/negotiation:Preference.new",
+      "http/negotiation:Preference.quality",
+      "http/negotiation:Preference.value"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6640,11 +6596,11 @@
       "http/negotiation"
     ],
     "actions": [
-      "http/negotiation:AcceptedContentCodings.new",
-      "http/negotiation:AcceptedContentCodings.preference",
-      "http/negotiation:AcceptedContentCodings.quality",
-      "http/negotiation:AcceptedContentCodings.string",
-      "http/negotiation:AcceptedContentCodings.values"
+      "http/negotiation:AcceptedCodings.items",
+      "http/negotiation:AcceptedCodings.new",
+      "http/negotiation:AcceptedCodings.preferred",
+      "http/negotiation:AcceptedCodings.quality",
+      "http/negotiation:AcceptedCodings.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6657,11 +6613,11 @@
       "http/negotiation"
     ],
     "actions": [
+      "http/negotiation:AcceptedCharsets.items",
       "http/negotiation:AcceptedCharsets.new",
-      "http/negotiation:AcceptedCharsets.preference",
+      "http/negotiation:AcceptedCharsets.preferred",
       "http/negotiation:AcceptedCharsets.quality",
-      "http/negotiation:AcceptedCharsets.string",
-      "http/negotiation:AcceptedCharsets.values"
+      "http/negotiation:AcceptedCharsets.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6674,11 +6630,11 @@
       "http/negotiation"
     ],
     "actions": [
+      "http/negotiation:AcceptedLanguages.items",
       "http/negotiation:AcceptedLanguages.new",
-      "http/negotiation:AcceptedLanguages.preference",
+      "http/negotiation:AcceptedLanguages.preferred",
       "http/negotiation:AcceptedLanguages.quality",
-      "http/negotiation:AcceptedLanguages.string",
-      "http/negotiation:AcceptedLanguages.values"
+      "http/negotiation:AcceptedLanguages.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6691,20 +6647,11 @@
       "http/negotiation"
     ],
     "actions": [
+      "http/negotiation:AcceptedMediaTypes.items",
       "http/negotiation:AcceptedMediaTypes.new",
-      "http/negotiation:AcceptedMediaTypes.preference",
+      "http/negotiation:AcceptedMediaTypes.preferred",
       "http/negotiation:AcceptedMediaTypes.quality",
-      "http/negotiation:AcceptedMediaTypes.string",
-      "http/negotiation:MediaMatch.following",
-      "http/negotiation:MediaMatch.new",
-      "http/negotiation:MediaMatch.quality",
-      "http/negotiation:MediaMatch.specificity",
-      "http/negotiation:MediaNegotiationLimits.new",
-      "http/negotiation:MediaRange.matches",
-      "http/negotiation:MediaRange.new",
-      "http/negotiation:MediaRange.string",
-      "http/negotiation:MediaSpecificity.new",
-      "http/negotiation:MediaSpecificity.order"
+      "http/negotiation:AcceptedMediaTypes.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

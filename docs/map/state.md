@@ -110,7 +110,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   bytes}`; the codecs are `okkama-runtime-core/src/codec.rs`, the providers `sparrow-core/src/host/native_encoding.rs` and
   `native_binary.rs`, the hot ones in `sparrow-core/src/natives.rs`. Benchmarks `encoding-*`, `utf16-encode`, `binary-*`.
 - `http` (#1739): `std/http.ok` holds the messages (fields, methods, statuses, targets, versions, bodies, `HttpError`); every
-  other module of `std/http/` and `std/web/` takes them from it. The next parts are listed in the std revision log.
+  other module of `std/http/` and `std/web/` takes them from it. Part 2 (#1741): `MediaType` and `HttpToken` are there too,
+  `http/negotiation`, `http/coding` and `http/date` speak in strings; `http/internal/scanning` is a leftover of the old media
+  type parser for auth, cache and proxy. The next parts are listed in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

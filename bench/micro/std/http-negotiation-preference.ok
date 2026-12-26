@@ -1,11 +1,7 @@
-// #244: Валидация и lowercase content coding.
+// #244: http-negotiation-preference; independent checksum in oracles.py.
 module bench/micro v1.0.0;
-
 import "../support/harness" take Measurement;
-
-import "http/content_coding" take ContentCoding;
-
-
+import "http/negotiation" take AcceptedCodings, Preference;
 
 object Bench {
     Bench();
@@ -13,12 +9,12 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = ContentCoding("X-Coding" + x).string();
-        let contribution = value.characters()[0].code() + value.length();
+        let item = Preference("gzip",v.float()/1000.0);
+        let written = AcceptedCodings(item,Preference("br")).string();
+        let contribution = written.length()+item.value().length()+(item.quality()*1000.0+0.5).int();
         self.run(i + 1, n, acc + contribution);
     }
 }
-
 main() is int {
     let measure = Measurement();
     let bench = Bench();

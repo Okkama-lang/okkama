@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/date" take ParsedHttpDate;
+import "http/date" take HttpDate;
 
 object Bench {
     Bench();
@@ -10,7 +10,7 @@ object Bench {
         if i == n { return acc; }
         let second = i % 60;
         let text = "Sun, 06 Nov 1994 08:49:" + (if second < 10 { "0"; } else { ""; }) + second.string() + " GMT";
-        let seconds = ParsedHttpDate(origin: text).instant().unix_duration()::Span::seconds.int();
+        let seconds = HttpDate(text: text).instant().unix_duration()::Span::seconds.int();
         self.run(i + 1, n, acc + seconds % 7);
     }
 }

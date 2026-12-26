@@ -62,6 +62,44 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
   Reading a request target takes 0.58 µs instead of 0.99, adding and removing fields 1.04 instead of 1.68, an answer from the
   cache 29.5 instead of 37.8.
+- **Media types, what a client accepts, codings and dates of `http` are said in strings (#1741).**
+
+  ```okkama
+  import "http" take MediaType;
+  import "http/negotiation" take AcceptedMediaTypes, AcceptedCodings;
+  import "http/coding" take EncodedBody;
+  import "http/date" take HttpDate;
+
+  MediaType("text/html; charset=UTF-8").parameter("charset") else "";                       // utf-8
+  AcceptedMediaTypes(request::Head::headers).preferred("application/json", "text/html");    // Maybe<string>
+  EncodedBody(body, AcceptedCodings("gzip;q=0.8, br").preferred("br", "gzip") else "identity");
+  HttpDate("Sun, 06 Nov 1994 08:49:37 GMT").instant();
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `http/media_type`, `http/token` | `http` |
+  | `HttpMediaType(text)`, `type.parameters().first("charset")` | `MediaType(text)`, `type.parameter("charset")`, a `Maybe` |
+  | `HttpMediaType(name, HttpMediaParameters(…))` | `MediaType("multipart/form-data", ["boundary": "a b"])` |
+  | `MediaRange(text).matches(type)` | `MediaType("text/*").includes(type)` |
+  | `HttpToken(text)` throwing `InvalidToken` | `HttpToken(text).valid()` |
+  | `ParsedHttpDate(text).instant()`, `ParsedHttpDate(origin:, reference:)`, `HttpDate(origin: instant)` | `HttpDate(text)`, `HttpDate(text, received)`, `HttpDate(instant)` |
+  | `AcceptedContentCodings` | `AcceptedCodings` |
+  | `accepted.preference([ContentCoding("br"), ContentCoding("gzip")])` throwing `NoAcceptableValue` | `accepted.preferred("br", "gzip") is Maybe<string>` |
+  | `accepted.quality(HttpMediaType("text/html")).weight()`, `acceptable()` | `accepted.quality("text/html")`, a float; `accepted.accepts("text/html")` |
+  | the four objects made from a text | from `Headers`, from a text, or from `Preference("text/html"), Preference("*/*", 0.1)` |
+  | `Quality`, `ParsedQuality`, `WeightedValue`, `WeightedLanguageRange`, `CharsetName`, `MediaSpecificity`, `MediaMatch`, `NegotiationLimits`, `MediaNegotiationLimits` | `Preference`, or gone |
+  | `http/body_coding`: `GzipEncodedBody(body)`, `BrotliEncodedBody(body)` | `http/coding`: `EncodedBody(body, "gzip")`, `EncodedBody(body, "br", level: 5)` |
+  | `GzipDecodedBody(body, limit)`, `BrotliDecodedBody(body, limit)` | `DecodedBody(body, coding, limit)`, the coding as `Content-Encoding` has it |
+  | `ContentCoding(text)` of `http/content_coding` | a string |
+  | `InvalidHttpMediaType`, `HttpMediaLimitExceeded` | `HttpError.media_type(text)` |
+  | `InvalidHttpDate`, `HttpDateReferenceRequired` | `HttpError.date(text)` |
+  | `InvalidNegotiation`, `InvalidQuality`, `InvalidWeightedValue`, `InvalidContentCoding`, `NegotiationLimitExceeded` | `HttpError.field(name, reason)`, `HttpError.too_many(name)` |
+  | `NoAcceptableValue`, `MissingNegotiationField`, `MissingHttpMediaParameter` | `Maybe`; a field that was not sent accepts everything |
+
+  Of types a client wants equally the program's first is taken, not the client's. A body that is coded while it is read can be
+  read again when its source can. Reading an `Accept-Language` and choosing takes 2.3 µs instead of 7.5, an HTTP date is
+  written in 0.8 instead of 2.8 and read in 0.9 instead of 2.1.
 - **`html` is one module, and it reads a page as a browser does (#1737).**
 
   ```okkama

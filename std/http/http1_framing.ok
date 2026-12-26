@@ -10,10 +10,10 @@ module http/http1_framing v1.0.0;
 // Only `chunked` is understood as a transfer coding; any other is
 // UnsupportedTransferCoding. Conflicting lengths are HttpError.message.
 
-import "http" take Header, Headers, HttpError, HttpVersion, Method, Status, StatusClass, StatusCode;
+import "http" take Content, Header, Headers, HttpError, HttpToken, HttpVersion, Method, Status,
+    StatusClass, StatusCode;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits, Http1LimitExceeded,
     ParsedHttp1RequestHead;
-import "http/token" take HttpToken, InvalidToken;
 import "strings/parse" take Number, InvalidInteger;
 import "compare" take Order;
 
@@ -282,13 +282,9 @@ object Http1FramingFields {
         confirm values.size() == 0 || version != HttpVersion.http_1_0
             else throw HttpError.message("Transfer-Encoding on HTTP1.0");
         let canonical is @string = values.map() -> value {
-            let token = try {
-                HttpToken(value).string();
-            }
-            catch e is InvalidToken {
-                throw HttpError.message("transfer coding token required");
-            };
-            token.lower();
+            confirm HttpToken(value).valid()
+                else throw HttpError.message("transfer coding token required");
+            value.lower();
         };
         for (0..canonical.size()) -> index {
             if canonical[index] == "chunked" {
@@ -319,13 +315,9 @@ object Http1FramingFields {
     reusable() is bool {
         let values = self.members("connection", "Connection");
         let canonical is @string = values.map() -> value {
-            let token = try {
-                HttpToken(value).string();
-            }
-            catch e is InvalidToken {
-                throw HttpError.message("Connection token required");
-            };
-            token.lower();
+            confirm HttpToken(value).valid()
+                else throw HttpError.message("Connection token required");
+            value.lower();
         };
         let closing = canonical.contains("close");
         let keeping = canonical.contains("keep-alive");

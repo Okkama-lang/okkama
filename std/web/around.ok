@@ -4,11 +4,10 @@ import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRout
     Scope;
 import "http/routing" take Route, RoutePattern, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
-import "http/body_coding" take GzipEncodedBody, BrotliEncodedBody;
-import "http" take BodyOpening, ByteBody, Header, Headers, HttpVersion, Method, OneShotBody,
+import "http" take ByteBody, Content, Header, Headers, HttpError, HttpVersion, Method, OneShotBody,
     Request, RequestTarget, Responding, Response, Status, StatusCode;
-import "http/negotiation" take AcceptedContentCodings;
-import "http/content_coding" take ContentCoding;
+import "http/negotiation" take AcceptedCodings;
+import "http/coding" take EncodedBody;
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecompressed;
 import "compression" take CompressionError;
@@ -323,14 +322,9 @@ object Compression does Surrounding {
                 varied + ", Accept-Encoding";
             }
         );
-        match body.contained() {
-            case Maybe.some(bytes) {
-                let packed = if coding == "br" {
-                    BrotliCompressed(bytes, 5).bytes();
-                }
-                else {
-                    GzipCompressed(bytes).bytes();
-                };
+        let encoded = EncodedBody(body, coding);
+        match encoded.contained() {
+            case Maybe.some(packed) {
                 Response(
                     status: response::Head::status,
                     headers: marked + Header(name: "Content-Length", value: packed.size().string()),
@@ -339,12 +333,6 @@ object Compression does Surrounding {
                 );
             }
             else {
-                let encoded is BodyOpening = if coding == "br" {
-                    BrotliEncodedBody(origin: body);
-                }
-                else {
-                    GzipEncodedBody(origin: body);
-                };
                 Response(
                     status: response::Head::status,
                     headers: marked,
@@ -379,20 +367,32 @@ object Compression does Surrounding {
             || type == "image/svg+xml"
             || type.ends_with("+json")
             || type.ends_with("+xml");
-        let accepted = request.header().list("Accept-Encoding");
-        if !compressible || accepted.size() == 0 {
+        let asked = request.request()::Head::headers;
+        if !compressible || !asked.has("Accept-Encoding") {
             return "";
         }
-        let codings = AcceptedContentCodings(accepted.join(", "));
-        let gzip = codings.quality(ContentCoding("gzip"));
-        let br = codings.quality(ContentCoding("br"));
-        if brotli && br.acceptable() && br.order(gzip) != Order.less {
-            return "br";
+        let chosen = try {
+            self.preferred(AcceptedCodings(asked));
         }
-        if gzip.acceptable() {
-            return "gzip";
+        // A field that cannot be read asks for nothing (#1740).
+        catch e is HttpError {
+            Maybe<string>.none;
+        };
+        match chosen {
+            case Maybe.some(coding) if coding != "identity" {
+                coding;
+            }
+            else {
+                "";
+            }
         }
-        "";
+    }
+
+    hidden preferred(accepted is AcceptedCodings) is Maybe<string> {
+        if brotli {
+            return accepted.preferred("br", "gzip", "identity");
+        }
+        accepted.preferred("gzip", "identity");
     }
 }
 
@@ -696,7 +696,7 @@ hidden object CompressionProbe {
 
     async stream(request is WebRequest) is Responding {
         StreamReply(
-            body: GzipEncodedBody(origin: ByteBody(Utf8Encoded("milk ".repeat(1000)).bytes())),
+            body: EncodedBody(ByteBody(Utf8Encoded("milk ".repeat(1000)).bytes()), "gzip"),
             media_type: "text/plain"
         );
     }
@@ -770,6 +770,30 @@ async test "replies are compressed for clients that accept it" {
         context
     )).response();
     test.ok(!none_wanted::Head::headers.has("Content-Encoding"));
+    // A field that cannot be read asks for nothing: the page goes out as it is
+    // (#1740).
+    let unreadable = [
+        "gzip;q=high",
+        "gzip;q=2",
+        "gzip;level=9",
+        "g zip",
+        "@",
+        "\"gzip\"",
+        "gzip;",
+        "a, ".repeat(3000) + "gzip",
+        "x".repeat(9000)
+    ];
+    for unreadable -> asked {
+        let whole = (await routes.handling(
+            Request(
+                target: RequestTarget("/long"),
+                headers: Headers(Header(name: "Accept-Encoding", value: asked))
+            ),
+            context
+        )).response();
+        test.is(whole::Head::code, 200);
+        test.ok(!whole::Head::headers.has("Content-Encoding"));
+    }
     // A browser lists gzip first and br later at the same weight: br wins
     // where the engine has it (#184).
     let browser = Headers(Header(name: "Accept-Encoding", value: "gzip, deflate, br, zstd"));

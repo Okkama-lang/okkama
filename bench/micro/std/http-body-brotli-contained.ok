@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http" take ByteBody;
-import "http/body_coding" take BrotliEncodedBody;
+import "http/coding" take EncodedBody;
 import "compression/brotli" take BrotliDecompressed;
 
 object Bench {
@@ -11,7 +11,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let packed = BrotliEncodedBody(ByteBody([v.byte()])).contained() else [];
+        let packed = EncodedBody(ByteBody([v.byte()]),"br").contained() else [];
         let decoded = BrotliDecompressed(packed,128).bytes();
         let contribution = decoded[0].int();
         self.run(i + 1, n, acc + contribution);

@@ -12,14 +12,14 @@ module http/cache_memory v1.0.0;
 // Entries vary by Authorization, Cookie and the fields their Vary names; `Vary:
 // *` is never kept.
 
-import "http" take BodyOpening, BodyReading, ByteBody, ByteBodyInput, EmptyBody, Header, Headers,
-    HttpVersion, Method, MethodName, Request, RequestTargetKind, Response, Status,
+import "http" take BodyOpening, BodyReading, ByteBody, ByteBodyInput, Content, EmptyBody, Header,
+    Headers, HttpVersion, Method, MethodName, Request, RequestTargetKind, Response, Status,
     StreamBodyReading;
+import "http/date" take HttpDate;
 import "http/exchange" take ClientResponse;
 import "http/cache_control" take CacheControl;
 import "http/cache_freshness" take CacheResponseTiming, CacheFreshness;
-import "http/date" take HttpDate, ParsedHttpDate;
-import "http/media_type" take HttpMediaItems;
+import "http/internal/scanning" take HttpMediaItems;
 import "time/clock" take Timing, MonotonicInstant, Instant;
 import "async/atomic" take Atomic;
 import "io/stream" take Closing;
@@ -148,7 +148,7 @@ object CachedHttpEntry {
     dated() is Instant {
         let fields = result::Head::headers;
         try {
-            ParsedHttpDate(origin: fields.text("Date"), reference: timing.received())
+            HttpDate(text: fields.text("Date"), reference: timing.received())
                 .instant();
         }
         catch e is Error {

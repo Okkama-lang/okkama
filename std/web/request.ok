@@ -17,14 +17,13 @@ module web/request v1.0.0;
 // read it. request() and context() give the std Request and its context, and
 // route() the pattern of the route that matched, for labels (#1268).
 
-import "http" take ByteBody, Header, Headers, HttpError, HttpVersion, Method, Request,
-    RequestTarget, RequestTargetKind;
+import "http" take ByteBody, Header, Headers, HttpError, HttpVersion, MediaType, Method, Request,
+    RequestTarget, RequestTargetKind, Responding;
 import "http/request_context" take HttpRequestContext;
 import "http/cookie" take RequestCookies;
 import "http/routing" take RoutePattern, RouteSegmentKind;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
-import "http/media_type" take HttpMediaType, InvalidHttpMediaType;
 
 import "url/query" take QueryParameters, QueryLimitExceeded;
 import "url/form" take ParsedForm, InvalidFormEncoding;
@@ -236,25 +235,20 @@ object WebRequest {
         confirm origin::Head::headers.has(field)
             else throw Exception.status(415, "Content-Type is required");
         let media = try {
-            HttpMediaType(origin::Head::headers.text(field));
+            MediaType(origin::Head::headers.text(field));
         }
-        catch failure is InvalidHttpMediaType {
+        catch HttpError.media_type(_) {
             throw Exception.status(415, "invalid Content-Type");
         };
-        let suffix = media::Type::subtype.split("+");
-        let accepted = media::Type::type == "application"
-            && if expected == "json" {
-            media::Type::subtype == "json"
-                || (suffix.size() > 1 && suffix[suffix.size() - 1] == "json");
+        let name = media::Type::name;
+        // application/problem+json is JSON too.
+        let accepted = if expected == "json" {
+            name =~ m/^application\/(?:.*\+)?json$/;
         }
         else {
-            media::Type::subtype == "x-www-form-urlencoded";
+            name == "application/x-www-form-urlencoded";
         };
-        confirm accepted
-            else throw Exception.status(
-                415,
-                "unsupported Content-Type: " + media::Type::type + "/" + media::Type::subtype
-            );
+        confirm accepted else throw Exception.status(415, "unsupported Content-Type: " + name);
     }
 }
 

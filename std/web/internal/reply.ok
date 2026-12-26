@@ -1,7 +1,7 @@
 module web/internal/reply v1.0.0;
 
-import "http" take BodyOpening, ByteBody, EmptyBody, Header, Headers, Response, Status, StatusCode;
-import "http/media_type" take HttpMediaType, InvalidHttpMediaType;
+import "http" take BodyOpening, ByteBody, Content, EmptyBody, Header, Headers, HttpError, MediaType,
+    Response, Status, StatusCode;
 
 // Shared response assembly for web/reply and web/exception. A reply owns its
 // representation and framing fields; the headers a caller gives may carry any
@@ -128,12 +128,14 @@ object ReplyMediaType {
 
     // Checks origin as a media type.
     ReplyMediaType(origin is string) {
-        try {
-            HttpMediaType(origin);
+        let type = try {
+            MediaType(origin);
         }
-        catch failure is InvalidHttpMediaType {
+        catch HttpError.media_type(_) {
             throw InvalidReply.because("not a media type: " + origin);
         };
+        confirm type::Type::subtype != "*"
+            else throw InvalidReply.because("not a media type: " + origin);
         self.origin = origin;
     }
 

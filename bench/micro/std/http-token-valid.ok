@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/token" take HttpToken;
+import "http" take HttpToken;
 
 
 
@@ -13,7 +13,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = HttpToken("X-token-"+x).string().length();
+        let contribution = if HttpToken("X-token-"+x).valid() { x.length(); } else { 0; };
         self.run(i + 1, n, acc + contribution);
     }
 }
