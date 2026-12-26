@@ -5951,7 +5951,7 @@ catch failure is NativeFailure {
 | `runtime/debug` | `data_dump(any) is string` (литерал скаляра, перечисления, массивов и отображений), `data_text`, `data_kind`, `data_type`, `data_size` и `data_names`, стоящие за `debug.Dump` |
 | `runtime/regex` | хранимые состояния шаблона, запроса, совпадения, замены и подстановки |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/crypto` | `digest(algorithm, bytes)` и сравнение за постоянное время `secure_equal` |
+| `runtime/crypto` | `digest(algorithm, bytes)` |
 | `runtime/tls_transport` | состояние TLS-клиента и сервера: асинхронные handshake, read, write и shutdown, авторизация пира, согласованные version/cipher/protocol |
 | `runtime/stdio` | байты и строки stdin; запись и flush stdout/stderr |
 | `runtime/buffer` | непрозрачные байтовые и текстовые буферы |

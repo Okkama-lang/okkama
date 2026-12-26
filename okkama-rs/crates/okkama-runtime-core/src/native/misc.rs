@@ -1,5 +1,5 @@
 //! Small std natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/crypto` (digest, secure_equal), `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
+//! `runtime/crypto` (digest), `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
 //! provider. `runtime/secret` is Sparrow's own provider.
 use super::support::{failure, float, int, string, text};
 #[cfg(feature = "crypto")]
@@ -143,18 +143,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
                 }
             };
             Ok(byte_array(digest_with(native, name, &bytes(&args[1])?)?))
-        }
-        #[cfg(feature = "crypto")]
-        ("runtime/crypto", "secure_equal") => {
-            let (left, right) = (bytes(&args[0])?, bytes(&args[1])?);
-            let limit = left.len().max(right.len());
-            let mut difference = left.len() ^ right.len();
-            for index in 0..limit {
-                let a = left.get(index).copied().unwrap_or(0);
-                let b = right.get(index).copied().unwrap_or(0);
-                difference |= usize::from(a ^ b);
-            }
-            Ok(Value::Bool(difference == 0))
         }
         ("runtime/math_aggregate", "aggregate_square_root") => {
             let value = float(&args[0])?;

@@ -5748,7 +5748,7 @@ exceptional exit.
 | `runtime/debug` | `data_dump(any) is string` (a literal of a scalar, an enum, arrays and maps), `data_text`, `data_kind`, `data_type`, `data_size` and `data_names`, backing `debug.Dump` |
 | `runtime/regex` | retained pattern, query, match, replacement and substitution states |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/crypto` | `digest(algorithm, bytes)` and constant-time `secure_equal` |
+| `runtime/crypto` | `digest(algorithm, bytes)` |
 | `runtime/tls_transport` | TLS client and server state: async handshake, read, write and shutdown, peer authorization, negotiated version/cipher/protocol |
 | `runtime/stdio` | stdin bytes and lines; stdout/stderr writes and flush |
 | `runtime/buffer` | opaque byte and text buffers |
