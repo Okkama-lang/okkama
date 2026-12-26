@@ -14,9 +14,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = RobotsPolicy("User-agent: *\nDisallow: /private\nAllow: /private/public\n");
-        let yes = value.allowed("bot",ParsedUrl("https://example.test/private/public/"+x).parts());
-        let no = value.allowed("bot",ParsedUrl("https://example.test/private/"+x).parts());
+        let value = RobotsPolicy(text: "User-agent: *\nDisallow: /private\nAllow: /private/public\n", agent: "bot");
+        let yes = value.allowed(ParsedUrl("https://example.test/private/public/"+x).parts());
+        let no = value.allowed(ParsedUrl("https://example.test/private/"+x).parts());
         let contribution = if yes && !no { v; } else { 999; };
         self.run(i + 1, n, acc + contribution);
     }

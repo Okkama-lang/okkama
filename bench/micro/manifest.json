@@ -7278,11 +7278,10 @@
       "http/robots"
     ],
     "actions": [
-      "http/robots:FetchedRobots.fetch",
       "http/robots:FetchedRobots.new",
       "http/robots:FetchedRobots.policy",
       "http/robots:RobotsPolicy.delay",
-      "http/robots:RobotsPolicy.selected"
+      "http/robots:RobotsPolicy.sitemaps"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

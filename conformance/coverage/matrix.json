@@ -19193,7 +19193,7 @@
     "std/http/robots.ok"
    ],
    "status": "mandatory",
-   "title": "std http/robots public contract (FetchedRobots, InvalidRobots, MissingCrawlDelay, RobotsFetchFailed, RobotsLimitExceeded, RobotsPolicy)"
+   "title": "std http/robots public contract (FetchedRobots, RobotsError, RobotsPolicy)"
   },
   {
    "aspects": {
@@ -34807,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2028124ec4e33e4330cd79579fa11e210317ef6ef0cfd55d8050fa6447650822"
+ "suite_tree_sha256": "2a5839efe468dfbc1d2ca6d06055ae376010d1978e1ea836c36626846c7aa2a7"
 }

@@ -16784,8 +16784,8 @@ declarations and 18 generic roles. Most of them fall into four groups.
   `Channel<T>` (Chapter 20).
 - **Contracts.** `Comparing<T>`, the operator roles `Adding<T, R>` and its
   siblings, `Iterating<T>`, `Cursor<T>`, `List<T>`, `Set<T>`.
-- **Settlements** of asynchronous steps (`FormSettlement<T>`,
-  `RobotsSettlement<T>`), which hold the outcome of a step whatever its type.
+- **Asynchronous steps** (`Within<T>`, `Raced<T>`), which give the outcome of a
+  step whatever its type.
 
 ```typescript okkama
 module bible/library v1.0.0;
@@ -29871,7 +29871,7 @@ documented.
 | `http/proxy` | Proxies: how a client reaches the servers it is asked for. |
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
 | `http/request_context` | What a handler knows about a request besides the request itself. |
-| `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
+| `http/robots` | What a crawler may fetch: robots.txt (RFC 9309). |
 | `http/routing` | Routing: a table that gives each request to the handler of its path and method. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |

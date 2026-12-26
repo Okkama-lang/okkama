@@ -8,6 +8,43 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 12, robots.txt and redirects: #1767. Done 2026-12-27
+
+`http/robots`, `http/redirect`.
+
+**What was wrong.** `robots`: rules of an odd name went to the group before it, and a file with one odd line failed (both #1765, for
+0.12.6). Four errors. The agent was told twice, a URL had to be parsed first. A group was taken when its name was any part of the
+agent. All groups were compiled and searched for every question. `redirect`: a URL that came back was refused (#1766, for 0.12.6),
+and one test for the whole module.
+
+**API.** The table is in the changelog. `Redirecting` has the same.
+
+**Behaves differently.**
+- A group is for a crawler when the names are equal, whatever the case. The name is the part before a slash or a space.
+- No file is an error. Lines that say nothing and lines of more than 8192 characters are passed over; of a file longer than 512 KiB
+  the beginning is read; what is not UTF-8 is U+FFFD.
+- A pattern so costly that the matcher gives up closes the URL when it is a Disallow, and does not open it when it is an
+  Allow. It was an error.
+- Five redirects are followed to the file, whatever the client does.
+- `Redirecting` follows to a URL that it has seen, up to the limit.
+
+**Speed**, a file of 61 groups and 480 rules, 14 KB, for a crawler that has 300 of them.
+
+| | Before | After |
+|---|---|---|
+| Read | 765 µs | 369 µs |
+| One question | 16.8 µs | 6.5 µs |
+
+**Decided.**
+- A policy is for one agent, as a crawler is one. A tool that asks for several makes several.
+- The names are compared and not searched, against what Python does: RFC 9309, 2.2.1.
+- A `Crawl-delay` is a rule of its group and ends the names. The RFC does not know it, and to pass over it would join two groups.
+- A site that cannot be reached is the error of the client. The RFC has a crawler keep out; the text says so.
+
+**Tests.** Inline: rules, names, odd names, delays, limits; a site in memory for the fetch, the redirect and the statuses; for
+`redirect` what a request becomes after each status, coming back, and each refusal. Benchmarks: `http-robots-*`,
+`http-redirect-response`.
+
 ## `http`, part 11, server-sent events: #1764. Done 2026-12-27
 
 `http/sse`, and `EventsReply` of `web/reply`, which is `EventStream` under the name that replies have there.

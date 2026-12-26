@@ -90,7 +90,6 @@ http/internal/proxy_tunnel/HttpProxyTunnel
 http/proxy/Proxying
 http/request_context/ExchangeWatching
 http/request_context/HttpRequestContext
-http/robots/FetchedRobots
 http/routing/RouteRejecting
 http/websocket/WebSocketConnection
 http/websocket_origin/WebSocketAllowing

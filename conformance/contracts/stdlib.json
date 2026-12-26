@@ -2038,7 +2038,7 @@
     },
     {
       "id": "STD.HTTP.ROBOTS",
-      "title": "std http/robots public contract (FetchedRobots, InvalidRobots, MissingCrawlDelay, RobotsFetchFailed, RobotsLimitExceeded, RobotsPolicy)",
+      "title": "std http/robots public contract (FetchedRobots, RobotsError, RobotsPolicy)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/robots.ok"

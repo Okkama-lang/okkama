@@ -130,7 +130,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `http/routing` (`Routes`, `Route`, `RoutePattern`), `http/static` (`StaticFiles`, `StaticPolicy`). Part 10 (#1761): `http/websocket`
   (`WebSocketMessage`, `WebSocketError`, `WebSocketConnection`), `http/websocket_client`, `http/websocket_server`,
   `http/websocket_origin`, over `http/internal/websocket_*`. Part 11 (#1764): `http/sse` (`EventStream`, `ServerEvents`,
-  `ServerEvent`). The next parts are listed
+  `ServerEvent`). Part 12 (#1767): `http/robots` (`RobotsPolicy`, `FetchedRobots`), `http/redirect`.
+  The next parts are listed
   in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each

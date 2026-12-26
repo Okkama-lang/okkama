@@ -513,8 +513,8 @@ declarations and 18 generic roles. Most of them fall into four groups.
   `Channel<T>` (Chapter 20).
 - **Contracts.** `Comparing<T>`, the operator roles `Adding<T, R>` and its
   siblings, `Iterating<T>`, `Cursor<T>`, `List<T>`, `Set<T>`.
-- **Settlements** of asynchronous steps (`FormSettlement<T>`,
-  `RobotsSettlement<T>`), which hold the outcome of a step whatever its type.
+- **Asynchronous steps** (`Within<T>`, `Raced<T>`), which give the outcome of a
+  step whatever its type.
 
 {{example:17-library}}
 

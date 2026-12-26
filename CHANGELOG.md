@@ -239,6 +239,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **`http/robots` answers for one crawler, and `Redirecting` only counts (#1767).**
+
+  ```okkama
+  let robots = await FetchedRobots(origin: client, site: "https://example.com", agent: "okkabot").policy();
+  robots.allowed("https://example.com/private/x");
+  robots.delay() else Duration(seconds: 1.rat());
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `RobotsPolicy(text)`, `policy.allowed("okkabot", ParsedUrl(url).parts())` | `RobotsPolicy(text: text, agent: "okkabot")`, `policy.allowed(url)` with text or parts |
+  | `policy.delay("okkabot")`, `MissingCrawlDelay` | `policy.delay()`, a `Maybe` |
+  | `policy.sitemaps()` as URL parts | as text |
+  | `policy.selected(agent)`, `FetchedRobots.fetch()` | gone: `policy()` is all |
+  | `FetchedRobots(origin:, site: ParsedUrl(url).parts(), agent:)` | `FetchedRobots(origin:, site: url, agent:)`, also with `headers:` |
+  | `InvalidRobots`, `RobotsLimitExceeded`, `RobotsFetchFailed` | `RobotsError.refused(status)`; there is no file that cannot be read |
+
+  A group is for a crawler when its name is the crawler's, not a part of it: the rules for `bot` are not for `okkabot`. Up to five
+  redirects are followed to a `robots.txt`, as RFC 9309 has it. Reading a file and asking about a URL take half the time. A
+  redirect to a URL seen before is followed within the limit.
 - **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
 
   ```okkama

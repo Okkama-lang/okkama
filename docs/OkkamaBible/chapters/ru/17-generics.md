@@ -518,8 +518,8 @@ object Total<T: Shape> {
   `Channel<T>` (глава 20).
 - **Контракты.** `Comparing<T>`, роли-операторы `Adding<T, R>` и
   родственные, `Iterating<T>`, `Cursor<T>`, `List<T>`, `Set<T>`.
-- **Завершения** асинхронных шагов (`FormSettlement<T>`,
-  `RobotsSettlement<T>`), которые хранят исход шага, каков бы ни был его тип.
+- **Асинхронные шаги** (`Within<T>`, `Raced<T>`), которые отдают исход шага,
+  каков бы ни был его тип.
 
 {{example:17-library}}
 

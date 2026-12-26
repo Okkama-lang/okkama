@@ -502,7 +502,7 @@
    ],
    [
     "http/robots",
-    "robots.txt (RFC 9309): what a crawler may fetch."
+    "What a crawler may fetch: robots.txt (RFC 9309)."
    ],
    [
     "http/routing",

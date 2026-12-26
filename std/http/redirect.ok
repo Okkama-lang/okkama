@@ -10,14 +10,21 @@ module http/redirect v1.0.0;
 // 301, 302, 303, 307 and 308 are followed, up to the limit. 303, and 301 or 302 after POST, become a GET without a body; the
 // others send the body again. Authorization, Cookie and Proxy-Authorization are dropped when the origin changes, and https
 // never goes to http unless allowed. A redirect that is not followed for one of these reasons is ClientError.redirect.
+//
+// A URL may come back within the limit: a site that checks for cookies sends its visitors away and back.
 
+import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "error" take InvalidArgument;
-import "http" take BodyOpening, EmptyBody, Method, MethodName, Request, RequestTarget,
-    RequestTargetKind, Status;
-import "http/exchange" take ClientError, ClientResponse, ExchangeHop, Exchanging;
+import "http" take BodyOpening, EmptyBody, Header, Headers, HttpVersion, Method, MethodName,
+    Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode, TextBody;
+import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, ExchangeHop, Exchanging;
 import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "http/internal/url_origin" take UrlOrigin;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "strings/parse" take Number;
 import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
 
 // A client that follows redirects.
@@ -48,7 +55,7 @@ object Redirecting does Exchanging {
                 retained: retained
             );
             defer cleanup.close();
-            let accumulated = RedirectHistory(previous: state.history(), result: result).items();
+            let history is @ExchangeHop = state.history() + [result::Exchange::history...];
             let status = result::Head::status;
             let candidates = result::Head::headers.values("Location");
             let redirects = status in [
@@ -62,51 +69,43 @@ object Redirecting does Exchanging {
                 let final = ClientResponse(
                     request: result::Exchange::request,
                     response: result::Exchange::response,
-                    history: accumulated,
+                    history: history,
                     details: result::Exchange::details
                 );
                 retained.set();
                 return final;
             }
             confirm candidates.size() == 1 else throw ClientError.redirect("two Location fields");
-            confirm state.followed() < limit
+            confirm state.followed() < limit && history.size() < 20
                 else throw ClientError.redirect("more redirects than the limit");
-            let effective = result::Exchange::request;
-            confirm effective::Head::target.kind() == RequestTargetKind.absolute
+            let sent = result::Exchange::request;
+            confirm sent::Head::target.kind() == RequestTargetKind.absolute
                 else throw ClientError.redirect("an absolute URL is required");
-            let destination = RedirectDestination(
-                base: effective::Head::target.url(),
-                location: candidates.item(0),
-                https_downgrade: https_downgrade
-            ).url();
             let following = RedirectRequest(
-                origin: effective,
-                destination: destination,
+                origin: sent,
+                destination: RedirectDestination(
+                    base: sent::Head::target.url(),
+                    location: candidates[0],
+                    https_downgrade: https_downgrade
+                ).url(),
                 status: status
             ).request();
-            let key = RedirectKey(following).string();
-            confirm !state.known(key) else throw ClientError.redirect("a URL came back");
-            confirm accumulated.size() < 20
-                else throw ClientError.redirect("more redirects than the limit");
-            let extended is @ExchangeHop = accumulated + [ExchangeHop(
-                request: result::Exchange::request,
-                response: result::Exchange::response
-            )];
             cleanup.close();
-            state = state.following(following, extended, key);
+            state = state.following(
+                following,
+                history + [ExchangeHop(request: sent, response: result::Exchange::response)]
+            );
         }
     }
 }
 
 hidden object RedirectState {
     has request is Request;
-    has visited is @string;
     has history is @ExchangeHop;
     has followed is int;
 
     RedirectState(request is Request) {
         self.request = request;
-        visited = [RedirectKey(request).string()];
         history = [];
         followed = 0;
     }
@@ -123,40 +122,10 @@ hidden object RedirectState {
         followed;
     }
 
-    known(key is string) is bool {
-        visited.contains(key);
-    }
-
-    following(request is Request, history is @ExchangeHop, key is string) is ^RedirectState {
-        let seen is @string = visited + [key];
+    following(request is Request, history is @ExchangeHop) is ^RedirectState {
         ^request = request;
         ^history = history;
-        ^visited = seen;
         ^followed = followed + 1;
-    }
-}
-
-hidden object RedirectHistory {
-    has items is @ExchangeHop;
-
-    RedirectHistory(previous is @ExchangeHop, result is ClientResponse) {
-        let additional = result::Exchange::history;
-        let count = additional.size();
-        confirm count >= 0 && previous.size() + count <= 20
-            else throw ClientError.redirect("more redirects than the limit");
-        let snapshot is @ExchangeHop = (0..previous.size() + count).map() -> index {
-            if index < previous.size() {
-                previous[index];
-            }
-            else {
-                additional.item(index - previous.size());
-            }
-        };
-        items = snapshot;
-    }
-
-    items() is @ExchangeHop {
-        items;
     }
 }
 
@@ -248,48 +217,147 @@ hidden object RedirectRequest {
     }
 }
 
-hidden object RedirectKey {
-    has key is string;
+// Answers from a list of redirects, "status Location" by path, and keeps what it was asked.
+hidden object RedirectSite does Exchanging {
+    has answers is %string:string;
+    has asked is Atomic<@string>;
 
-    RedirectKey(request is Request) {
-        let url = request::Head::target.url();
-        let parts = url;
-        let normalized = parts.normalized();
-        let path = if parts::Parts::path == "" {
-            "/";
-        }
-        else {
-            normalized::Parts::path;
-        };
-        key = MethodName(request::Head::method).string() + " " + UrlOrigin(url).string() +
-            path + match parts::Parts::query {
-            case Maybe.some(query) {
-                "?" + query;
-            }
-            else {
-                "";
-            }
-        };
+    RedirectSite(answers is %string:string) {
+        self.answers = answers;
+        let empty is @string = [];
+        asked = Atomic(empty);
     }
 
-    string() is string {
-        key;
+    async response(request is Request) is ClientResponse {
+        let head = request::Head::headers;
+        let url = request::Head::target.url();
+        let secret = if head.has("Authorization"): " secret" else: "";
+        let body = if head.has("Content-Length"): " body" else: "";
+        asked.replace(
+            asked.value() + [
+                MethodName(request::Head::method).string() + " " + url.string() + secret + body
+            ]
+        );
+        // A path that is asked again has its second answer.
+        let path = url::Parts::path;
+        let again = path + " again";
+        let key = if answers.has(again)
+            && asked.value().filter() -> line {
+                line.contains(path);
+            }.size() > 1: again else: path;
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
+            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
+        );
+        let response = if answers.has(key) {
+            let words = answers[key].split(" ");
+            Response(
+                status: StatusCode(Number(words[0]).int()).status(),
+                headers: Headers(Header(name: "Location", value: words[1]))
+            );
+        }
+        else {
+            Response(status: Status.ok);
+        };
+        ClientResponse(
+            request: request,
+            response: response,
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+        );
+    }
+
+    asked() is @string {
+        asked.value();
     }
 }
 
-hidden object NowhereClient does Exchanging {
-    NowhereClient() {}
+hidden object RedirectTesting {
+    RedirectTesting();
 
-    async response(request is Request) is ClientResponse {
-        throw ClientError.request("nothing is sent here");
+    // What a site was asked when url is posted to it.
+    async posted(answers is %string:string, url is string) is @string {
+        let site = RedirectSite(answers);
+        let request = Request(
+            url: url,
+            method: Method.post,
+            content: TextBody("x"),
+            headers: Headers(Header(name: "Authorization", value: "Basic eA=="))
+        );
+        let last_one = await Redirecting(site).response(request);
+        test.is(last_one::Exchange::history.size(), site.asked().size() - 1);
+        site.asked();
+    }
+
+    // Why a GET of url is not followed.
+    async refused(answers is %string:string, url is string, limit is int = 5) is string {
+        try {
+            let request = Request(url: url);
+            await Redirecting(origin: RedirectSite(answers), limit: limit).response(request);
+            "followed";
+        }
+        catch ClientError.redirect(reason) {
+            reason;
+        }
     }
 }
 
 test "at most 20 redirects are followed" {
-    test.throws(InvalidArgument) {
-        Redirecting(origin: NowhereClient(), limit: 21);
-    };
-    test.throws(InvalidArgument) {
-        Redirecting(origin: NowhereClient(), limit: 0 - 1);
-    };
+    for [21, -1] -> limit {
+        test.throws(InvalidArgument) {
+            Redirecting(origin: RedirectSite([:]), limit: limit);
+        };
+    }
+}
+
+async test "a request changes as its redirect says" {
+    let testing = RedirectTesting();
+    test.is(
+        await testing.posted(["/a": "302 b?c", "/b": "307 /d"], "http://x.test/a"),
+        [
+            "POST http://x.test/a secret body",
+            "GET http://x.test/b?c secret",
+            "GET http://x.test/d secret"
+        ]
+    );
+    test.is(
+        await testing.posted(["/a": "308 https://x.test/b"], "http://x.test/a"),
+        ["POST http://x.test/a secret body", "POST https://x.test/b body"]
+    );
+    test.is(
+        await testing.posted(["/a": "303 //y.test/b#c"], "http://x.test/a"),
+        ["POST http://x.test/a secret body", "GET http://y.test/b"]
+    );
+}
+
+async test "a URL may come back within the limit" {
+    let testing = RedirectTesting();
+    let checking = ["/page": "302 /check", "/check": "302 /page", "/page again": "200 /"];
+    test.is(await testing.refused(checking, "http://x.test/page", 2), "followed");
+    test.is(
+        await testing.refused(checking, "http://x.test/page", 1),
+        "more redirects than the limit"
+    );
+    let round = ["/a": "302 /a"];
+    test.is(await testing.refused(round, "http://x.test/a", 20), "more redirects than the limit");
+    test.is(await testing.refused(round, "http://x.test/a", 0), "more redirects than the limit");
+}
+
+async test "a Location that may not be followed is refused" {
+    let testing = RedirectTesting();
+    test.is(
+        await testing.refused(["/a": "302 http://x.test/b"], "https://x.test/a"),
+        "from https to http"
+    );
+    test.is(
+        await testing.refused(["/a": "302 ftp://x.test/b"], "http://x.test/a"),
+        "the Location is not http or https"
+    );
+    test.is(
+        await testing.refused(["/a": "302 http://me@x.test/b"], "http://x.test/a"),
+        "the Location has no host, or a user name"
+    );
+    test.is(
+        await testing.refused(["/a": "302 http://[x"], "http://x.test/a"),
+        "the Location is not a URL"
+    );
 }

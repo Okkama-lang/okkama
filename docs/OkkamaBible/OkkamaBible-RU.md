@@ -16939,8 +16939,8 @@ bob:70 cy:70
   `Channel<T>` (глава 20).
 - **Контракты.** `Comparing<T>`, роли-операторы `Adding<T, R>` и
   родственные, `Iterating<T>`, `Cursor<T>`, `List<T>`, `Set<T>`.
-- **Завершения** асинхронных шагов (`FormSettlement<T>`,
-  `RobotsSettlement<T>`), которые хранят исход шага, каков бы ни был его тип.
+- **Асинхронные шаги** (`Within<T>`, `Raced<T>`), которые отдают исход шага,
+  каков бы ни был его тип.
 
 ```typescript okkama
 module bible/library v1.0.0;
@@ -30144,7 +30144,7 @@ is a role`, раздел 4.7).
 | `http/proxy` | Proxies: how a client reaches the servers it is asked for. |
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
 | `http/request_context` | What a handler knows about a request besides the request itself. |
-| `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
+| `http/robots` | What a crawler may fetch: robots.txt (RFC 9309). |
 | `http/routing` | Routing: a table that gives each request to the handler of its path and method. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |
