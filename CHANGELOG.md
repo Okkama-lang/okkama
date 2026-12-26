@@ -12,6 +12,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   to the end of the page: 12 KB of `<a ` took 74 ms and take 0.6 ms (#1738).
 - `Compression` of `web/around` sends the reply without compression when `Accept-Encoding` cannot be read, such as
   `gzip;q=high`. The client got 500 instead of the page (#1740).
+- `DigestExchanging` keeps working with a server that gives a new nonce to every request, as nginx does. After 128 of them
+  every further request failed with `InvalidAuthentication`: "digest nonce history limit" (#1743).
+- `DigestExchanging` takes an `Authentication-Info` without `rspauth`, such as `nextnonce="…"`. It was an
+  `InvalidAuthentication`, though the field is allowed and the answer was fine (#1744).
 
 ## [0.12.4] — 2026-12-26
 
