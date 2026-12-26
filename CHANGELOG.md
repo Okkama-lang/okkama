@@ -21,6 +21,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   not last (#1746). What a program writes with `SetCookie` keeps the strict grammar of a server.
 - A cookie of a request and a member of a list field keep the last byte of a word that ends in `х`, `Р` or `à`:
   `RequestCookies(request).text("city")` gave 11 bytes of the 12 of `Астрах`, and decoding them failed (#1748).
+- A `defer` no longer destroys the value that its action returns. It happened when the value came from a call, was returned
+  without a name, had a `destroy`, and the deferred call read it from an `Atomic` (#1752).
+- A client with a cache (`http/cache`, `Caching`) does not wait for a program to read the body of another response. Asking for
+  one URL twice before reading the first body hung for ever. Requests for a URL whose answer must not be stored no longer go
+  one after another: twenty at once to a server that takes 0.1 s took 2 s, now 0.2 s (#1749).
+- The same client takes any number of requests at once. The 257th URL failed with `CacheAdmissionExceeded` (#1750).
+- The same client does not fail a GET with `InvalidCacheRevalidation`: a 304 without an ETag refreshes the stored response, a
+  304 about another one makes the client ask again, and a POST to another URL meanwhile changes nothing (#1751).
 
 ## [0.12.4] — 2026-12-26
 
