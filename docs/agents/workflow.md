@@ -2,6 +2,22 @@
 
 Write, then let the toolchain judge. Run these in order after every change; each one is cheap.
 
+The tools do not judge a design. For a substantive task (design, coding, refactoring, tests, module boundaries, review):
+
+1. Read `okkama agents idioms` in full before you propose a design or a verdict, and look at the real clients and
+   contracts. Once per session is enough while the context and the catalogue revision stay the same.
+2. Open every idiom that applies, or might: `okkama agents idioms OI-NNN`. Return to it when an effect, a failure, a
+   dependency, a representation or a test double appears.
+3. Before you deliver, go through `okkama agents idioms --checklist` against the actual result, and the checklists of
+   `okkama agents design` and `okkama agents layout` where they apply. Report the decisions that matter, briefly.
+
+A lookup or a mechanical edit needs none of this; if it grows into a decision, start at step 1. An output your tool
+clipped was not read: get the rest first. If a guide is missing, say so and do not guess it from its title.
+
+After a change of the toolchain, run `okkama agents init --check` in a project that has a written AGENTS.md. It reports a
+file that is outdated, one written by an earlier build of the same version too. Save lines of your own, then replace it
+with `okkama agents init --force` (`--claude` for CLAUDE.md as well).
+
 ## 1. `okkama check FILE.ok`
 
 Reports every compile-time error of the program and its imports, one per line:

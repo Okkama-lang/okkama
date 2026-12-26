@@ -51,6 +51,8 @@ pub fn supported(native: Native) -> bool {
 thread_local! {
     /// Tests: the next native call on this thread panics (panic isolation).
     pub(crate) static PANIC_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: the next call of the host on this thread panics while the host is out of the runtime (#1726).
+    pub(crate) static PANIC_IN_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Result<(Word, Repr), Refusal> {

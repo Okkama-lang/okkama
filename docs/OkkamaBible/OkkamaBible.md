@@ -28702,7 +28702,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.12.3; items without one point to
+chapter was last checked against release 0.12.4; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -28790,7 +28790,7 @@ Chapter 9 and Sections 6.11 and 16.3 describe them.
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.12.3; what remains open about the language are the
+intends is missing in 0.12.4; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
@@ -29664,7 +29664,7 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The 465 public modules of the standard library of release 0.12.3, by area, with
+The 465 public modules of the standard library of release 0.12.4, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The

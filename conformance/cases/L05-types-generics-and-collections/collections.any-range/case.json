@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.any-range",
+  "title": "ranges inside @any literals",
+  "purpose": "A range inside an `@any` literal is expanded in its place, as in every other array literal: alone, with its end, between other values, empty, with bounds from names, beside a spread, under a guard; each part is evaluated once, left to right.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "a\nb\nc\nd\n3\n4\n6\n1\n4\n14\n4\n6\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for ranges in @any literals (#1718)",
+    "expected_basis": "Bible 8.1: a range in an array literal adds its numbers; `..` leaves out its end, `..=` has it, a range that ends before it begins is empty."
+  },
+  "status": "mandatory"
+}

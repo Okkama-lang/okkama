@@ -7,6 +7,10 @@ The draft has not been reviewed by the language's owner and its rules may
 still change; an accepted idiom (marked `OI-NNN` below) wins over the draft.
 Read `okkama agents language` first: this guide assumes the syntax.
 
+The idioms are in this toolchain. Before you propose a design or a verdict,
+read `okkama agents idioms` in full; `okkama agents idioms OI-NNN` opens the one
+a rule below names.
+
 This guide is about single constructs. How objects work together and which
 guarantees they give is `okkama agents design`; where the code lives is
 `okkama agents layout`.

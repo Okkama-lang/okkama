@@ -788,8 +788,10 @@ fn test_program(
         if let Some(report) = runtime.stats_report() {
             eprint!("{report}");
         }
+        // A panic of the runtime takes the host with it; the error of the run is all that is left (#1726).
         let Some(host) = runtime.host.as_mut() else {
-            return Ok(CaseOutcome { failures: Vec::new(), skipped: None, cases: Vec::new() });
+            let failures = outcome.err().map(|error| error.0).into_iter().collect();
+            return Ok(CaseOutcome { failures, skipped: None, cases: Vec::new() });
         };
         let mut failures = host.test_failures.take().unwrap_or_default();
         let mut skipped = host.test_skipped.take();
@@ -1138,6 +1140,57 @@ mod embedding_tests;
 // #1333: only where the check exists (debug assertions) and on the JIT it checks.
 #[cfg(all(test, debug_assertions, feature = "jit"))]
 mod loan_check_jit_tests;
+
+#[cfg(test)]
+mod test_panic_tests {
+    use okkama_sparrow::{Function, FuncRef, Instruction as I, Program, Register, Type, TypeRef};
+
+    /// #1726: a test in which the runtime panics fails with the panic; the others run.
+    #[test]
+    fn a_test_whose_native_panics_fails() {
+        let native = Function {
+            symbol: "runtime/system@1::system_cpu_count/0".into(),
+            is_async: false,
+            native: Some("runtime/system@1::system_cpu_count/0".into()),
+            intrinsic: None,
+            registers: Vec::new(),
+            params: Vec::new(),
+            result: Some(TypeRef(0)),
+            code: Vec::new(),
+            handlers: Vec::new(),
+        };
+        let test = Function {
+            symbol: "test".into(),
+            is_async: false,
+            native: None,
+            intrinsic: None,
+            registers: vec![TypeRef(0)],
+            params: Vec::new(),
+            result: None,
+            code: vec![
+                I::Call { dst: Some(okkama_sparrow::Dst(Register(0))), function: FuncRef(0), args: Vec::new() },
+                I::Return { value: None },
+            ],
+            handlers: Vec::new(),
+        };
+        let program = Program {
+            module: "app".into(),
+            version: "1.0.0".into(),
+            types: vec![Type::Int],
+            functions: vec![native, test],
+            tests: Some(vec![("panics".into(), FuncRef(1)), ("goes on".into(), FuncRef(1))]),
+            ..Program::default()
+        };
+        crate::natives::PANIC_IN_HOST.with(|next| next.set(true));
+        let plan = crate::test_report::TestPlan { seed: None, only: Default::default() };
+        let report = crate::test_program(program, plan, None, Vec::new(), &Default::default(), &Default::default()).unwrap();
+        let crate::test_report::TestOutcome::Failed(failures) = report.cases[0].verdict() else {
+            panic!("a panic is no pass: {:?}", report.cases[0]);
+        };
+        assert!(failures[0].contains("host failure"), "{failures:?}");
+        assert_eq!(report.cases[1].verdict(), crate::test_report::TestOutcome::Passed);
+    }
+}
 
 #[cfg(test)]
 mod uncaught_report_tests {
