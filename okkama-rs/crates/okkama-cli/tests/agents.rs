@@ -1032,3 +1032,88 @@ fn the_json_of_the_entry_page_lists_the_steps() {
     }
     assert_eq!(entry["reading"]["std"]["index"], "okkama agents std --index");
 }
+
+/// #1736: a review is read-only, and every entry point says so before the edit loop.
+#[test]
+fn every_entry_point_tells_a_review_from_a_change() {
+    let dir = std::env::temp_dir().join(format!("okkama-agents-review-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(agents(&["init", dir.to_str().unwrap(), "--claude"]).0, Some(0));
+    let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    let pointer = std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(pointer.contains("review alone forbids"), "{pointer}");
+    let (_, page, _) = agents(&[]);
+    let (_, workflow, _) = agents(&["workflow"]);
+    let (_, evaluation, _) = agents(&["evaluate", "protocol"]);
+    for (name, text) in [("AGENTS.md", &written), ("entry", &page), ("workflow", &workflow)] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let review = text.find("review, explain, compare").unwrap_or_else(|| panic!("{name}: {text}"));
+        let edit = text.find("okkama fmt -w FILE.ok").unwrap_or_else(|| panic!("{name}: {text}"));
+        assert!(review < edit, "{name}: the mode comes before the edit loop: {text}");
+        assert!(text.contains("`blade check`") && text.contains("may write"), "{name}: {text}");
+    }
+    assert!(written.contains("okkama agents workflow 0") && page.contains("okkama agents workflow 0"));
+    // The edit loop keeps its formatting and its tests of every module.
+    assert!(written.contains("2. `okkama fmt -w FILE.ok`.") && written.contains("`okkama run -t FILE.ok` for every module"), "{written}");
+    let (_, table, _) = agents(&["workflow", "0"]);
+    for command in ["okkama check", "okkama lint", "okkama fmt --check", "okkama agents init --check", "okkama fmt -w", "blade test", "okkama run -t"] {
+        assert!(table.lines().any(|line| line.starts_with("| ") && line.contains(&format!("`{command}`"))), "{command}: {table}");
+    }
+    assert!(evaluation.contains("no permission\nto edit or to run it") && evaluation.contains("okkama agents workflow 0"), "{evaluation}");
+}
+
+/// Every file below `dir` with its bytes and the time it was last written.
+fn files(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, (Vec<u8>, std::time::SystemTime)> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        found.insert(dir.clone(), (Vec::new(), std::fs::metadata(&dir).unwrap().modified().unwrap()));
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                found.insert(path.clone(), (std::fs::read(&path).unwrap(), std::fs::metadata(&path).unwrap().modified().unwrap()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_static_commands_of_a_review_leave_the_project_as_it_is() {
+    let dir = std::env::temp_dir().join(format!("okkama-agents-static-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("blade.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[build]\nentry = \"src/main.ok\"\n").unwrap();
+    std::fs::write(
+        dir.join("src/main.ok"),
+        "module shop;\n\nimport \"cart\" take Cart;\n\nmain() is int {\n    Cart(count: 0).size();\n}\n\ntest \"an empty cart\" {\n    test.is(Cart(count: 0).size(), 0);\n}\n",
+    )
+    .unwrap();
+    // Not in the canonical layout, and with an accessor: the commands have something to say.
+    std::fs::write(
+        dir.join("src/cart.ok"),
+        "module cart;\n\n// A cart.\nobject Cart {\n    has count is int;\n\n    // A cart of count items.\n    Cart(:count);\n\n    // The items.\n    size() is int { count; }\n}\n",
+    )
+    .unwrap();
+    assert_eq!(agents(&["init", dir.to_str().unwrap(), "--claude"]).0, Some(0));
+    let before = files(&dir);
+    for (args, code) in [
+        (&["check", "src/main.ok"][..], 0),
+        (&["lint", "src/main.ok", "src/cart.ok"], 0),
+        (&["fmt", "--check", "src/main.ok"], 0),
+        (&["fmt", "--check", "src/cart.ok"], 1),
+        (&["agents", "init", "--check"], 0),
+        (&["agents", "init", "--check", "--claude"], 0),
+        (&["agents", "design", "2"], 0),
+        (&["man", "./src/cart.ok"], 0),
+    ] {
+        let output = tree::okkama().args(args).current_dir(&dir).output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(files(&dir) == before, "{args:?} changed the project");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

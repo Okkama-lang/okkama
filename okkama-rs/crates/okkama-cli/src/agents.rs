@@ -412,6 +412,14 @@ The guides are long, and a tool may show only the start of an output. Run one co
 filter. A guide comes in steps of at most 24 KiB; each step ends with the command of the next one. For the steps, the
 sections and their sizes add --index (`okkama agents language --index`); `okkama agents style 1.2` prints one section.
 
+## First: a change or a review?
+
+A request to write, change or fix code: read on, then use the edit loop below. A request to review, explain, compare
+or evaluate is read-only: change nothing, run nothing of the project, and do not fix what you find unless asked. Read
+the sources from the project's entry files and their clients, with these guides and `okkama man`.
+
+    okkama agents workflow 0      which commands a review may use: `blade check` and `blade test` may write files
+
 ## Read before writing code
 
 {language}{workflow}
@@ -437,11 +445,11 @@ Only for an explicit request to evaluate or compare designs; other work needs no
 {evaluate}
     okkama agents init [DIR]      write AGENTS.md for a project (--claude: CLAUDE.md too)
 
-## Workflow
+## The edit loop, after every change
 
     okkama check FILE.ok          every compile-time error, with its place
-    okkama fmt -w FILE.ok         the canonical layout (always run it)
-    okkama lint FILE.ok           warnings and style findings
+    okkama fmt -w FILE.ok         the canonical layout (always run it; it rewrites the file)
+    okkama lint FILE.ok           errors and warnings to fix, notes to answer
     okkama run -t FILE.ok         the `test` blocks of this file, not of the modules it imports
     okkama run FILE.ok [ARGS]     run `main`
 
@@ -510,7 +518,7 @@ std's own modules (`…/internal/…` and `runtime/…`) are left out: do not im
     )
 }
 
-/// The AGENTS.md `init` writes.
+/// The AGENTS.md `init` writes. How the work differs from a review comes before the edit loop (#1736).
 fn agents_md() -> String {
     format!(
         "{STAMP}{version} -->
@@ -519,6 +527,15 @@ fn agents_md() -> String {
 This project is written in Okkama, a new language: do not infer its syntax or idioms from other languages.
 The installed toolchain teaches it, offline (`okkama agents` is the entry page). The guides are long: `--index` lists a
 guide's steps, each fits one tool call and names the next. Run one command per call; a clipped text was not read.
+
+## First: a change or a review?
+
+- **Asked to write, change or fix code:** follow the whole file.
+- **Asked to review, explain, compare or evaluate only:** change nothing and run nothing of the project; that request
+  is no permission to fix what you find. Read the sources from the entry files `blade.toml` names and their clients,
+  with `okkama agents` and `okkama man`. If tools are allowed, `okkama check`, `okkama lint` and `okkama fmt --check`
+  only read. `okkama fmt -w` and `okkama agents init` write; `blade check` and `blade test` run generators that may
+  write; `run`, `run -t` and builds execute the project. The table is in `okkama agents workflow 0`.
 
 ## Read before writing code
 
@@ -537,11 +554,12 @@ Before you propose a design or a verdict (design, coding, refactoring, tests, mo
 
 A trivial edit needs only the workflow. `okkama agents evaluate` is only for an explicit request to evaluate or compare designs.
 
-## Every change
+## Every change (not in a review)
 
 1. `okkama check FILE.ok` until no error is left.
 2. `okkama fmt -w FILE.ok`.
-3. `okkama lint FILE.ok`, then fix what it reports.
+3. `okkama lint FILE.ok`: fix errors and warnings (exit status 1). A note is a question: answer it, then keep the code or
+   change it (notes alone exit 0).
 4. `okkama run -t FILE.ok` for every module that has tests: it runs the named file's tests, not those of the
    modules it imports, and neither does `blade test`.
 
@@ -553,7 +571,8 @@ A trivial edit needs only the workflow. `okkama agents evaluate` is only for an 
 
 ## Rules of thumb
 
-- Objects answer by behaviour and never hand out their fields; values are immutable (a change is a successor).
+- Objects answer by behaviour: a client gets the value it was promised, never the parts to make the object's decision.
+- Values are immutable (a change is a successor).
 - Roles, not inheritance; small objects; errors are enums of your own, never sentinel values.
 - No free functions, no `while`, no `+=`.
 - Use std before writing a helper of your own.
@@ -566,7 +585,7 @@ This file was written by okkama {version}; `okkama agents init --check` tells wh
 
 fn claude_md() -> String {
     format!(
-        "{STAMP}{} -->\nRead AGENTS.md first: it says how to work on this Okkama project.\nThe commands and the tests are in `okkama agents workflow`.\nBefore you propose a design or a verdict, read `okkama agents idioms` in full.\n",
+        "{STAMP}{} -->\nRead AGENTS.md first: it says how to work on this Okkama project, and what a request for a review alone forbids.\nThe commands and the tests are in `okkama agents workflow`.\nBefore you propose a design or a verdict, read `okkama agents idioms` in full.\n",
         version()
     )
 }

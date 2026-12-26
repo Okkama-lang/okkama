@@ -53,8 +53,8 @@ Before you edit, find out which guarantees and boundaries the task touches. Go
 through the matching checklists as you work. Before you deliver, go through them
 again against the actual diff. If the task is a review only, check the current
 implementation and change nothing. In a review, respect the limits on reading
-the history and running commands, and mark the checks that need an action you may
-not take as not done.
+the history and running commands (`okkama agents workflow 0` says which commands
+only read), and mark the checks that need an action you may not take as not done.
 
 Tick an item only when you have grounds for it. For structure, a path and a
 concrete dependency will do. For behaviour, give an observable result or the

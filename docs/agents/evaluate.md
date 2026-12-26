@@ -1,6 +1,6 @@
 # Okkama design evaluation (v0.2)
 
-**This guide is 77 KB, more than many tools show of one command.** Read it in
+**This guide is 78 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents evaluate 0-2`, each step ends with the command of the next one.
 `okkama agents evaluate --index` lists the steps and every section with its size;
@@ -95,8 +95,12 @@ assess adherence to it. Read the definition first.
 4. Write down the strong decisions and the disputed places before you assign scores. Check the most convincing explanation in favour of each disputed decision. Remove remarks that rest on personal taste alone.
 5. Fill in the OI profile first, then evaluate D on the same evidence. Check the extreme scores, the grounds for exclusions and the arithmetic. Finish when every row has its grounds and rereading the disputed places does not change the conclusions. Leave unresolvable questions explicitly open.
 
-Work without changing the project. By default do not run the application, the
-tests, the build or tools that write files. Read test code to understand the
+Work without changing the project: a request for an evaluation is no permission
+to edit or to run it. By default do not run the application, the tests, the
+build or tools that write files; `blade check` and `blade test` run the
+project's generators, which may write. If the task permits tools, `okkama check`,
+`okkama lint` and `okkama fmt --check` are static and leave the sources as they
+are (`okkama agents workflow 0` has the whole table). Read test code to understand the
 observable contract and how substitutes are built. Do not evaluate the
 completeness of functional coverage, speed, operations or the number of defects
 found. Analyse a failure or an effect only where it reveals how responsibility

@@ -1,6 +1,26 @@
 # The Okkama workflow for agents
 
-Write, then let the toolchain judge. Run these in order after every change; each one is cheap.
+## Change or review: decide first
+
+**A request to write, change or fix code** is edit mode. Write, then let the toolchain judge: run the commands of
+sections 1 to 4 in order after every change; each one is cheap.
+
+**A request to review, explain, compare or evaluate** is read-only, and does not become permission to edit or to run the
+project. Report the problems you find; fix them only when asked. Follow the program as it is built: the entry files
+that `blade.toml` names (without one, the file with `main`), what they import, and the clients of what you judge.
+
+| Command | In a read-only review |
+|---|---|
+| Reading the sources, `okkama agents …`, `okkama man …` | The default, and enough for most reviews. |
+| `okkama check`, `okkama lint`, `okkama fmt --check` | Static: they run nothing of the project and leave its files as they are. Use them if the review permits tools. Exit status 1 is a finding, not a broken tool: `fmt --check` returns it when the layout differs. |
+| `okkama agents init --check` | Reads AGENTS.md and says whether it is current; changes nothing. |
+| `okkama fmt -w`, `okkama agents init` | Write files: not in a review. |
+| `blade check`, `blade test` | Both first run the project's `[[generate]]` steps, which are programs and may write files; `test` then runs the project's code. Not in a review unless it allows that; `okkama check` on the entry files is the static check. |
+| `okkama run`, `okkama run -t`, `okkama build`, `blade run`, `blade build`, `blade generate` | Execute code or write artifacts: not in a review unless it allows that. |
+
+If a verdict depends on something only a run would show, say so instead of running it.
+
+## For every substantive task
 
 The tools do not judge a design. For a substantive task (design, coding, refactoring, tests, module boundaries, review):
 
@@ -48,8 +68,9 @@ at run time is validated when the regex is first used.
 ## 2. `okkama fmt -w FILE.ok…`
 
 Rewrites the files in the one canonical layout (4-space indentation, one statement or member per line, `else` and
-`catch` on their own line). Only whitespace changes. Always run it; `okkama fmt --check FILE.ok` changes nothing
-and prints a unified diff of what `-w` would change (exit status 1 if anything would).
+`catch` on their own line). Only whitespace changes. Always run it after a change. `okkama fmt --check FILE.ok` changes
+nothing and prints a unified diff of what `-w` would change (exit status 1 if anything would): the form for a review and
+for CI.
 
 ## 3. `okkama lint FILE.ok…`
 
@@ -89,8 +110,8 @@ and `module shop/cart v1.0.0;` is an error there.
 
 | Command | Does |
 |---|---|
-| `blade check [APP\|--all]` | generate, then check the entry module and what it imports |
-| `blade test [APP\|--all]` | generate, then run the tests of the entry module's files only |
+| `blade check [APP\|--all]` | run the `[[generate]]` steps (they may write files), then check the entry module and what it imports |
+| `blade test [APP\|--all]` | run the `[[generate]]` steps, then the tests of the entry module's files only |
 | `blade build`, `blade run [-- ARGS…]` | compile to `target/`, run |
 | `blade generate` | run the `[[generate]]` steps alone |
 | `blade add`, `blade sync`, `blade update` | dependencies, installed into `pkg/` |
