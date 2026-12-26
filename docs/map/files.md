@@ -52,10 +52,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
-## lower — 16 files, 14089 lines
+## lower — 16 files, 14112 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
-- `okkama-compiler/src/lowering/ctx.rs` 1634 — Контекст lowering из THIR: специализации, функции, объявления OIR.
+- `okkama-compiler/src/lowering/ctx.rs` 1635 — Контекст lowering из THIR: специализации, функции, объявления OIR.
 - `okkama-compiler/src/lowering/folders.rs` 182 — `import "DIR/*";`: a folder as one module (#1534).
 - `okkama-compiler/src/lowering/futures.rs` 204 — Conservative unique-cache proofs, independent of optional OIR passes (#581).
 - `okkama-compiler/src/lowering/intrinsics.rs` 446 — Intrinsics std `async/*` (OIR-1 §14.2): действия и конструкторы объектов,
@@ -66,9 +66,9 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/body/adapters.rs` 788 — Адаптеры встроенных значений к стандартным ролям (§9.9, §12): массив как
 - `okkama-compiler/src/lowering/body/builtins.rs` 199 — Builtins built from existing instructions (#210, #211, #231): searches and
 - `okkama-compiler/src/lowering/body/calls.rs` 938 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,
-- `okkama-compiler/src/lowering/body/collections.rs` 2143 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
+- `okkama-compiler/src/lowering/body/collections.rs` 2157 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
 - `okkama-compiler/src/lowering/body/matching.rs` 1354 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
-- `okkama-compiler/src/lowering/body/mod.rs` 3232 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
+- `okkama-compiler/src/lowering/body/mod.rs` 3240 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
 - `okkama-compiler/src/lowering/body/scopes.rs` 473 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
 
 ## ir — 15 files, 8383 lines
@@ -141,7 +141,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1444 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 97 files, 50796 lines
+## sparrow — 97 files, 50850 lines
 
 - `sparrow-core/src/budget.rs` 486 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 873 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -158,10 +158,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/intrinsics.rs` 1328 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 402 — External waits: native I/O requests (Rust futures of the providers) and
 - `sparrow-core/src/jit.rs` 4973 — Whole-function compilation to machine code (Cranelift), lazily on first call.
-- `sparrow-core/src/lib.rs` 941 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
+- `sparrow-core/src/lib.rs` 990 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/literals.rs` 45 — #1222: a literal of the loaded program is one heap value per runtime, named by the `(function, pc)` of the
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
-- `sparrow-core/src/natives.rs` 398 — The natives the core serves itself, and the dispatch to the host's
+- `sparrow-core/src/natives.rs` 399 — The natives the core serves itself, and the dispatch to the host's
 - `sparrow-core/src/ops.rs` 2473 — Exact semantics of value instructions, where machine code has no inline
 - `sparrow-core/src/pointer_free.rs` 351 — Whole-register proofs for GC root omission (#535/#539), after SPB verification.
 - `sparrow-core/src/prefork.rs` 835 — One server in several processes (#1670), for `Prefork` of `std/web/app`.
@@ -184,7 +184,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/arena.rs` 78 — Reusable typed storage with generational handles. No per-value ownership walk.
 - `sparrow-core/src/host/file_lock.rs` 170 — Whole-file locks that belong to one open file description, not to the
 - `sparrow-core/src/host/handle.rs` 156 — Typed native state in the engine's generational arena. No legacy Value or
-- `sparrow-core/src/host/mod.rs` 1002 — Native provider host. The providers (`native_*`) see a [`Heap`] and
+- `sparrow-core/src/host/mod.rs` 1006 — Native provider host. The providers (`native_*`) see a [`Heap`] and
 - `sparrow-core/src/host/native_binary.rs` 119 — `runtime/binary`: numbers as bytes (#1721), and the mask of WebSocket.
 - `sparrow-core/src/host/native_buffer.rs` 190 — Mutable byte storage lives entirely in Rust. Front reads do not shift the
 - `sparrow-core/src/host/native_cbor.rs` 310 — `runtime/cbor` (#1082): CBOR values as leaf handles over `crate::cbor`'s immutable trees. A handle holds an
@@ -265,7 +265,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 98 files, 33191 lines
+## other — 99 files, 33271 lines
 
 - `blade/src/generate.rs` 462 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
@@ -289,8 +289,9 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-ext/src/watch.rs` 213 — #1289: notifications for a call's cancellation. A host that offers the extras' `cancel_watch` (revision 1, Okk
 - `okkama-ext-abi/src/lib.rs` 156 — Extension ABI 1 and its optional extras (#1321). Keep the layout and prototypes identical to
 - `okkama-ext-macros/src/lib.rs` 591 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
-- `okkama-native/src/lib.rs` 7 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
+- `okkama-native/src/lib.rs` 9 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1115 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
+- `okkama-native/src/roots.rs` 54 — The root certificates macOS trusts, from its Security framework (#1713). `/etc/ssl/cert.pem` is a copy for com
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей
 - `okkama-native/src/secure.rs` 31 — Криптостойкие случайные байты от генератора платформы (#195).
 - `okkama-native/src/x509.rs` 326 — Подписи сертификатов X.509: проверка `signatureValue` над `tbsCertificate`
@@ -356,7 +357,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/native/time.rs` 587 — `runtime/time_zone` (встроенный tzdb 2026c, `tzdb.dat`), включая
 - `okkama-runtime-core/src/native/unicode.rs` 218 — `runtime/unicode_character`: свойства символов (`unicode.dat`, Unicode
 - `okkama-runtime-core/src/native/value.rs` 57 — `runtime/uuid` и `runtime/unicode_normalization` — перенос части
-- `okkama-runtime-core/src/native/x509.rs` 1991 — `runtime/x509`: строгий DER-конверт и факты сертификата, прочитанные
+- `okkama-runtime-core/src/native/x509.rs` 2015 — `runtime/x509`: строгий DER-конверт и факты сертификата, прочитанные
 - `okkama-runtime-core/src/native/compression/brotli_codec.rs` 101 — Brotli (RFC 7932) on the `brotli` crate, pure Rust (#184). The decoder is
 - `okkama-runtime-core/src/native/compression/zstd_codec.rs` 156 — zstd (RFC 8878) on the reference C library (#184). A compressor writes one
 - `okkama-runtime-core/src/regex_dialect/unicode.rs` 1185 — Unicode 17.0.0 property tables of Okkama Regex Dialect 1 (#1220): General_Category, Script,

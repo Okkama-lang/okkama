@@ -1547,6 +1547,15 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         Ok(out)
     }
 
+    /// Is `expr` the empty map: `[:]`, or a name bound to it in this body (#1710)?
+    pub(super) fn is_empty_map(&self, expr: &thir::Expr) -> bool {
+        match &expr.kind {
+            thir::ExprKind::Map(entries) => entries.is_empty(),
+            thir::ExprKind::Local(local) => self.empty_maps.contains(local),
+            _ => false,
+        }
+    }
+
     /// The builder type of a `reduce` whose array or map accumulator is used
     /// only as the value its block returns — alone, or as the left end of
     /// `acc + ...` — so it can grow in place (#243): appending one element
@@ -1565,7 +1574,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         };
         let builder = match self.expr_type(expr)? {
             Type::Array(element) if !matches!(*element, Type::Never) => Type::Builder(element),
-            Type::Map(key, value) if !matches!(*key, Type::Never) && matches!(&initial.kind, thir::ExprKind::Map(entries) if entries.is_empty()) => {
+            Type::Map(key, value) if !matches!(*key, Type::Never) && self.is_empty_map(initial) => {
                 Type::MapBuilder(key, value)
             }
             _ => return Ok(None),
@@ -1595,7 +1604,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             self.emit(InstKind::MapBuilderNew, builder.clone(), span)
         };
         let empty = matches!(&initial.kind, thir::ExprKind::Array(parts) if parts.is_empty())
-            || matches!(&initial.kind, thir::ExprKind::Map(entries) if entries.is_empty());
+            || self.is_empty_map(initial);
         if !empty {
             let Some(start) = self.value(initial)? else {
                 return Ok(Out::Diverged);
@@ -1712,7 +1721,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
         let boxed = array_type == Type::Array(Box::new(Type::Any));
-        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. } | ArrayPart::Selected { .. })) {
+        // A range of boxed numbers is a loop too (#1718).
+        if parts.iter().any(|part| match part {
+            ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => true,
+            ArrayPart::Range { .. } => boxed,
+            _ => false,
+        }) {
             return self.guarded_array(parts, array_type, boxed, span);
         }
         if parts.len() > LARGE_LITERAL {
@@ -1722,9 +1736,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for part in parts {
             match part {
                 ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
-                ArrayPart::Range { .. } if boxed => {
-                    return Err(unsupported(span, "ranges inside `@any` literals"));
-                }
                 ArrayPart::Range {
                     start,
                     end,
@@ -1821,9 +1832,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for part in parts {
             let kind = match part {
                 ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
-                ArrayPart::Range { .. } if boxed => {
-                    return Err(unsupported(span, "ranges inside `@any` literals"));
-                }
                 ArrayPart::Range {
                     start,
                     end,
@@ -1929,8 +1937,18 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
             }
             ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
-            ArrayPart::Range { .. } if boxed => {
-                return Err(unsupported(span, "ranges inside `@any` literals"));
+            // #1718: each number of the range goes into its own box.
+            ArrayPart::Range { start, end, inclusive } if boxed => {
+                let Some(first) = self.part_value(start, scoped)? else { return Ok(None) };
+                let Some(last) = self.part_value(end, scoped)? else { return Ok(None) };
+                let scanned = thir::Block { stmts: Vec::new(), span };
+                let (out, state) = self.counted_loop(first.value, last.value, *inclusive, vec![builder], &scanned, span, false,
+                    |lowerer, index, state| {
+                        let value = lowerer.emit(InstKind::AnyBox(index), Type::Any, span);
+                        let pushed = lowerer.emit(InstKind::BuilderPush { builder: state[0].value, value: value.value }, state[0].ty.clone(), span);
+                        Ok(Some(vec![pushed.value]))
+                    })?;
+                return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
             }
             ArrayPart::Range { start, end, inclusive } => {
                 let Some(first) = self.part_value(start, scoped)? else {

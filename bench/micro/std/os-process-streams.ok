@@ -26,17 +26,20 @@ object Bench {
         let second = await lines.next();
         let third = await lines.next();
         await child.exit();
+        child.close();
         let again = Process(InheritedCommand(program: Path("/bin/cat"), arguments: []));
         let more = again.streams();
         await more.input().write("xyz" + x);
         more.input().close();
         let text = await more.output().text(100);
         await again.exit();
+        again.close();
         let raw = Process(InheritedCommand(program: Path("/bin/cat"), arguments: []));
         await raw.streams().input().write([byte(1), byte(2), byte(v)]);
         raw.streams().input().close();
         let bytes = await raw.streams().output().bytes(100);
         await raw.exit();
+        raw.close();
         let echoed = await Run("echo", ["e" + x]).bytes();
         let done = await Run("echo", ["f"]).completion();
         let total = open + 10 * ((first else "").length() + (second else "").length()) + (if third == Maybe.none { 100; } else { 0; })

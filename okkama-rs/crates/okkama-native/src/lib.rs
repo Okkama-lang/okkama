@@ -6,6 +6,8 @@
 pub mod ops;
 #[cfg(feature = "aws-lc")]
 pub mod rsa_public;
+#[cfg(target_os = "macos")]
+pub mod roots;
 pub mod secure;
 #[cfg(feature = "aws-lc")]
 pub mod x509;

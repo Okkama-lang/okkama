@@ -21,6 +21,7 @@ object Bench {
         let text = child.output().text(100);
         let errors = child.errors().text(100).length() + child.error_bytes(10).size();
         await child.exit();
+        child.close();
         let other = Process(InheritedCommand(program: Path("/bin/cat"), arguments: []));
         let running = if other.running() { 1; } else { 0; };
         other.signal(Signal.terminate);
