@@ -2,9 +2,9 @@ module examples/http/client/get_text v1.0.0;
 
 import "http/client" take HttpClient;
 import "http/server" take HttpServer;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take MethodName, Request, Response, Status, TextBody;
+import "http" take Answering, MethodName, Request, Response, Status, TextBody;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "time/duration" take Duration;
@@ -19,7 +19,7 @@ import "url/query" take QueryParameters, QueryParameter, ParsedQuery;
 object Greeting does Handling {
     Greeting();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let query = ParsedQuery(request::Head::target.query() else "").parameters();
         confirm query.text("q") == "tea & coffee+milk" else panic "query data changed";
         Stdout().writeln(
@@ -28,7 +28,7 @@ object Greeting does Handling {
             " ",
             request::Head::target.path()
         );
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "Hello, wörld!")));
+        Response(status: Status.ok, content: TextBody(text: "Hello, wörld!"));
     }
 }
 

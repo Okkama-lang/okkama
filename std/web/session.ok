@@ -4,10 +4,9 @@ import "web/request" take WebRequest, RequestMaybeValue;
 import "web/routing" take Surrounding, WebRoutes, Around, Get, Post;
 import "web/exception" take Exception, ProblemReply;
 import "web/reply" take TextReply, RedirectReply;
-import "http" take ByteBody, Header, HeaderField, Headers, HttpVersion, Method, Request,
+import "http" take Answering, ByteBody, Header, HeaderField, Headers, HttpVersion, Method, Request,
     RequestTarget, Responding, Status;
 import "http/cookie" take SetCookie, ExpiredCookie;
-import "http/handler" take HandlingResult;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
@@ -441,7 +440,7 @@ hidden object SessionDispatch {
         path is string,
         headers is Headers,
         body is string
-    ) is HandlingResult {
+    ) is Answering {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
             remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)

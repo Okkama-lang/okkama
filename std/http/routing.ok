@@ -18,10 +18,10 @@ module http/routing v1.0.0;
 // path no pattern matches goes to the fallback; a matching path with the wrong
 // method is answered 405 with Allow. web/routing builds on this.
 
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take Header, Headers, HttpVersion, Method, MethodName, Request, RequestTarget,
-    RequestTargetKind, Response, Status, StatusCode;
+import "http" take Answering, Header, Headers, HttpVersion, Method, MethodName, Request,
+    RequestTarget, RequestTargetKind, Response, Status, StatusCode;
 import "http/exchange" take ExchangeDetails;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
@@ -399,25 +399,23 @@ object Route {
 // is the default and sends empty 400/405 responses.
 role RouteRejecting {
     // The answer to a request whose path cannot be routed.
-    malformed(request is Request, reason is string) is HandlingResult;
+    malformed(request is Request, reason is string) is Response;
     // The answer to a method no route of the path serves; allowed lists those
     // that do.
-    disallowed(request is Request, allowed is @string) is HandlingResult;
+    disallowed(request is Request, allowed is @string) is Response;
 }
 
 hidden object EmptyRouteRejection does RouteRejecting {
     EmptyRouteRejection();
 
-    malformed(request is Request, reason is string) is HandlingResult {
-        ResponseHandling(Response(status: Status.bad_request));
+    malformed(request is Request, reason is string) is Response {
+        Response(status: Status.bad_request);
     }
 
-    disallowed(request is Request, allowed is @string) is HandlingResult {
-        ResponseHandling(
-            Response(
-                status: Status.method_not_allowed,
-                headers: Headers(Header(name: "Allow", value: allowed.join(", ")))
-            )
+    disallowed(request is Request, allowed is @string) is Response {
+        Response(
+            status: Status.method_not_allowed,
+            headers: Headers(Header(name: "Allow", value: allowed.join(", ")))
         );
     }
 }
@@ -488,13 +486,13 @@ object Routes does Handling {
         handler is Handling,
         request is Request,
         context is HttpRequestContext
-    ) is HandlingResult {
+    ) is Answering {
         let pending = handler.handling(request, context);
         await pending;
     }
 
     // Answers request with the route that matches it best.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         context.cancelling().check();
         let target = request::Head::target;
         if target.kind() != RequestTargetKind.origin
@@ -561,13 +559,11 @@ object Routes does Handling {
                         other;
                     }
                 };
-                return ResponseHandling(
-                    Response(
-                        status: Status.permanent_redirect,
-                        headers: Headers(
-                            Header(name: "Location", value: location),
-                            Header(name: "Content-Length", value: "0")
-                        )
+                return Response(
+                    status: Status.permanent_redirect,
+                    headers: Headers(
+                        Header(name: "Location", value: location),
+                        Header(name: "Content-Length", value: "0")
                     )
                 );
             }
@@ -1019,7 +1015,7 @@ hidden object RouteProbe does Handling {
         self.name = name;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let parameters = context.parameters();
         let pairs is @string = parameters.keys().map() -> key {
             key + "=" + parameters[key];
@@ -1030,9 +1026,7 @@ hidden object RouteProbe does Handling {
         else {
             name + " " + pairs.join(",");
         };
-        ResponseHandling(
-            Response(status: Status.ok, headers: Headers(Header(name: "X-Route", value: answer)))
-        );
+        Response(status: Status.ok, headers: Headers(Header(name: "X-Route", value: answer)));
     }
 }
 

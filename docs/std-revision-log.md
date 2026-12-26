@@ -8,6 +8,40 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 8, handlers and the server: #1757. Done 2026-12-27
+
+`handler`, `server_policy`, `server`, the server half of `websocket_server`, and what `web` makes of them.
+
+**What was wrong.** Every handler wrapped its response, and the wrapper had three actions that threw for an ordinary answer. An
+upgrade to WebSocket took two objects and five arguments. A policy took all of its parts or none, spoke of protocols as a set
+that four places checked again, and had a number of ranges that nobody read.
+
+**API.** The table is in the changelog. `http` has the new roles: `Answering` (what a handler answers; a `Response` is one),
+`Upgrading` (what takes the connection) and the object `UpgradedConnection`. `WebSocketAccepting` and `ServerDrain` are hidden
+now: `WebSocketUpgrade.upgraded(connection)` and `HttpServer.drain(limit:)` do their work.
+
+**Behaves differently.**
+- A policy allows both protocols unless told. Without TLS that is HTTP/1.1, as before; with TLS a server offers HTTP/2 too.
+- `web`'s `WebApplication(policy: …)` keeps the protocols of its policy over TLS. It offered both whatever the policy said.
+- Code around a WebSocket route sees 101, not 204, and when it answers something else after calling `inner`, that is sent.
+  Before, the connection was upgraded all the same.
+- A server's own URL is checked in one place, for its scheme too: `https` with `tls:`, `http` without.
+
+**Speed.** A small response on a kept connection: 24.6 thousand requests a second before, 24.9 after (ab, 4 connections, the
+mean of three runs in turn), which is within the noise.
+
+**Decided.**
+- The answer is a value and not a call on the context (`context.upgrade(…)`): the application of a connection may own things
+  that have to live as long as the connection, and what a handler returns is owned by the server.
+- An upgrade is given the context, because `http` cannot name `HttpRequestContext` without a circle of imports.
+- A handler returns `Answering` and not `Responding`: the replies of `web` would each need to say that they are no upgrade.
+
+**Tests.** Inline in the modules; an upgrade is tested whole, over memory. The benchmark `http-handler-response` measured the
+wrapper and went with it.
+
+**Left for later.** Routing, static files and forms (part 9). A refused upgrade closes the connection without an answer where
+403 or 426 would say why: with WebSocket.
+
 ## `http`, part 7, the cache of a client: #1756. Done 2026-12-27
 
 `cache`, `cache_control`, and what were `cache_memory`, `cache_freshness`, `cache_validation`, `cache_admission`.

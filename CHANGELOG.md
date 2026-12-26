@@ -144,6 +144,35 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
   against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
 
+- **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
+
+  ```okkama
+  object Hello does Handling {
+      Hello();
+
+      async handling(request is Request, context is HttpRequestContext) is Answering {
+          Response(status: Status.ok, content: TextBody(text: "hello"));
+      }
+  }
+
+  WebSocketUpgrade(application: chat, context: context);        // the other answer
+  HttpServer(listener: listener, handling: Hello(), policy: ServerPolicy(connections: 256));
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `handling(…) is HandlingResult` with `ResponseHandling(Response(…))` | `handling(…) is Answering` with `Response(…)` |
+  | `WebSocketHandlingResult(origin: WebSocketUpgrade(protocols:, limits:, access:, deadline:), application: chat)` | `WebSocketUpgrade(application: chat, context: context)`; the rest has defaults |
+  | `result.kind() == HandlingKind.websocket`, `WrongHandlingKind` | `answer.upgrading()`, a `Maybe`; `answer.response()` always answers |
+  | `WebSocketHandling.handle(…) is WebSocketHandling`, ending with `self` | `handle(…) is void` |
+  | `RouteRejecting.malformed`, `disallowed` give a `HandlingResult` | a `Response` |
+  | `ServerPolicy(protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]), limits:, timeouts:, connections:, ranges:)`, all or none | `ServerPolicy(protocols: HttpProtocols.both, limits:, timeouts:, connections:)`, any of them; `ranges` did nothing, `StaticPolicy` has them |
+  | `policy.timeouts().keep_alive_timeout()` | `policy::Policy::timeouts::Timeouts::keep_alive` |
+  | `InvalidServerPolicy`; `HttpError.version` and `BadRequest` of a server's constructor | `InvalidArgument`; `InvalidState` for a server that serves already |
+
+  With `tls:` a server offers HTTP/2 as well as HTTP/1.1 unless its policy names one. Code around a WebSocket route of `web`
+  sees the answer 101, and may refuse the upgrade after it as well as before.
+
 - **A client with a cache is `HttpClient(Caching(HttpClient()))` (#1756).**
 
   ```okkama

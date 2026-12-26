@@ -1,16 +1,13 @@
 module web/routing v1.0.0;
 
 import "http/routing" as http_routing take Routes, Route, RoutePattern, RouteRejecting, SlashPolicy;
-import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling,
-    WebSocketHandling, WebSocketHandlingResult;
+import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
-import "http" take Header, Headers, HttpVersion, Method, MethodName, Request, RequestTarget,
-    Responding, Response, Status, StatusCode;
-import "http/websocket" take WebSocketLimits, WebSocketConnection;
+import "http" take Answering, Header, Headers, HttpVersion, Method, MethodName, Request,
+    RequestTarget, Responding, Response, Status, StatusCode;
+import "http/websocket" take WebSocketConnection;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/websocket_origin" take SameOriginWebSockets;
 import "http/exchange" take ExchangeDetails;
-import "time/duration" take Duration;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
@@ -909,7 +906,7 @@ object WebRoutes does Handling {
     }
 
     // Answers request; the server calls this.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         await origin.handling(request, context);
     }
 }
@@ -1197,17 +1194,17 @@ hidden object FailedEndpoint {
 hidden object WebRejection does http_routing.RouteRejecting {
     WebRejection();
 
-    malformed(request is Request, reason is string) is HandlingResult {
-        ResponseHandling(ProblemReply(status: Status.bad_request, detail: reason).response());
+    malformed(request is Request, reason is string) is Response {
+        ProblemReply(status: Status.bad_request, detail: reason).response();
     }
 
-    disallowed(request is Request, allowed is @string) is HandlingResult {
+    disallowed(request is Request, allowed is @string) is Response {
         let refusal = ProblemReply(
             status: Status.method_not_allowed,
             detail: "method " + MethodName(request::Head::method).string() + " is not allowed here",
             headers: Headers(Header(name: "Allow", value: allowed.join(", ")))
         );
-        ResponseHandling(refusal.response());
+        refusal.response();
     }
 }
 
@@ -1309,60 +1306,40 @@ object WebSocket does WebRouting {
     }
 }
 
-// Before the upgrade the request passes the chain of its scopes. When the chain
-// reaches its end, the connection is upgraded; when a link answers by itself,
-// that answer is sent instead.
+// Before the upgrade the request passes the chain of its scopes. The end of the chain answers 101; the connection is
+// upgraded when that is still the answer after the whole chain, and any other answer is sent instead.
 hidden object WebSocketEndpoint does Handling {
     has application is WebSocketHandling;
     has chain is RouteChain;
     has route is WebRoute;
 
-    WebSocketEndpoint(application is WebSocketHandling, chain is RouteChain, route is WebRoute) {
-        self.application = application;
-        self.chain = chain;
-        self.route = route;
-    }
+    WebSocketEndpoint(:application, :chain, :route);
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         if !chain.empty() {
-            let passed = Atomic(false);
-            defer passed.close();
             let answer is Responding = try {
-                await chain.endpoint(WebSocketPass(passed).answer)(
+                await chain.endpoint(WebSocketPass().answer)(
                     WebRequest(request: request, context: context, route: route)
                 );
             }
             catch Exception.status(code, detail) {
                 ProblemReply(status: StatusCode(code).status(), detail: detail);
             };
-            if !passed.value() {
-                return ResponseHandling(answer.response());
+            let response = answer.response();
+            if response::Head::status != Status.switching_protocols {
+                return response;
             }
         }
-        let empty is @string = [];
-        WebSocketHandlingResult(
-            origin: WebSocketUpgrade(
-                protocols: empty,
-                limits: WebSocketLimits(),
-                access: SameOriginWebSockets(),
-                deadline: Duration(seconds: 5.rat()),
-            ),
-            application: application,
-        );
+        WebSocketUpgrade(application: application, context: context);
     }
 }
 
-// The end of the chain before an upgrade: notes that the request got through.
+// The end of the chain before an upgrade.
 hidden object WebSocketPass {
-    has passed is Atomic<bool>;
-
-    WebSocketPass(passed is Atomic<bool>) {
-        self.passed = passed;
-    }
+    WebSocketPass();
 
     async answer(request is WebRequest) is Responding {
-        passed.replace(true);
-        Response(status: Status.no_content);
+        Response(status: Status.switching_protocols);
     }
 }
 
@@ -1395,7 +1372,7 @@ hidden object WebEndpoint does Handling {
         self.route = route;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let answer is Responding = try {
             await endpoint(
                 WebRequest(request: request, context: context, route: route)
@@ -1404,7 +1381,7 @@ hidden object WebEndpoint does Handling {
         catch Exception.status(code, detail) {
             ProblemReply(status: StatusCode(code).status(), detail: detail);
         };
-        ResponseHandling(answer.response());
+        answer.response();
     }
 }
 
@@ -1697,9 +1674,7 @@ hidden object SilentSocket does WebSocketHandling {
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
-        self;
-    }
+    ) is void {}
 }
 
 async test "an around refuses a WebSocket upgrade or lets it go on" {
@@ -1727,14 +1702,13 @@ async test "an around refuses a WebSocket upgrade or lets it go on" {
         Request(target: RequestTarget("/open")),
         context
     );
-    test.is(open.kind(), HandlingKind.websocket);
-    test.is(trace.value().join(" "), "log> <log 204");
+    test.is(open.response()::Head::status, Status.switching_protocols);
+    test.is(trace.value().join(" "), "log> <log 101");
     trace.replace(empty);
     let live = await routes.handling(
         Request(target: RequestTarget("/admin/live")),
         context
     );
-    test.is(live.kind(), HandlingKind.response);
     test.is(live.response()::Head::status, Status.unauthorized);
     test.is(trace.value().join(" "), "log> auth> <log 401");
 }
@@ -1906,7 +1880,7 @@ async test "a WebSocket route gives its template to the arounds before the upgra
         Request(target: RequestTarget("/live/kitchen")),
         context
     );
-    test.is(open.kind(), HandlingKind.websocket);
+    test.is(open.response()::Head::status, Status.switching_protocols);
     test.is(trace.value().join(", "), "top /live/:room");
 }
 

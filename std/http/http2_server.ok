@@ -9,15 +9,14 @@ import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Before, TimedOut, Within;
-import "collections/set" take OrderedSet;
 import "compare" take Order;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidState;
-import "http" take BodyOpening, BodyReading, ByteBodyInput, Headers, HttpError, HttpVersion, Method,
-    Request, Response, Status, StatusClass, StatusCode, TextBody;
-import "http/client_policy" take HttpLimits;
+import "http" take Answering, BodyOpening, BodyReading, ByteBodyInput, Headers, HttpError,
+    HttpVersion, Method, Request, Response, Status, StatusClass, StatusCode, TextBody;
+import "http/client_policy" take HttpProtocols;
 import "http/exchange" take ExchangeDetails;
-import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/http2_settings" take Http2Settings, Http2SettingsWire;
 import "http/internal/failure_response" take Http2FailureStatus;
 import "http/internal/hpack" take HpackBudget;
@@ -67,7 +66,7 @@ object Http2ServerSession does Closing {
         clock is Timing
     ) {
         confirm details.version() == HttpVersion.http_2
-            && policy.protocols().membership(HttpVersion.http_2)
+            && policy::Policy::protocols != HttpProtocols.http_1_1
             && !owner.closed()
             else throw InvalidState.because("H2 server requires selected H2 transport and policy");
         state = Http2ServerState(
@@ -226,11 +225,11 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     }
 
     body_limit() is int {
-        policy.limits()::Limits::body_bytes;
+        policy::Policy::limits::Limits::body_bytes;
     }
 
     budget() is HpackBudget {
-        let limit = policy.limits()::Limits::header_bytes;
+        let limit = policy::Policy::limits::Limits::header_bytes;
         let remote = peer.value();
         let decoded = if remote.header_list_limited() && remote.header_list() < limit {
             remote.header_list();
@@ -243,7 +242,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
 
     check_fields(block is Http2HeaderBlock) is void {
         for block.fields() -> field {
-            confirm field.size() <= policy.limits()::Limits::line_bytes + 32
+            confirm field.size() <= policy::Policy::limits::Limits::line_bytes + 32
                 else throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     11,
@@ -285,7 +284,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         defer await opening_cleanup.close();
         let preface = Http2ServerPreface(input: input, output: output_origin, settings: local)
             .settings();
-        let timeout = policy.timeouts().headers_timeout();
+        let timeout = policy::Policy::timeouts::Timeouts::headers;
         let selected = if timeout::Span::seconds > 0.rat() {
             let bounded is Within<Http2PeerSettings> = Within(
                 origin: preface,
@@ -330,8 +329,8 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
             local: local,
             peer: peer.value(),
             budget: HpackBudget(
-                policy.limits()::Limits::header_bytes,
-                policy.limits()::Limits::header_bytes,
+                policy::Policy::limits::Limits::header_bytes,
+                policy::Policy::limits::Limits::header_bytes,
                 128
             ),
             from_server: false,
@@ -388,7 +387,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
 
     async idling(ready is Event) is bool {
         await ready.wait();
-        let interval = policy.timeouts().keep_alive_timeout();
+        let interval = policy::Policy::timeouts::Timeouts::keep_alive;
         loop {
             if self.closed() {
                 return true;
@@ -501,7 +500,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         self.check_fields(block);
         let head = ParsedHttp2Request(origin: block.fields(), stream: stream);
         let declared = Http2BodyLength(origin: head.headers(), stream: stream).known();
-        confirm head.target().string().length() <= policy.limits()::Limits::line_bytes
+        confirm head.target().string().length() <= policy::Policy::limits::Limits::line_bytes
             else throw Http2Fault.detailed(
                 Http2FaultScope.stream,
                 11,
@@ -854,7 +853,7 @@ hidden object Http2ServerStream {
             let opening = Http2ServerBody(
                 entry: self,
                 origin: Http2IncomingBody(body, declared),
-                timeout: owner.policy().timeouts().body_idle_timeout(),
+                timeout: owner.policy()::Policy::timeouts::Timeouts::body_idle,
                 clock: owner.clock()
             );
             let request = head.request(opening);
@@ -867,19 +866,17 @@ hidden object Http2ServerStream {
             let unsupported = expected.size() > 0
                 && (expected.size() != 1
                 || expected.item(0).lower() != "100-continue");
-            let result is HandlingResult = if unsupported {
-                ResponseHandling(
-                    Response(
-                        status: Status.expectation_failed,
-                        version: HttpVersion.http_2
-                    )
+            let answer is Answering = if unsupported {
+                Response(
+                    status: Status.expectation_failed,
+                    version: HttpVersion.http_2
                 );
             }
             else {
                 let pending = owner.handling().handling(request, context);
-                let timeout = owner.policy().timeouts().handling_timeout();
+                let timeout = owner.policy()::Policy::timeouts::Timeouts::handling;
                 let bounded = if timeout::Span::seconds > 0.rat() {
-                    let deadline is Within<HandlingResult> = Within(
+                    let deadline is Within<Answering> = Within(
                         origin: pending,
                         limit: timeout,
                         clock: owner.clock()
@@ -899,23 +896,25 @@ hidden object Http2ServerStream {
                     throw;
                 }
                 catch e is Error {
-                    ResponseHandling(
-                        Response(
-                            status: StatusCode(Http2FailureStatus(e).code()).status(),
-                            version: HttpVersion.http_2
-                        )
+                    Response(
+                        status: StatusCode(Http2FailureStatus(e).code()).status(),
+                        version: HttpVersion.http_2
                     );
                 }
             };
-            confirm result.kind() == HandlingKind.response
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.stream,
-                    1,
-                    self.stream(),
-                    "HTTP2 Upgrade requires negotiated extended CONNECT"
-                );
+            match answer.upgrading() {
+                case Maybe.some(_) {
+                    throw Http2Fault.detailed(
+                        Http2FaultScope.stream,
+                        1,
+                        self.stream(),
+                        "HTTP2 Upgrade requires negotiated extended CONNECT"
+                    );
+                }
+                case _ {}
+            }
             try {
-                await self.respond(request, result.response());
+                await self.respond(request, answer.response());
             }
             catch e is Cancelled {
                 throw;
@@ -1390,7 +1389,7 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary, Http2Bu
     hidden deadline() is void {
         if timed.value() {
             timed.replace(false);
-            let interval = owner.policy().timeouts().headers_timeout();
+            let interval = owner.policy()::Policy::timeouts::Timeouts::headers;
             if interval::Span::seconds > 0.rat() {
                 deadlines.replace([owner.clock().monotonic_instant().plus(interval)]);
             }
@@ -1436,7 +1435,7 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary, Http2Bu
             }
             let reading = origin.bytes(count);
             let pending = if !first && kind.value() == 0 && remaining.value() > 0 {
-                let interval = owner.policy().timeouts().body_idle_timeout();
+                let interval = owner.policy()::Policy::timeouts::Timeouts::body_idle;
                 if interval::Span::seconds > 0.rat() {
                     let idle is Within<@byte> = Within(
                         origin: reading,
@@ -1578,7 +1577,7 @@ hidden object Http2ServerTestClock does Timing {
 hidden object Http2ServerTestHandler does Handling {
     Http2ServerTestHandler();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         panic "no request was sent";
     }
 }
@@ -1628,16 +1627,14 @@ hidden object Http2ServerTestConnection {
             handling: handling,
             details: ExchangeDetails(endpoints: endpoints, version: HttpVersion.http_2),
             policy: ServerPolicy(
-                protocols: OrderedSet([HttpVersion.http_2]),
-                limits: HttpLimits(),
+                protocols: HttpProtocols.http_2,
                 timeouts: ServerTimeouts(
                     headers: headers,
                     body_idle: Duration(seconds: 0.rat()),
                     keep_alive: idle,
                     handling: Duration(seconds: 0.rat())
                 ),
-                connections: 1,
-                ranges: 16
+                connections: 1
             ),
             clock: clock
         );
@@ -1849,8 +1846,8 @@ async test "an HTTP/2 server preserves writer failure and settles its read and t
 hidden object Http2ServerTestReply does Handling {
     Http2ServerTestReply();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 

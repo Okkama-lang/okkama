@@ -5,8 +5,8 @@ module http/server v1.0.0;
 //     object Hello does Handling {
 //         Hello();
 //
-//         async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-//             ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+//         async handling(request is Request, context is HttpRequestContext) is Answering {
+//             Response(status: Status.ok, content: TextBody(text: "hello"));
 //         }
 //     }
 //
@@ -15,18 +15,17 @@ module http/server v1.0.0;
 //     …
 //     await server.drain(limit: Duration(seconds: 5.rat()));
 //
-// The server speaks HTTP/1.1 under ServerPolicy() unless told otherwise; with
-// tls: it speaks HTTPS and offers its protocols by ALPN, h2 first. With url: it
-// also takes WebSocket upgrades, whose Origin must match that URL. started()
-// serves in the background; drain() stops accepting, lets requests in flight
-// finish within the limit and closes. Applications usually build on web/server,
-// which adds routing, replies and middleware.
+// The server speaks HTTP/1.1; with tls: it speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN, unless its ServerPolicy
+// names one of them. With url: it also takes WebSocket upgrades, whose Origin must match that URL. started() serves in the
+// background; drain() stops accepting, lets requests in flight finish within the limit and closes. Applications usually
+// build on web/app, which adds routing, replies and middleware.
 //
 // # Errors
 //
+// - InvalidArgument: a server URL of another scheme, a negative limit of a drain.
+// - InvalidState: a server that serves already, or is closed.
 // - BadRequest: a request the server answered with 400 itself.
-// - HttpServerBodyTimedOut: a request body paused longer than the policy
-//   allows.
+// - HttpServerBodyTimedOut: a request body paused longer than the policy allows.
 
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
@@ -36,18 +35,17 @@ import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut, Within;
 import "collections/list" take EmptyList, List;
 import "collections/sequence" take Sequencing;
-import "collections/set" take OrderedSet, Set;
 import "crypto/x509" take TrustedCertificates;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "error" take InvalidState;
-import "http" take BodyOpening, BodyReading, EmptyBody, Header, Headers, HttpError, HttpVersion,
-    Method, MethodName, OneShotBody, Request, RequestTargetKind, Response, Status, StatusCode,
-    TextBody, VersionName;
+import "error" take InvalidArgument, InvalidState;
+import "http" take Answering, BodyOpening, BodyReading, EmptyBody, Header, Headers, HttpError,
+    HttpVersion, Method, MethodName, OneShotBody, Request, RequestTargetKind, Response, Status,
+    StatusCode, TextBody, UpgradedConnection, VersionName;
 import "http/client" take HttpClient;
-import "http/client_policy" take ClientTimeouts, HttpLimits, HttpProtocols;
+import "http/client_policy" take ClientTimeouts, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails;
-import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
 import "http/http1_framing" take Http1BodyKind, Http1RequestFraming;
 import "http/http1_head" take Http1LimitExceeded, Http1RequestHead, Http1ResponseHead;
@@ -58,9 +56,9 @@ import "http/http2_server" take Http2ServerSession;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "http/internal/websocket_output" take WebSocketOutputSettlement;
+import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/websocket_server" take WebSocketAccepting;
 import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving;
@@ -72,38 +70,51 @@ import "net/tls" take TlsConnection, TlsFailure, TlsIdentity, TlsPhase, TlsServe
     TlsServerPolicy;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
-import "url/value" take UrlParts;
+import "url/value" take ParsedUrl, UrlParts;
 
 // An HTTP server on one listener.
 object HttpServer does Closing {
     has state is HttpServerState;
     has background is FutureGroup<HttpServer>;
 
-    // HttpServer(listener:, handling:): HTTP/1.1 under ServerPolicy() and the
-    // system clock unless policy: and clock: say otherwise.
+    // HttpServer(listener:, handling:) speaks HTTP/1.1, or HTTP/2 when the policy names it alone.
     HttpServer(
         listener is TcpListener,
         handling is Handling,
         policy is ServerPolicy = ServerPolicy(),
         clock is Timing = SystemClock()
     ) {
-        confirm policy.protocols().size() == 1
-            && (policy.protocols().membership(HttpVersion.http_1_1)
-            || policy.protocols().membership(HttpVersion.http_2))
-            else throw HttpError.version("the policy must allow HTTP/1.1 or HTTP/2 alone");
         state = HttpServerState(
             origin: listener,
             handling: handling,
             policy: policy,
             clock: clock,
-            destinations: [],
+            sites: [],
             tls: []
         );
         background = FutureGroup();
     }
 
-    // HTTPS (#209): HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: identity)).
-    // A policy of both HTTP/1.1 and HTTP/2 offers both by ALPN.
+    // url: is the server's own http URL. WebSocket upgrades need it: their Origin is checked against it.
+    HttpServer(
+        listener is TcpListener,
+        handling is Handling,
+        url is UrlParts,
+        policy is ServerPolicy = ServerPolicy(),
+        clock is Timing = SystemClock()
+    ) {
+        state = HttpServerState(
+            origin: listener,
+            handling: handling,
+            policy: policy,
+            clock: clock,
+            sites: [url],
+            tls: []
+        );
+        background = FutureGroup();
+    }
+
+    // HTTPS (#209): tls: TlsServerPolicy(identity: identity). A client chooses among the protocols of the policy by ALPN.
     HttpServer(
         listener is TcpListener,
         handling is Handling,
@@ -111,23 +122,18 @@ object HttpServer does Closing {
         policy is ServerPolicy = ServerPolicy(),
         clock is Timing = SystemClock()
     ) {
-        confirm policy.protocols().size() >= 1
-            && policy.protocols().filter() -> version {
-                version != HttpVersion.http_1_1 && version != HttpVersion.http_2;
-            }.size() == 0
-            else throw HttpError.version("a server speaks HTTP/1.1 and HTTP/2");
         state = HttpServerState(
             origin: listener,
             handling: handling,
             policy: policy,
             clock: clock,
-            destinations: [],
+            sites: [],
             tls: [tls]
         );
         background = FutureGroup();
     }
 
-    // HTTPS with its own https: URL, which WebSocket upgrades are checked against.
+    // HTTPS with the server's own https URL, for WebSocket upgrades.
     HttpServer(
         listener is TcpListener,
         handling is Handling,
@@ -136,57 +142,13 @@ object HttpServer does Closing {
         policy is ServerPolicy = ServerPolicy(),
         clock is Timing = SystemClock()
     ) {
-        let destination = url;
-        confirm policy.protocols().size() >= 1
-            && policy.protocols().filter() -> version {
-                version != HttpVersion.http_1_1 && version != HttpVersion.http_2;
-            }.size() == 0
-            else throw HttpError.version("a server speaks HTTP/1.1 and HTTP/2");
-        let parts = destination;
-        confirm parts::Parts::scheme == "https"
-            && parts::Parts::host != Maybe<string>.none
-            && parts::Parts::userinfo == Maybe<string>.none
-            && parts::Parts::fragment == Maybe<string>.none
-            else throw BadRequest.because("trusted https server URL required");
         state = HttpServerState(
             origin: listener,
             handling: handling,
             policy: policy,
             clock: clock,
-            destinations: [destination],
+            sites: [url],
             tls: [tls]
-        );
-        background = FutureGroup();
-    }
-
-    // With url:, the server's own URL, it also accepts WebSocket upgrades: the
-    // Origin of an upgrade is checked against it.
-    HttpServer(
-        listener is TcpListener,
-        handling is Handling,
-        url is UrlParts,
-        policy is ServerPolicy = ServerPolicy(),
-        clock is Timing = SystemClock()
-    ) {
-        let origin = listener;
-        let destination = url;
-        confirm policy.protocols().size() == 1
-            && (policy.protocols().membership(HttpVersion.http_1_1)
-            || policy.protocols().membership(HttpVersion.http_2))
-            else throw HttpError.version("the policy must allow HTTP/1.1 or HTTP/2 alone");
-        let parts = destination;
-        confirm parts::Parts::scheme == "http"
-            && parts::Parts::host != Maybe<string>.none
-            && parts::Parts::userinfo == Maybe<string>.none
-            && parts::Parts::fragment == Maybe<string>.none
-            else throw BadRequest.because("trusted plaintext server URL required");
-        state = HttpServerState(
-            origin: origin,
-            handling: handling,
-            policy: policy,
-            clock: clock,
-            destinations: [destination],
-            tls: []
         );
         background = FutureGroup();
     }
@@ -244,7 +206,7 @@ object HttpServer does Closing {
     // Stop accepting, let requests in flight finish within limit, close, and
     // wait for the background serving that started() began.
     async drain(limit is Duration) is HttpServer {
-        await ServerDrain(server: self, limit: limit, clock: state.clock()).drain();
+        await HttpServerDrain(server: self, limit: limit, clock: state.clock()).drain();
         await background.wait();
         self;
     }
@@ -259,7 +221,8 @@ hidden object HttpServerState {
     has handling is Handling;
     has policy is ServerPolicy;
     has clock is Timing;
-    has destinations is @UrlParts;
+    // The server's own URL, or nothing.
+    has sites is @UrlParts;
     has tls is @TlsServerPolicy;
     // Peers live on persistent lists, so taking or retiring one costs the same
     // however many there are; finished peers leave the list once they
@@ -278,10 +241,20 @@ hidden object HttpServerState {
         handling is Handling,
         policy is ServerPolicy,
         clock is Timing,
-        destinations is @UrlParts,
+        sites is @UrlParts,
         tls is @TlsServerPolicy
     ) {
-        self.destinations = destinations;
+        let scheme = if tls.size() == 0: "http" else: "https";
+        for sites -> site {
+            confirm site::Parts::scheme == scheme
+                && site::Parts::host != Maybe<string>.none
+                && site::Parts::userinfo == Maybe<string>.none
+                && site::Parts::fragment == Maybe<string>.none
+                else throw InvalidArgument.because(
+                    "the server's own URL is " + scheme + "://host, without userinfo and fragment"
+                );
+        }
+        self.sites = sites;
         self.tls = tls;
         self.origin = origin;
         self.handling = handling;
@@ -440,7 +413,7 @@ hidden object HttpServerState {
 
     async run() is bool {
         confirm !started.ready() && !self.closed()
-            else throw BadRequest.because("server is closed or already serving");
+            else throw InvalidState.because("the server is closed or already serving");
         started.set();
         let cleanup = HttpServerCleanup(self);
         loop {
@@ -456,7 +429,7 @@ hidden object HttpServerState {
                 await signal.wait();
                 next;
             }
-            if live.value() >= policy.connections() {
+            if live.value() >= policy::Policy::connections {
                 let signal = changed.value();
                 await signal.wait();
                 next;
@@ -476,7 +449,7 @@ hidden object HttpServerState {
                     handling: handling,
                     policy: policy,
                     clock: clock,
-                    destinations: destinations,
+                    sites: sites,
                     tls: tls
                 ).run()
             ).settled();
@@ -521,7 +494,7 @@ hidden object HttpServerPeer {
     // failure to read.
     has quiet is Atomic<bool>;
     has cancelled is Cancellation;
-    has destinations is @UrlParts;
+    has sites is @UrlParts;
     has tls is @TlsServerPolicy;
     has sent, departed is Atomic<bool>;
     has phase, seen is Atomic<int>;
@@ -538,11 +511,11 @@ hidden object HttpServerPeer {
         handling is Handling,
         policy is ServerPolicy,
         clock is Timing,
-        destinations is @UrlParts,
+        sites is @UrlParts,
         tls is @TlsServerPolicy
     ) {
         self.made = made;
-        self.destinations = destinations;
+        self.sites = sites;
         self.tls = tls;
         self.server = server;
         self.id = id;
@@ -709,20 +682,15 @@ hidden object HttpServerPeer {
             let plain is @HttpServerStream = [TcpServerStream(connection)];
             return plain;
         }
-        let offered is @string = [HttpVersion.http_2, HttpVersion.http_1_1].filter() -> version {
-            policy.protocols().membership(version);
-        }.map() -> version {
-            if version == HttpVersion.http_2 {
-                "h2";
-            }
-            else {
-                "http/1.1";
-            }
+        let offered is @string = match policy::Policy::protocols {
+            case HttpProtocols.http_1_1: ["http/1.1"];
+            case HttpProtocols.http_2: ["h2"];
+            case HttpProtocols.both: ["h2", "http/1.1"];
         };
         let handshake = HttpServerHandshake(
             waiting: TlsServerHandshake(origin: connection, policy: tls[0], protocols: offered)
                 .connection(),
-            limit: policy.timeouts().headers_timeout(),
+            limit: policy::Policy::timeouts::Timeouts::headers,
             clock: clock
         );
         let connections = await handshake.connections();
@@ -758,7 +726,7 @@ hidden object HttpServerPeer {
                 origin: stream.output(),
                 response: response,
                 method: Method.get,
-                limits: policy.limits().http1()
+                limits: policy::Policy::limits.http1()
             ).output();
             try {
                 await pending;
@@ -831,10 +799,10 @@ hidden object HttpServerPeer {
         // only (prior knowledge).
         let chosen = stream.protocol();
         if chosen == "h2"
-            || (chosen == "" && !policy.protocols().membership(HttpVersion.http_1_1)) {
+            || (chosen == "" && policy::Policy::protocols == HttpProtocols.http_2) {
             return await self.h2_requests(stream);
         }
-        let limits = policy.limits().http1();
+        let limits = policy::Policy::limits.http1();
         let empty is @byte = [];
         let prefix = Atomic(empty);
         let completed = Atomic(0);
@@ -849,7 +817,7 @@ hidden object HttpServerPeer {
                 // head usually arrives whole and needs no second read (#100).
                 let idle_deadline is HttpServerDeadline<@byte> = HttpServerDeadline(
                     waiting: stream.input().bytes(4096),
-                    limit: policy.timeouts().keep_alive_timeout(),
+                    limit: policy::Policy::timeouts::Timeouts::keep_alive,
                     clock: clock
                 );
                 let idle_waiting = idle_deadline.outcome();
@@ -869,7 +837,7 @@ hidden object HttpServerPeer {
             ).head();
             let deadline is HttpServerDeadline<Http1HeadRead<Http1RequestHead>> = HttpServerDeadline(
                 waiting: reading,
-                limit: policy.timeouts().headers_timeout(),
+                limit: policy::Policy::timeouts::Timeouts::headers,
                 clock: clock
             );
             let bounded = deadline.outcome();
@@ -921,7 +889,7 @@ hidden object HttpServerPeer {
                     body: Http1BodyReading(
                         origin: HttpServerTimedInput(
                             continuing,
-                            policy.timeouts().body_idle_timeout(),
+                            policy::Policy::timeouts::Timeouts::body_idle,
                             clock
                         ),
                         owner: HttpServerBodyLease(),
@@ -940,12 +908,12 @@ hidden object HttpServerPeer {
             );
             exchange.replace([context]);
             phase.replace(1);
-            let handlers is FutureGroup<HandlingResult> = FutureGroup();
+            let handlers is FutureGroup<Answering> = FutureGroup();
             let handler_cleanup = WebSocketOutputSettlement(handlers);
             defer await handler_cleanup.close();
-            let handler_deadline is HttpServerDeadline<HandlingResult> = HttpServerDeadline(
+            let handler_deadline is HttpServerDeadline<Answering> = HttpServerDeadline(
                 waiting: handling.handling(request, context),
-                limit: policy.timeouts().handling_timeout(),
+                limit: policy::Policy::timeouts::Timeouts::handling,
                 clock: clock
             );
             let waiting = handler_deadline.outcome();
@@ -953,7 +921,7 @@ hidden object HttpServerPeer {
             // The five rethrown errors get their answers in run(); any other
             // is the shared FailureResponse. WebTestClient (web/testing)
             // catches the same set the same way (#1269): change both.
-            let result is HandlingResult = try {
+            let answer is Answering = try {
                 await waiting;
             }
             catch e is Cancelled {
@@ -972,57 +940,52 @@ hidden object HttpServerPeer {
                 throw;
             }
             catch e is Error {
-                ResponseHandling(FailureResponse().response());
+                FailureResponse().response();
             };
-            if result.kind() == HandlingKind.websocket {
-                confirm plan::Plan::kind == Http1BodyKind.empty
-                    || (plan::Plan::kind == Http1BodyKind.fixed && plan.length() == 0)
-                    else throw BadRequest.because("WebSocket request body prohibited");
-                if destinations.size() != 1 {
-                    let refusal = Response(
-                        status: Status.internal_server_error,
-                        content: TextBody(
-                            text: "WebSocket upgrades need the server's own URL: HttpServer(listener:, handling:, url: …)\n"
-                        ),
-                        headers: Headers(Header(name: "Connection", value: "close"))
-                    );
+            match answer.upgrading() {
+                case Maybe.some(protocol) {
+                    confirm plan::Plan::kind == Http1BodyKind.empty
+                        || (plan::Plan::kind == Http1BodyKind.fixed && plan.length() == 0)
+                        else throw BadRequest.because("WebSocket request body prohibited");
                     sent.replace(true);
-                    let refusing = Http1ResponseWriting(
-                        origin: stream.output(),
-                        response: refusal,
-                        method: head::Head::method,
-                        limits: limits
-                    ).output();
-                    await self.delivered(refusing, Status.internal_server_error);
+                    if sites.size() == 0 {
+                        await self.delivered(
+                            Http1ResponseWriting(
+                                origin: stream.output(),
+                                response: Response(
+                                    status: Status.internal_server_error,
+                                    content: TextBody(
+                                        text: "WebSocket upgrades need the server's own URL: HttpServer(listener:, handling:, url: …)\n"
+                                    ),
+                                    headers: Headers(Header(name: "Connection", value: "close"))
+                                ),
+                                method: head::Head::method,
+                                limits: limits
+                            ).output(),
+                            Status.internal_server_error
+                        );
+                        return true;
+                    }
+                    try {
+                        await protocol.upgraded(UpgradedConnection(
+                            request: request,
+                            site: sites[0],
+                            input: WebSocketPrefixedInput(stream.input(), received.remainder()),
+                            output: stream.output(),
+                            owner: stream.owner()
+                        ));
+                    }
+                    catch e is Error {
+                        self.report(ExchangeEnd.dropped);
+                        throw;
+                    }
                     return true;
                 }
-                let destination = destinations[0];
-                let connecting = WebSocketAccepting(
-                    input: stream.input(),
-                    output: stream.output(),
-                    owner: stream.owner(),
-                    head: received,
-                    destination: destination,
-                    upgrade: result.websocket(),
-                    clock: clock
-                );
-                sent.replace(true);
-                let socket = try {
-                    await connecting.connection();
-                }
-                catch e is Error {
-                    self.report(ExchangeEnd.dropped);
-                    throw;
-                };
-                self.report(ExchangeEnd.answered(Status.switching_protocols));
-                let pending = result.application().handle(socket, request, context);
-                await pending;
-                await socket.close(1000, "");
-                return true;
+                case _ {}
             }
             phase.replace(2);
             let original = HttpServerFraming(
-                origin: result.response(),
+                origin: answer.response(),
                 version: head::Head::version,
                 method: head::Head::method
             ).response();
@@ -1470,22 +1433,21 @@ hidden object HttpServerContinueInput does AsyncReading {
 enum HttpServerBodyTimedOut is Error = (elapsed);
 
 // Draining a server within a limit.
-object ServerDrain {
+hidden object HttpServerDrain {
     has server is HttpServer;
     has limit is Duration;
     has clock is Timing;
 
-    // Drains server within limit, measured by clock.
-    ServerDrain(server is HttpServer, limit is Duration, clock is Timing) {
+    HttpServerDrain(server is HttpServer, limit is Duration, clock is Timing) {
         confirm limit::Span::seconds >= 0.rat()
-            else throw BadRequest.because("negative drain deadline");
+            else throw InvalidArgument.because("the limit of a drain is not negative");
         self.server = server;
         self.limit = limit;
         self.clock = clock;
     }
 
     // Stops accepting, waits for requests in flight up to limit, then closes.
-    async drain() is ServerDrain {
+    async drain() is HttpServerDrain {
         let cleanup = HttpServerDrainCleanup(server);
         server.stop_accepting();
         let bounded is Within<bool> = Within(origin: server.drained(), limit: limit, clock: clock);
@@ -1511,7 +1473,7 @@ hidden object HttpServerDrainCleanup {
 hidden object EchoApplication does Handling {
     EchoApplication();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         // path() and query() read the same whatever the protocol or form (#497).
         let path = request::Head::target.path();
         let query = request::Head::target.query();
@@ -1522,18 +1484,18 @@ hidden object EchoApplication does Handling {
             path + "?" + (query else "");
         };
         if target == "/missing" {
-            return ResponseHandling(Response(status: Status.not_found));
+            return Response(status: Status.not_found);
         }
         let received = await request.text(limit: 4096);
         let peer = context.endpoints().remote_endpoint().address().string();
         let text = TextBody(
             text: MethodName(request::Head::method).string() + " " + target + " " + received
         );
-        ResponseHandling(Response(
+        Response(
             status: Status.ok,
             content: text,
             headers: Headers(Header(name: "X-Peer", value: peer)),
-        ));
+        );
     }
 }
 
@@ -1556,7 +1518,7 @@ hidden object EndsApplication does Handling {
         true;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let path = request::Head::target.path();
         context.watch(EndsRecord(ends: ends, path: path));
         if path == "/slow" {
@@ -1572,11 +1534,9 @@ hidden object EndsApplication does Handling {
             throw InvalidState.because("broken on purpose");
         }
         if path == "/broken" {
-            return ResponseHandling(
-                Response(status: Status.ok, body: OneShotBody(BreakingReading()))
-            );
+            return Response(status: Status.ok, body: OneShotBody(BreakingReading()));
         }
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "fine")));
+        Response(status: Status.ok, content: TextBody(text: "fine"));
     }
 
     // The ends reported so far, once count of them are in.
@@ -1656,11 +1616,9 @@ async test "the server reports what it wrote for each request (#1281)" {
         handling: Duration(seconds: rat(3, 10))
     );
     let policy = ServerPolicy(
-        protocols: OrderedSet([HttpVersion.http_1_1]),
-        limits: HttpLimits(),
+        protocols: HttpProtocols.http_1_1,
         timeouts: timeouts,
-        connections: 8,
-        ranges: 16
+        connections: 8
     );
     let server = HttpServer(
         listener: listener,
@@ -1692,18 +1650,15 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
     let listener = await TcpListening(port: 0).listener();
     let clock = SystemClock();
     let application = EndsApplication(clock);
-    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
     let policy = ServerPolicy(
-        protocols: two,
-        limits: HttpLimits(),
+        protocols: HttpProtocols.http_2,
         timeouts: ServerTimeouts(
             headers: Duration(seconds: 30.rat()),
             body_idle: Duration(seconds: 30.rat()),
             keep_alive: Duration(seconds: 5.rat()),
             handling: Duration(seconds: rat(3, 10))
         ),
-        connections: 8,
-        ranges: 16
+        connections: 8
     );
     let server = HttpServer(
         listener: listener,
@@ -1753,10 +1708,10 @@ hidden object StoppedClient {
 
 // A request of one protocol that a stopping server meets (#1533).
 hidden object StoppingExchange {
-    has version is HttpVersion;
+    has protocols is HttpProtocols;
 
-    StoppingExchange(version is HttpVersion) {
-        self.version = version;
+    StoppingExchange(protocols is HttpProtocols) {
+        self.protocols = protocols;
     }
 
     // How the request of path ended when the server drained for limit with
@@ -1764,26 +1719,13 @@ hidden object StoppingExchange {
     async end(path is string, limit is Duration) is string {
         let clock = SystemClock();
         let application = EndsApplication(clock);
-        let one is Set<HttpVersion> = OrderedSet([version]);
         let server = HttpServer(
             listener: await TcpListening(port: 0).listener(),
             handling: application,
-            policy: ServerPolicy(
-                protocols: one,
-                limits: HttpLimits(),
-                timeouts: ServerTimeouts(),
-                connections: 8,
-                ranges: 16
-            ),
+            policy: ServerPolicy(protocols: protocols, connections: 8),
             clock: clock
         ).started();
-        let spoken = if version == HttpVersion.http_2 {
-            HttpProtocols.http_2;
-        }
-        else {
-            HttpProtocols.http_1_1;
-        };
-        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: spoken);
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
         defer client.close();
         let base = "http://127.0.0.1:" + server::Local::port.string();
         let asking = spawn StoppedClient(client, base + path).seen();
@@ -1801,8 +1743,8 @@ hidden object StoppingExchange {
 }
 
 async test "a request in flight when the server stops ends as shutdown (#1533)" {
-    for [HttpVersion.http_1_1, HttpVersion.http_2] -> version {
-        let exchange = StoppingExchange(version);
+    for [HttpProtocols.http_1_1, HttpProtocols.http_2] -> protocols {
+        let exchange = StoppingExchange(protocols);
         test.is(
             await exchange.end("/held", Duration(seconds: rat(1, 5))),
             "/held shutdown; client cut off; out of time"
@@ -1815,13 +1757,44 @@ async test "a request in flight when the server stops ends as shutdown (#1533)" 
     }
 }
 
+async test "a server checks its URL and starts once" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    test.throws(InvalidArgument) {
+        HttpServer(
+            listener: listener,
+            handling: EchoApplication(),
+            url: ParsedUrl("https://example.test/").parts()
+        );
+    };
+    test.throws(InvalidArgument) {
+        HttpServer(
+            listener: listener,
+            handling: EchoApplication(),
+            url: ParsedUrl("http://user@example.test/").parts()
+        );
+    };
+    let server = HttpServer(
+        listener: listener,
+        handling: EchoApplication(),
+        url: ParsedUrl("http://example.test/").parts()
+    ).started();
+    test.throws(InvalidState) {
+        await server.serve();
+    };
+    test.throws(InvalidArgument) {
+        await server.drain(limit: Duration(seconds: -1.rat()));
+    };
+    await server.drain(limit: Duration(seconds: 1.rat()));
+    test.ok(server.closed());
+}
+
 async test "a server answers over loopback, reads bodies, and drains" {
     let listener = await TcpListening(port: 0).listener();
     let clock = SystemClock();
     let server = HttpServer(
         listener: listener,
         handling: EchoApplication(),
-        policy: ServerPolicy(),
         clock: clock
     ).started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
@@ -1857,13 +1830,9 @@ async test "a server answers over loopback, reads bodies, and drains" {
 async test "a server speaks HTTP/2 over cleartext and multiplexes one connection" {
     let listener = await TcpListening(port: 0).listener();
     let clock = SystemClock();
-    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
     let policy = ServerPolicy(
-        protocols: two,
-        limits: HttpLimits(),
-        timeouts: ServerTimeouts(),
-        connections: 8,
-        ranges: 16
+        protocols: HttpProtocols.http_2,
+        connections: 8
     );
     let server = HttpServer(
         listener: listener,
@@ -1894,7 +1863,6 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
     let server = HttpServer(
         listener: listener,
         handling: EchoApplication(),
-        policy: ServerPolicy(),
         clock: SystemClock()
     ).started();
     // No Host and no keep-alive: the answer says close, and the server closes.
@@ -1933,16 +1901,14 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
 async test "a request body that pauses past the idle timeout is answered with 408" {
     let listener = await TcpListening(port: 0).listener();
     let policy = ServerPolicy(
-        protocols: OrderedSet([HttpVersion.http_1_1]),
-        limits: HttpLimits(),
+        protocols: HttpProtocols.http_1_1,
         timeouts: ServerTimeouts(
             headers: Duration(seconds: 30.rat()),
             body_idle: Duration(seconds: rat(100, 1000)),
             keep_alive: Duration(seconds: 5.rat()),
             handling: Duration(seconds: 30.rat())
         ),
-        connections: 8,
-        ranges: 16
+        connections: 8
     );
     let server = HttpServer(
         listener: listener,
@@ -1990,13 +1956,9 @@ hidden const HTTPS_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49
 
 async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
     let listener = await TcpListening(port: 0).listener();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let policy = ServerPolicy(
-        protocols: both,
-        limits: HttpLimits(),
-        timeouts: ServerTimeouts(),
-        connections: 8,
-        ranges: 16
+        protocols: HttpProtocols.both,
+        connections: 8
     );
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let server = HttpServer(
@@ -2037,7 +1999,6 @@ async test "plain HTTP to an HTTPS server is refused with an alert at once (#102
         listener: listener,
         handling: EchoApplication(),
         tls: TlsServerPolicy(identity: identity),
-        policy: ServerPolicy(),
         clock: SystemClock()
     ).started();
     let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
@@ -2083,7 +2044,6 @@ async test "a TLS client that never speaks delays nobody else's handshake" {
         listener: listener,
         handling: EchoApplication(),
         tls: TlsServerPolicy(identity: identity),
-        policy: ServerPolicy(),
         clock: SystemClock()
     ).started();
     // Accepted first, it holds its handshake open for the whole 30 seconds of
@@ -2369,10 +2329,10 @@ hidden object VersionProbe does Handling {
         self.seen = seen;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let version = VersionName(request::Head::version).string();
         seen.replace(seen.value() + [version]);
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: version)))
+        Response(status: Status.ok, content: TextBody(text: version))
     }
 }
 
@@ -2541,16 +2501,12 @@ hidden object HttpLeavingOpener {
 }
 
 async test "a request waiting for the connection another opens is answered after that one leaves (#1316)" {
-    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
     let multiplexed = HttpServer(
         listener: await TcpListening(port: 0).listener(),
         handling: EchoApplication(),
         policy: ServerPolicy(
-            protocols: two,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 8,
-            ranges: 16
+            protocols: HttpProtocols.http_2,
+            connections: 8
         )
     ).started();
     let h2 = HttpLeavingOpener(

@@ -1,197 +1,142 @@
 module http/server_policy v1.0.0;
 
-// What a server allows itself: protocols, limits, timeouts, connections and
-// ranges per request.
+// What a server allows itself: protocols, limits, timeouts and connections.
 //
-//     HttpServer(listener: listener, handling: app, policy: ServerPolicy(
-//         protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]),
-//         limits: HttpLimits(),
-//         timeouts: ServerTimeouts(),
-//         connections: 256,
-//         ranges: 16,
-//     ));
+//     HttpServer(
+//         listener: listener,
+//         handling: app,
+//         policy: ServerPolicy(
+//             limits: HttpLimits(body_bytes: 10485760),
+//             timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())),
+//             connections: 256,
+//         ),
+//     );
 //
-// By default: HTTP/1.1, the default HttpLimits, 64 connections, 16 ranges per
-// request, 30 seconds for the head, each pause in a body and a handler, and 5
-// seconds of keep-alive.
+// Every argument has a default: a server speaks HTTP/1.1, and HTTP/2 to the TLS clients that ask for it, takes 64 KiB of
+// header and 1 GiB of body, keeps 64 connections, waits 30 seconds for a head, for each pause in a body and for a handler,
+// and 5 seconds for the next request on a connection.
 
-import "http/client_policy" take HttpLimits;
-import "http" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
+import "error" take InvalidArgument;
+import "http/client_policy" take HttpLimits, HttpProtocols;
 import "time/duration" take Duration;
 
 // How long a server waits.
 object ServerTimeouts {
     has headers, body_idle, keep_alive, handling is Duration;
 
-    // 30 seconds for the head, a body pause and a handler; 5 seconds of
-    // keep-alive.
-    ServerTimeouts() {
-        headers = Duration(seconds: 30.rat());
-        body_idle = Duration(seconds: 30.rat());
-        keep_alive = Duration(seconds: 5.rat());
-        handling = Duration(seconds: 30.rat());
-    }
-
-    // The timeouts as given.
+    // For the head of a request; for each pause in its body; for the next request on an idle connection; for the handler.
+    // 0 waits without end.
     ServerTimeouts(
-        headers is Duration,
-        body_idle is Duration,
-        keep_alive is Duration,
-        handling is Duration
+        headers is Duration = Duration(seconds: 30.rat()),
+        body_idle is Duration = Duration(seconds: 30.rat()),
+        keep_alive is Duration = Duration(seconds: 5.rat()),
+        handling is Duration = Duration(seconds: 30.rat())
     ) {
         confirm headers::Span::seconds >= 0.rat()
             && body_idle::Span::seconds >= 0.rat()
             && keep_alive::Span::seconds >= 0.rat()
             && handling::Span::seconds >= 0.rat()
-            else throw InvalidServerPolicy.because("negative deadline");
+            else throw InvalidArgument.because("a timeout is not negative");
         self.headers = headers;
         self.body_idle = body_idle;
         self.keep_alive = keep_alive;
         self.handling = handling;
     }
 
-    // For a request head to arrive.
-    headers_timeout() is Duration {
-        headers;
-    }
+    // The timeouts.
+    cap Timeouts {
+        headers is Duration {
+            headers;
+        }
 
-    // For each pause while a body is read.
-    body_idle_timeout() is Duration {
-        body_idle;
-    }
+        body_idle is Duration {
+            body_idle;
+        }
 
-    // For the next request on an idle connection.
-    keep_alive_timeout() is Duration {
-        keep_alive;
-    }
+        keep_alive is Duration {
+            keep_alive;
+        }
 
-    // For a handler to answer.
-    handling_timeout() is Duration {
-        handling;
+        handling is Duration {
+            handling;
+        }
     }
 }
 
 // Everything a server needs besides a listener and a handler.
 object ServerPolicy {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
     has limits is HttpLimits;
     has timeouts is ServerTimeouts;
-    has connections, ranges is int;
+    has connections is int;
 
-    // HTTP/1.1, the default limits and timeouts, 64 connections, 16 ranges.
-    ServerPolicy() {
-        let enabled is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-        protocols = enabled;
-        limits = HttpLimits();
-        timeouts = ServerTimeouts();
-        connections = 64;
-        ranges = 16;
-    }
-
-    // The policy as given; InvalidServerPolicy unless it has 1 or 2 protocols,
-    // 1..1024 connections and 1..128 ranges.
+    // As given; 1 to 1024 connections at once. With both protocols a TLS client chooses (ALPN), and a plain connection is
+    // HTTP/1.1; with http_2 alone a plain connection starts with HTTP/2 at once.
     ServerPolicy(
-        protocols is Set<HttpVersion>,
-        limits is HttpLimits,
-        timeouts is ServerTimeouts,
-        connections is int,
-        ranges is int
+        protocols is HttpProtocols = HttpProtocols.both,
+        limits is HttpLimits = HttpLimits(),
+        timeouts is ServerTimeouts = ServerTimeouts(),
+        connections is int = 64
     ) {
-        let count = protocols.size();
-        confirm count >= 1
-            && count <= 2
-            && connections > 0
-            && connections <= 1024
-            && ranges > 0
-            && ranges <= 128
-            else throw InvalidServerPolicy.because("protocol or resource budget");
-        let selected is @HttpVersion = [HttpVersion.http_1_1, HttpVersion.http_2]
-            .filter() -> value {
-                protocols.membership(value);
-            };
-        confirm selected.size() == count
-            else throw InvalidServerPolicy.because("unsupported protocol identity");
-        let snapshot is Set<HttpVersion> = OrderedSet(selected);
-        self.protocols = snapshot;
+        confirm connections >= 1 && connections <= 1024
+            else throw InvalidArgument.because("a server has 1 to 1024 connections");
+        self.protocols = protocols;
         self.limits = limits;
         self.timeouts = timeouts;
         self.connections = connections;
-        self.ranges = ranges;
     }
 
-    // The versions it speaks.
-    protocols() is Set<HttpVersion> {
-        protocols;
-    }
+    // The parts.
+    cap Policy {
+        protocols is HttpProtocols {
+            protocols;
+        }
 
-    // The limits of a request.
-    limits() is HttpLimits {
-        limits;
-    }
+        limits is HttpLimits {
+            limits;
+        }
 
-    // The timeouts.
-    timeouts() is ServerTimeouts {
-        timeouts;
-    }
+        timeouts is ServerTimeouts {
+            timeouts;
+        }
 
-    // How many connections it serves at once.
-    connections() is int {
-        connections;
-    }
-
-    // How many ranges one request may ask for.
-    ranges() is int {
-        ranges;
+        connections is int {
+            connections;
+        }
     }
 }
 
-// A policy that cannot be used; reason says why.
-enum InvalidServerPolicy is Error = (because(reason is string));
-
-test "server policy has bounded defaults and refuses unsupported budgets" {
+test "a policy has a default for every part" {
     let policy = ServerPolicy();
-    test.is(policy.connections(), 64);
-    test.is(policy.ranges(), 16);
-    test.is(policy.protocols().membership(HttpVersion.http_1_1), true);
-    test.is(policy.protocols().membership(HttpVersion.http_2), false);
-    test.is(policy.timeouts().keep_alive_timeout()::Span::seconds, 5.rat());
-    test.is(policy.timeouts().headers_timeout()::Span::seconds, 30.rat());
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-    let custom = ServerPolicy(
-        protocols: both,
-        limits: HttpLimits(),
-        timeouts: ServerTimeouts(),
-        connections: 1,
-        ranges: 128
+    test.is(policy::Policy::protocols, HttpProtocols.both);
+    test.is(policy::Policy::connections, 64);
+    test.is(policy::Policy::limits::Limits::header_bytes, 65536);
+    let timeouts = policy::Policy::timeouts;
+    test.is(timeouts::Timeouts::headers::Span::seconds, 30.rat());
+    test.is(timeouts::Timeouts::body_idle::Span::seconds, 30.rat());
+    test.is(timeouts::Timeouts::keep_alive::Span::seconds, 5.rat());
+    test.is(timeouts::Timeouts::handling::Span::seconds, 30.rat());
+}
+
+test "one part is given and the others stay" {
+    let policy = ServerPolicy(
+        protocols: HttpProtocols.http_1_1,
+        timeouts: ServerTimeouts(handling: Duration(seconds: 0.rat()))
     );
-    test.is(custom.protocols().size(), 2);
-    test.throws(InvalidServerPolicy) {
-        ServerPolicy(
-            protocols: both,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 0,
-            ranges: 16
-        );
+    test.is(policy::Policy::protocols, HttpProtocols.http_1_1);
+    test.is(policy::Policy::timeouts::Timeouts::handling::Span::seconds, 0.rat());
+    test.is(policy::Policy::timeouts::Timeouts::headers::Span::seconds, 30.rat());
+    test.is(policy::Policy::connections, 64);
+}
+
+test "a budget out of range is refused" {
+    test.throws(InvalidArgument) {
+        ServerPolicy(connections: 0);
     };
-    let ancient is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_0]);
-    test.throws(InvalidServerPolicy) {
-        ServerPolicy(
-            protocols: ancient,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 8,
-            ranges: 16
-        );
+    test.throws(InvalidArgument) {
+        ServerPolicy(connections: 1025);
     };
-    let second = Duration(seconds: 1.rat());
-    test.throws(InvalidServerPolicy) {
-        ServerTimeouts(
-            headers: second,
-            body_idle: second,
-            keep_alive: Duration(seconds: -1.rat()),
-            handling: second
-        );
+    test.throws(InvalidArgument) {
+        ServerTimeouts(keep_alive: Duration(seconds: -1.rat()));
     };
 }

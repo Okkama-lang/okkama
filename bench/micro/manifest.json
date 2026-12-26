@@ -3201,7 +3201,6 @@
       "time/duration"
     ],
     "actions": [
-      "http/server_policy:ServerTimeouts.handling_timeout",
       "http/server_policy:ServerTimeouts.new",
       "time/duration:Duration.new"
     ],
@@ -3805,24 +3804,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http-handler-response": {
-    "path": "std/http-handler-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/handler",
-      "http"
-    ],
-    "actions": [
-      "http/handler:ResponseHandling.response",
-      "http/handler:ResponseHandling.new",
-      "http:Response.new",
-      "http:StatusCode.new",
-      "http:StatusCode.status"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http1-body-check-known": {
     "path": "std/http1-body-check-known.ok",
     "unit": "iteration",
@@ -3983,7 +3964,7 @@
       "time/duration"
     ],
     "actions": [
-      "http/websocket_server:WebSocketUpgrade.protocols",
+      "http/websocket_server:WebSocketUpgrade.response",
       "http/websocket_server:WebSocketUpgrade.new",
       "http/websocket:WebSocketLimits.new",
       "http/websocket_origin:SameOriginWebSockets.new",
@@ -7926,11 +7907,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/websocket_server"
+      "http/websocket_server",
+      "http"
     ],
     "actions": [
-      "http/websocket_server:WebSocketAccepting.connection",
-      "http/websocket_server:WebSocketAccepting.new"
+      "http/websocket_server:WebSocketUpgrade.upgraded",
+      "http/websocket_server:WebSocketUpgrade.new",
+      "http:UpgradedConnection.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

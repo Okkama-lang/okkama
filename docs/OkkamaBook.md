@@ -5250,15 +5250,16 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 
 `http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the cap `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
 
-`http/server` serves HTTP/1.1, or HTTP/2 by prior knowledge, on a listener.
-A `Handling` object answers `handling(request, context)` with
-`ResponseHandling(Response(status:, content: TextBody(text: "hi")))`, which
-sets the body and its Content-Type, or with
-`WebSocketHandlingResult(origin: WebSocketUpgrade(…), application:)` to switch
-to WebSocket. `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
-speaks HTTPS, offering h2 and HTTP/1.1 by ALPN as its policy allows.
-`HttpServer(listener:, handling:)` serves with `serve()` under
-`ServerPolicy()` and the system clock unless `policy:` and `clock:` are given,
+`http/server` serves HTTP on a listener. A `Handling` object answers
+`handling(request, context)` with a
+`Response(status:, content: TextBody(text: "hi"))`, which sets the body and its
+Content-Type, or with `WebSocketUpgrade(application:, context:)` to switch to
+WebSocket. `HttpServer(listener:, handling:)` speaks HTTP/1.1;
+`HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
+speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN. Limits, timeouts and
+protocols are its `policy:`, where only what differs is named:
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`serve()` serves until the server is stopped, `started()` does it in the background,
 and `await server.drain(limit:)` stops accepting, lets requests in flight
 finish and closes. A WebSocket server also takes `url:`, its own URL, to check
 the `Origin` against. Over HTTP/1.1 and HTTP/2 alike, a handler reads

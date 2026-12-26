@@ -6,7 +6,6 @@ module http/websocket_handshake v1.0.0;
 import "http" take Header, Headers, HttpToken, HttpVersion, Method, Request, RequestTarget,
     RequestTargetKind, Response, Status;
 import "http/websocket" take WebSocketFailure;
-import "http/http1_head" take Http1RequestHead;
 import "url/value" take UrlParts, UrlHostKind;
 import "encoding/error" take EncodingError;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
@@ -266,18 +265,19 @@ object WebSocketServerHandshake {
     has offered is WebSocketProtocols;
 
     // Checks request as an upgrade; WebSocketFailure when it is not one.
-    WebSocketServerHandshake(request is Http1RequestHead) {
+    WebSocketServerHandshake(request is Request) {
+        let headers = request::Head::headers;
         confirm request::Head::method == Method.get
             && request::Head::version == HttpVersion.http_1_1
-            && request.target().kind() == RequestTargetKind.origin
+            && request::Head::target.kind() == RequestTargetKind.origin
             else throw WebSocketFailure.because("HTTP1.1 origin GET required");
-        let fields = WebSocketHandshakeFields(request.headers());
+        let fields = WebSocketHandshakeFields(headers);
         fields.upgrade();
         confirm fields.single("Sec-WebSocket-Version") == "13"
             else throw WebSocketFailure.because("WebSocket version 13 required");
-        confirm !request.headers().has("Transfer-Encoding")
+        confirm !headers.has("Transfer-Encoding")
             else throw WebSocketFailure.because("upgrade request transfer coding");
-        let lengths = request.headers().values("Content-Length");
+        let lengths = headers.values("Content-Length");
         confirm lengths.size() == 0 || (lengths.size() == 1 && lengths.item(0) == "0")
             else throw WebSocketFailure.because("upgrade request body");
         accept = WebSocketAccept(fields.single("Sec-WebSocket-Key"));

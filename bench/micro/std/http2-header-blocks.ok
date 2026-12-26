@@ -11,7 +11,7 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "http/http2_settings" take Http2Settings, Http2SettingsWire;

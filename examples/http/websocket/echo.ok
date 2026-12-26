@@ -1,12 +1,11 @@
 module examples/http/websocket/echo v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/handler" take Handling, HandlingResult, WebSocketHandling, WebSocketHandlingResult;
+import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
-import "http" take Header, Headers, Request;
+import "http" take Answering, Header, Headers, Request;
 import "http/websocket" take WebSocketConnection, WebSocketLimits;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/websocket_origin" take SameOriginWebSockets;
 import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
@@ -15,36 +14,27 @@ import "url/value" take ParsedUrl;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
 
-// A WebSocket server and client in one program. The handler answers an
-// upgrade with a WebSocketUpgrade and an application object; the application
-// then talks over the connection until the client closes. The server checks
-// the Origin against its own URL, so the client sends one.
+// A WebSocket server and client in one program. The handler answers with a
+// WebSocketUpgrade, which names the application that then talks over the
+// connection until the client closes. The server checks the Origin against its
+// own URL, so the client sends one.
 
 object Shouting does Handling, WebSocketHandling {
     Shouting();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        WebSocketHandlingResult(
-            origin: WebSocketUpgrade(
-                protocols: [],
-                limits: WebSocketLimits(),
-                access: SameOriginWebSockets(),
-                deadline: Duration(seconds: 5.rat()),
-            ),
-            application: self,
-        );
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        WebSocketUpgrade(application: self, context: context);
     }
 
     async handle(
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
+    ) is void {
         // The walk ends when the client closes the connection.
         for await connection -> message {
             await connection.send_text(message.text().upper() + "!");
         }
-        self;
     }
 }
 

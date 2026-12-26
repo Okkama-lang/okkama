@@ -76,7 +76,7 @@ import "json" take Json, JsonField, ParsedJson;
 import "error" take InvalidArgument, InvalidState;
 import "operators" take Adding, Subtracting;
 import "http/internal/optional_space" take OptionalSpace;
-import "io/stream" take AsyncReading, Closing, InvalidReadLimit;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, InvalidReadLimit;
 import "io/decorators" take InvalidReading;
 import "io/transfer" take ReadUntilEnd, ReadLimitExceeded;
 import "async/atomic" take Atomic;
@@ -2486,6 +2486,68 @@ role Responding {
     response() is Response;
 }
 
+// What a handler answers a request with: a Response, or an upgrade that gives the connection to another protocol, such as
+// WebSocketUpgrade.
+role Answering {
+    // The response. That of an upgrade has the status 101 and stands for what the protocol writes itself.
+    response() is Response;
+    // What takes the connection after this answer; none when HTTP goes on.
+    upgrading() is Maybe<Upgrading>;
+}
+
+// A protocol that takes a connection over from HTTP.
+role Upgrading {
+    // Answers the request, then speaks its protocol on connection until that is over.
+    async upgraded(connection is UpgradedConnection) is void;
+}
+
+// A connection a server gives away: the request that asked for it, the server's own URL, and the bytes from here on.
+object UpgradedConnection {
+    has request is Request;
+    has site is UrlParts;
+    has input is AsyncReading;
+    has output is AsyncWriting;
+    has owner is Closing;
+
+    // request came over owner, whose bytes are input and output; input starts after the request.
+    UpgradedConnection(
+        request is Request,
+        site is UrlParts,
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing
+    ) {
+        self.request = request;
+        self.site = site;
+        self.input = input;
+        self.output = output;
+        self.owner = owner;
+    }
+
+    // The request, the server's URL, both directions and what closes them.
+    cap Connection {
+        request is Request {
+            request;
+        }
+
+        site is UrlParts {
+            site;
+        }
+
+        input is AsyncReading {
+            input;
+        }
+
+        output is AsyncWriting {
+            output;
+        }
+
+        owner is Closing {
+            owner;
+        }
+    }
+}
+
 // What a response says before its body: status, fields and version. It owns no body and does nothing (#937).
 object ResponseHead {
     has status is Status;
@@ -2534,7 +2596,7 @@ object ResponseHead {
 //     Response(head: head, content: JsonBody(order));     // a Content
 //     Response(head: head, body: opening);                // any BodyOpening, unread
 //     Response(status: Status.ok, content: TextBody(text: "hi"));
-object Response does Responding {
+object Response does Responding, Answering {
     has head is ResponseHead;
     has body is BodyOpening;
 
@@ -2623,6 +2685,11 @@ object Response does Responding {
     // This response.
     response() is Response {
         self;
+    }
+
+    // None: HTTP goes on after a response.
+    upgrading() is Maybe<Upgrading> {
+        Maybe<Upgrading>.none;
     }
 }
 
@@ -3443,4 +3510,74 @@ test "text that is not a media type is refused" {
 test "a list field with an escaped backslash before a closing quote" {
     let headers = Headers(Header("X-List", "\"a\\\\\", \"b,\\\"c\", d"));
     test.is(headers.list("X-List"), ["\"a\\\\\"", "\"b,\\\"c\"", "d"]);
+}
+
+// Takes a connection and says back the path that was asked for.
+hidden object TakingEcho does Answering, Upgrading {
+    TakingEcho() {}
+
+    response() is Response {
+        Response(status: Status.switching_protocols);
+    }
+
+    upgrading() is Maybe<Upgrading> {
+        let taking is Upgrading = self;
+        Maybe.some(taking);
+    }
+
+    async upgraded(connection is UpgradedConnection) is void {
+        let request = connection::Connection::request;
+        let said = connection::Connection::site.string() + " " + request::Head::target.path() +
+            " " + Utf8Decoded(await connection::Connection::input.bytes(16)).string();
+        await connection::Connection::output.write(Utf8Encoded(said).bytes());
+        connection::Connection::owner.close();
+    }
+}
+
+// Keeps the bytes written to it.
+hidden object TakenOutput does AsyncWriting {
+    has kept is Atomic<@byte>;
+
+    TakenOutput() {
+        kept = Atomic([]);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        kept.replace(kept.value() + bytes);
+        self;
+    }
+
+    text() is string {
+        Utf8Decoded(kept.value()).string();
+    }
+}
+
+async test "a response leaves the connection to HTTP, an upgrade takes it" {
+    let plain is Answering = Response(status: Status.ok);
+    test.ok(plain.upgrading() == Maybe<Upgrading>.none);
+    test.is(plain.response()::Head::status, Status.ok);
+    let answer is Answering = TakingEcho();
+    test.is(answer.response()::Head::code, 101);
+    let input = ByteBodyInput(Utf8Encoded("first").bytes());
+    let output = TakenOutput();
+    match answer.upgrading() {
+        case Maybe.some(protocol) {
+            await protocol.upgraded(UpgradedConnection(
+                request: Request(url: "http://example.test/echo"),
+                site: ParsedUrl("http://example.test/").parts(),
+                input: input,
+                output: output,
+                owner: input
+            ));
+        }
+        case _ {
+            test.fail("an upgrade takes the connection");
+        }
+    }
+    test.is(output.text(), "http://example.test/ /echo first");
+    test.ok(input.closed());
 }

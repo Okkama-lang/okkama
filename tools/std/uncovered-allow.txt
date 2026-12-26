@@ -3,7 +3,6 @@
 # --- std/http: the http writer is covering these (empty this section when that work merges)
 http/BodyOpening
 http/BodyReading
-http/ByteBodyInput
 http/BytesBody
 http/Content
 http/HeaderField
@@ -24,9 +23,7 @@ http/form/FormText
 http/form/MultipartParts
 http/form/ParsedUrlEncodedForm
 http/handler/Handling
-http/handler/HandlingResult
 http/handler/WebSocketHandling
-http/handler/WebSocketHandlingResult
 http/http1_body/Http1IncomingBody
 http/http1_body_writing/Http1BodyWriting
 http/http1_continue/Http1RequestStart
@@ -108,7 +105,6 @@ http/robots/FetchedRobots
 http/routing/RouteMatch
 http/routing/RouteRejecting
 http/routing/RouteSegment
-http/server/ServerDrain
 http/sse/EventBody
 http/sse/EventDraining
 http/sse/EventStreamHeaders

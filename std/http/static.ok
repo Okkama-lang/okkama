@@ -12,8 +12,8 @@ module http/static v1.0.0;
 // default index.html is the index, there is no listing, at most 16 ranges and
 // 1024 names per directory. web/routing's Files is the usual way in.
 
-import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError, HttpVersion,
-    Method, MethodName, Request, RequestTarget, RequestTargetKind, Response, Status;
+import "http" take Answering, BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError,
+    HttpVersion, Method, MethodName, Request, RequestTarget, RequestTargetKind, Response, Status;
 import "http/negotiation" take AcceptedCodings;
 import "http/date" take HttpDate;
 import "error" take InvalidState;
@@ -21,7 +21,7 @@ import "fs/root" take FileRoot, RootedEntry;
 import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
 import "fs/path" take Path;
 import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
 import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidPercentEncoding;
@@ -324,18 +324,16 @@ object StaticFiles does Handling {
     }
 
     // Answers GET and HEAD with the file the request names.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         context.cancelling().check();
         let method = MethodName(request::Head::method).string();
         let now = clock.instant();
         if method != "GET" && method != "HEAD" {
-            return ResponseHandling(
-                Response(
-                    status: Status.method_not_allowed,
-                    headers: Headers(
-                        Header(name: "Allow", value: "GET, HEAD"),
-                        Header(name: "Date", value: HttpDate(now).string())
-                    )
+            return Response(
+                status: Status.method_not_allowed,
+                headers: Headers(
+                    Header(name: "Allow", value: "GET, HEAD"),
+                    Header(name: "Date", value: HttpDate(now).string())
                 )
             );
         }
@@ -345,7 +343,7 @@ object StaticFiles does Handling {
         else {
             Maybe.some(context.parameters()[parameter] else "");
         };
-        ResponseHandling(self.answered(request, now, relative));
+        self.answered(request, now, relative);
     }
 
     // The response for the file at path below root, as a GET of request asks

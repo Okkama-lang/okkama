@@ -4,18 +4,17 @@ import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRout
     Scope;
 import "http/routing" take Route, RoutePattern, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
-import "http" take ByteBody, Content, Header, Headers, HttpError, HttpVersion, Method, OneShotBody,
-    Request, RequestTarget, Responding, Response, Status, StatusCode;
+import "http" take Answering, ByteBody, Header, Headers, HttpError, HttpVersion, Method,
+    OneShotBody, Request, RequestTarget, Responding, Response, Status, StatusCode;
 import "http/negotiation" take AcceptedCodings;
 import "http/coding" take EncodedBody;
-import "compression/gzip" take GzipCompressed, GzipDecompressed;
-import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecompressed;
+import "compression/gzip" take GzipDecompressed;
+import "compression/brotli" take BrotliCompressor, BrotliDecompressed;
 import "compression" take CompressionError;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "web/request" take WebRequest;
 import "web/internal/request_log" take RequestLog, WrittenExchange;
 import "web/exception" take Exception, ProblemReply;
-import "compare" take Order;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/internal/failure_response" take Http1FailureStatus;
 import "http/exchange" take ExchangeDetails;
@@ -204,7 +203,7 @@ hidden object CorsPreflight does Handling {
         self.origin = origin;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let allowed = CorsOrigin(allowed: origin, request: request).fields();
         let asked = request::Head::headers.maybe("Access-Control-Request-Method").text() else "";
         let fields is @Header = if allowed.size() == 0 || asked == "" {
@@ -224,7 +223,7 @@ hidden object CorsPreflight does Handling {
                 Header(name: "Access-Control-Max-Age", value: "600")
             ] + named;
         };
-        ResponseHandling(Response(status: Status.no_content, headers: Headers(fields: fields)));
+        Response(status: Status.no_content, headers: Headers(fields: fields));
     }
 }
 

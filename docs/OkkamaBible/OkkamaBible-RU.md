@@ -30147,7 +30147,7 @@ is a role`, раздел 4.7).
 | `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
 | `http/routing` | Routing: patterns, routes and a table that picks the handler. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
-| `http/server_policy` | What a server allows itself: protocols, limits, timeouts, connections and ranges per request. |
+| `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
 | `http/websocket` | WebSocket connections (RFC 6455): messages, limits and close codes. |

@@ -1734,7 +1734,7 @@
     },
     {
       "id": "STD.HTTP.HANDLER",
-      "title": "std http/handler public contract (Handling, HandlingKind, HandlingResult, ResponseHandling, WebSocketHandling, WebSocketHandlingResult, WrongHandlingKind)",
+      "title": "std http/handler public contract (Handling, WebSocketHandling)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/handler.ok"
@@ -2070,7 +2070,7 @@
     },
     {
       "id": "STD.HTTP.SERVER",
-      "title": "std http/server public contract (BadRequest, HttpServer, HttpServerBodyTimedOut, ServerDrain)",
+      "title": "std http/server public contract (BadRequest, HttpServer, HttpServerBodyTimedOut)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/server.ok"
@@ -2086,7 +2086,7 @@
     },
     {
       "id": "STD.HTTP.SERVER_POLICY",
-      "title": "std http/server_policy public contract (InvalidServerPolicy, ServerPolicy, ServerTimeouts)",
+      "title": "std http/server_policy public contract (ServerPolicy, ServerTimeouts)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/server_policy.ok"
@@ -2198,7 +2198,7 @@
     },
     {
       "id": "STD.HTTP.WEBSOCKET_SERVER",
-      "title": "std http/websocket_server public contract (WebSocketAccepting, WebSocketUpgrade)",
+      "title": "std http/websocket_server public contract (WebSocketUpgrade)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/websocket_server.ok"

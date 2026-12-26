@@ -514,7 +514,7 @@
    ],
    [
     "http/server_policy",
-    "What a server allows itself: protocols, limits, timeouts, connections and ranges per request."
+    "What a server allows itself: protocols, limits, timeouts and connections."
    ],
    [
     "http/sse",

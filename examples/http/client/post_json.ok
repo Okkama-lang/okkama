@@ -2,9 +2,9 @@ module examples/http/client/post_json v1.0.0;
 
 import "http/client" take HttpClient;
 import "http/server" take HttpServer;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take JsonBody, MethodName, Request, Response, Status;
+import "http" take Answering, JsonBody, MethodName, Request, Response, Status;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField, ParsedJson;
 import "net/tcp" take TcpListening;
@@ -18,7 +18,7 @@ import "url/value" take UrlParts;
 object Orders does Handling {
     Orders();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let order = ParsedJson(await request.text(limit: 4096)).root();
         Stdout().writeln(
             "server got: ",
@@ -30,11 +30,9 @@ object Orders does Handling {
             " ",
             order.text("item")
         );
-        ResponseHandling(
-            Response(
-                status: Status.created,
-                content: JsonBody(Json(JsonField("id", 7), JsonField("state", "new")))
-            )
+        Response(
+            status: Status.created,
+            content: JsonBody(Json(JsonField("id", 7), JsonField("state", "new")))
         );
     }
 }

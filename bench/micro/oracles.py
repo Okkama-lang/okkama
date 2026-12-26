@@ -83,7 +83,7 @@ HTTP244_PROGRAMS = frozenset({
     'http-client-request', 'http-conversation-response',
     'http-cookie-client-context', 'http-cookie-jar-store', 'http-cookie-pair', 'http-cookie-policy-matches',
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
-    'http-form-parameters', 'http-handler-response', 'http-header-int', 'http-message-new',
+    'http-form-parameters', 'http-header-int', 'http-message-new',
     'http-proxy-policy-url', 'http-proxy-request', 'http-proxy-tunnel-ready', 'http-redirect-response',
     'http-request-context-parameters', 'http-robots-allowed', 'http-routing-match',
     'http-server-policy-handling-timeout', 'http-sse-retry', 'http-static-indexes',
@@ -772,7 +772,6 @@ def http244_contribution(name, i):
     # Выбор разрешённого ALPN с пустым explicit trust store
     if name == 'http-client-protocols-selected': return v
     # Обёртка результата HTTP handler
-    if name == 'http-handler-response': return 200+v%50
     # Проверка тела против fixed framing
     if name == 'http1-body-check-known': return len(x)
     # Рендеринг HTTP/1 request head
@@ -790,7 +789,7 @@ def http244_contribution(name, i):
     # Закрытие sending slot
     if name == 'http2-sending-close': return v
     # Валидация server upgrade policy
-    if name == 'websocket-server-protocols': return len("chat"+x)
+    if name == 'websocket-server-protocols': return 101+len(x)
     # Валидация WebSocket client limits без подключения
     if name == 'websocket-client-limits': return 1024+v
     # Асинхронный HTTP/1 reader на памяти

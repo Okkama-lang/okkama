@@ -25,7 +25,7 @@ object Room does WebSocketHandling {
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
+    ) is void {
         for await connection -> message {
             let said = message.json().text("text");
             if said == "bye" {
@@ -35,16 +35,17 @@ object Room does WebSocketHandling {
             }
             await connection.send_json(Json(JsonField("text", "you said: " + said)));
         }
-        self;
     }
 }
 
 async main() is int {
     let out = Stdout();
-    let server = (await WebApplication(WebRoutes(WebSocket(path: "/chat", application: Room()))).server(
-        "127.0.0.1",
-        0
-    )).started();
+    let server = (await WebApplication(WebRoutes(WebSocket(path: "/chat", application: Room())))
+        .server(
+            "127.0.0.1",
+            0
+        ))
+        .started();
     let port = server::Local::port.string();
     let socket = await WebSocketConnecting(
         url: ParsedUrl("ws://127.0.0.1:" + port + "/chat").parts(),

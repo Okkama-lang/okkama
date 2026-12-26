@@ -62,7 +62,7 @@ import "http/cookie_context" take CookieContext;
 import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/handler" take Handling, HandlingKind;
+import "http/handler" take Handling;
 import "http/http1_head" take Http1LimitExceeded;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "http/request_context" take ExchangeEnd, HttpRequestContext;
@@ -125,13 +125,7 @@ object WebTestClient {
         // from the state of its connection, so they reach the test. The
         // context is told what the server would have written (#1281).
         let answered is Response = try {
-            let result = await routes.handling(sent, context);
-            if result.kind() == HandlingKind.websocket {
-                Response(status: Status.switching_protocols);
-            }
-            else {
-                result.response();
-            }
+            (await routes.handling(sent, context)).response();
         }
         catch e is Cancelled {
             context.report(ExchangeEnd.dropped);

@@ -35,11 +35,11 @@ import "html" take EscapedHtml;
 import "plist/parse" take PlistXmlSource, PlistXmlToken, PlistXmlText;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "http/exchange" take ClientResponse, Exchanging;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/exchange" take Exchanging;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take BodyReading, ByteBody, Header, Headers, Method, Request, RequestTarget,
-    RequestTargetKind, Response, Status, StatusClass;
+import "http" take Answering, BodyReading, ByteBody, Header, Headers, Method, Request,
+    RequestTarget, RequestTargetKind, Response, Status, StatusClass;
 import "mime/media_type" take MediaType;
 import "url/value" take UrlParts;
 import "io/decorators" take InvalidReading;
@@ -2189,7 +2189,7 @@ object XmlRpcHandling does Handling {
 
     // 200 with the result; 404 on another path, 405 for another method, 415,
     // 413 or 400 for a body that is not a call.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let kind = request::Head::target.kind();
         let requested = if kind == RequestTargetKind.origin {
             request::Head::target.string().split("?")[0];
@@ -2204,14 +2204,12 @@ object XmlRpcHandling does Handling {
             }
         };
         if requested != path {
-            return ResponseHandling(Response(status: Status.not_found));
+            return Response(status: Status.not_found);
         }
         if request::Head::method != Method.post {
-            return ResponseHandling(
-                Response(
-                    status: Status.method_not_allowed,
-                    headers: Headers(Header(name: "Allow", value: "POST"))
-                )
+            return Response(
+                status: Status.method_not_allowed,
+                headers: Headers(Header(name: "Allow", value: "POST"))
             );
         }
         let media = try {
@@ -2222,7 +2220,7 @@ object XmlRpcHandling does Handling {
             false;
         };
         if !media {
-            return ResponseHandling(Response(status: Status.unsupported_media_type));
+            return Response(status: Status.unsupported_media_type);
         }
         let source = request.body().reading();
         defer source.close();
@@ -2234,23 +2232,21 @@ object XmlRpcHandling does Handling {
             [];
         }
         catch e is XmlRpcLimitExceeded {
-            return ResponseHandling(Response(status: Status.content_too_large));
+            return Response(status: Status.content_too_large);
         };
         if calls.size() == 0 {
-            return ResponseHandling(Response(status: Status.bad_request));
+            return Response(status: Status.bad_request);
         }
         let waiting = calling.result(calls[0]);
         let result = await waiting;
         let bytes = XmlRpcResultWire(origin: result, limits: limits).bytes();
-        ResponseHandling(
-            Response(
-                status: Status.ok,
-                headers: Headers(
-                    Header(name: "Content-Type", value: "text/xml; charset=utf-8"),
-                    Header(name: "Content-Length", value: bytes.size().string())
-                ),
-                body: ByteBody(bytes)
-            )
+        Response(
+            status: Status.ok,
+            headers: Headers(
+                Header(name: "Content-Type", value: "text/xml; charset=utf-8"),
+                Header(name: "Content-Length", value: bytes.size().string())
+            ),
+            body: ByteBody(bytes)
         );
     }
 }

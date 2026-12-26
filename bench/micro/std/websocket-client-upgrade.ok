@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "http" take ByteBodyInput, Header, Headers, HttpVersion;
+import "http" take ByteBodyInput, Header, Headers, HttpVersion, EmptyBody;
 import "encoding/utf" take Utf8Encoded;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "async/event" take Event;
@@ -21,7 +21,6 @@ import "http/websocket_handshake" take WebSocketClientHandshake, WebSocketServer
 import "http/http1_head" take Http1RequestHead;
 import "url/value" take ParsedUrl;
 import "http/http1_reading" take Http1HeadRead;
-import "http/websocket_server" take WebSocketAccepting, WebSocketUpgrade;
 import "http/websocket_origin" take SameOriginWebSockets;
 import "http/websocket_client" take WebSocketOpening, WebSocketPolicy, WebSocketConnecting;
 import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
@@ -42,7 +41,7 @@ object Bench {
             let client = WebSocketClientHandshake(url,["p"+x],Headers(Header("Origin","http://example.test")),Utf8Encoded("the sample nonce").bytes());
             let request = client.request();
             let head = Http1RequestHead(request::Head::method,request::Head::target,request::Head::headers,HttpVersion.http_1_1);
-            let server = WebSocketServerHandshake(head);
+            let server = WebSocketServerHandshake(head.request(EmptyBody()));
 
             let input = ByteBodyInput(Utf8Encoded("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"+x).bytes());
             let sink = Sink();

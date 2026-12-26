@@ -10,7 +10,7 @@ module http/websocket_client v1.0.0;
 // roots and reaches public endpoints only; WebSocketPolicy changes that and the
 // timeouts (30 seconds to open, 5 to close).
 
-import "http" take EmptyBody, Headers, Request, Status, StatusClass, StatusCode;
+import "http" take Answering, EmptyBody, Headers, Request, Status, StatusClass, StatusCode;
 import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketFailure,
     TextWebSocketMessage, BinaryWebSocketMessage, WebSocketMessageKind, WebSocketClosed;
 import "http/websocket_handshake" take WebSocketClientHandshake;
@@ -37,8 +37,7 @@ import "async/scope" take FutureGroup;
 import "async/timeout" take Within;
 import "io/stream" take AsyncReading, AsyncWriting;
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy;
-import "http/handler" take Handling, HandlingResult, WebSocketHandling, WebSocketHandlingResult;
+import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
 import "http/websocket_server" take WebSocketUpgrade;
 import "http/websocket_origin" take WebSocketAllowing;
@@ -402,21 +401,15 @@ hidden object AnyWebSocketOrigin does WebSocketAllowing {
 hidden object ShoutingEcho does Handling, WebSocketHandling {
     ShoutingEcho();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        let upgrade = WebSocketUpgrade(
-            protocols: [],
-            limits: WebSocketLimits(),
-            access: AnyWebSocketOrigin(),
-            deadline: Duration(seconds: 5.rat()),
-        );
-        WebSocketHandlingResult(origin: upgrade, application: self);
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        WebSocketUpgrade(application: self, context: context, access: AnyWebSocketOrigin());
     }
 
     async handle(
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
+    ) is void {
         try {
             loop {
                 let message = await connection.message();
@@ -430,10 +423,7 @@ hidden object ShoutingEcho does Handling, WebSocketHandling {
                 }
             }
         }
-        catch e is WebSocketClosed {
-            self;
-        }
-        self;
+        catch e is WebSocketClosed {}
     }
 }
 
@@ -445,7 +435,6 @@ async test "a WebSocket client talks to a server over loopback and closes cleanl
     let server = HttpServer(
         listener: listener,
         handling: ShoutingEcho(),
-        policy: ServerPolicy(),
         clock: clock,
         url: own
     ).started();

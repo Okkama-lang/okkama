@@ -5451,16 +5451,17 @@ DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными
 
 `http/client` отправляет запросы через `HttpClient()`. По умолчанию он берёт системные DNS и доверенные корни, ходит только на публичные адреса и говорит по HTTP/1.1. Всё остальное задаётся именованными аргументами: `endpoints`, `protocols`, `timeouts`, `redirects: 5`, `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` предлагает по TLS HTTP/2. Для каждого REST-метода есть шорткат: `get(url)`, `head`, `options`, `delete`, а также `post(url:, body:)`, `put`, `patch` с `Content`, например `JsonBody(json)`; каждый принимает и `headers`. Запрос, который можно отправить дважды, уходит ещё раз, если сохранённое соединение оказалось закрытым; POST в этом случае завершается ошибкой `ClientError.stale`. Остальные случаи `ClientError` — `timeout`, `denied`, `request` и `redirect`. Любой другой запрос пишется как `client.response(request)`: `Request` — это `RequestHead(method:, url:, headers:)` вместе с `Content` (`Request(head:, content:)`, который добавляет Content-Type и известный Content-Length) или любым `BodyOpening` (`Request(head:, body:)`), либо короче `Request(url:, method:, content:)`; `FormBody(parameters)` отправляет форму, а `UrlParts.query_appended(parameters)` сначала добавляет параметры запроса к URL. Ответ показывает голову через cap `Head` (`page::Head::status`, `::class`, `::headers`) и читает тело через `await page.text()`, `bytes()`, `json()` или `reading()`. `Status` и `Method` — enum'ы: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` и `MethodName` переводят их в числа и токены протокола и обратно. Каждая задача показана программой в `examples/http/client/`.
 
-`http/server` обслуживает HTTP/1.1 или HTTP/2 (prior knowledge) на
-слушателе. Объект `Handling` отвечает на `handling(request, context)` через
-`ResponseHandling(Response(status:, content: TextBody(text: "hi")))`, что
-задаёт тело и его Content-Type, или через
-`WebSocketHandlingResult(origin: WebSocketUpgrade(…), application:)`, чтобы
-перейти на WebSocket. `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
-говорит по HTTPS и предлагает h2 и HTTP/1.1 через ALPN, как разрешает его политика.
-`HttpServer(listener:, handling:)` обслуживает через
-`serve()` с `ServerPolicy()` и системными часами, если не заданы `policy:` и
-`clock:`, а `await server.drain(limit:)` перестаёт принимать соединения, даёт
+`http/server` обслуживает HTTP на слушателе. Объект `Handling` отвечает на
+`handling(request, context)` ответом
+`Response(status:, content: TextBody(text: "hi"))`, который задаёт тело и его
+Content-Type, или `WebSocketUpgrade(application:, context:)`, чтобы перейти на
+WebSocket. `HttpServer(listener:, handling:)` говорит по HTTP/1.1, а
+`HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
+говорит по HTTPS и предлагает HTTP/2 и HTTP/1.1 через ALPN. Лимиты, таймауты и
+протоколы задаёт `policy:`, где пишут только то, что отличается:
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`serve()` обслуживает, пока сервер не остановят, `started()` делает это в фоне,
+а `await server.drain(limit:)` перестаёт принимать соединения, даёт
 закончить начатые запросы и закрывает сервер. WebSocket-серверу нужен ещё
 `url:`, его собственный URL, чтобы сверять с ним `Origin`. И по HTTP/1.1, и по
 HTTP/2 обработчик читает `request::Head::target.path()` и `query()`.

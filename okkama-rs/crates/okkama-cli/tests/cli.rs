@@ -3694,15 +3694,14 @@ fn a_shared_clients_opening_keeps_nothing_of_a_request_that_left() {
 const HTTP_SHARED_OPENING: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/server_policy" take ServerPolicy;
 import "http/client_policy" take HttpLimits, HttpProtocols, ClientTimeouts;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take Headers, HttpVersion, Request, Response, Status, TextBody;
+import "http" take Answering, Headers, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/exchange" take ClientError, ClientResponse;
 import "http/endpoint" take LoopbackEndpoints;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
@@ -3716,8 +3715,8 @@ import "io/stdout" take Stdout;
 object Hello does Handling {
     Hello();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -3851,19 +3850,7 @@ object Served {
     async run(name is string) is void {
         let listener = await TcpListening(port: 0).listener();
         let base = "http://localhost:" + listener::Local::port.string();
-        let server_protocols is Set<HttpVersion> = if protocols == HttpProtocols.http_2 {
-            OrderedSet([HttpVersion.http_2]);
-        }
-        else {
-            OrderedSet([HttpVersion.http_1_1]);
-        };
-        let policy = ServerPolicy(
-            protocols: server_protocols,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 64,
-            ranges: 16
-        );
+        let policy = ServerPolicy(protocols: protocols);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         Stdout().writeln(
             name + " timeout: " + (await Case(base: base, protocols: protocols).run(false))
@@ -3901,14 +3888,13 @@ fn a_handlers_panic_still_ends_the_server() {
 const HTTP_SERVER_PANIC: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/server_policy" take ServerPolicy;
 import "http/client_policy" take HttpLimits;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take HttpVersion, Request, Response, Status, TextBody;
+import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "collections/set" take Set, OrderedSet;
 import "net/tcp" take TcpListening;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
@@ -3917,9 +3903,9 @@ import "io/stdout" take Stdout;
 object Boom does Handling {
     Boom();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         confirm request::Head::target.path() != "/boom" else panic "boom";
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -3942,14 +3928,7 @@ object Asking {
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
     let base = "http://localhost:" + listener::Local::port.string();
-    let policy = ServerPolicy(
-        protocols: OrderedSet([HttpVersion.http_1_1]),
-        limits: HttpLimits(),
-        timeouts: ServerTimeouts(),
-        connections: 64,
-        ranges: 16
-    );
-    let serving = HttpServer(listener: listener, handling: Boom(), policy: policy).started();
+    let serving = HttpServer(listener: listener, handling: Boom()).started();
     Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
     Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
     await serving.drain(limit: Duration(seconds: 2.rat()));
@@ -4054,14 +4033,13 @@ async main() is int {
 const HTTP_CLIENTS: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/server_policy" take ServerPolicy;
 import "http/client_policy" take HttpLimits, HttpProtocols;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take HttpVersion, Request, Response, Status, TextBody;
+import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
@@ -4074,8 +4052,8 @@ import "io/stdout" take Stdout;
 object Hello does Handling {
     Hello();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -4163,10 +4141,9 @@ object Clients {
 }
 
 object Served {
-    has server is Set<HttpVersion>;
-    has client is HttpProtocols;
+    has server, client is HttpProtocols;
 
-    Served(server is Set<HttpVersion>, client is HttpProtocols) {
+    Served(server is HttpProtocols, client is HttpProtocols) {
         self.server = server;
         self.client = client;
     }
@@ -4174,13 +4151,7 @@ object Served {
     async total(count is int) is int {
         let listener = await TcpListening(port: 0).listener();
         let base = "http://localhost:" + listener::Local::port.string();
-        let policy = ServerPolicy(
-            protocols: server,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 64,
-            ranges: 16
-        );
+        let policy = ServerPolicy(protocols: server);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         let total = await Clients(base: base, protocols: client).rounds(count);
         await serving.drain(limit: Duration(seconds: 2.rat()));
@@ -4189,8 +4160,8 @@ object Served {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let h1 = HttpProtocols.http_1_1;
+    let h2 = HttpProtocols.http_2;
     let count = COUNT;
     let total = (await Served(server: h1, client: HttpProtocols.http_1_1).total(count))
         + (await Served(server: h2, client: HttpProtocols.http_2).total(count))

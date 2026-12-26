@@ -2,9 +2,9 @@ module examples/http/client/statuses v1.0.0;
 
 import "http/client" take HttpClient;
 import "http/server" take HttpServer;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http" take MethodName, Request, Response, Status, StatusClass, StatusCode;
+import "http" take Answering, MethodName, Request, Response, Status, StatusClass, StatusCode;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "time/duration" take Duration;
@@ -18,14 +18,14 @@ import "url/value" take UrlParts;
 object NoPages does Handling {
     NoPages();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         Stdout().writeln(
             "server got: ",
             MethodName(request::Head::method),
             " ",
             request::Head::target.path()
         );
-        ResponseHandling(Response(status: Status.not_found));
+        Response(status: Status.not_found);
     }
 }
 

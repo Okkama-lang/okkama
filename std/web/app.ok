@@ -4,16 +4,15 @@ import "async/atomic" take Atomic;
 import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut;
 import "compression/gzip" take GzipDecompressed;
-import "collections/set" take OrderedSet, Set;
 import "crypto/x509" take TrustedCertificates;
 import "fs" take Directory, File, TemporaryDirectory;
 import "fs/root" take FileRoot;
-import "http" take Header, Headers, HttpError, HttpVersion, MethodName, Request, Responding,
-    Response, Status, TextBody;
+import "http" take Answering, Header, Headers, HttpError, HttpVersion, MethodName, Request,
+    Responding, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/client_policy" take HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/handler" take Handling, HandlingResult, WebSocketHandling;
+import "http/handler" take Handling, WebSocketHandling;
 import "http/http1_head" take Http1LimitExceeded;
 import "http/request_context" take HttpRequestContext;
 import "http/server" take HttpServer, HttpServerBodyTimedOut;
@@ -215,27 +214,19 @@ object WebApplication does Handling {
         };
         let own = ParsedUrl("https://" + literal + ":" + listener::Local::port.string() + "/")
             .parts();
-        let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-        let secured = ServerPolicy(
-            protocols: both,
-            limits: policy.limits(),
-            timeouts: policy.timeouts(),
-            connections: policy.connections(),
-            ranges: policy.ranges()
-        );
         HttpServer(
             listener: listener,
             handling: self,
             url: own,
             tls: TlsServerPolicy(identity: tls),
-            policy: secured,
+            policy: policy,
             clock: clock
         );
     }
 
     // Handles a request through the server's pipeline, including its log.
     // WebTestClient(application) exercises it without a listener.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         // A silent logger costs one check: no clock reading, no line, no catch.
         if !logger.enabled(LogLevel.error) {
             return await routes.table().handling(request, context);
@@ -287,7 +278,6 @@ object WebApplication does Handling {
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
             routes: WebRoutes(Post(path: "/notes", endpoint: probe.created)),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: RefusingRequestLogs())
         );
@@ -312,7 +302,6 @@ object WebApplication does Handling {
         );
         let app = WebApplication(
             routes: routes,
-            policy: ServerPolicy(),
             clock: clock,
             logger: logger
         );
@@ -373,7 +362,6 @@ object WebApplication does Handling {
         let routes = WebRoutes(Get(path: "/failed", endpoint: probe.failed));
         let app = WebApplication(
             routes: routes,
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept, level: LogLevel.error)
         );
@@ -393,7 +381,6 @@ object WebApplication does Handling {
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
             routes: WebRoutes(Get(path: "/late", endpoint: probe.late)),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept)
         );
@@ -418,7 +405,6 @@ object WebApplication does Handling {
         defer clock.close();
         let app = WebApplication(
             routes: WebRoutes(WebSocket(path: "/live", application: Shouting())),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept)
         );
@@ -728,7 +714,7 @@ hidden object Shouting does WebSocketHandling {
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
+    ) is void {
         for await connection -> message {
             if message.text().starts_with("{") {
                 await connection.send_json(
@@ -739,7 +725,6 @@ hidden object Shouting does WebSocketHandling {
                 await connection.send_text(message.text().upper());
             }
         }
-        self;
     }
 }
 
