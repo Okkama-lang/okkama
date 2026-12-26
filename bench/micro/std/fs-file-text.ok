@@ -28,6 +28,7 @@ object Bench {
         let reading = File(path).opened();
         let first = reading.line();
         let rest = reading.lines();
+        reading.close();
         let content = File(path).text();
         let batch = File(path).opened().batch();
         File(path).opened(FileMode.reading_and_writing).rewrite("z", x);

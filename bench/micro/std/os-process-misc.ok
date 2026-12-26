@@ -18,6 +18,7 @@ object Bench {
         streams.input().close();
         let empty = await streams.output().bytes(10);
         await child.exit();
+        child.close();
         let bytes = await Run("echo", ["r" + v.string()]).bytes();
         let completed = await Run("echo", ["c"]).completion();
         let total = empty.size() + 10 * bytes.size() + (if completed.exit().success() { 100; } else { 0; });
