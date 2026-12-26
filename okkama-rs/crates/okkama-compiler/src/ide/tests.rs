@@ -1533,7 +1533,7 @@ fn uses_delegation_repository_sources_check() {
         }
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for path in ["t/lang/uses-delegation.ok", "std/http/conversation.ok"] {
+    for path in ["t/lang/uses-delegation.ok", "std/http/internal/conversation.ok"] {
         let file = root.join(path);
         let source = SourceFile::new(file.to_string_lossy(), std::fs::read_to_string(&file).unwrap()).unwrap();
         let inspection = lowering::inspect(&source, &mut Repository, false);
