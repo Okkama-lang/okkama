@@ -27,9 +27,11 @@ object Bench {
         text.flush();
         text.sync();
         file.close();
-        let reading = File(path: path).text();
+        let source = File(path: path);
+        let reading = source.text();
         let first = reading.line();
         let rest = reading.lines();
+        source.close();
         let content = File(path: path).text().content();
         let batch = File(path: path).text().batch();
         File(path: path, mode: FileMode.reading_and_writing).text().rewrite("z", x);
