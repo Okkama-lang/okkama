@@ -23,6 +23,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   file (#1765).
 - `Redirecting` and `HttpClient(redirects: …)` follow a redirect to a URL seen before, up to the limit. A site that checks for
   cookies sends its visitors away and back, and that was `RedirectLoop` (#1766).
+- `http/xmlrpc` reads a double with an exponent, such as `1e-05`. The specification has none, but Python writes every small and
+  every large float that way, and the whole call or response was refused (#1769).
+- `http/xmlrpc` keeps the carriage returns of a string, of the name of a member and of a fault. They were written as they are,
+  and a reader of XML turns `\r\n` into `\n` (#1770).
 
 ## [0.12.5] — 2026-12-27
 

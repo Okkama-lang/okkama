@@ -1116,7 +1116,8 @@ hidden object XmlRpcXmlText {
 
     string() is string {
         XmlRpcXmlCharacters(origin);
-        EscapedHtml(origin).string();
+        // A reader makes "\n" of a carriage return that is written as it is.
+        EscapedHtml(origin).string().replace("\r", "&#13;");
     }
 }
 
@@ -1864,11 +1865,21 @@ hidden object XmlRpcParsedDouble {
     XmlRpcParsedDouble(origin is string) {
         confirm origin != "" && origin.length() <= 4096
             else throw InvalidXmlRpc.because("double spelling budget");
-        let text = if origin.starts_with("+") {
-            origin.slice(1, origin.length());
+        // An exponent is not in the specification, and Python and others write one: 1e-05.
+        let parts = origin.replace("E", "e").split("e");
+        confirm parts.size() == 1 || (parts.size() == 2 && parts[1] =~ m/^[+-]?[0-9]{1,4}$/)
+            else throw InvalidXmlRpc.because("double spelling");
+        let exponent = if parts.size() == 2 {
+            "e" + parts[1].replace("+", "");
         }
         else {
-            origin;
+            "";
+        };
+        let text = if parts[0].starts_with("+") {
+            parts[0].slice(1, parts[0].length());
+        }
+        else {
+            parts[0];
         };
         let offset = if text != "" && text.starts_with("-") {
             1;
@@ -1898,7 +1909,7 @@ hidden object XmlRpcParsedDouble {
             normalized;
         };
         value = try {
-            Decimal(complete);
+            Decimal(complete + exponent);
         }
         catch e is Error {
             throw InvalidXmlRpc.because("double decimal");
@@ -2395,4 +2406,45 @@ test "XMLRPC scalar checks preserve legal whitespace and error precedence" {
         },
         "XML control character"
     );
+}
+
+test "XMLRPC reads a double with an exponent, as others write it" {
+    let read = [
+        ["1e-05", "0.00001"],
+        ["-1.5E+2", "-150.0"],
+        ["1e+20", "100000000000000000000.0"],
+        ["+.5e1", "5.0"]
+    ].map() -> pair {
+        let wire = "<methodCall><methodName>m</methodName><params><param><value><double>" +
+            pair[0] + "</double></value></param></params></methodCall>";
+        let call = ParsedXmlRpcCall(Utf8Encoded(wire).bytes(), XmlRpcLimits()).call();
+        let written = Utf8Decoded(XmlRpcCallWire(call, XmlRpcLimits()).bytes()).string();
+        written.contains("<double>" + pair[1] + "</double>");
+    };
+    test.is(read, [true, true, true, true]);
+    for ["e5", "1e", "1e5e5", "1e+-5", "1e999", "1e 5"] -> spelling {
+        test.throws(InvalidXmlRpc) {
+            XmlRpcParsedDouble(spelling);
+        };
+    }
+}
+
+test "XMLRPC keeps the carriage returns of text, names and faults" {
+    let call = XmlRpcCall(
+        method: "m",
+        parameters: [
+            XmlRpcText("a\r\nb\r"),
+            XmlRpcStruct(XmlRpcMember(name: "x\ry", value: XmlRpcInteger(1)))
+        ]
+    );
+    let again = ParsedXmlRpcCall(
+        XmlRpcCallWire(call, XmlRpcLimits()).bytes(),
+        XmlRpcLimits()
+    ).call();
+    test.ok(again.parameter(0).text() == "a\r\nb\r");
+    test.is(again.parameter(1).member("x\ry").int(), 1);
+    let fault = XmlRpcFailure(XmlRpcFault(code: 1, message: "a\r\nb"));
+    let wire = XmlRpcResultWire(origin: fault, limits: XmlRpcLimits()).bytes();
+    let read = ParsedXmlRpcResult(bytes: wire, limits: XmlRpcLimits()).response();
+    test.ok(read.fault()::Fault::text == "a\r\nb");
 }
