@@ -3,10 +3,10 @@ module net/ip_registry v1.0.0;
 // The IANA special-purpose address registries, built in; IpAddress.properties()
 // reads them. Programs do not need this module directly.
 
-import "encoding/hex" take HexDecoded;
 import "error" take InvalidArgument;
 
-// The registry flags of an address.
+// The registry flags of an address: 1 unspecified, 2 loopback, 4 link-local, 8 private, 16 global, 32 multicast,
+// 64 reserved, 128 documentation.
 object IpClassification {
     has origin is @byte;
 
@@ -20,377 +20,310 @@ object IpClassification {
     // The flags as bits.
     flags() is int {
         if origin.size() == 4 {
-            // 0.0.0.0/32
-            if PackedIpPrefix(origin: origin, prefix: "00000000", bits: 32).matches() {
-                return 65;
-            }
-            // 192.0.0.8/32
-            if PackedIpPrefix(origin: origin, prefix: "c0000008", bits: 32).matches() {
-                return 0;
-            }
-            // 192.0.0.9/32
-            if PackedIpPrefix(origin: origin, prefix: "c0000009", bits: 32).matches() {
-                return 16;
-            }
-            // 192.0.0.10/32
-            if PackedIpPrefix(origin: origin, prefix: "c000000a", bits: 32).matches() {
-                return 16;
-            }
-            // 192.0.0.170/32
-            if PackedIpPrefix(origin: origin, prefix: "c00000aa", bits: 32).matches() {
-                return 64;
-            }
-            // 192.0.0.171/32
-            if PackedIpPrefix(origin: origin, prefix: "c00000ab", bits: 32).matches() {
-                return 64;
-            }
-            // 192.88.99.2/32
-            if PackedIpPrefix(origin: origin, prefix: "c0586302", bits: 32).matches() {
-                return 0;
-            }
-            // 255.255.255.255/32
-            if PackedIpPrefix(origin: origin, prefix: "ffffffff", bits: 32).matches() {
-                return 64;
-            }
-            // 192.0.0.0/29
-            if PackedIpPrefix(origin: origin, prefix: "c0000000", bits: 29).matches() {
-                return 0;
-            }
-            // 192.0.0.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c0000000", bits: 24).matches() {
-                return 0;
-            }
-            // 192.0.2.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c0000200", bits: 24).matches() {
-                return 128;
-            }
-            // 192.31.196.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c01fc400", bits: 24).matches() {
-                return 16;
-            }
-            // 192.52.193.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c034c100", bits: 24).matches() {
-                return 16;
-            }
-            // 192.88.99.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c0586300", bits: 24).matches() {
-                return 0;
-            }
-            // 192.175.48.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c0af3000", bits: 24).matches() {
-                return 16;
-            }
-            // 198.51.100.0/24
-            if PackedIpPrefix(origin: origin, prefix: "c6336400", bits: 24).matches() {
-                return 128;
-            }
-            // 203.0.113.0/24
-            if PackedIpPrefix(origin: origin, prefix: "cb007100", bits: 24).matches() {
-                return 128;
-            }
-            // 169.254.0.0/16
-            if PackedIpPrefix(origin: origin, prefix: "a9fe0000", bits: 16).matches() {
-                return 68;
-            }
-            // 192.168.0.0/16
-            if PackedIpPrefix(origin: origin, prefix: "c0a80000", bits: 16).matches() {
-                return 8;
-            }
-            // 198.18.0.0/15
-            if PackedIpPrefix(origin: origin, prefix: "c6120000", bits: 15).matches() {
-                return 0;
-            }
-            // 172.16.0.0/12
-            if PackedIpPrefix(origin: origin, prefix: "ac100000", bits: 12).matches() {
-                return 8;
-            }
-            // 100.64.0.0/10
-            if PackedIpPrefix(origin: origin, prefix: "64400000", bits: 10).matches() {
-                return 0;
-            }
-            // 0.0.0.0/8
-            if PackedIpPrefix(origin: origin, prefix: "00000000", bits: 8).matches() {
-                return 64;
-            }
-            // 10.0.0.0/8
-            if PackedIpPrefix(origin: origin, prefix: "0a000000", bits: 8).matches() {
-                return 8;
-            }
-            // 127.0.0.0/8
-            if PackedIpPrefix(origin: origin, prefix: "7f000000", bits: 8).matches() {
-                return 66;
-            }
-            // 240.0.0.0/4
-            if PackedIpPrefix(origin: origin, prefix: "f0000000", bits: 4).matches() {
-                return 64;
-            }
-            // 224.0.0.0/4
-            if PackedIpPrefix(origin: origin, prefix: "e0000000", bits: 4).matches() {
-                return 32;
-            }
-            // 0.0.0.0/0
-            if PackedIpPrefix(origin: origin, prefix: "00000000", bits: 0).matches() {
-                return 16;
-            }
+            self.four(self.word(0));
         }
         else {
-            // ::/128
-            if PackedIpPrefix(origin: origin, prefix: "00000000000000000000000000000000", bits: 128)
-                .matches() {
-                return 65;
-            }
-            // ::1/128
-            if PackedIpPrefix(origin: origin, prefix: "00000000000000000000000000000001", bits: 128)
-                .matches() {
-                return 66;
-            }
-            // 2001:1::1/128
-            if PackedIpPrefix(origin: origin, prefix: "20010001000000000000000000000001", bits: 128)
-                .matches() {
-                return 16;
-            }
-            // 2001:1::2/128
-            if PackedIpPrefix(origin: origin, prefix: "20010001000000000000000000000002", bits: 128)
-                .matches() {
-                return 16;
-            }
-            // 2001:1::3/128
-            if PackedIpPrefix(origin: origin, prefix: "20010001000000000000000000000003", bits: 128)
-                .matches() {
-                return 16;
-            }
-            // ::ffff:0.0.0.0/96
-            if PackedIpPrefix(origin: origin, prefix: "00000000000000000000ffff00000000", bits: 96)
-                .matches() {
-                return 64;
-            }
-            // 64:ff9b::/96
-            if PackedIpPrefix(origin: origin, prefix: "0064ff9b000000000000000000000000", bits: 96)
-                .matches() {
-                return 16;
-            }
-            // 100::/64
-            if PackedIpPrefix(origin: origin, prefix: "01000000000000000000000000000000", bits: 64)
-                .matches() {
-                return 0;
-            }
-            // 100:0:0:1::/64
-            if PackedIpPrefix(origin: origin, prefix: "01000000000000010000000000000000", bits: 64)
-                .matches() {
-                return 0;
-            }
-            // 64:ff9b:1::/48
-            if PackedIpPrefix(origin: origin, prefix: "0064ff9b000100000000000000000000", bits: 48)
-                .matches() {
-                return 0;
-            }
-            // 2001:2::/48
-            if PackedIpPrefix(origin: origin, prefix: "20010002000000000000000000000000", bits: 48)
-                .matches() {
-                return 0;
-            }
-            // 2001:4:112::/48
-            if PackedIpPrefix(origin: origin, prefix: "20010004011200000000000000000000", bits: 48)
-                .matches() {
-                return 16;
-            }
-            // 2620:4f:8000::/48
-            if PackedIpPrefix(origin: origin, prefix: "2620004f800000000000000000000000", bits: 48)
-                .matches() {
-                return 16;
-            }
-            // 2001::/32
-            if PackedIpPrefix(origin: origin, prefix: "20010000000000000000000000000000", bits: 32)
-                .matches() {
-                return 0;
-            }
-            // 2001:3::/32
-            if PackedIpPrefix(origin: origin, prefix: "20010003000000000000000000000000", bits: 32)
-                .matches() {
-                return 16;
-            }
-            // 2001:db8::/32
-            if PackedIpPrefix(origin: origin, prefix: "20010db8000000000000000000000000", bits: 32)
-                .matches() {
-                return 128;
-            }
-            // 2001:10::/28
-            if PackedIpPrefix(origin: origin, prefix: "20010010000000000000000000000000", bits: 28)
-                .matches() {
-                return 0;
-            }
-            // 2001:20::/28
-            if PackedIpPrefix(origin: origin, prefix: "20010020000000000000000000000000", bits: 28)
-                .matches() {
-                return 16;
-            }
-            // 2001:30::/28
-            if PackedIpPrefix(origin: origin, prefix: "20010030000000000000000000000000", bits: 28)
-                .matches() {
-                return 16;
-            }
-            // 2001::/23
-            if PackedIpPrefix(origin: origin, prefix: "20010000000000000000000000000000", bits: 23)
-                .matches() {
-                return 0;
-            }
-            // 3fff::/20
-            if PackedIpPrefix(origin: origin, prefix: "3fff0000000000000000000000000000", bits: 20)
-                .matches() {
-                return 128;
-            }
-            // 2002::/16
-            if PackedIpPrefix(origin: origin, prefix: "20020000000000000000000000000000", bits: 16)
-                .matches() {
-                return 0;
-            }
-            // 5f00::/16
-            if PackedIpPrefix(origin: origin, prefix: "5f000000000000000000000000000000", bits: 16)
-                .matches() {
-                return 0;
-            }
-            // fe80::/10
-            if PackedIpPrefix(origin: origin, prefix: "fe800000000000000000000000000000", bits: 10)
-                .matches() {
-                return 68;
-            }
-            // fe80::/10
-            if PackedIpPrefix(origin: origin, prefix: "fe800000000000000000000000000000", bits: 10)
-                .matches() {
-                return 4;
-            }
-            // fec0::/10
-            if PackedIpPrefix(origin: origin, prefix: "fec00000000000000000000000000000", bits: 10)
-                .matches() {
-                return 64;
-            }
-            // fe00::/9
-            if PackedIpPrefix(origin: origin, prefix: "fe000000000000000000000000000000", bits: 9)
-                .matches() {
-                return 64;
-            }
-            // ::/8
-            if PackedIpPrefix(origin: origin, prefix: "00000000000000000000000000000000", bits: 8)
-                .matches() {
-                return 64;
-            }
-            // 100::/8
-            if PackedIpPrefix(origin: origin, prefix: "01000000000000000000000000000000", bits: 8)
-                .matches() {
-                return 64;
-            }
-            // ff00::/8
-            if PackedIpPrefix(origin: origin, prefix: "ff000000000000000000000000000000", bits: 8)
-                .matches() {
-                return 32;
-            }
-            // fc00::/7
-            if PackedIpPrefix(origin: origin, prefix: "fc000000000000000000000000000000", bits: 7)
-                .matches() {
-                return 8;
-            }
-            // 200::/7
-            if PackedIpPrefix(origin: origin, prefix: "02000000000000000000000000000000", bits: 7)
-                .matches() {
-                return 64;
-            }
-            // fc00::/7
-            if PackedIpPrefix(origin: origin, prefix: "fc000000000000000000000000000000", bits: 7)
-                .matches() {
-                return 8;
-            }
-            // 400::/6
-            if PackedIpPrefix(origin: origin, prefix: "04000000000000000000000000000000", bits: 6)
-                .matches() {
-                return 64;
-            }
-            // f800::/6
-            if PackedIpPrefix(origin: origin, prefix: "f8000000000000000000000000000000", bits: 6)
-                .matches() {
-                return 64;
-            }
-            // 800::/5
-            if PackedIpPrefix(origin: origin, prefix: "08000000000000000000000000000000", bits: 5)
-                .matches() {
-                return 64;
-            }
-            // f000::/5
-            if PackedIpPrefix(origin: origin, prefix: "f0000000000000000000000000000000", bits: 5)
-                .matches() {
-                return 64;
-            }
-            // 1000::/4
-            if PackedIpPrefix(origin: origin, prefix: "10000000000000000000000000000000", bits: 4)
-                .matches() {
-                return 64;
-            }
-            // e000::/4
-            if PackedIpPrefix(origin: origin, prefix: "e0000000000000000000000000000000", bits: 4)
-                .matches() {
-                return 64;
-            }
-            // 2000::/3
-            if PackedIpPrefix(origin: origin, prefix: "20000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 16;
-            }
-            // 4000::/3
-            if PackedIpPrefix(origin: origin, prefix: "40000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 64;
-            }
-            // 6000::/3
-            if PackedIpPrefix(origin: origin, prefix: "60000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 64;
-            }
-            // 8000::/3
-            if PackedIpPrefix(origin: origin, prefix: "80000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 64;
-            }
-            // a000::/3
-            if PackedIpPrefix(origin: origin, prefix: "a0000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 64;
-            }
-            // c000::/3
-            if PackedIpPrefix(origin: origin, prefix: "c0000000000000000000000000000000", bits: 3)
-                .matches() {
-                return 64;
-            }
+            self.sixteen(self.word(0), self.word(4), self.word(8), self.word(12));
+        }
+    }
+
+    // The four bytes from start as a number.
+    hidden word(start is int) is int {
+        (origin[start].int() << 24) +
+            (origin[start + 1].int() << 16) +
+            (origin[start + 2].int() << 8) +
+            origin[start + 3].int();
+    }
+
+    // The most specific IPv4 prefix comes first.
+    hidden four(address is int) is int {
+        // 0.0.0.0/32
+        if address == 0x00000000 {
+            return 65;
+        }
+        // 192.0.0.8/32
+        if address == 0xc0000008 {
+            return 0;
+        }
+        // 192.0.0.9/32
+        if address == 0xc0000009 {
+            return 16;
+        }
+        // 192.0.0.10/32
+        if address == 0xc000000a {
+            return 16;
+        }
+        // 192.0.0.170/32
+        if address == 0xc00000aa {
+            return 64;
+        }
+        // 192.0.0.171/32
+        if address == 0xc00000ab {
+            return 64;
+        }
+        // 192.88.99.2/32
+        if address == 0xc0586302 {
+            return 0;
+        }
+        // 255.255.255.255/32
+        if address == 0xffffffff {
+            return 64;
+        }
+        // 192.0.0.0/29
+        if address >> 3 == 0x18000000 {
+            return 0;
+        }
+        // 192.0.0.0/24
+        if address >> 8 == 0xc00000 {
+            return 0;
+        }
+        // 192.0.2.0/24
+        if address >> 8 == 0xc00002 {
+            return 128;
+        }
+        // 192.31.196.0/24
+        if address >> 8 == 0xc01fc4 {
+            return 16;
+        }
+        // 192.52.193.0/24
+        if address >> 8 == 0xc034c1 {
+            return 16;
+        }
+        // 192.88.99.0/24
+        if address >> 8 == 0xc05863 {
+            return 0;
+        }
+        // 192.175.48.0/24
+        if address >> 8 == 0xc0af30 {
+            return 16;
+        }
+        // 198.51.100.0/24
+        if address >> 8 == 0xc63364 {
+            return 128;
+        }
+        // 203.0.113.0/24
+        if address >> 8 == 0xcb0071 {
+            return 128;
+        }
+        // 169.254.0.0/16
+        if address >> 16 == 0xa9fe {
+            return 68;
+        }
+        // 192.168.0.0/16
+        if address >> 16 == 0xc0a8 {
+            return 8;
+        }
+        // 198.18.0.0/15
+        if address >> 17 == 0x6309 {
+            return 0;
+        }
+        // 172.16.0.0/12
+        if address >> 20 == 0xac1 {
+            return 8;
+        }
+        // 100.64.0.0/10
+        if address >> 22 == 0x191 {
+            return 0;
+        }
+        // 0.0.0.0/8
+        if address >> 24 == 0x0 {
+            return 64;
+        }
+        // 10.0.0.0/8
+        if address >> 24 == 0xa {
+            return 8;
+        }
+        // 127.0.0.0/8
+        if address >> 24 == 0x7f {
+            return 66;
+        }
+        // 240.0.0.0/4
+        if address >> 28 == 0xf {
+            return 64;
+        }
+        // 224.0.0.0/4
+        if address >> 28 == 0xe {
+            return 32;
+        }
+        // 0.0.0.0/0
+        16;
+    }
+
+    // The most specific IPv6 prefix comes first; a to d are the words of the address.
+    hidden sixteen(a is int, b is int, c is int, d is int) is int {
+        // ::/128
+        if a == 0x00000000 && b == 0x00000000 && c == 0x00000000 && d == 0x00000000 {
+            return 65;
+        }
+        // ::1/128
+        if a == 0x00000000 && b == 0x00000000 && c == 0x00000000 && d == 0x00000001 {
+            return 66;
+        }
+        // 2001:1::1/128
+        if a == 0x20010001 && b == 0x00000000 && c == 0x00000000 && d == 0x00000001 {
+            return 16;
+        }
+        // 2001:1::2/128
+        if a == 0x20010001 && b == 0x00000000 && c == 0x00000000 && d == 0x00000002 {
+            return 16;
+        }
+        // 2001:1::3/128
+        if a == 0x20010001 && b == 0x00000000 && c == 0x00000000 && d == 0x00000003 {
+            return 16;
+        }
+        // ::ffff:0.0.0.0/96
+        if a == 0x00000000 && b == 0x00000000 && c == 0x0000ffff {
+            return 64;
+        }
+        // 64:ff9b::/96
+        if a == 0x0064ff9b && b == 0x00000000 && c == 0x00000000 {
+            return 16;
+        }
+        // 100::/64
+        if a == 0x01000000 && b == 0x00000000 {
+            return 0;
+        }
+        // 100:0:0:1::/64
+        if a == 0x01000000 && b == 0x00000001 {
+            return 0;
+        }
+        // 64:ff9b:1::/48
+        if a == 0x0064ff9b && b >> 16 == 0x1 {
+            return 0;
+        }
+        // 2001:2::/48
+        if a == 0x20010002 && b >> 16 == 0x0 {
+            return 0;
+        }
+        // 2001:4:112::/48
+        if a == 0x20010004 && b >> 16 == 0x112 {
+            return 16;
+        }
+        // 2620:4f:8000::/48
+        if a == 0x2620004f && b >> 16 == 0x8000 {
+            return 16;
+        }
+        // 2001::/32
+        if a == 0x20010000 {
+            return 0;
+        }
+        // 2001:3::/32
+        if a == 0x20010003 {
+            return 16;
+        }
+        // 2001:db8::/32
+        if a == 0x20010db8 {
+            return 128;
+        }
+        // 2001:10::/28
+        if a >> 4 == 0x2001001 {
+            return 0;
+        }
+        // 2001:20::/28
+        if a >> 4 == 0x2001002 {
+            return 16;
+        }
+        // 2001:30::/28
+        if a >> 4 == 0x2001003 {
+            return 16;
+        }
+        // 2001::/23
+        if a >> 9 == 0x100080 {
+            return 0;
+        }
+        // 3fff::/20
+        if a >> 12 == 0x3fff0 {
+            return 128;
+        }
+        // 2002::/16
+        if a >> 16 == 0x2002 {
+            return 0;
+        }
+        // 5f00::/16
+        if a >> 16 == 0x5f00 {
+            return 0;
+        }
+        // fe80::/10
+        if a >> 22 == 0x3fa {
+            return 68;
+        }
+        // fec0::/10
+        if a >> 22 == 0x3fb {
+            return 64;
+        }
+        // fe00::/9
+        if a >> 23 == 0x1fc {
+            return 64;
+        }
+        // ::/8
+        if a >> 24 == 0x0 {
+            return 64;
+        }
+        // 100::/8
+        if a >> 24 == 0x1 {
+            return 64;
+        }
+        // ff00::/8
+        if a >> 24 == 0xff {
+            return 32;
+        }
+        // fc00::/7
+        if a >> 25 == 0x7e {
+            return 8;
+        }
+        // 200::/7
+        if a >> 25 == 0x1 {
+            return 64;
+        }
+        // 400::/6
+        if a >> 26 == 0x1 {
+            return 64;
+        }
+        // f800::/6
+        if a >> 26 == 0x3e {
+            return 64;
+        }
+        // 800::/5
+        if a >> 27 == 0x1 {
+            return 64;
+        }
+        // f000::/5
+        if a >> 27 == 0x1e {
+            return 64;
+        }
+        // 1000::/4
+        if a >> 28 == 0x1 {
+            return 64;
+        }
+        // e000::/4
+        if a >> 28 == 0xe {
+            return 64;
+        }
+        // 2000::/3
+        if a >> 29 == 0x1 {
+            return 16;
+        }
+        // 4000::/3
+        if a >> 29 == 0x2 {
+            return 64;
+        }
+        // 6000::/3
+        if a >> 29 == 0x3 {
+            return 64;
+        }
+        // 8000::/3
+        if a >> 29 == 0x4 {
+            return 64;
+        }
+        // a000::/3
+        if a >> 29 == 0x5 {
+            return 64;
+        }
+        // c000::/3
+        if a >> 29 == 0x6 {
+            return 64;
         }
         0;
-    }
-}
-
-// One numeric prefix comparison, bounded by the fixed address byte width.
-hidden object PackedIpPrefix {
-    has origin, pattern is @byte;
-    has bits is int;
-
-    PackedIpPrefix(origin is @byte, prefix is string, bits is int) {
-        let decoded = HexDecoded(prefix).bytes();
-        confirm origin.size() == decoded.size() && bits >= 0 && bits <= origin.size() * 8
-            else throw InvalidArgument.because("invalid packed IP prefix");
-        self.origin = origin;
-        pattern = decoded;
-        self.bits = bits;
-    }
-
-    matches() is bool {
-        let whole = (bits / 8).int();
-        for 0..whole -> index {
-            if origin[index] != pattern[index] {
-                return false;
-            }
-        }
-        let remaining = bits % 8;
-        if remaining > 0 {
-            let mask = 256 - (1 << (8 - remaining));
-            return (origin[whole].int() & mask) == (pattern[whole].int() & mask);
-        }
-        true;
     }
 }
 

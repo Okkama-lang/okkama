@@ -3424,10 +3424,12 @@ fn http_clients_leave_nothing_to_the_root() {
         let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
             .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
         assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
-        // Six clients a round (three protocols, closed and dropped), one connection each.
-        assert_eq!(counter("discarding group: member let go after its close") as usize, 6 * count, "{summary}");
-        assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
-        assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
+        // Six clients a round (three protocols, closed and dropped), one connection each. Under collector stress a step may
+        // take longer than the server keeps an idle connection (5 s): the client then opens another and asks again (#1742).
+        let connections = counter("discarding group: member let go after its close") as usize;
+        assert!(connections == 6 * count || stress == "1" && connections > 6 * count, "{summary}");
+        assert_eq!(counter("discarding group: member let go after its close: http.internal.client_pool::PoolTransport.run") as usize,
+            connections, "{summary}");
         assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
         // #1313: the server's peers belong to their work and end with their connections, HTTP/1.1 and h2c alike.
         assert!(counter("discarding group: member let go: http.server::HttpServerPeerWork.settled") > 0, "{summary}");
@@ -3531,10 +3533,8 @@ fn an_http_clients_connection_timeout_leaves_nothing_behind() {
 const HTTP_CLIENT_TIMEOUTS: &str = r#"module app v1.0.0;
 
 import "http/client" take HttpClient;
-import "http/client_policy" take ClientTimeouts;
+import "http/client_policy" take ClientTimeouts, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
-import "http" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
@@ -3595,9 +3595,9 @@ object SlowResolver does Resolving {
 }
 
 object Attempts {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Attempts(protocols is Set<HttpVersion>) {
+    Attempts(protocols is HttpProtocols) {
         self.protocols = protocols;
     }
 
@@ -3651,10 +3651,8 @@ object Attempts {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-    let total = (await Attempts(h1).both()) + (await Attempts(h2).both()) + (await Attempts(mixed).both());
+    let total = (await Attempts(HttpProtocols.http_1_1).both()) + (await Attempts(HttpProtocols.http_2).both())
+        + (await Attempts(HttpProtocols.both).both());
     Stdout().writeln("main ends");
     total - 12;
 }
@@ -3697,12 +3695,12 @@ const HTTP_SHARED_OPENING: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/client_policy" take HttpLimits, ClientTimeouts;
+import "http/client_policy" take HttpLimits, HttpProtocols, ClientTimeouts;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
-import "http" take HttpVersion, Request, Response, Status, TextBody;
-import "http/client" take HttpClient, HttpTimeout;
-import "http/exchange" take ClientResponse;
+import "http" take Headers, HttpVersion, Request, Response, Status, TextBody;
+import "http/client" take HttpClient;
+import "http/exchange" take ClientError, ClientResponse;
 import "http/endpoint" take LoopbackEndpoints;
 import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
@@ -3761,7 +3759,7 @@ object Left {
             await getting;
             "answered";
         }
-        catch e is HttpTimeout {
+        catch ClientError.timeout(_) {
             "timed out";
         }
         catch e is Cancelled {
@@ -3777,9 +3775,9 @@ object Left {
 // connection timeout or cancelled, before the opening can end.
 object Case {
     has base is string;
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Case(base is string, protocols is Set<HttpVersion>) {
+    Case(base is string, protocols is HttpProtocols) {
         self.base = base;
         self.protocols = protocols;
     }
@@ -3804,9 +3802,9 @@ object Case {
             )
         );
         let clock = SystemClock();
-        let get is async (string) is ClientResponse = client.get;
+        let get is async (string, Headers) is ClientResponse = client.get;
         let started = clock.monotonic_instant();
-        let a = spawn get(base + "/a");
+        let a = spawn get(base + "/a", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
         }
@@ -3814,7 +3812,7 @@ object Case {
             await clock.wait(Duration(seconds: rat(7, 2)));
         }
         let b_started = clock.monotonic_instant();
-        let b = spawn get(base + "/b");
+        let b = spawn get(base + "/b", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
             a.cancel();
@@ -3844,17 +3842,17 @@ object Case {
 }
 
 object Served {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Served(protocols is Set<HttpVersion>) {
+    Served(protocols is HttpProtocols) {
         self.protocols = protocols;
     }
 
     async run(name is string) is void {
         let listener = await TcpListening(port: 0).listener();
         let base = "http://localhost:" + listener::Local::port.string();
-        let server_protocols is Set<HttpVersion> = if protocols.size() == 1 {
-            protocols;
+        let server_protocols is Set<HttpVersion> = if protocols == HttpProtocols.http_2 {
+            OrderedSet([HttpVersion.http_2]);
         }
         else {
             OrderedSet([HttpVersion.http_1_1]);
@@ -3878,12 +3876,9 @@ object Served {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-    await Served(h2).run("h2");
-    await Served(mixed).run("mixed");
-    await Served(h1).run("h1");
+    await Served(HttpProtocols.http_2).run("h2");
+    await Served(HttpProtocols.both).run("mixed");
+    await Served(HttpProtocols.http_1_1).run("h1");
     Stdout().writeln("main ends");
     0;
 }
@@ -4060,7 +4055,7 @@ const HTTP_CLIENTS: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/client_policy" take HttpLimits;
+import "http/client_policy" take HttpLimits, HttpProtocols;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "http/request_context" take HttpRequestContext;
 import "http" take HttpVersion, Request, Response, Status, TextBody;
@@ -4129,9 +4124,9 @@ object MarkedResolver does Resolving {
 
 object Clients {
     has base is string;
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Clients(base is string, protocols is Set<HttpVersion>) {
+    Clients(base is string, protocols is HttpProtocols) {
         self.base = base;
         self.protocols = protocols;
     }
@@ -4169,9 +4164,9 @@ object Clients {
 
 object Served {
     has server is Set<HttpVersion>;
-    has client is Set<HttpVersion>;
+    has client is HttpProtocols;
 
-    Served(server is Set<HttpVersion>, client is Set<HttpVersion>) {
+    Served(server is Set<HttpVersion>, client is HttpProtocols) {
         self.server = server;
         self.client = client;
     }
@@ -4196,11 +4191,10 @@ object Served {
 async main() is int {
     let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
     let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let count = COUNT;
-    let total = (await Served(server: h1, client: h1).total(count))
-        + (await Served(server: h2, client: h2).total(count))
-        + (await Served(server: h1, client: both).total(count));
+    let total = (await Served(server: h1, client: HttpProtocols.http_1_1).total(count))
+        + (await Served(server: h2, client: HttpProtocols.http_2).total(count))
+        + (await Served(server: h1, client: HttpProtocols.both).total(count));
     Stdout().writeln("main ends");
     if total == 45 * count { 0; } else { 1; }
 }

@@ -1,0 +1,90 @@
+module http/internal/client_protocols v1.0.0;
+
+// Which HTTP version a client speaks on a connection: the one ALPN selected over TLS, or the one of its policy on a plain one.
+
+import "crypto/x509" take TrustedCertificates;
+import "error" take InvalidArgument;
+import "http" take HttpError, HttpVersion;
+import "http/client_policy" take HttpProtocols;
+import "net/tls" take TlsClientPolicy, TlsVersion;
+import "collections/set" take OrderedSet;
+
+// What a policy and TLS agree on. The list offered in ALPN selects nothing.
+object HttpClientProtocols {
+    has h1, h2 is bool;
+
+    // InvalidArgument when tls offers what protocols do not allow.
+    HttpClientProtocols(protocols is HttpProtocols, tls is TlsClientPolicy) {
+        let one = protocols != HttpProtocols.http_2;
+        let two = protocols != HttpProtocols.http_1_1;
+        for tls.protocols() -> protocol {
+            confirm (protocol == "h2" && two) || (protocol == "http/1.1" && one)
+                else throw InvalidArgument.because(
+                    "TLS offers " + protocol + ", which the client does not speak"
+                );
+        }
+        h1 = one;
+        h2 = two;
+    }
+
+    // The version for the ALPN protocol ("" when none); HttpError.version
+    // for one not enabled.
+    selected(protocol is string) is HttpVersion {
+        if protocol == "h2" {
+            confirm h2
+                else throw HttpError.version(
+                    "the peer chose HTTP/2, which the policy does not allow"
+                );
+            return HttpVersion.http_2;
+        }
+        confirm h1 && (protocol == "" || protocol == "http/1.1")
+            else throw HttpError.version("the peer chose a protocol the policy does not allow");
+        HttpVersion.http_1_1;
+    }
+
+    // The version for cleartext: HTTP/1.1 when enabled, else HTTP/2 prior
+    // knowledge.
+    clear() is HttpVersion {
+        if h1 {
+            HttpVersion.http_1_1;
+        }
+        else {
+            HttpVersion.http_2;
+        }
+    }
+}
+
+test "the client agrees protocols with TLS and maps ALPN to a version" {
+    let trust = TrustedCertificates();
+    let plain = HttpClientProtocols(HttpProtocols.http_1_1, TlsClientPolicy(trust));
+    test.is(plain.clear(), HttpVersion.http_1_1);
+    test.is(plain.selected(""), HttpVersion.http_1_1);
+    test.throws(HttpError) {
+        plain.selected("h2");
+    };
+    let modern = HttpClientProtocols(
+        HttpProtocols.both,
+        TlsClientPolicy(
+            trust: trust,
+            versions: OrderedSet([TlsVersion.tls1_3]),
+            protocols: ["h2", "http/1.1"]
+        )
+    );
+    test.is(modern.selected("h2"), HttpVersion.http_2);
+    test.is(modern.selected("http/1.1"), HttpVersion.http_1_1);
+    test.is(modern.clear(), HttpVersion.http_1_1);
+    test.is(
+        HttpClientProtocols(HttpProtocols.http_2, TlsClientPolicy(trust)).clear(),
+        HttpVersion.http_2
+    );
+    test.throws(InvalidArgument) {
+        HttpClientProtocols(
+            HttpProtocols.http_1_1,
+            TlsClientPolicy(
+                trust: trust,
+                versions: OrderedSet([TlsVersion.tls1_3]),
+                protocols: ["h2"]
+            )
+        );
+    };
+}

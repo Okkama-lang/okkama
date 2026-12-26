@@ -16,15 +16,15 @@ module http/auth v1.0.0;
 // http/digest.
 
 import "crypto" take SecretBytes;
-import "http/exchange" take ClientResponse, Exchanging, HttpClientKey;
-import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
-import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
-import "net/dns" take FixedResolution;
-import "url/value" take UrlParts;
-import "url/value" take ParsedUrl;
-import "encoding/error" take EncodingError;
-import "encoding/charset" take AsciiEncoded, AsciiDecoded;
 import "encoding/base64" take Base64Encoded;
+import "encoding/charset" take AsciiDecoded, AsciiEncoded;
+import "encoding/error" take EncodingError;
+import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
+import "http/endpoint" take AllEndpoints, HttpEndpointSelection;
+import "http/exchange" take ClientResponse, Exchanging;
+import "http/internal/url_origin" take UrlOrigin;
+import "net/dns" take FixedResolution;
+import "url/value" take ParsedUrl, UrlParts;
 
 // A username and a password for Basic authentication.
 object BasicCredentials {
@@ -191,7 +191,7 @@ object AuthenticationScope {
                 "HTTPS scope without query or fragment required"
             );
         HttpEndpointSelection(url: origin, resolver: FixedResolution(), access: AllEndpoints());
-        key = HttpClientKey(origin).string();
+        key = UrlOrigin(origin).string();
         let normalized = origin.normalized();
         let canonical = normalized::Parts::path;
         path = if canonical == "" {
@@ -207,7 +207,7 @@ object AuthenticationScope {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
             else throw InvalidAuthentication.because("absolute auth target required");
         let url = request::Head::target.url();
-        if HttpClientKey(url).string() != key {
+        if UrlOrigin(url).string() != key {
             return false;
         }
         // Avoid credential emission for encoded path separators with differing

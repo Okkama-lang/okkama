@@ -1,4 +1,4 @@
-module http/client_request v1.0.0;
+module http/internal/client_request v1.0.0;
 
 // A request checked before it leaves: an absolute http or https URL and at most
 // one Host, matching it. HttpClient uses it. A body its fields do not frame is
@@ -7,8 +7,8 @@ module http/client_request v1.0.0;
 
 import "http" take BodyOpening, ByteBody, ByteBodyInput, Header, Headers, HttpVersion, Method,
     OneShotBody, Request, RequestTarget, RequestTargetKind, StreamBodyReading;
-import "url/value" take UrlParts;
-import "url/value" take ParsedUrl;
+import "http/exchange" take ClientError;
+import "url/value" take ParsedUrl, UrlParts;
 
 // Prepare an ordinary direct request before DNS or socket effects. CONNECT and
 // OPTIONS * require separate explicitly routed consumers.
@@ -19,17 +19,17 @@ object HttpDirectRequest {
     // origin to send directly.
     HttpDirectRequest(origin is Request) {
         confirm origin::Head::target.kind() == RequestTargetKind.absolute
-            else throw InvalidClientRequest.because("absolute HTTP URL required");
-        confirm origin::Head::version == HttpVersion.http_1_1
-            else throw InvalidClientRequest.because("HTTP1.1 request required");
+            else throw ClientError.request("an absolute http or https URL is required");
+        confirm origin::Head::version != HttpVersion.http_1_0
+            else throw ClientError.request("HTTP/1.0");
         let destination = origin::Head::target.url();
         let parts = destination;
         let authority = parts.authority();
         let supplied = origin::Head::headers.values("Host");
-        confirm supplied.size() <= 1 else throw InvalidClientRequest.because("duplicate Host");
+        confirm supplied.size() <= 1 else throw ClientError.request("two Host fields");
         if supplied.size() == 1 {
             confirm supplied.item(0) == authority
-                else throw InvalidClientRequest.because("Host differs from URL authority");
+                else throw ClientError.request("the Host field is not the host of the URL");
         }
         let fields = if supplied.size() == 1 {
             origin::Head::headers;
@@ -49,8 +49,7 @@ object HttpDirectRequest {
             method: origin::Head::method,
             target: target,
             headers: framed,
-            body: origin.body(),
-            version: origin::Head::version
+            body: origin.body()
         );
         url = destination;
     }
@@ -60,7 +59,7 @@ object HttpDirectRequest {
         url;
     }
 
-    // The request with its Host; InvalidClientRequest when it is not a direct
+    // The request with its Host; ClientError.request when it is not a direct
     // HTTP/1.1 request.
     request() is Request {
         request;
@@ -95,9 +94,6 @@ hidden object Http1OutgoingFraming {
         };
     }
 }
-
-// A request a client cannot send; reason says why.
-enum InvalidClientRequest is Error = (because(reason is string));
 
 test "direct route adds Host and a slash without adding optional client features" {
     let request = Request(

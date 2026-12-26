@@ -1,82 +1,69 @@
 module http/client_policy v1.0.0;
 
-// What a client allows itself: limits, timeouts, protocols, connections and
-// endpoints.
+// What a client allows itself: limits, timeouts, protocols.
 //
 //     HttpClient(
-//         limits: HttpLimits(header_bytes: 65536, line_bytes: 8192, body_bytes: 10485760),
-//         timeouts: ClientTimeouts(connection: Duration(seconds: 5.rat()), headers: Duration(seconds: 10.rat()), body_idle: Duration(seconds: 10.rat())),
+//         limits: HttpLimits(body_bytes: 10485760),
+//         timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())),
+//         protocols: HttpProtocols.both,
 //     );
 //
-// By default: 64 KiB of header, 8 KiB per line, 1 GiB of body, 30 seconds for
-// each timeout, HTTP/1.1, 8 connections and public endpoints only.
+// Every argument has a default: a client waits 30 seconds for each step, takes 64 KiB of header and 1 GiB of body, speaks
+// HTTP/1.1, opens 8 connections and reaches public addresses only.
 
-import "http/http1_head" take Http1Limits;
-import "http" take HttpError, HttpVersion;
+import "error" take InvalidArgument;
 import "http/endpoint" take EndpointAllowing, PublicEndpoints;
-import "collections/set" take Set, OrderedSet;
-import "compare" take Order;
+import "http/http1_head" take Http1Limits;
 import "time/duration" take Duration;
-import "net/tls" take TlsClientPolicy;
 
-// Explicit, reusable inputs; these objects never resolve or acquire a socket.
+// How much of a message is read, by a client and by a server.
 object HttpLimits {
-    has header_bytes, line_bytes is int;
-    has body_bytes is int;
+    has header_bytes, line_bytes, body_bytes is int;
 
-    // 64 KiB of header, 8 KiB per line and 1 GiB of body.
-    HttpLimits() {
-        header_bytes = 65536;
-        line_bytes = 8192;
-        body_bytes = 1073741824;
-    }
-
-    // The limits as given; InvalidClientPolicy for ones too small to read a
-    // head.
-    HttpLimits(header_bytes is int, line_bytes is int, body_bytes is int) {
-        confirm header_bytes >= 4
-            && header_bytes <= 1048576
-            && line_bytes > 0
-            && line_bytes <= header_bytes
-            && body_bytes.sign() > 0
-            && body_bytes.order((9007199254740991)) != Order.greater
-            else throw InvalidClientPolicy.because("invalid HTTP budgets");
+    // The most bytes of a whole head, of one line in it, and of a body: 64 KiB, 8 KiB, 1 GiB.
+    HttpLimits(
+        header_bytes is int = 65536,
+        line_bytes is int = 8192,
+        body_bytes is int = 1073741824
+    ) {
+        confirm header_bytes >= 4 && header_bytes <= 1048576
+            else throw InvalidArgument.because(
+                "a head is limited to 4 bytes at least and 1 MiB at most"
+            );
+        confirm line_bytes > 0 && line_bytes <= header_bytes
+            else throw InvalidArgument.because("a line is not longer than the head");
+        confirm body_bytes > 0 && body_bytes <= 9007199254740991
+            else throw InvalidArgument.because("a body is limited to 1 byte at least");
         self.header_bytes = header_bytes;
         self.line_bytes = line_bytes;
         self.body_bytes = body_bytes;
     }
 
-    // Bytes in a whole head.
-    header_bytes() is int {
-        header_bytes;
+    // The limits. Of a compressed answer that the client decodes, body_bytes counts the decoded bytes.
+    cap Limits {
+        header_bytes is int {
+            header_bytes;
+        }
+
+        line_bytes is int {
+            line_bytes;
+        }
+
+        body_bytes is int {
+            body_bytes;
+        }
     }
 
-    // Bytes in one line of a head.
-    line_bytes() is int {
-        line_bytes;
-    }
-
-    // Bytes in a response body, whole or read piece by piece; in a compressed
-    // answer the client decodes, the decoded bytes.
-    body_bytes() is int {
-        body_bytes;
-    }
-
-    // Once per limits (#503): a server asks for them on every request.
+    // The same for an HTTP/1 head and body.
     http1() is Http1Limits {
+        // Once per limits (#503): a server asks for them on every request.
         once let limits = Http1Limits(
             head_bytes: header_bytes,
             line_bytes: line_bytes,
             fields: 128,
-            body_bytes: self.body_amount()
+            body_bytes: body_bytes
         );
         limits;
-    }
-
-    hidden body_amount() is int {
-        body_bytes.string().characters().reduce(0) -> count, character {
-            count * 10 + character.code() - 48;
-        };
     }
 }
 
@@ -84,140 +71,115 @@ object HttpLimits {
 object ClientTimeouts {
     has connection, headers, body_idle is Duration;
 
-    // 30 seconds for each.
-    ClientTimeouts() {
-        let interval = Duration(seconds: 30.rat());
-        connection = interval;
-        headers = interval;
-        body_idle = interval;
-    }
-
-    // To connect, for the response head, and for each pause in the body.
-    ClientTimeouts(connection is Duration, headers is Duration, body_idle is Duration) {
+    // To connect, TLS included; from sending a request to the end of the response head; for each pause in the body. 30
+    // seconds each, and 0 waits without end.
+    ClientTimeouts(
+        connection is Duration = Duration(seconds: 30.rat()),
+        headers is Duration = Duration(seconds: 30.rat()),
+        body_idle is Duration = Duration(seconds: 30.rat())
+    ) {
         confirm connection::Span::seconds >= 0.rat()
             && headers::Span::seconds >= 0.rat()
             && body_idle::Span::seconds >= 0.rat()
-            else throw InvalidClientPolicy.because("negative deadline");
+            else throw InvalidArgument.because("a timeout is not negative");
         self.connection = connection;
         self.headers = headers;
         self.body_idle = body_idle;
     }
 
-    // To connect, TLS included.
-    connection_timeout() is Duration {
-        connection;
-    }
+    // The timeouts.
+    cap Timeouts {
+        connection is Duration {
+            connection;
+        }
 
-    // From sending to the end of the response head.
-    headers_timeout() is Duration {
-        headers;
-    }
+        headers is Duration {
+            headers;
+        }
 
-    // For each pause while the body is read.
-    body_idle_timeout() is Duration {
-        body_idle;
+        body_idle is Duration {
+            body_idle;
+        }
     }
 }
 
-// Everything a transport needs besides DNS, TLS and a clock.
+// The versions of HTTP a client speaks. With both, a server chooses over TLS (ALPN), and a plain connection is HTTP/1.1.
+// With http_2 alone a plain connection starts with HTTP/2 at once.
+enum HttpProtocols = (http_1_1, http_2, both);
+
+// The policy of an HttpTransport and of a proxied client; HttpClient takes the same parts one by one.
 object ClientPolicy {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
     has limits is HttpLimits;
     has timeouts is ClientTimeouts;
     has connections is int;
-    has access is EndpointAllowing;
+    has endpoints is EndpointAllowing;
 
-    // HTTP/1.1, the default limits and timeouts, 8 connections, public
-    // endpoints.
-    ClientPolicy() {
-        let enabled is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-        protocols = enabled;
-        limits = HttpLimits();
-        timeouts = ClientTimeouts();
-        connections = 8;
-        access = PublicEndpoints();
-    }
-
-    // The policy as given; InvalidClientPolicy for no protocols or connections
-    // out of 1..1024.
+    // As given; 1 to 1024 connections.
     ClientPolicy(
-        protocols is Set<HttpVersion>,
-        limits is HttpLimits,
-        timeouts is ClientTimeouts,
-        connections is int,
-        access is EndpointAllowing
+        protocols is HttpProtocols = HttpProtocols.http_1_1,
+        limits is HttpLimits = HttpLimits(),
+        timeouts is ClientTimeouts = ClientTimeouts(),
+        connections is int = 8,
+        endpoints is EndpointAllowing = PublicEndpoints()
     ) {
-        let count = protocols.size();
-        confirm count >= 1 && count <= 3 && connections >= 1 && connections <= 1024
-            else throw InvalidClientPolicy.because("invalid protocol or connection count");
-        let selected is @HttpVersion = [
-            HttpVersion.http_1_0,
-            HttpVersion.http_1_1,
-            HttpVersion.http_2
-        ].filter() -> version {
-            protocols.membership(version);
-        };
-        confirm selected.size() == count
-            else throw InvalidClientPolicy.because("inconsistent protocol set");
-        let snapshot is Set<HttpVersion> = OrderedSet(selected);
-        self.protocols = snapshot;
+        confirm connections >= 1 && connections <= 1024
+            else throw InvalidArgument.because("a client has 1 to 1024 connections");
+        self.protocols = protocols;
         self.limits = limits;
         self.timeouts = timeouts;
         self.connections = connections;
-        self.access = access;
+        self.endpoints = endpoints;
     }
 
-    // The versions it may speak.
-    protocols() is Set<HttpVersion> {
-        protocols;
-    }
+    // The parts.
+    cap Policy {
+        protocols is HttpProtocols {
+            protocols;
+        }
 
-    // The limits.
-    limits() is HttpLimits {
-        limits;
-    }
+        limits is HttpLimits {
+            limits;
+        }
 
-    // The timeouts.
-    timeouts() is ClientTimeouts {
-        timeouts;
-    }
+        timeouts is ClientTimeouts {
+            timeouts;
+        }
 
-    // How many connections it keeps at most.
-    connections() is int {
-        connections;
-    }
+        connections is int {
+            connections;
+        }
 
-    // Which endpoints it may reach.
-    access() is EndpointAllowing {
-        access;
-    }
-}
-
-// The currently available transport is deliberately selected here. A policy
-// value can describe H2, but it cannot silently become an HTTP1 conversation.
-object Http1ClientProtocols {
-    // Checks that policy and tls agree on HTTP/1.1.
-    Http1ClientProtocols(policy is ClientPolicy, tls is TlsClientPolicy) {
-        confirm policy.protocols().size() == 1
-            && policy.protocols().membership(HttpVersion.http_1_1)
-            else throw HttpError.version("the policy must allow HTTP/1.1 alone");
-        for tls.protocols() -> protocol {
-            confirm protocol == "http/1.1"
-                else throw HttpError.version("TLS offers a protocol that is not HTTP/1.1");
+        endpoints is EndpointAllowing {
+            endpoints;
         }
     }
-
-    // HTTP/1.1; HttpError.version when the policy does not allow it.
-    version() is HttpVersion {
-        HttpVersion.http_1_1;
-    }
 }
 
-// A policy that cannot be used; reason says why.
-enum InvalidClientPolicy is Error = (because(reason is string));
-
-test "default client policy is explicit and HTTP1-only" {
+test "a policy has a default for every part" {
     let policy = ClientPolicy();
-    test.ok(policy.protocols().membership(HttpVersion.http_1_1));
-    test.ok(policy.connections() == 8 && policy.limits().http1()::Limits::body_bytes == 1073741824);
+    test.is(policy::Policy::protocols, HttpProtocols.http_1_1);
+    test.is(policy::Policy::connections, 8);
+    test.is(policy::Policy::limits.http1()::Limits::body_bytes, 1073741824);
+    let limits = HttpLimits(body_bytes: 1000);
+    test.is(limits::Limits::body_bytes, 1000);
+    test.is(limits::Limits::header_bytes, 65536);
+    let timeouts = ClientTimeouts(headers: Duration(seconds: 5.rat()));
+    test.is(timeouts::Timeouts::headers::Span::seconds, 5.rat());
+    test.is(timeouts::Timeouts::connection::Span::seconds, 30.rat());
+}
+
+test "a limit or a timeout that cannot be kept is refused" {
+    test.throws(InvalidArgument) {
+        HttpLimits(line_bytes: 100000);
+    };
+    test.throws(InvalidArgument) {
+        HttpLimits(body_bytes: 0);
+    };
+    test.throws(InvalidArgument) {
+        ClientTimeouts(headers: Duration(seconds: (-1).rat()));
+    };
+    test.throws(InvalidArgument) {
+        ClientPolicy(connections: 0);
+    };
 }

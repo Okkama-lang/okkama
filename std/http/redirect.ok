@@ -2,77 +2,48 @@ module http/redirect v1.0.0;
 
 // Following redirects (RFC 9110 §15.4).
 //
-//     let client = HttpClient(redirects: Redirects(limit: 5));
+//     let client = HttpClient(redirects: 5);
 //     let reply = await client.get("http://example.com/old");
-//     reply::Exchange::history;                    // the hops
+//     reply::Exchange::history;                                          // the hops
+//     Redirecting(origin: client, limit: 5, https_downgrade: true);             // around any client
 //
-// 301, 302, 303, 307 and 308 are followed, up to the limit (0 follows none).
-// 303, and 301 or 302 after POST, become a GET without a body; the others
-// resend the body, which must be replayable. Authorization, Cookie and
-// Proxy-Authorization are dropped when the origin changes, and https never goes
-// to http unless allowed.
-//
-// # Errors
-//
-// - TooManyRedirects: more hops than the limit, or 20 in all.
-// - RedirectLoop: a URL came back.
-// - NonReplayableRedirect: the body cannot be sent again.
-// - UnsafeRedirect: a Location that may not be followed.
+// 301, 302, 303, 307 and 308 are followed, up to the limit. 303, and 301 or 302 after POST, become a GET without a body; the
+// others send the body again. Authorization, Cookie and Proxy-Authorization are dropped when the origin changes, and https
+// never goes to http unless allowed. A redirect that is not followed for one of these reasons is ClientError.redirect.
 
-import "http" take BodyOpening, EmptyBody, Method, MethodName, Request, RequestTarget,
-    RequestTargetKind, Response, Status;
-import "http/exchange" take ClientResponse, ExchangeHop, Exchanging, HttpClientKey;
-import "url/value" take ParsedUrl, UrlParts, InvalidUrl;
 import "async/event" take Event;
 import "error" take InvalidArgument;
-
-// How redirects are followed: at most `limit` hops (0 to 20; 0 follows none),
-// and from https to http only with `https_downgrade`.
-object Redirects {
-    has limit is int;
-    has https_downgrade is bool;
-
-    // At most limit hops (0 to 20), with https to http only when
-    // https_downgrade.
-    Redirects(limit is int = 10, https_downgrade is bool = false) {
-        confirm limit >= 0 && limit <= 20
-            else throw InvalidArgument.because("redirect budget outside 0..20");
-        self.limit = limit;
-        self.https_downgrade = https_downgrade;
-    }
-
-    // The limit and whether https may go to http.
-    cap Rules {
-        limit is int {
-            limit;
-        }
-
-        https_downgrade is bool {
-            https_downgrade;
-        }
-    }
-}
+import "http" take BodyOpening, EmptyBody, Method, MethodName, Request, RequestTarget,
+    RequestTargetKind, Status;
+import "http/exchange" take ClientError, ClientResponse, ExchangeHop, Exchanging;
+import "http/internal/unclaimed_response" take UnclaimedResponse;
+import "http/internal/url_origin" take UrlOrigin;
+import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
 
 // A client that follows redirects.
 object Redirecting does Exchanging {
     has origin is Exchanging;
-    has policy is Redirects;
+    has limit is int;
+    has https_downgrade is bool;
 
-    // Sends through origin, following policy.
-    Redirecting(origin is Exchanging, policy is Redirects) {
+    // Sends through origin and follows at most limit redirects, 0 to 20; from https to http only with https_downgrade.
+    Redirecting(origin is Exchanging, limit is int = 10, https_downgrade is bool = false) {
+        confirm limit >= 0 && limit <= 20
+            else throw InvalidArgument.because("a client follows 0 to 20 redirects");
         self.origin = origin;
-        self.policy = policy;
+        self.limit = limit;
+        self.https_downgrade = https_downgrade;
     }
 
     // The final response, with the hops before it.
     async response(request is Request) is ClientResponse {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
-            else throw UnsafeRedirect.because("absolute target required");
+            else throw ClientError.redirect("an absolute URL is required");
         let state = RedirectState(request);
         loop {
             let result = await origin.response(state.request());
             let retained = Event();
-            let cleanup = RedirectResponseCleanup(
+            let cleanup = UnclaimedResponse(
                 response: result::Exchange::response,
                 retained: retained
             );
@@ -97,15 +68,16 @@ object Redirecting does Exchanging {
                 retained.set();
                 return final;
             }
-            confirm candidates.size() == 1 else throw UnsafeRedirect.because("duplicate Location");
-            confirm state.followed() < policy::Rules::limit else throw TooManyRedirects.exceeded;
+            confirm candidates.size() == 1 else throw ClientError.redirect("two Location fields");
+            confirm state.followed() < limit
+                else throw ClientError.redirect("more redirects than the limit");
             let effective = result::Exchange::request;
             confirm effective::Head::target.kind() == RequestTargetKind.absolute
-                else throw UnsafeRedirect.because("effective absolute target required");
+                else throw ClientError.redirect("an absolute URL is required");
             let destination = RedirectDestination(
                 base: effective::Head::target.url(),
                 location: candidates.item(0),
-                policy: policy
+                https_downgrade: https_downgrade
             ).url();
             let following = RedirectRequest(
                 origin: effective,
@@ -113,8 +85,9 @@ object Redirecting does Exchanging {
                 status: status
             ).request();
             let key = RedirectKey(following).string();
-            confirm !state.known(key) else throw RedirectLoop.detected;
-            confirm accumulated.size() < 20 else throw TooManyRedirects.exceeded;
+            confirm !state.known(key) else throw ClientError.redirect("a URL came back");
+            confirm accumulated.size() < 20
+                else throw ClientError.redirect("more redirects than the limit");
             let extended is @ExchangeHop = accumulated + [ExchangeHop(
                 request: result::Exchange::request,
                 response: result::Exchange::response
@@ -169,7 +142,8 @@ hidden object RedirectHistory {
     RedirectHistory(previous is @ExchangeHop, result is ClientResponse) {
         let additional = result::Exchange::history;
         let count = additional.size();
-        confirm count >= 0 && previous.size() + count <= 20 else throw TooManyRedirects.exceeded;
+        confirm count >= 0 && previous.size() + count <= 20
+            else throw ClientError.redirect("more redirects than the limit");
         let snapshot is @ExchangeHop = (0..previous.size() + count).map() -> index {
             if index < previous.size() {
                 previous[index];
@@ -189,23 +163,23 @@ hidden object RedirectHistory {
 hidden object RedirectDestination {
     has url is UrlParts;
 
-    RedirectDestination(base is UrlParts, location is string, policy is Redirects) {
+    RedirectDestination(base is UrlParts, location is string, https_downgrade is bool) {
         let resolved = try {
             base.resolved(ParsedUrl(location).parts());
         }
         catch e is InvalidUrl {
-            throw UnsafeRedirect.because("invalid Location");
+            throw ClientError.redirect("the Location is not a URL");
         };
         let parts = resolved;
         confirm parts::Parts::scheme == "http" || parts::Parts::scheme == "https"
-            else throw UnsafeRedirect.because("non-HTTP Location");
+            else throw ClientError.redirect("the Location is not http or https");
         confirm parts::Parts::host != Maybe<string>.none
             && parts::Parts::userinfo == Maybe<string>.none
-            else throw UnsafeRedirect.because("invalid Location authority");
-        confirm policy::Rules::https_downgrade
+            else throw ClientError.redirect("the Location has no host, or a user name");
+        confirm https_downgrade
             || base::Parts::scheme != "https"
             || parts::Parts::scheme != "http"
-            else throw UnsafeRedirect.because("HTTPS downgrade");
+            else throw ClientError.redirect("from https to http");
         url = UrlParts(
             scheme: parts::Parts::scheme,
             userinfo: parts::Parts::userinfo,
@@ -240,7 +214,8 @@ hidden object RedirectRequest {
             EmptyBody();
         }
         else {
-            confirm origin.body().replayable() else throw NonReplayableRedirect.not_replayable;
+            confirm origin.body().replayable()
+                else throw ClientError.redirect("the body cannot be sent again");
             origin.body();
         };
         let without_host = origin::Head::headers - "Host";
@@ -251,7 +226,7 @@ hidden object RedirectRequest {
         else {
             without_host;
         };
-        let fields = if HttpClientKey(origin::Head::target.url()).string() != HttpClientKey(
+        let fields = if UrlOrigin(origin::Head::target.url()).string() != UrlOrigin(
             destination
         ).string() {
             payload_fields - "Authorization" - "Cookie" - "Proxy-Authorization";
@@ -286,7 +261,7 @@ hidden object RedirectKey {
         else {
             normalized::Parts::path;
         };
-        key = MethodName(request::Head::method).string() + " " + HttpClientKey(url).string() +
+        key = MethodName(request::Head::method).string() + " " + UrlOrigin(url).string() +
             path + match parts::Parts::query {
             case Maybe.some(query) {
                 "?" + query;
@@ -302,46 +277,19 @@ hidden object RedirectKey {
     }
 }
 
-// Closes the body of a redirect response that is not handed out.
-object RedirectResponseCleanup {
-    has response is Response;
-    has retained, closed is Event;
+hidden object NowhereClient does Exchanging {
+    NowhereClient() {}
 
-    // response, unless retained fires.
-    RedirectResponseCleanup(response is Response, retained is Event) {
-        self.response = response;
-        self.retained = retained;
-        closed = Event();
-    }
-
-    // Closes the body.
-    close() is void {
-        if !retained.ready() && !closed.ready() {
-            closed.set();
-            response.body().reading().close();
-        }
+    async response(request is Request) is ClientResponse {
+        throw ClientError.request("nothing is sent here");
     }
 }
 
-// More hops than allowed.
-enum TooManyRedirects is Error = (exceeded);
-
-// A URL was visited twice.
-enum RedirectLoop is Error = (detected);
-
-// The body of the request cannot be sent again.
-enum NonReplayableRedirect is Error = (not_replayable);
-
-// A Location that may not be followed; reason says why.
-enum UnsafeRedirect is Error = (because(reason is string));
-
-test "redirect policy bounds history and disables downgrade by default" {
-    test.ok(Redirects()::Rules::limit == 10 && !Redirects()::Rules::https_downgrade);
-    test.ok(try {
-        Redirects(limit: 21);
-        false;
-    }
-    catch e is InvalidArgument {
-        true;
-    });
+test "at most 20 redirects are followed" {
+    test.throws(InvalidArgument) {
+        Redirecting(origin: NowhereClient(), limit: 21);
+    };
+    test.throws(InvalidArgument) {
+        Redirecting(origin: NowhereClient(), limit: 0 - 1);
+    };
 }

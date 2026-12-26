@@ -14,7 +14,7 @@ import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
 import "http/cookie_jar" take CookieStoring;
 import "http/cookie_policy" take CookieContext;
 import "http/cookie" take Cookie;
-import "http/redirect" take RedirectResponseCleanup;
+import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "collections/sequence" take Sequencing;
 import "async/event" take Event;
 import "async/atomic" take Atomic;
@@ -113,7 +113,7 @@ object CookieExchanging does Exchanging {
         );
         let result = await origin.response(outgoing);
         let retained = Event();
-        let cleanup = RedirectResponseCleanup(
+        let cleanup = UnclaimedResponse(
             response: result::Exchange::response,
             retained: retained
         );

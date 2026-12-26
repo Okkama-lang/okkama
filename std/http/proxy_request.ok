@@ -4,7 +4,7 @@ module http/proxy_request v1.0.0;
 // or CONNECT for a tunnel. Proxied uses them.
 
 import "http" take Header, Headers, Method, Request, RequestTarget, RequestTargetKind;
-import "http/client_request" take HttpDirectRequest;
+import "http/internal/client_request" take HttpDirectRequest;
 import "url/value" take ParsedUrl, UrlParts;
 
 // A request forwarded to a proxy.

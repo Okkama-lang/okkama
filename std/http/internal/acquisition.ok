@@ -1,0 +1,121 @@
+module http/internal/acquisition v1.0.0;
+
+// What a connection that is being opened leaves behind when its request is cancelled: it is closed, whoever has it by then.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "net/tcp" take TcpConnection;
+import "net/tls" take TlsConnection;
+
+// Own the raw result before eager adaptation. A granted successful connection
+// can become unclaimed when cancellation wins; it must be explicitly disposed.
+object HttpAcquisitionCleanup<T> {
+    has group is FutureGroup<T>;
+    has pending is Atomic<@Future<T>>;
+    has taken is Event;
+    has dispose is (T) is void;
+
+    // Disposes of what group produced and nobody took.
+    HttpAcquisitionCleanup(
+        group is FutureGroup<T>,
+        pending is Atomic<@Future<T>>,
+        taken is Event,
+        dispose is (T) is void
+    ) {
+        self.group = group;
+        self.pending = pending;
+        self.taken = taken;
+        self.dispose = dispose;
+    }
+
+    // Cancels the rest and disposes of it.
+    async close() is void {
+        if group.active() > 0 {
+            group.cancel();
+            defer await group.wait();
+        }
+        if !taken.ready() {
+            for pending.value() -> waiting {
+                let acquired is @T = try {
+                    [await waiting];
+                }
+                catch e is Cancelled {
+                    let empty is @T = [];
+                    empty;
+                }
+                catch e is Error {
+                    let empty is @T = [];
+                    empty;
+                }
+                catch e is NativeFailure {
+                    let empty is @T = [];
+                    empty;
+                };
+                for acquired -> value {
+                    dispose(value);
+                }
+            }
+        }
+    }
+}
+
+// Closes a TCP connection nobody took.
+object HttpTcpDisposal {
+    // The disposal.
+    HttpTcpDisposal();
+
+    // Closes connection.
+    release(connection is TcpConnection) is void {
+        connection.close();
+    }
+}
+
+// Closes a TLS connection nobody took.
+object HttpTlsDisposal {
+    // The disposal.
+    HttpTlsDisposal();
+
+    // Closes connection.
+    release(connection is TlsConnection) is void {
+        connection.close();
+    }
+}
+
+// A TCP connection closed unless it is handed out.
+object HttpUnpublishedTcp {
+    has origin is TcpConnection;
+    has published is Event;
+
+    // origin, kept once published fires.
+    HttpUnpublishedTcp(origin is TcpConnection, published is Event) {
+        self.origin = origin;
+        self.published = published;
+    }
+
+    // Closes origin unless it was handed out.
+    close() is void {
+        if !published.ready() {
+            origin.close();
+        }
+    }
+}
+
+// A TLS connection closed unless it is handed out.
+object HttpUnpublishedTls {
+    has origin is TlsConnection;
+    has published is Event;
+
+    // origin, kept once published fires.
+    HttpUnpublishedTls(origin is TlsConnection, published is Event) {
+        self.origin = origin;
+        self.published = published;
+    }
+
+    // Closes origin unless it was handed out.
+    close() is void {
+        if !published.ready() {
+            origin.close();
+        }
+    }
+}

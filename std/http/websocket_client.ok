@@ -20,7 +20,7 @@ import "http/endpoint" take HttpEndpointSelection, EndpointAllowing, PublicEndpo
 import "http/http1_head" take Http1Limits;
 import "http/http1_reading" take Http1ResponseHeadReading;
 import "http/http1_message_writing" take Http1RequestWriting;
-import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
+import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
     HttpUnpublishedTcp, HttpUnpublishedTls;
 import "net/tcp" take TcpConnection, TcpOptions, TcpListening;
 import "net/tcp_racing" take TcpRacing;

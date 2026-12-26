@@ -1,4 +1,4 @@
-module http/transport_observation v1.0.0;
+module http/internal/transport_observation v1.0.0;
 
 // Whether a response started to arrive on an HTTP/1 connection. Only a
 // connection that got nothing back may be retried; HttpClient uses it.
@@ -6,6 +6,7 @@ module http/transport_observation v1.0.0;
 import "net/failure" take NetworkFailure, NetworkFailureKind, NetworkClosed;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "http" take HttpError;
+import "http/http2_session" take Http2SessionClosed, Http2Unprocessed;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 
@@ -53,13 +54,16 @@ object HttpResponseObservation {
     }
 }
 
-// The connection reset, closed or broke off before any response.
+// The connection reset, closed or broke off before any response; `ended` for an HTTP/2 session, `unprocessed` when the server
+// said that it did not read the request (RFC 9113 §8.7).
 enum HttpPeerGoneBeforeResponse is Error = (
     reset(cause is NetworkFailure),
     closed(
         cause is NetworkClosed
     ),
-    truncated(cause is HttpError)
+    truncated(cause is HttpError),
+    ended(cause is Http2SessionClosed),
+    unprocessed(cause is Http2Unprocessed)
 );
 
 hidden object HttpObservedReading does AsyncReading {

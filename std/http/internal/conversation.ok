@@ -1,4 +1,4 @@
-module http/conversation v1.0.0;
+module http/internal/conversation v1.0.0;
 
 // Conversations: one connection speaking HTTP/1.1 or HTTP/2, as a client pool
 // holds them.
@@ -7,33 +7,32 @@ module http/conversation v1.0.0;
 // that is accepting. An HTTP/1.1 conversation takes one request at a time; an
 // HTTP/2 one multiplexes. Programs use HttpClient instead.
 
-import "http" take ByteBodyInput, EmptyBody, Header, HttpVersion, Request, Response, Status;
-import "http/transport_observation" take HttpResponseObservation;
-import "http/client_request" take HttpDirectRequest;
-import "http/proxy_request" take HttpForwardRequest;
-import "url/value" take UrlParts;
-import "http/endpoint" take EndpointAllowing;
-import "http/http1_session" take Http1Session, Http1Exchange;
-import "http/http2_session" take Http2Session, Http2Exchange;
-import "http/exchange" take ExchangeDetails;
-import "collections/sequence" take Sequencing;
-import "io/stream" take Closing;
-import "async/scope" take FutureGroup;
-import "http/http2_connection" take Http2Connecting, Http2Acquisition;
-import "http/connection" take HttpAcquisitionCleanup;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
-import "http/http2_settings" take Http2Settings;
-import "http/internal/http2_settings" take Http2PeerSettings;
-import "http/client_policy" take HttpLimits;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded;
+import "collections/sequence" take Sequencing;
 import "encoding/charset" take Latin1Decoded;
+import "encoding/utf" take Utf8Encoded;
+import "http" take ByteBodyInput, EmptyBody, Header, HttpVersion, Request, Response, Status;
+import "http/client_policy" take HttpLimits;
+import "http/endpoint" take EndpointAllowing;
+import "http/exchange" take ExchangeDetails;
+import "http/http1_session" take Http1Session;
+import "http/http2_session" take Http2Exchange, Http2Session, Http2SessionClosed, Http2Unprocessed;
+import "http/http2_settings" take Http2Settings;
+import "http/internal/client_request" take HttpDirectRequest;
+import "http/internal/http2_controls" take Http2GoAwayFrame;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "http/internal/http2_settings" take Http2PeerSettings;
+import "http/internal/transport_observation" take HttpPeerGoneBeforeResponse,
+    HttpResponseObservation;
+import "http/proxy_request" take HttpForwardRequest;
+import "io/buffer" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "net/endpoint" take IpEndpoint;
+import "net/failure" take NetworkClosed, NetworkFailure, NetworkFailureKind;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "net/endpoint" take IpEndpoint;
+import "url/value" take UrlParts;
 
 // One client connection speaking HTTP.
 role HttpConversation {
@@ -191,17 +190,11 @@ object Http1Conversation does HttpConversation, Closing {
 
     // Sends request and gives the response head; the body follows.
     async exchange(request is Request) is HttpConversationExchange {
-        let source = Request(
-            method: request::Head::method,
-            target: request::Head::target,
-            headers: request::Head::headers,
-            body: request.body()
-        );
         let prepared = if forward {
-            HttpForwardRequest(origin: source, proxy_fields: proxy_fields).request();
+            HttpForwardRequest(origin: request, proxy_fields: proxy_fields).request();
         }
         else {
-            HttpDirectRequest(source).request();
+            HttpDirectRequest(request).request();
         };
         for observation -> value {
             value.begin();
@@ -258,8 +251,7 @@ object Http2Conversation does HttpConversation, Closing {
             body: request.body(),
             version: HttpVersion.http_2
         );
-        let pending = origin.exchange(prepared);
-        let result = await pending;
+        let result = await self.answered(prepared);
         let heads = result.informational();
         let information is @Response = (0..heads.size()).map() -> index {
             heads.item(index);
@@ -271,47 +263,31 @@ object Http2Conversation does HttpConversation, Closing {
             lease: result
         );
     }
-}
 
-// Opens HTTP/2 conversations.
-object Http2ConversationConnecting does HttpConversationConnecting {
-    has origin is Http2Connecting;
-
-    // With origin.
-    Http2ConversationConnecting(origin is Http2Connecting) {
-        self.origin = origin;
-    }
-
-    // A new conversation and how it connected.
-    async acquisition() is HttpConversationAcquisition {
-        let group is FutureGroup<Http2Acquisition> = FutureGroup();
-        let empty is @Future<Http2Acquisition> = [];
-        let pending = Atomic(empty);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: group,
-            pending: pending,
-            taken: taken,
-            dispose: Http2ConversationDisposal().release
-        );
-        defer await cleanup.close();
-        let opening = origin.acquisition();
-        pending.replace([opening]);
-        group.start(opening);
-        let result = await opening;
-        taken.set();
-        HttpConversationAcquisition(
-            session: Http2Conversation(result.session()),
-            details: result.details()
-        );
-    }
-}
-
-hidden object Http2ConversationDisposal {
-    Http2ConversationDisposal();
-
-    release(acquired is Http2Acquisition) is void {
-        acquired.session().close();
+    // The exchange of request, or HttpPeerGoneBeforeResponse when the connection ended first.
+    hidden async answered(request is Request) is Http2Exchange {
+        try {
+            await origin.exchange(request);
+        }
+        catch e is Http2Unprocessed {
+            throw HttpPeerGoneBeforeResponse.unprocessed(e);
+        }
+        catch e is Http2SessionClosed {
+            throw HttpPeerGoneBeforeResponse.ended(e);
+        }
+        catch e is NetworkClosed {
+            throw HttpPeerGoneBeforeResponse.closed(e);
+        }
+        catch e is NetworkFailure {
+            match e {
+                case NetworkFailure.detailed(_, kind, _) {
+                    if kind == NetworkFailureKind.reset || kind == NetworkFailureKind.aborted {
+                        throw HttpPeerGoneBeforeResponse.reset(e);
+                    }
+                    throw;
+                }
+            }
+        }
     }
 }
 
@@ -348,14 +324,15 @@ hidden object ConversationTestOutput does AsyncWriting {
     }
 }
 
-// An HTTP/2 peer that answers stream 1 with a bare 200 once the request's
-// HEADERS frame ended the stream.
+// An HTTP/2 peer that gives answer once the request's HEADERS frame ended the stream; without any, the connection ends.
 hidden object ConversationTestPeer does AsyncReading, AsyncWriting, Closing {
     has seen is ByteBuffer;
     has ended, stopped is Event;
     has given is Atomic<bool>;
+    has answer is @byte;
 
-    ConversationTestPeer() {
+    ConversationTestPeer(answer is @byte) {
+        self.answer = answer;
         seen = ByteBuffer();
         ended = Event();
         stopped = Event();
@@ -369,8 +346,7 @@ hidden object ConversationTestPeer does AsyncReading, AsyncWriting, Closing {
             return [];
         }
         given.replace(true);
-        Http2Frame(header: Http2FrameHeader(1.byte(), 5.byte(), 1, 1), payload: [136.byte()])
-            .bytes();
+        answer;
     }
 
     async write(source is ByteSource) is AsyncWriting {
@@ -413,6 +389,39 @@ hidden object ConversationTesting {
         );
         ExchangeDetails(endpoints: ends, version: version);
     }
+
+    // A bare 200 on stream 1.
+    ok() is @byte {
+        Http2Frame(header: Http2FrameHeader(1.byte(), 5.byte(), 1, 1), payload: [136.byte()])
+            .bytes();
+    }
+
+    // How a GET ends on a connection whose peer gives answer.
+    async outcome(answer is @byte) is string {
+        let peer = ConversationTestPeer(answer);
+        let conversation = Http2Conversation(
+            Http2Session(
+                input: peer,
+                output: peer,
+                owner: peer,
+                local: Http2Settings(),
+                peer: Http2PeerSettings(),
+                limits: HttpLimits()
+            )
+        );
+        defer await conversation.settled();
+        defer conversation.close();
+        try {
+            await conversation.exchange(Request(url: "http://example.test/x"));
+            "answered";
+        }
+        catch HttpPeerGoneBeforeResponse.ended(_) {
+            "ended";
+        }
+        catch HttpPeerGoneBeforeResponse.unprocessed(_) {
+            "unprocessed";
+        };
+    }
 }
 
 async test "an HTTP/1.1 conversation sends one request and gives its response, then closes" {
@@ -453,7 +462,7 @@ async test "a conversation acquisition carries its session and details, and its 
 }
 
 async test "an HTTP/2 conversation multiplexes and carries a request to its response" {
-    let peer = ConversationTestPeer();
+    let peer = ConversationTestPeer(ConversationTesting().ok());
     let origin = Http2Session(
         input: peer,
         output: peer,
@@ -470,4 +479,14 @@ async test "an HTTP/2 conversation multiplexes and carries a request to its resp
     let exchange = await session.exchange(Request(url: "http://example.test/y"));
     test.is(exchange.response()::Head::status, Status.ok);
     test.is(exchange.request()::Head::target.string(), "http://example.test/y");
+}
+
+async test "an HTTP/2 connection that ends before the answer says whether the request was read" {
+    let testing = ConversationTesting();
+    test.is(await testing.outcome(testing.ok()), "answered");
+    test.is(await testing.outcome([]), "ended");
+    test.is(
+        await testing.outcome(Http2GoAwayFrame(last_stream: 0, code: 0, debug: []).frame().bytes()),
+        "unprocessed"
+    );
 }

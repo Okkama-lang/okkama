@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "http/connection" take HttpAcquisitionCleanup;
+import "http/internal/acquisition" take HttpAcquisitionCleanup;
 import "async/scope" take FutureGroup;
 import "async/event" take Event;
 object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }object Acquisition { has n is int; has released is Atomic<int>; Acquisition(n is int) { self.n=n; released=Atomic(0); } async value() is int { n; } release(n is int) is void { released.replace(n); } result() is int { released.value(); } }

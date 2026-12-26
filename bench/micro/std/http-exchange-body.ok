@@ -13,7 +13,6 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "json" take Json, JsonField;
-import "http/exchange" take PlainHttpHasNoTls;
 
 object FixedClock does Timing {
     FixedClock();
@@ -80,12 +79,9 @@ object Bench {
             reading.close();
             let bytes = await result.bytes();
             let json = await result.json();
-            let plain = try {
-                details.tls();
-                0;
-            }
-            catch e is PlainHttpHasNoTls {
-                1;
+            let plain = match details.tls() {
+                case Maybe.some(_): 0;
+                case _: 1;
             };
             let coordinates = request::Head::target;
             let head = RequestHead(target: coordinates);

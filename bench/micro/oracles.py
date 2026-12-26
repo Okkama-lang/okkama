@@ -85,9 +85,9 @@ HTTP244_PROGRAMS = frozenset({
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
     'http-form-parameters', 'http-handler-response', 'http-header-int', 'http-message-new',
     'http-proxy-policy-url', 'http-proxy-request', 'http-proxy-tunnel-ready', 'http-redirect-response',
-    'http-request-context-parameters', 'http-retry-response', 'http-robots-allowed', 'http-routing-match',
+    'http-request-context-parameters', 'http-robots-allowed', 'http-routing-match',
     'http-server-policy-handling-timeout', 'http-sse-retry', 'http-static-indexes',
-    'http-tls-session-version', 'http-token-valid', 'http-trailers-check',
+    'http-token-valid', 'http-trailers-check',
     'http-transport-observation-begin', 'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
     'http1-body-bytes', 'http1-body-check-known', 'http1-body-writing-output', 'http1-chunk-size',
     'http1-continue-begun', 'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
@@ -95,7 +95,7 @@ HTTP244_PROGRAMS = frozenset({
     'http2-controls-frame', 'http2-fields', 'http2-flow-sent', 'http2-frame-bytes', 'http2-headers-frames',
     'http2-input-run', 'http2-life-allocated', 'http2-output-submit', 'http2-preface-settings',
     'http2-reading-frame', 'http2-receiving-bodies', 'http2-sending-close', 'http2-session-response',
-    'http2-settings-bytes', 'http2-settings-setting', 'http2-tls-version', 'imap-command-bytes',
+    'http2-settings-bytes', 'http2-settings-setting', 'imap-command-bytes',
     'imap-command-reading-string', 'imap-data-tokens', 'imap-exchange-perform', 'imap-message-uid',
     'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
     'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
@@ -775,10 +775,6 @@ def http244_contribution(name, i):
     if name == 'http-environment-proxy': return len("http://proxy"+x+".test:8080")
     # Endpoint policy: loopback IPv4 без DNS
     if name == 'http-endpoint-allowed': return v
-    # Точная проверка h2 ALPN, включая отказ
-    if name == 'http2-tls-version': return v if i%2==0 else 0
-    # HTTP/1 ALPN и отсутствие ALPN без TLS socket
-    if name == 'http-tls-session-version': return v
     # Выбор разрешённого ALPN с пустым explicit trust store
     if name == 'http-client-protocols-selected': return v
     # Обёртка результата HTTP handler
@@ -858,8 +854,6 @@ def http244_contribution(name, i):
     if name == 'http2-session-response': return 200+v%50
     # Conversation exchange snapshot и освобождение lease
     if name == 'http-conversation-response': return 200+v%50
-    # Локальный Retrying decorator без сетевого origin
-    if name == 'http-retry-response': return v
     # Локальный Redirecting decorator без сетевого origin
     if name == 'http-redirect-response': return v
     # Локальный Caching decorator без сетевого origin

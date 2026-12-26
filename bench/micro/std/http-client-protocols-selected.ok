@@ -3,8 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/client_protocols" take HttpClientProtocols;
-import "http/client_policy" take ClientPolicy;
+import "http/internal/client_protocols" take HttpClientProtocols;
+import "http/client_policy" take HttpProtocols;
 import "net/tls" take TlsClientPolicy;
 import "crypto/x509" take TrustedCertificates;
 import "http" take HttpVersion;
@@ -18,7 +18,7 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let selected = if i%2==0 { ""; } else { "http/1.1"; };
-        let value = HttpClientProtocols(ClientPolicy(),TlsClientPolicy(TrustedCertificates())).selected(selected);
+        let value = HttpClientProtocols(HttpProtocols.http_1_1,TlsClientPolicy(TrustedCertificates())).selected(selected);
         let contribution = if value==HttpVersion.http_1_1 { v; } else { 0; };
         self.run(i + 1, n, acc + contribution);
     }

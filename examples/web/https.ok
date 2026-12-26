@@ -6,10 +6,10 @@ import "web/request" take WebRequest;
 import "web/reply" take TextReply;
 import "http" take HttpVersion, Responding;
 import "http/client" take HttpClient;
+import "http/client_policy" take HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tls" take TlsIdentity;
 import "crypto/x509" take TrustedCertificates;
-import "collections/set" take Set, OrderedSet;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
 
@@ -36,11 +36,10 @@ async main() is int {
     let identity = TlsIdentity(certificates: CERTIFICATE, key: KEY);
     let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
     let base = "https://127.0.0.1:" + server::Local::port.string();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
         trust: TrustedCertificates(AUTHORITY),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     let older = HttpClient(trust: TrustedCertificates(AUTHORITY), endpoints: LoopbackEndpoints());
     for [modern, older] -> client {

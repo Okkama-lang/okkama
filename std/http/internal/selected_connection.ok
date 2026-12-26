@@ -1,0 +1,463 @@
+module http/internal/selected_connection v1.0.0;
+
+// Select an enabled conversation from actual ALPN, or explicit cleartext policy.
+// Every TCP attempt uses
+// the exact previously checked numeric endpoint; no second lookup occurs.
+// Bounded staggered TCP racing closes every losing attempt before publication.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut;
+import "collections/set" take OrderedSet, Set;
+import "crypto/x509" take CertificateError, CertificateIdentity, TrustedCertificates;
+import "error" take InvalidArgument;
+import "http" take Header, Headers, HttpVersion, Method, Request, TextBody;
+import "http/client_policy" take ClientPolicy, HttpProtocols, HttpLimits;
+import "http/endpoint" take AllEndpoints, HttpEndpointSelection, LoopbackEndpoints;
+import "http/exchange" take ExchangeDetails;
+import "http/http1_session" take Http1Session;
+import "http/http2_session" take Http2Session;
+import "http/http2_settings" take Http2Settings;
+import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
+    HttpUnpublishedTcp, HttpUnpublishedTls;
+import "http/internal/client_protocols" take HttpClientProtocols;
+import "http/internal/conversation" take Http1Conversation, Http2Conversation, HttpConversation,
+    HttpConversationExchange, HttpConversationAcquisition, HttpConversationAcquisitionDisposal,
+    HttpConversationConnecting;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "http/internal/http2_preface" take Http2ClientPreface;
+import "http/internal/transport_observation" take HttpResponseObservation;
+import "io/stream" take AsyncReading, AsyncWriting, Closing;
+import "net/dns" take FixedResolution;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening, TcpOptions;
+import "net/tcp_racing" take TcpRacing;
+import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsIdentity,
+    TlsServerHandshake, TlsServerPolicy, TlsVersion;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+
+// Opens a connection and speaks what ALPN selected, or the cleartext version.
+object HttpSelectedConnecting does HttpConversationConnecting {
+    has route is HttpEndpointSelection;
+    has policy is TlsClientPolicy;
+    has client is ClientPolicy;
+    has clock is Timing;
+
+    // To route with the TLS policy, the client policy and clock.
+    HttpSelectedConnecting(
+        route is HttpEndpointSelection,
+        policy is TlsClientPolicy,
+        client is ClientPolicy,
+        clock is Timing
+    ) {
+        self.route = route;
+        self.policy = policy;
+        self.client = client;
+        self.clock = clock;
+        HttpClientProtocols(client::Policy::protocols, policy);
+    }
+
+    // A new conversation and how it connected.
+    async acquisition() is HttpConversationAcquisition {
+        let endpoints = await route.endpoints();
+        let group is FutureGroup<TcpConnection> = FutureGroup();
+        let empty is @Future<TcpConnection> = [];
+        let pending = Atomic(empty);
+        let taken = Event();
+        let cleanup = HttpAcquisitionCleanup(
+            group: group,
+            pending: pending,
+            taken: taken,
+            dispose: HttpTcpDisposal().release
+        );
+        defer await cleanup.close();
+        let waiting = TcpRacing(
+            origins: endpoints,
+            options: TcpOptions(),
+            delay: Duration(seconds: rat(250, 1000)),
+            clock: clock
+        ).connection();
+        pending.replace([waiting]);
+        group.start(waiting);
+        let tcp = await waiting;
+        taken.set();
+        let published = Event();
+        let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
+        defer anchor.close();
+        let adopted_group is FutureGroup<HttpConversationAcquisition> = FutureGroup();
+        let empty_acquired is @Future<HttpConversationAcquisition> = [];
+        let pending_acquired = Atomic(empty_acquired);
+        let acquired_taken = Event();
+        let acquired_cleanup = HttpAcquisitionCleanup(
+            group: adopted_group,
+            pending: pending_acquired,
+            taken: acquired_taken,
+            dispose: HttpConversationAcquisitionDisposal().release
+        );
+        defer await acquired_cleanup.close();
+        let adopting = HttpConversationAdopting(
+            tcp: tcp,
+            target: route.url(),
+            policy: policy,
+            client: client,
+            clock: clock
+        ).acquisition();
+        pending_acquired.replace([adopting]);
+        adopted_group.start(adopting);
+        let acquired = await adopting;
+        acquired_taken.set();
+        published.set();
+        acquired;
+    }
+}
+
+// A conversation over a TCP connection already open, as after CONNECT.
+object HttpConversationAdopting does HttpConversationConnecting {
+    has tcp is TcpConnection;
+    has target is UrlParts;
+    has policy is TlsClientPolicy;
+    has limits is HttpLimits;
+    has clock is Timing;
+    has protocols is HttpClientProtocols;
+
+    // Adopts tcp for target, adding TLS when target is https.
+    HttpConversationAdopting(
+        tcp is TcpConnection,
+        target is UrlParts,
+        policy is TlsClientPolicy,
+        client is ClientPolicy,
+        clock is Timing
+    ) {
+        self.tcp = tcp;
+        self.target = target;
+        self.policy = policy;
+        self.clock = clock;
+        limits = client::Policy::limits;
+        protocols = HttpClientProtocols(client::Policy::protocols, policy);
+    }
+
+    // The conversation and how it connected.
+    async acquisition() is HttpConversationAcquisition {
+        let published = Event();
+        let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
+        defer anchor.close();
+        if target::Parts::scheme != "https" {
+            let version = protocols.clear();
+            let plain = HttpConversationAcquisition(
+                session: await self.session(tcp.input(), tcp.output(), tcp, version),
+                details: ExchangeDetails(tcp.endpoints(), version)
+            );
+            published.set();
+            return plain;
+        }
+        let identity = if target.host_kind() == UrlHostKind.name {
+            CertificateIdentity(target.host_name());
+        }
+        else {
+            CertificateIdentity(target.host_address());
+        };
+        let group is FutureGroup<TlsConnection> = FutureGroup();
+        let empty is @Future<TlsConnection> = [];
+        let pending = Atomic(empty);
+        let taken = Event();
+        let cleanup = HttpAcquisitionCleanup(
+            group: group,
+            pending: pending,
+            taken: taken,
+            dispose: HttpTlsDisposal().release
+        );
+        defer await cleanup.close();
+        let upgrading = TlsClientHandshake(
+            origin: tcp,
+            server: identity,
+            policy: policy,
+            clock: clock
+        ).connection();
+        pending.replace([upgrading]);
+        group.start(upgrading);
+        let tls = await upgrading;
+        taken.set();
+        let tls_anchor = HttpUnpublishedTls(origin: tls, published: published);
+        defer tls_anchor.close();
+        let version = protocols.selected(tls.details()::Session::protocol);
+        let secure = HttpConversationAcquisition(
+            session: await self.session(tls.input(), tls.output(), tls, version),
+            details: ExchangeDetails(tls.details().endpoints(), version, tls.details())
+        );
+        published.set();
+        secure;
+    }
+
+    hidden async session(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        version is HttpVersion
+    ) is HttpConversation {
+        if version == HttpVersion.http_1_1 {
+            let observation = HttpResponseObservation();
+            return Http1Conversation(
+                origin: Http1Session(
+                    input: observation.reading(input),
+                    output: observation.writing(output),
+                    owner: owner,
+                    limits: limits.http1(),
+                    clock: clock
+                ),
+                observation: observation
+            );
+        }
+        let local = Http2Settings();
+        let peer = await Http2ClientPreface(input: input, output: output, settings: local)
+            .settings();
+        Http2Conversation(
+            Http2Session(
+                input: input,
+                output: output,
+                owner: owner,
+                local: local,
+                peer: peer,
+                limits: limits
+            )
+        );
+    }
+}
+
+hidden object SelectedTesting {
+    SelectedTesting();
+
+    route(port is int) is HttpEndpointSelection {
+        HttpEndpointSelection(
+            url: ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts(),
+            resolver: FixedResolution(),
+            access: AllEndpoints()
+        );
+    }
+
+    tls() is TlsClientPolicy {
+        TlsClientPolicy(TrustedCertificates());
+    }
+
+    // A client that speaks only HTTP/2, which cleartext takes on prior knowledge.
+    prior_knowledge() is ClientPolicy {
+        ClientPolicy(
+            protocols: HttpProtocols.http_2,
+            connections: 4,
+            endpoints: LoopbackEndpoints()
+        );
+    }
+
+    // What an HTTP/2 server sends first: an empty SETTINGS frame.
+    settings() is @byte {
+        Http2Frame(header: Http2FrameHeader(4.byte(), 0.byte(), 0, 0), payload: []).bytes();
+    }
+}
+
+async test "a selected connection opens TCP to its route and speaks cleartext HTTP/1.1" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = SelectedTesting();
+    let accepting is async () is TcpConnection = listener.connection;
+    let arriving = spawn accepting();
+    let acquired = await HttpSelectedConnecting(
+        route: testing.route(listener::Local::port),
+        policy: testing.tls(),
+        client: ClientPolicy(),
+        clock: SystemClock()
+    ).acquisition();
+    let wire = await arriving;
+    defer wire.close();
+    test.is(acquired.details().version(), HttpVersion.http_1_1);
+    test.ok(!acquired.session().multiplexed());
+    test.ok(acquired.session().accepting());
+    test.is(
+        acquired.details().endpoints().remote_endpoint().string(),
+        "127.0.0.1:" + listener::Local::port.string()
+    );
+    acquired.session().close();
+    test.ok(acquired.session().closed());
+}
+
+async test "an adopted connection speaks HTTP/2 on prior knowledge after the server's SETTINGS" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = SelectedTesting();
+    let accepting is async () is TcpConnection = listener.connection;
+    let arriving = spawn accepting();
+    let tcp = await TcpConnecting(
+        remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port)
+    ).connection();
+    let wire = await arriving;
+    defer wire.close();
+    await wire.output().write(testing.settings());
+    let acquired = await HttpConversationAdopting(
+        tcp: tcp,
+        target: ParsedUrl("http://127.0.0.1/").parts(),
+        policy: testing.tls(),
+        client: testing.prior_knowledge(),
+        clock: SystemClock()
+    ).acquisition();
+    test.is(acquired.details().version(), HttpVersion.http_2);
+    test.ok(acquired.session().multiplexed());
+    acquired.session().close();
+    test.ok(acquired.session().closed());
+}
+
+// The test certificates of net/tls: a CA, and a certificate for 127.0.0.1 it signed, valid until 2048.
+hidden const SELECTED_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const SELECTED_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const SELECTED_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// Accepts one connection over TLS and offers its certificate for h2.
+hidden object SelectedTlsServer {
+    has listener is TcpListener;
+
+    SelectedTlsServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is string {
+        let accepted = await listener.connection();
+        let secure = await TlsServerHandshake(
+            origin: accepted,
+            policy: TlsServerPolicy(
+                identity: TlsIdentity(
+                    certificates: SELECTED_TEST_CERTIFICATE,
+                    key: SELECTED_TEST_KEY
+                )
+            ),
+            protocols: ["h2"]
+        ).connection();
+        secure.close();
+        "handshaken";
+    }
+}
+
+// Accepts one connection and reads it to the end, answering nothing.
+hidden object SelectedSilentPeer {
+    has listener is TcpListener;
+
+    SelectedSilentPeer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is int {
+        let accepted = await listener.connection();
+        defer accepted.close();
+        let total = Atomic(0);
+        loop {
+            let piece = await accepted.input().bytes(1024);
+            last if piece.size() == 0;
+            total.replace(total.value() + piece.size());
+        }
+        total.value();
+    }
+}
+
+async test "TLS that offers a protocol the client does not speak is refused before connecting" {
+    let testing = SelectedTesting();
+    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
+    test.throws(InvalidArgument) {
+        HttpSelectedConnecting(
+            route: testing.route(1),
+            policy: TlsClientPolicy(
+                trust: TrustedCertificates(),
+                versions: versions,
+                protocols: ["h2"]
+            ),
+            client: ClientPolicy(),
+            clock: SystemClock()
+        );
+    };
+}
+
+// #1460. The test certificate is valid until 2048; on a clock at 2100 it has expired.
+async test "a certificate's dates are checked on the clock the connection is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = SelectedTlsServer(listener);
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
+    let outcome = try {
+        let acquired = await HttpSelectedConnecting(
+            route: HttpEndpointSelection(
+                url: ParsedUrl("https://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
+                resolver: FixedResolution(),
+                access: AllEndpoints()
+            ),
+            policy: TlsClientPolicy(
+                trust: TrustedCertificates(SELECTED_TEST_CA),
+                versions: versions,
+                protocols: ["h2"]
+            ),
+            client: SelectedTesting().prior_knowledge(),
+            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        ).acquisition();
+        acquired.session().close();
+        "accepted";
+    }
+    catch CertificateError.expired {
+        "expired";
+    };
+    test.is(outcome, "expired");
+    // Under TLS 1.3 the server may finish before the client refuses.
+    let served = try {
+        await serving;
+    }
+    catch e is Error {
+        "refused";
+    }
+    catch e is NativeFailure {
+        "refused";
+    };
+    test.ok(served == "handshaken" || served == "refused");
+}
+
+// #1460.
+async test "a session waits for a 100 on the clock its connection is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = SelectedTesting();
+    let peer = SelectedSilentPeer(listener);
+    let serve is async () is int = peer.serve;
+    let serving = spawn serve();
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let acquired = await HttpSelectedConnecting(
+        route: testing.route(listener::Local::port),
+        policy: testing.tls(),
+        client: ClientPolicy(),
+        clock: clock
+    ).acquisition();
+    let session = acquired.session();
+    let request = Request(
+        url: "http://127.0.0.1/",
+        method: Method.put,
+        content: TextBody(text: "abc"),
+        headers: Headers(Header(name: "Expect", value: "100-continue"))
+    );
+    let exchanging is async (Request) is HttpConversationExchange = session.exchange;
+    let pending = spawn exchanging(request);
+    for 0..5000 -> attempt {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    test.is(clock.pending(), 1);
+    clock.advance(Duration(seconds: 1.rat()));
+    test.ok(try {
+        await pending;
+        false;
+    }
+    catch e is TimedOut {
+        true;
+    });
+    session.close();
+    test.ok(await serving > 0);
+}

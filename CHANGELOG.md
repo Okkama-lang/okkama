@@ -100,6 +100,46 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   Of types a client wants equally the program's first is taken, not the client's. A body that is coded while it is read can be
   read again when its source can. Reading an `Accept-Language` and choosing takes 2.3 µs instead of 7.5, an HTTP date is
   written in 0.8 instead of 2.8 and read in 0.9 instead of 2.1.
+- **The HTTP client repeats what may be repeated, and every wrapped client has its verbs (#1742).**
+
+  ```okkama
+  import "http" take Headers, Header, JsonBody;
+  import "http/auth" take BearerExchanging;
+  import "http/client" take HttpClient;
+  import "http/client_policy" take ClientTimeouts, HttpProtocols;
+  import "http/exchange" take ClientError;
+
+  let client = HttpClient(redirects: 5, protocols: HttpProtocols.both,
+      timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())));
+  await client.get(url, Headers(Header("Accept", "text/csv")));
+  try { await client.get(url); } catch ClientError.timeout(phase) { … }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `client.get(url)`, `head`, `options`, `delete` without headers | `client.get(url, headers)`, and so for every verb |
+  | `Retrying(HttpClient())` of `http/retry` | `HttpClient()` |
+  | a decorator has `response(request)` only | `HttpClient(BearerExchanging(…)).get(url)`: a client around any `Exchanging` |
+  | `HttpClient(redirects: Redirects(limit: 5))` | `HttpClient(redirects: 5)` |
+  | `Redirecting(client, Redirects(limit: 5, https_downgrade: true))` | `Redirecting(origin: client, limit: 5, https_downgrade: true)` |
+  | `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` | `protocols: HttpProtocols.both`, or `http_1_1`, `http_2` |
+  | `ClientTimeouts(connection:, headers:, body_idle:)`, `HttpLimits(header_bytes:, line_bytes:, body_bytes:)`, `ClientPolicy(…)`: every argument or none | each argument has a default |
+  | `limits.body_bytes()`, `timeouts.connection_timeout()`, `policy.access()` | `limits::Limits::body_bytes`, `timeouts::Timeouts::connection`, `policy::Policy::endpoints` |
+  | `ListedNetworks([a, b])` | `ListedNetworks(a, b)` |
+  | `details.tls()` throwing `PlainHttpHasNoTls` | `details.tls() is Maybe<TlsDetails>`, in `request_context` too |
+  | `HttpTimeout.phase(name)` | `ClientError.timeout(phase)` |
+  | `EndpointDenied` | `ClientError.denied(host)` |
+  | `HttpStaleConnection` | `ClientError.stale(reason)` |
+  | `InvalidHttpEndpoint`, `EndpointSelectionLimit`, `InvalidClientRequest` | `ClientError.request(reason)` |
+  | `TooManyRedirects`, `RedirectLoop`, `NonReplayableRedirect`, `UnsafeRedirect` | `ClientError.redirect(reason)` |
+  | `ClientClosed`, `HttpConversationUnavailable` | `InvalidState` |
+  | `InvalidClientPolicy` | `InvalidArgument` |
+  | `UnsupportedBodyCharset` | `EncodingError.unknown(charset)` |
+  | `http/connection`, `http/conversation`, `http/selected_connection`, `http/transport_observation`, `http/client_request`, `http/client_protocols`, `HttpClientKey`, `RedirectResponseCleanup` | `http/internal/…` |
+  | `http/http2_connection`, `http/http2_tls`, `http/tls_session`, `Http1ClientProtocols` | gone; `HttpTransport` connects for every version |
+
+  A GET no longer fails because the server closed a kept connection in the meantime; a POST then is `ClientError.stale` and is
+  not sent twice. An address is looked up in the IANA registries in 0.4 µs instead of 2.8.
 - **`html` is one module, and it reads a page as a browser does (#1737).**
 
   ```okkama

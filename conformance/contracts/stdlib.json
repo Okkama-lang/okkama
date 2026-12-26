@@ -1622,7 +1622,7 @@
     },
     {
       "id": "STD.HTTP.CLIENT",
-      "title": "std http/client public contract (ClientClosed, HttpClient, HttpConversationUnavailable, HttpStaleConnection, HttpTimeout, HttpTransport)",
+      "title": "std http/client public contract (HttpClient, HttpTransport)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/client.ok"
@@ -1638,42 +1638,10 @@
     },
     {
       "id": "STD.HTTP.CLIENT_POLICY",
-      "title": "std http/client_policy public contract (ClientPolicy, ClientTimeouts, Http1ClientProtocols, HttpLimits, InvalidClientPolicy)",
+      "title": "std http/client_policy public contract (ClientPolicy, ClientTimeouts, HttpLimits, HttpProtocols)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/client_policy.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CLIENT_PROTOCOLS",
-      "title": "std http/client_protocols public contract (HttpClientProtocols)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/client_protocols.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CLIENT_REQUEST",
-      "title": "std http/client_request public contract (HttpDirectRequest, InvalidClientRequest)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/client_request.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1706,38 +1674,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/conditional.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CONNECTION",
-      "title": "std http/connection public contract (Http1Acquisition, Http1Connecting, HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal, HttpUnpublishedTcp, HttpUnpublishedTls)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/connection.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.CONVERSATION",
-      "title": "std http/conversation public contract (Http1Conversation, Http2Conversation, Http2ConversationConnecting, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/conversation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1862,7 +1798,7 @@
     },
     {
       "id": "STD.HTTP.ENDPOINT",
-      "title": "std http/endpoint public contract (AllEndpoints, EndpointAllowing, EndpointDenied, EndpointSelectionLimit, HttpEndpointSelection, InvalidHttpEndpoint, ListedNetworks, LoopbackEndpoints, PublicEndpoints)",
+      "title": "std http/endpoint public contract (AllEndpoints, EndpointAllowing, HttpEndpointSelection, ListedNetworks, LoopbackEndpoints, PublicEndpoints)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/endpoint.ok"
@@ -1894,7 +1830,7 @@
     },
     {
       "id": "STD.HTTP.EXCHANGE",
-      "title": "std http/exchange public contract (ClientResponse, ExchangeDetails, ExchangeHop, Exchanging, HttpClientKey, PlainHttpHasNoTls, UnsupportedBodyCharset)",
+      "title": "std http/exchange public contract (ClientError, ClientResponse, ExchangeDetails, ExchangeHop, Exchanging)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/exchange.ok"
@@ -2117,22 +2053,6 @@
       }
     },
     {
-      "id": "STD.HTTP.HTTP2_CONNECTION",
-      "title": "std http/http2_connection public contract (Http2Acquisition, Http2Connecting)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/http2_connection.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.HTTP2_SERVER",
       "title": "std http/http2_server public contract (Http2ServerClosed, Http2ServerSession)",
       "family": "Standard library: http",
@@ -2170,22 +2090,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/http2_settings.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.HTTP2_TLS",
-      "title": "std http/http2_tls public contract (Http2TlsProtocol)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/http2_tls.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2294,7 +2198,7 @@
     },
     {
       "id": "STD.HTTP.REDIRECT",
-      "title": "std http/redirect public contract (NonReplayableRedirect, RedirectLoop, RedirectResponseCleanup, Redirecting, Redirects, TooManyRedirects, UnsafeRedirect)",
+      "title": "std http/redirect public contract (Redirecting)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/redirect.ok"
@@ -2314,22 +2218,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/request_context.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.RETRY",
-      "title": "std http/retry public contract (RetryProbe, Retrying)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/retry.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2362,22 +2250,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/routing.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.SELECTED_CONNECTION",
-      "title": "std http/selected_connection public contract (HttpConversationAdopting, HttpSelectedConnecting)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/selected_connection.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2442,38 +2314,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/static.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.TLS_SESSION",
-      "title": "std http/tls_session public contract (Http1TlsProtocol, Http1TlsSession)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/tls_session.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.TRANSPORT_OBSERVATION",
-      "title": "std http/transport_observation public contract (HttpPeerGoneBeforeResponse, HttpResponseObservation)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/transport_observation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2586,6 +2426,86 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/xmlrpc.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.ACQUISITION",
+      "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal, HttpUnpublishedTcp, HttpUnpublishedTls)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/acquisition.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.CLIENT_POOL",
+      "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, PoolChoice, PoolConnector, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/client_pool.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.CLIENT_PROTOCOLS",
+      "title": "std http/internal/client_protocols public contract (HttpClientProtocols)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/client_protocols.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.CLIENT_REQUEST",
+      "title": "std http/internal/client_request public contract (HttpDirectRequest)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/client_request.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.CONVERSATION",
+      "title": "std http/internal/conversation public contract (Http1Conversation, Http2Conversation, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/conversation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2917,11 +2837,75 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.SELECTED_CONNECTION",
+      "title": "std http/internal/selected_connection public contract (HttpConversationAdopting, HttpSelectedConnecting)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/selected_connection.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.TRAILERS",
       "title": "std http/internal/trailers public contract (HttpTrailerRules)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/trailers.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.TRANSPORT_OBSERVATION",
+      "title": "std http/internal/transport_observation public contract (HttpPeerGoneBeforeResponse, HttpResponseObservation)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/transport_observation.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE",
+      "title": "std http/internal/unclaimed_response public contract (UnclaimedResponse)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/unclaimed_response.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.URL_ORIGIN",
+      "title": "std http/internal/url_origin public contract (UrlOrigin)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/url_origin.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

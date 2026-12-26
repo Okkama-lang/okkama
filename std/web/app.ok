@@ -1,48 +1,49 @@
 module web/app v1.0.0;
 
-import "http/server" take HttpServer, HttpServerBodyTimedOut;
-import "http/http1_head" take Http1LimitExceeded;
-import "async/timeout" take TimedOut;
-import "http/server_policy" take ServerPolicy;
-import "net/tcp" take TcpListening;
-import "net/ip" take IpAddress, IpVersion;
-import "url/value" take ParsedUrl;
-import "time/clock" take Timing, SystemClock, Instant;
-import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around, Files;
-import "fs/root" take FileRoot;
-import "fs" take Directory, File, TemporaryDirectory;
-import "web/around" take Compression;
-import "web/internal/request_log" take RequestLog, LoggedExchange;
-import "web/testing" take WebTestClient;
-import "web/exception" take Exception;
-import "logging/logger" take Logger;
-import "logging/write" take DiscardingLogs, CollectedLogs, LogWriting;
-import "logging/record" take LogRecord;
-import "logging/name" take LogName;
 import "async/atomic" take Atomic;
-import "logging/level" take LogLevel;
-import "testing/time" take ManualClock;
+import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut;
 import "compression/gzip" take GzipDecompressed;
-import "web/request" take WebRequest;
+import "collections/set" take OrderedSet, Set;
+import "crypto/x509" take TrustedCertificates;
+import "fs" take Directory, File, TemporaryDirectory;
+import "fs/root" take FileRoot;
 import "http" take Header, Headers, HttpError, HttpVersion, MethodName, Request, Responding,
     Response, Status, TextBody;
-import "web/reply" take TextReply;
-import "http/handler" take WebSocketHandling, Handling, HandlingResult, HandlingKind;
-import "http/request_context" take HttpRequestContext;
-import "http/websocket" take WebSocketConnection, WebSocketLimits, TextWebSocketMessage;
-import "json" take Json, JsonField;
-import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
-import "net/dns" take FixedResolution;
 import "http/client" take HttpClient;
+import "http/client_policy" take HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
-import "time/duration" take Duration;
-import "os/signal" take Interruption, CaughtSignal;
-import "os/platform" take Host;
-import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
+import "http/handler" take Handling, HandlingResult, WebSocketHandling;
+import "http/http1_head" take Http1LimitExceeded;
+import "http/request_context" take HttpRequestContext;
+import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "http/server_policy" take ServerPolicy;
+import "http/websocket" take TextWebSocketMessage, WebSocketConnection, WebSocketLimits;
+import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
+import "json" take Json, JsonField;
+import "logging/level" take LogLevel;
+import "logging/logger" take Logger;
+import "logging/name" take LogName;
+import "logging/record" take LogRecord;
+import "logging/write" take CollectedLogs, DiscardingLogs, LogWriting;
+import "net/dns" take FixedResolution;
+import "net/ip" take IpAddress, IpVersion;
+import "net/tcp" take TcpListening;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
-import "collections/set" take Set, OrderedSet;
-import "async/scope" take FutureGroup;
-import "crypto/x509" take TrustedCertificates;
+import "os/platform" take Host;
+import "os/signal" take CaughtSignal, Interruption;
+import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take ParsedUrl;
+import "web/around" take Compression;
+import "web/exception" take Exception;
+import "web/internal/request_log" take LoggedExchange, RequestLog;
+import "web/reply" take TextReply;
+import "web/request" take WebRequest;
+import "web/routing" take Around, Fallback, Files, Get, Post, Scope, WebRoutes, WebSocket;
+import "web/testing" take WebTestClient;
 
 // Binds a route table to a listener: HTTP/1.1 in cleartext, or HTTPS with
 // HTTP/2 and HTTP/1.1 offered by ALPN (#80).
@@ -831,11 +832,10 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
     let base = "https://127.0.0.1:" + server::Local::port.string();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     let page = await modern.get(base + "/hello/Ada");
     test.is(page::Head::version == HttpVersion.http_2, true);
@@ -881,11 +881,10 @@ async test "a request log line carries the status the server answers (#1270)" {
     await plain.drain(limit: Duration(seconds: 5.rat()));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let secure = (await app.server("127.0.0.1", 0, identity)).started();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     for 0..paths.size() -> index {
         let page = await modern.get(

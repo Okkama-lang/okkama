@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## One HTTP client, one pool, one error (#1742, 2026-12-26)
+
+- The transport repeats a request on `ClientError.stale` when the method is idempotent and the body can be read again. It is
+  under cookies, redirects and decoding. A POST goes out again only when an HTTP/2 server said that it did not read it.
+- `ClientError` is what the client itself says; errors of `net`, `tls` and `http` pass unchanged. A closed client is
+  `InvalidState`, a wrong policy `InvalidArgument`.
+- `HttpClient(exchanging)` gives the verbs to any decorator and does not own it. Decorators stay `Exchanging` with one action.
+- A policy of std has a default for every argument and one cap of its values; no all-or-none constructors.
+- What a connection is made of (`http/internal/…`) is not public. `HttpTransport` is, for a TLS policy of one's own or a proxy.
+
 ## What a client accepts is asked in strings (#1741, 2026-12-26)
 
 - `AcceptedMediaTypes`, `AcceptedCodings`, `AcceptedLanguages`, `AcceptedCharsets` have one set of actions: `quality(name)`,

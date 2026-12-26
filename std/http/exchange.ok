@@ -10,36 +10,34 @@ module http/exchange v1.0.0;
 //     await reply.text();
 //
 // Exchanging is the role of anything that sends a request: HttpClient and every
-// decorator around it.
+// decorator around it. HttpClient(decorated) gives a decorator the verbs of a client.
 
-import "url/value" take UrlParts, MissingUrlPort;
-import "net/ip" take IpAddress;
-import "http" take BodyReading, ByteBody, Content, Header, Headers, HttpVersion, MediaType, Method,
-    Request, Response, Status, StatusClass;
-import "net/stream" take ConnectionEndpoints;
-import "net/endpoint" take IpEndpoint;
-import "net/tls" take TlsDetails;
-import "collections/sequence" take Sequencing;
+import "encoding/charset" take Charset;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
+import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, MediaType, Method, Request,
+    Response, Status, StatusClass;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading;
 import "io/transfer" take Copy;
-import "encoding/error" take EncodingError;
-import "encoding/utf" take Utf8Encoded;
-import "encoding/charset" take Charset;
 import "json" take Json, ParsedJson;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/tls" take TlsDetails;
 
 // How a response travelled: the endpoints, the version and TLS.
 object ExchangeDetails {
     has endpoints is ConnectionEndpoints<IpEndpoint>;
-    has tls is @TlsDetails;
+    has tls is Maybe<TlsDetails>;
     has version is HttpVersion;
 
     // Over plain TCP.
     ExchangeDetails(endpoints is ConnectionEndpoints<IpEndpoint>, version is HttpVersion) {
         self.endpoints = endpoints;
         self.version = version;
-        tls = [];
+        tls = Maybe<TlsDetails>.none;
     }
 
     // Over TLS.
@@ -50,7 +48,7 @@ object ExchangeDetails {
     ) {
         self.endpoints = endpoints;
         self.version = version;
-        self.tls = [tls];
+        self.tls = Maybe.some(tls);
     }
 
     // The local and remote addresses.
@@ -65,18 +63,17 @@ object ExchangeDetails {
 
     // Whether it came over TLS.
     secure() is bool {
-        tls.size() == 1;
+        match tls {
+            case Maybe.some(_): true;
+            case _: false;
+        }
     }
 
-    // The TLS details; PlainHttpHasNoTls over plain TCP.
-    tls() is TlsDetails {
-        confirm tls.size() == 1 else throw PlainHttpHasNoTls.none;
-        tls[0];
+    // The TLS details; none over plain TCP.
+    tls() is Maybe<TlsDetails> {
+        tls;
     }
 }
-
-// TLS details were asked of a plain connection.
-enum PlainHttpHasNoTls is Error = (none);
 
 // Sends a request and answers what came back: a client, or a decorator of one.
 role Exchanging {
@@ -84,29 +81,22 @@ role Exchanging {
     async response(request is Request) is ClientResponse;
 }
 
-// The pool key of a URL: scheme, host and effective port. Policy and TLS
-// identity are scoped to it; no proxy is implicit.
-object HttpClientKey {
-    has key is string;
+// A request that got no response from a client. The names of `net`, `tls` and `http` stay as they are: a refused connection is
+// a NetworkFailure, a certificate that does not fit a CertificateError.
+enum ClientError is Error = (
+    // A step took longer than its timeout: "connection", "headers" or "body_idle".
+    timeout(phase is string),
+    // The client may not reach any address of the host.
+    denied(host is string),
+    // A kept connection closed before it answered, and the request cannot be sent twice: it is a POST, or its body is read once.
+    stale(reason is string),
+    // The request cannot be sent: not an http or https URL, two Host fields.
+    request(reason is string),
+    // A redirect that is not followed: over the limit, in a circle, to where it may not go.
+    redirect(reason is string)
+);
 
-    // The key of url.
-    HttpClientKey(url is UrlParts) {
-        let port = url::Parts::port else if url::Parts::scheme == "https" {
-            443;
-        }
-        else {
-            80;
-        };
-        key = url::Parts::scheme + "://" + (url::Parts::host else "") + ":" + port.string();
-    }
-
-    // `scheme://host:port`.
-    string() is string {
-        key;
-    }
-}
-
-// One redirect or retry step before the final response.
+// One redirect before the final response.
 object ExchangeHop {
     has request is Request;
     has response is Response;
@@ -151,17 +141,14 @@ object ClientResponse {
     ClientResponse(
         request is Request,
         response is Response,
-        history is Sequencing<ExchangeHop>,
+        history is @ExchangeHop,
         details is ExchangeDetails
     ) {
-        let count = history.size();
-        confirm count >= 0 && count <= 20 else throw InvalidArgument.because("HTTP history limit");
-        let snapshot is @ExchangeHop = (0..count).map() -> index {
-            history.item(index);
-        };
+        confirm history.size() <= 20
+            else throw InvalidArgument.because("a history has at most 20 hops");
         self.request = request;
         self.response = response;
-        self.history = snapshot;
+        self.history = history;
         self.details = details;
     }
 
@@ -199,7 +186,7 @@ object ClientResponse {
             response;
         }
 
-        history is Sequencing<ExchangeHop> {
+        history is @ExchangeHop {
             history;
         }
 
@@ -223,7 +210,8 @@ object ClientResponse {
         joined.content().bytes();
     }
 
-    // The whole body as text in the charset of its Content-Type, any of encoding/charset; UTF-8 when it names none.
+    // The whole body as text in the charset of its Content-Type, UTF-8 when it names none;
+    // EncodingError.unknown for one that encoding/charset does not know.
     async text() is string {
         let charset = BodyCharset(response::Head::headers).charset();
         charset.decoded(await self.bytes());
@@ -254,17 +242,9 @@ hidden object BodyCharset {
         if !headers.has(field) {
             return Charset("UTF-8");
         }
-        try {
-            Charset(MediaType(headers.text(field)).parameter("charset") else "UTF-8");
-        }
-        catch EncodingError.unknown(name) {
-            throw UnsupportedBodyCharset.named(name);
-        }
+        Charset(MediaType(headers.text(field)).parameter("charset") else "UTF-8");
     }
 }
-
-// A text body in a charset text() does not decode.
-enum UnsupportedBodyCharset is Error = (named(name is string));
 
 // A body reading seen as an AsyncReading, for io/transfer.
 hidden object ExchangeBodyBytes does AsyncReading {
@@ -375,7 +355,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         try {
             await odd.text();
         }
-        catch UnsupportedBodyCharset.named(name) {
+        catch EncodingError.unknown(name) {
             name;
         },
         "koi8-r"

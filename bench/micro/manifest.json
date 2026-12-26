@@ -2856,12 +2856,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/client_request",
+      "http/internal/client_request",
       "http"
     ],
     "actions": [
-      "http/client_request:HttpDirectRequest.request",
-      "http/client_request:HttpDirectRequest.new",
+      "http/internal/client_request:HttpDirectRequest.request",
+      "http/internal/client_request:HttpDirectRequest.new",
       "http:Request.new",
       "http:RequestTarget.path"
     ],
@@ -2902,14 +2902,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/exchange",
+      "http/internal/url_origin",
       "url/value"
     ],
     "actions": [
-      "http/exchange:HttpClientKey.string",
-      "http/exchange:HttpClientKey.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts"
+      "http/internal/url_origin:UrlOrigin.new",
+      "http/internal/url_origin:UrlOrigin.string",
+      "url/value:ParsedUrl.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3310,13 +3309,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/transport_observation"
+      "http/internal/transport_observation"
     ],
     "actions": [
-      "http/transport_observation:HttpResponseObservation.begin",
-      "http/transport_observation:HttpResponseObservation.new",
-      "http/transport_observation:HttpResponseObservation.receive",
-      "http/transport_observation:HttpResponseObservation.received"
+      "http/internal/transport_observation:HttpResponseObservation.begin",
+      "http/internal/transport_observation:HttpResponseObservation.new",
+      "http/internal/transport_observation:HttpResponseObservation.receive",
+      "http/internal/transport_observation:HttpResponseObservation.received"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3868,48 +3867,20 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http2-tls-version": {
-    "path": "std/http2-tls-version.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http2_tls"
-    ],
-    "actions": [
-      "http/http2_tls:Http2TlsProtocol.version",
-      "http/http2_tls:Http2TlsProtocol.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-tls-session-version": {
-    "path": "std/http-tls-session-version.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/tls_session"
-    ],
-    "actions": [
-      "http/tls_session:Http1TlsProtocol.version",
-      "http/tls_session:Http1TlsProtocol.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-client-protocols-selected": {
     "path": "std/http-client-protocols-selected.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/client_protocols",
+      "http/internal/client_protocols",
       "http/client_policy",
       "net/tls",
       "crypto/x509"
     ],
     "actions": [
-      "http/client_protocols:HttpClientProtocols.selected",
-      "http/client_protocols:HttpClientProtocols.new",
+      "http/internal/client_protocols:HttpClientProtocols.selected",
+      "http/internal/client_protocols:HttpClientProtocols.new",
       "http/client_policy:ClientPolicy.new",
       "net/tls:TlsClientPolicy.new",
       "crypto/x509:TrustedCertificates.new"
@@ -4676,48 +4647,18 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/conversation",
+      "http/internal/conversation",
       "http"
     ],
     "actions": [
-      "http/conversation:HttpConversationExchange.response",
-      "http/conversation:HttpConversationExchange.new",
-      "http/conversation:HttpConversationExchange.close",
+      "http/internal/conversation:HttpConversationExchange.response",
+      "http/internal/conversation:HttpConversationExchange.new",
+      "http/internal/conversation:HttpConversationExchange.close",
       "http:Request.new",
       "http:Response.new",
       "http:StatusCode.new",
       "http:StatusCode.status",
       "http:ByteBodyInput.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-retry-response": {
-    "path": "std/http-retry-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/retry",
-      "http",
-      "net/endpoint",
-      "net/ip",
-      "net/stream",
-      "http/exchange"
-    ],
-    "actions": [
-      "http/retry:Retrying.response",
-      "http/retry:Retrying.new",
-      "http:Request.new",
-      "http:Headers.new",
-      "http:Header.new",
-      "http:Headers.int",
-      "net/endpoint:IpEndpoint.new",
-      "net/ip:IpAddress.new",
-      "net/stream:ConnectionEndpoints.new",
-      "http/exchange:ExchangeDetails.new",
-      "http/exchange:ClientResponse.new",
-      "http:Response.new",
-      "http:Headers.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4745,7 +4686,6 @@
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
-      "http/redirect:Redirects.new",
       "http/exchange:ClientResponse.new",
       "http:Response.new",
       "http:Headers.text"
@@ -7495,11 +7435,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/conversation",
+      "http/internal/conversation",
       "http/http1_session"
     ],
     "actions": [
-      "http/conversation:Http1Conversation.exchange",
+      "http/internal/conversation:Http1Conversation.exchange",
       "http/http1_session:Http1Session.close",
       "http/http1_session:Http1Session.new"
     ],
@@ -7529,13 +7469,12 @@
     "allocation_sensitive": true,
     "targets": [
       "http/client_policy",
-      "http/client_protocols",
+      "http/internal/client_protocols",
       "http/server_policy"
     ],
     "actions": [
       "http/client_policy:ClientTimeouts.new",
-      "http/client_policy:Http1ClientProtocols.new",
-      "http/client_protocols:HttpClientProtocols.clear",
+      "http/internal/client_protocols:HttpClientProtocols.clear",
       "http/server_policy:ServerPolicy.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
@@ -7615,14 +7554,12 @@
     "allocation_sensitive": true,
     "targets": [
       "http/cookie_client",
-      "http/redirect",
-      "http/retry"
+      "http/internal/unclaimed_response"
     ],
     "actions": [
       "http/cookie_client:CookieExchanging.response",
-      "http/redirect:RedirectResponseCleanup.close",
-      "http/redirect:RedirectResponseCleanup.new",
-      "http/retry:Retrying.once"
+      "http/internal/unclaimed_response:UnclaimedResponse.close",
+      "http/internal/unclaimed_response:UnclaimedResponse.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -8275,13 +8212,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/connection",
-      "http/conversation",
+      "http/internal/acquisition",
+      "http/internal/conversation",
       "http/http1_session"
     ],
     "actions": [
-      "http/connection:Http1Acquisition.begin",
-      "http/conversation:HttpConversationAcquisitionDisposal.release",
+      "http/internal/conversation:HttpConversationAcquisitionDisposal.release",
       "http/http1_session:Http1Session.closed",
       "http/http1_session:Http1Session.exchange"
     ],
@@ -8293,23 +8229,20 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/connection",
-      "http/http2_connection",
+      "http/internal/acquisition",
       "http/proxy",
       "http/proxy_connection",
       "http/proxy_policy",
       "http/proxy_request",
-      "http/selected_connection"
+      "http/internal/selected_connection"
     ],
     "actions": [
-      "http/connection:Http1Connecting.new",
-      "http/http2_connection:Http2Connecting.new",
       "http/proxy:Proxied.new",
       "http/proxy_connection:HttpProxyRouting.allowed",
       "http/proxy_connection:HttpProxyRouting.new",
       "http/proxy_policy:ProxyPolicy.credentials",
       "http/proxy_request:HttpForwardRequest.new",
-      "http/selected_connection:HttpSelectedConnecting.new"
+      "http/internal/selected_connection:HttpSelectedConnecting.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -8319,10 +8252,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/connection"
+      "http/internal/acquisition"
     ],
     "actions": [
-      "http/connection:HttpAcquisitionCleanup.close"
+      "http/internal/acquisition:HttpAcquisitionCleanup.close"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -8397,11 +8330,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/conversation"
+      "http/internal/conversation"
     ],
     "actions": [
-      "http/conversation:Http2Conversation.exchange",
-      "http/conversation:Http2Conversation.settled"
+      "http/internal/conversation:Http2Conversation.exchange",
+      "http/internal/conversation:Http2Conversation.settled"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

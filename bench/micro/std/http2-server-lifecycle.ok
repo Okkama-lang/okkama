@@ -23,7 +23,7 @@ import "http/internal/http2_preface" take Http2ServerPreface;
 import "http/internal/hpack" take HpackDecoder, HpackBudget, HpackEncoded;
 import "http/internal/hpack_tables" take HpackField;
 import "http/http2_session" take Http2Session, Http2Exchange;
-import "http/conversation" take Http2Conversation;
+import "http/internal/conversation" take Http2Conversation;
 import "http/client_policy" take HttpLimits;
 import "http/http2_server" take Http2ServerSession;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;

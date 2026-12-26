@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/redirect" take Redirecting, Redirects;
+import "http/redirect" take Redirecting;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -28,7 +28,7 @@ object Bench {
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
             let details = ExchangeDetails(ends,HttpVersion.http_1_1);
             let request = Request(url:"https://example.test/"+x,headers:Headers(Header("X-Value",x)));
-            let value = await Redirecting(Origin(details),Redirects()).response(request);
+            let value = await Redirecting(Origin(details)).response(request);
             let contribution = value::Head::headers.int("X-Value");
             sum = sum.add(contribution);
         }

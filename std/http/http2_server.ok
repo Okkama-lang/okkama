@@ -3,56 +3,54 @@ module http/http2_server v1.0.0;
 // The server side of one HTTP/2 connection. HttpServer uses it when ALPN or its
 // policy selects HTTP/2; at most 100 streams run at once.
 
+import "async/atomic" take Atomic;
+import "async/cancellation" take Cancellation;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "async/scope" take FutureGroup;
+import "async/timeout" take Before, TimedOut, Within;
+import "collections/set" take OrderedSet;
+import "compare" take Order;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidState;
 import "http" take BodyOpening, BodyReading, ByteBodyInput, Headers, HttpError, HttpVersion, Method,
     Request, Response, Status, StatusClass, StatusCode, TextBody;
-import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
-import "http/request_context" take HttpRequestContext, ExchangeEnd;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits;
 import "http/exchange" take ExchangeDetails;
+import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling;
 import "http/http2_settings" take Http2Settings, Http2SettingsWire;
-import "http/internal/http2_preface" take Http2ServerPreface;
-import "http/internal/http2_settings" take Http2PeerSettings;
-import "http/internal/http2_reading" take Http2BufferedInput, Http2BufferedFrames;
-import "http/internal/http2_input" take Http2ConnectionInput, Http2ReceivingEvents,
-    Http2ReceivingBarrier, Http2ReadBoundary;
-import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputTicket,
-    Http2OutputStopped;
-import "http/internal/http2_sending" take Http2DataScheduler;
-import "http/internal/http2_receiving" take Http2ReceiveFlow;
-import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2IncomingBody,
-    Http2BodyLength, Http2Trailers;
-import "http/internal/http2_headers" take Http2HeaderBlock, Http2EncodedHeaderFrames;
-import "http/internal/http2_fields" take ParsedHttp2Request, Http2ResponseFields,
-    Http2OrdinaryFields;
-import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
-import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2GoAway,
-    Http2GoAwayFrame;
 import "http/internal/failure_response" take Http2FailureStatus;
+import "http/internal/hpack" take HpackBudget;
+import "http/internal/hpack_tables" take HpackField;
+import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2BodyLength,
+    Http2IncomingBody, Http2Trailers;
+import "http/internal/http2_controls" take Http2GoAway, Http2GoAwayFrame, Http2Reset,
+    Http2ResetFrame;
+import "http/internal/http2_fields" take Http2OrdinaryFields, Http2ResponseFields,
+    ParsedHttp2Request;
+import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView, Http2Frame,
     Http2FrameHeader;
-import "http/internal/hpack_tables" take HpackField;
-import "http/internal/hpack" take HpackBudget;
-import "io/stream" take AsyncReading, AsyncWriting, Closing, ByteSource;
+import "http/internal/http2_headers" take Http2EncodedHeaderFrames, Http2HeaderBlock;
+import "http/internal/http2_input" take Http2ConnectionInput, Http2ReadBoundary,
+    Http2ReceivingBarrier, Http2ReceivingEvents;
+import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputStopped,
+    Http2OutputTicket;
+import "http/internal/http2_preface" take Http2ServerPreface;
+import "http/internal/http2_reading" take Http2BufferedFrames, Http2BufferedInput;
+import "http/internal/http2_receiving" take Http2ReceiveFlow;
+import "http/internal/http2_sending" take Http2DataScheduler;
+import "http/internal/http2_settings" take Http2PeerSettings;
+import "http/request_context" take ExchangeEnd, HttpRequestContext;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
-import "strings/parse" take Number;
-import "compare" take Order;
-import "async/atomic" take Atomic;
-import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "async/internal/discarding" take DiscardingFutureGroup;
-import "async/cancellation" take Cancellation;
-import "async/timeout" take Within, Before, TimedOut;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
-import "error" take InvalidState;
-import "encoding/utf" take Utf8Encoded;
-
-import "http/client_policy" take HttpLimits;
-import "collections/set" take OrderedSet;
-import "net/stream" take ConnectionEndpoints;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "io/buffer" take ByteBuffer;
+import "net/stream" take ConnectionEndpoints;
+import "time/clock" take Instant, MonotonicInstant, Timing;
+import "time/duration" take Duration;
 
 // Serves one HTTP/2 connection with a handler.
 object Http2ServerSession does Closing {
@@ -228,11 +226,11 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     }
 
     body_limit() is int {
-        policy.limits().body_bytes();
+        policy.limits()::Limits::body_bytes;
     }
 
     budget() is HpackBudget {
-        let limit = policy.limits().header_bytes();
+        let limit = policy.limits()::Limits::header_bytes;
         let remote = peer.value();
         let decoded = if remote.header_list_limited() && remote.header_list() < limit {
             remote.header_list();
@@ -245,7 +243,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
 
     check_fields(block is Http2HeaderBlock) is void {
         for block.fields() -> field {
-            confirm field.size() <= policy.limits().line_bytes() + 32
+            confirm field.size() <= policy.limits()::Limits::line_bytes + 32
                 else throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     11,
@@ -332,8 +330,8 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
             local: local,
             peer: peer.value(),
             budget: HpackBudget(
-                policy.limits().header_bytes(),
-                policy.limits().header_bytes(),
+                policy.limits()::Limits::header_bytes,
+                policy.limits()::Limits::header_bytes,
                 128
             ),
             from_server: false,
@@ -503,7 +501,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         self.check_fields(block);
         let head = ParsedHttp2Request(origin: block.fields(), stream: stream);
         let declared = Http2BodyLength(origin: head.headers(), stream: stream).known();
-        confirm head.target().string().length() <= policy.limits().line_bytes()
+        confirm head.target().string().length() <= policy.limits()::Limits::line_bytes
             else throw Http2Fault.detailed(
                 Http2FaultScope.stream,
                 11,

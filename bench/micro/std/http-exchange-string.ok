@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/exchange" take HttpClientKey;
+import "http/internal/url_origin" take UrlOrigin;
 import "url/value" take ParsedUrl;
 
 
@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = HttpClientKey(ParsedUrl("https://example.test:" + (8000 + v).string() + "/a").parts()).string().length();
+        let contribution = UrlOrigin(ParsedUrl("https://example.test:" + (8000 + v).string() + "/a").parts()).string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

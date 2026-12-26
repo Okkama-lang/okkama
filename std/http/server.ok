@@ -28,51 +28,51 @@ module http/server v1.0.0;
 // - HttpServerBodyTimedOut: a request body paused longer than the policy
 //   allows.
 
+import "async/atomic" take Atomic;
+import "async/cancellation" take Cancellation;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut, Within;
+import "collections/list" take EmptyList, List;
+import "collections/sequence" take Sequencing;
+import "collections/set" take OrderedSet, Set;
+import "crypto/x509" take TrustedCertificates;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidState;
-import "http/http2_server" take Http2ServerSession;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
-import "http/request_context" take HttpRequestContext, ExchangeEnd, ExchangeWatching;
 import "http" take BodyOpening, BodyReading, EmptyBody, Header, Headers, HttpError, HttpVersion,
     Method, MethodName, OneShotBody, Request, RequestTargetKind, Response, Status, StatusCode,
     TextBody, VersionName;
-import "http/exchange" take ExchangeDetails, ClientResponse;
-import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1LimitExceeded;
-import "http/http1_reading" take Http1RequestHeadReading, Http1HeadRead;
-import "http/http1_framing" take Http1RequestFraming, Http1BodyKind;
-import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
-import "http/http1_message_writing" take Http1ResponseWriting;
-import "http/http1_writing" take Http1ResponseHeadWriting;
-import "http/websocket_server" take WebSocketAccepting;
-import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal;
-import "http/internal/websocket_output" take WebSocketOutputSettlement;
-import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
-import "net/tcp" take TcpListener, TcpConnection, TcpListening, TcpConnecting;
-import "net/tls" take TlsServerPolicy, TlsServerHandshake, TlsConnection, TlsIdentity, TlsFailure,
-    TlsPhase;
-import "crypto/x509" take TrustedCertificates;
-import "net/endpoint" take IpEndpoint, HostEndpoint, HostName;
-import "net/dns" take Resolving;
-import "collections/sequence" take Sequencing;
-import "net/failure" take NetworkClosed;
-import "io/stream" take AsyncReading, AsyncWriting, Closing;
-import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
-import "url/value" take UrlParts;
-import "async/atomic" take Atomic;
-import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "async/internal/discarding" take DiscardingFutureGroup;
-import "async/cancellation" take Cancellation;
-import "async/timeout" take Within, TimedOut;
-import "time/clock" take Timing, SystemClock;
-import "time/duration" take Duration;
-import "http/client" take HttpClient, HttpTimeout;
+import "http/client" take HttpClient;
+import "http/client_policy" take ClientTimeouts, HttpLimits, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
+import "http/exchange" take ClientError, ClientResponse, ExchangeDetails;
+import "http/handler" take Handling, HandlingKind, HandlingResult, ResponseHandling;
+import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
+import "http/http1_framing" take Http1BodyKind, Http1RequestFraming;
+import "http/http1_head" take Http1LimitExceeded, Http1RequestHead, Http1ResponseHead;
+import "http/http1_message_writing" take Http1ResponseWriting;
+import "http/http1_reading" take Http1HeadRead, Http1RequestHeadReading;
+import "http/http1_writing" take Http1ResponseHeadWriting;
+import "http/http2_server" take Http2ServerSession;
+import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal;
+import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
+import "http/internal/websocket_output" take WebSocketOutputSettlement;
+import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/websocket_server" take WebSocketAccepting;
+import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
+import "io/stream" take AsyncReading, AsyncWriting, Closing;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostEndpoint, HostName, IpEndpoint;
+import "net/failure" take NetworkClosed;
 import "net/ip" take IpAddress;
-import "http/client_policy" take HttpLimits, ClientTimeouts;
-import "collections/set" take Set, OrderedSet;
-import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
+import "net/tls" take TlsConnection, TlsFailure, TlsIdentity, TlsPhase, TlsServerHandshake,
+    TlsServerPolicy;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take UrlParts;
 
 // An HTTP server on one listener.
 object HttpServer does Closing {
@@ -1712,7 +1712,7 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
         clock: clock
     ).started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
-    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: two);
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
     test.is(await (await client.get(base + "/ok")).text(), "fine");
     test.is((await client.get(base + "/slow"))::Head::status, Status.service_unavailable);
     let broken = try {
@@ -1777,7 +1777,13 @@ hidden object StoppingExchange {
             ),
             clock: clock
         ).started();
-        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: one);
+        let spoken = if version == HttpVersion.http_2 {
+            HttpProtocols.http_2;
+        }
+        else {
+            HttpProtocols.http_1_1;
+        };
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: spoken);
         defer client.close();
         let base = "http://127.0.0.1:" + server::Local::port.string();
         let asking = spawn StoppedClient(client, base + path).seen();
@@ -1866,10 +1872,10 @@ async test "a server speaks HTTP/2 over cleartext and multiplexes one connection
         clock: clock
     ).started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
-    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: two);
-    let get is async (string) is ClientResponse = client.get;
-    let first = spawn get(base + "/one");
-    let second = spawn get(base + "/two");
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
+    let get is async (string, Headers) is ClientResponse = client.get;
+    let first = spawn get(base + "/one", Headers());
+    let second = spawn get(base + "/two", Headers());
     let one = await first;
     let other = await second;
     test.is(one::Head::version == HttpVersion.http_2, true);
@@ -2004,7 +2010,7 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     let page = await modern.get(base + "/one");
     test.is(page::Head::version == HttpVersion.http_2, true);
@@ -2460,9 +2466,9 @@ hidden object HttpGatedResolution does Resolving {
 // then what the second and a third request got.
 hidden object HttpLeavingOpener {
     has base is string;
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    HttpLeavingOpener(base is string, protocols is Set<HttpVersion>) {
+    HttpLeavingOpener(base is string, protocols is HttpProtocols) {
         self.base = base;
         self.protocols = protocols;
     }
@@ -2488,9 +2494,9 @@ hidden object HttpLeavingOpener {
         );
         defer client.close();
         let clock = SystemClock();
-        let get is async (string) is ClientResponse = client.get;
+        let get is async (string, Headers) is ClientResponse = client.get;
         let started = clock.monotonic_instant();
-        let first = spawn get(base + "/first");
+        let first = spawn get(base + "/first", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
         }
@@ -2498,7 +2504,7 @@ hidden object HttpLeavingOpener {
             await clock.wait(Duration(seconds: rat(5, 2)));
         }
         let second_started = clock.monotonic_instant();
-        let second = spawn get(base + "/second");
+        let second = spawn get(base + "/second", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
             first.cancel();
@@ -2507,7 +2513,7 @@ hidden object HttpLeavingOpener {
             await first;
             "answered";
         }
-        catch e is HttpTimeout {
+        catch ClientError.timeout(_) {
             "timed out";
         }
         catch e is Cancelled {
@@ -2549,7 +2555,7 @@ async test "a request waiting for the connection another opens is answered after
     ).started();
     let h2 = HttpLeavingOpener(
         base: "http://localhost:" + multiplexed::Local::port.string(),
-        protocols: two
+        protocols: HttpProtocols.http_2
     );
     test.is(await h2.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await h2.text(true), "cancelled in time; GET /second ; GET /third ");
@@ -2560,7 +2566,7 @@ async test "a request waiting for the connection another opens is answered after
     ).started();
     let mixed = HttpLeavingOpener(
         base: "http://localhost:" + plain::Local::port.string(),
-        protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])
+        protocols: HttpProtocols.both
     );
     test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await mixed.text(true), "cancelled in time; GET /second ; GET /third ");

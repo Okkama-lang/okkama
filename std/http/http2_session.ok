@@ -3,39 +3,38 @@ module http/http2_session v1.0.0;
 // The client side of one HTTP/2 connection: many requests at once on one
 // socket, after the preface and settings.
 
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut, Within;
+import "collections/sequence" take Sequencing;
+import "compare" take Order;
+import "error" take InvalidState;
 import "http" take BodyOpening, BodyReading, ByteBody, EmptyBody, Headers, HttpError, Method,
     Request, Response, Status, StatusClass, StatusCode;
 import "http/client_policy" take HttpLimits;
 import "http/http2_settings" take Http2Settings;
-import "http/internal/http2_settings" take Http2PeerSettings;
-import "http/internal/http2_input" take Http2ConnectionInput, Http2ReceivingEvents;
-import "http/internal/http2_reading" take Http2BufferedInput;
-import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputTicket,
-    Http2OutputStarting, Http2OutputCancelled;
-import "http/internal/http2_sending" take Http2DataScheduler;
-import "http/internal/http2_receiving" take Http2ReceiveFlow;
-import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2BodyLength,
-    Http2Trailers;
-import "http/internal/http2_headers" take Http2HeaderBlock;
-import "http/internal/http2_fields" take Http2RequestFields, ParsedHttp2Response;
-import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
-import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2GoAway;
-import "http/internal/http2_life" take Http2StreamLife, Http2StreamState, Http2ClientStreamIds;
-import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
 import "http/internal/hpack" take HpackBudget;
 import "http/internal/hpack_tables" take HpackField;
-import "io/stream" take AsyncReading, AsyncWriting, Closing, InvalidReadLimit, ByteSource;
+import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2BodyLength,
+    Http2Trailers;
+import "http/internal/http2_controls" take Http2GoAway, Http2Reset, Http2ResetFrame;
+import "http/internal/http2_fields" take Http2RequestFields, ParsedHttp2Response;
+import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
+import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView, Http2Frame,
+    Http2FrameHeader;
+import "http/internal/http2_headers" take Http2HeaderBlock;
+import "http/internal/http2_input" take Http2ConnectionInput, Http2ReceivingEvents;
+import "http/internal/http2_life" take Http2ClientStreamIds, Http2StreamLife, Http2StreamState;
+import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputCancelled,
+    Http2OutputStarting, Http2OutputTicket;
+import "http/internal/http2_reading" take Http2BufferedInput;
+import "http/internal/http2_receiving" take Http2ReceiveFlow;
+import "http/internal/http2_sending" take Http2DataScheduler;
+import "http/internal/http2_settings" take Http2PeerSettings;
 import "io/decorators" take InvalidReading;
-import "strings/parse" take Number;
-import "compare" take Order;
-import "collections/sequence" take Sequencing;
-import "async/atomic" take Atomic;
-import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "async/internal/discarding" take DiscardingFutureGroup;
-import "error" take InvalidState;
-import "async/timeout" take Within, TimedOut;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;
 
@@ -228,7 +227,7 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
     }
 
     body_limit() is int {
-        limits.body_bytes();
+        limits::Limits::body_bytes;
     }
 
     local_window() is int {
@@ -236,7 +235,7 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
     }
 
     budget() is HpackBudget {
-        let local = limits.header_bytes();
+        let local = limits::Limits::header_bytes;
         let remote = peer.value();
         let decoded = if remote.header_list_limited() && remote.header_list() < local {
             remote.header_list();
@@ -249,7 +248,7 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
 
     check_fields(fields is @HpackField, stream is int) is void {
         for fields -> field {
-            confirm field.name().length() + field.value().length() + 3 <= limits.line_bytes()
+            confirm field.name().length() + field.value().length() + 3 <= limits::Limits::line_bytes
                 else throw Http2Fault.detailed(
                     Http2FaultScope.stream,
                     11,
@@ -288,7 +287,7 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
             controls: output,
             local: local,
             peer: peer.value(),
-            budget: HpackBudget(limits.header_bytes(), limits.header_bytes(), 128),
+            budget: HpackBudget(limits::Limits::header_bytes, limits::Limits::header_bytes, 128),
             frames: buffered
         );
         let pending = reader.run();

@@ -10,13 +10,14 @@ module http/endpoint v1.0.0;
 //
 // PublicEndpoints keeps a client off loopback, private and other special
 // addresses, which guards against requests aimed at the inside of a network
-// (SSRF). A host that resolves only to refused addresses is EndpointDenied.
+// (SSRF). A host that resolves only to refused addresses is ClientError.denied.
 
-import "url/value" take ParsedUrl, UrlParts, UrlHostKind;
-import "net/ip" take IpAddress, IpNetwork, IpProperty;
-import "net/endpoint" take IpEndpoint, HostEndpoint;
-import "net/dns" take Resolving;
 import "collections/sequence" take Sequencing;
+import "http/exchange" take ClientError;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress, IpNetwork, IpProperty;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
 // The caller can inspect both the effective URL and the exact numeric candidate.
 // This capability grants no DNS lookup, socket mutation or implicit redirect.
@@ -41,20 +42,13 @@ object PublicEndpoints does EndpointAllowing {
     // The policy.
     PublicEndpoints();
 
-    // Whether the address is global, not loopback and not private.
+    // Whether the address is global and nothing else: not loopback, private, multicast or reserved.
     allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
         if endpoint::Parts::zone != "" {
             return false;
         }
         let properties = endpoint.address().properties();
-        properties.membership(IpProperty.global)
-            && !properties.membership(IpProperty.unspecified)
-            && !properties.membership(IpProperty.loopback)
-            && !properties.membership(IpProperty.link_local)
-            && !properties.membership(IpProperty.private_network)
-            && !properties.membership(IpProperty.multicast)
-            && !properties.membership(IpProperty.reserved)
-            && !properties.membership(IpProperty.documentation);
+        properties.size() == 1 && properties.membership(IpProperty.global);
     }
 }
 
@@ -75,25 +69,9 @@ object LoopbackEndpoints does EndpointAllowing {
 object ListedNetworks does EndpointAllowing {
     has networks is @IpNetwork;
 
-    // The networks.
-    ListedNetworks(origins is Sequencing<IpNetwork>) {
-        let count = origins.size();
-        confirm count >= 0 && count <= 1024 else throw EndpointSelectionLimit.stage("networks");
-        let snapshot is @IpNetwork = (0..count).map() -> index {
-            origins.item(index);
-        };
-        networks = snapshot;
-    }
-
-    // The same, one argument per part: ListedNetworks(a, b).
-    ListedNetworks(origins is ...IpNetwork) {
-        let listed is @IpNetwork = origins...;
-        let count = listed.size();
-        confirm count >= 0 && count <= 1024 else throw EndpointSelectionLimit.stage("networks");
-        let snapshot is @IpNetwork = (0..count).map() -> index {
-            listed.item(index);
-        };
-        networks = snapshot;
+    // These networks, ListedNetworks(a, b); without any no address is allowed.
+    ListedNetworks(networks is ...IpNetwork) {
+        self.networks = networks...;
     }
 
     // Whether the address is in one of the networks.
@@ -114,25 +92,25 @@ object HttpEndpointSelection {
     has access is EndpointAllowing;
 
     // The endpoints of url, resolved by resolver and filtered by access;
-    // InvalidHttpEndpoint for a URL a client cannot reach.
+    // ClientError.request for a URL a client cannot reach.
     HttpEndpointSelection(url is UrlParts, resolver is Resolving, access is EndpointAllowing) {
         let scheme = url::Parts::scheme;
         confirm scheme == "http" || scheme == "https"
-            else throw InvalidHttpEndpoint.because("scheme");
+            else throw ClientError.request("an http or https URL is required");
         confirm url::Parts::host != Maybe<string>.none
-            else throw InvalidHttpEndpoint.because("authority");
+            else throw ClientError.request("the URL has no host");
         confirm url::Parts::userinfo == Maybe<string>.none
-            else throw InvalidHttpEndpoint.because("userinfo");
+            else throw ClientError.request("the URL has a user name or a password");
         let kind = url.host_kind();
         confirm kind == UrlHostKind.name || kind == UrlHostKind.address
-            else throw InvalidHttpEndpoint.because("host");
+            else throw ClientError.request("the host is neither a name nor an address");
         let number = url::Parts::port else if scheme == "https" {
             443;
         }
         else {
             80;
         };
-        confirm number > 0 else throw InvalidHttpEndpoint.because("destination port");
+        confirm number > 0 else throw ClientError.request("port 0");
         self.url = url;
         port = number;
         self.resolver = resolver;
@@ -144,7 +122,7 @@ object HttpEndpointSelection {
         url;
     }
 
-    // The allowed addresses with the URL's port (at most 256); EndpointDenied
+    // The allowed addresses with the URL's port (at most 256); ClientError.denied
     // when none.
     async endpoints() is Sequencing<IpEndpoint> {
         let source is Sequencing<IpEndpoint> = if url.host_kind() == UrlHostKind.address {
@@ -156,29 +134,21 @@ object HttpEndpointSelection {
             await pending;
         };
         let count = source.size();
-        confirm count >= 0 && count <= 256 else throw EndpointSelectionLimit.stage("addresses");
+        confirm count >= 0 && count <= 256
+            else throw ClientError.request("the host has more than 256 addresses");
         let snapshot is @IpEndpoint = (0..count).map() -> index {
             let endpoint = source.item(index);
             confirm endpoint::Parts::port == port
-                else throw InvalidHttpEndpoint.because("resolver port");
+                else throw ClientError.request("the resolver changed the port");
             endpoint;
         };
         let allowed is @IpEndpoint = snapshot.filter() -> endpoint {
             access.allowed(url, endpoint);
         };
-        confirm allowed.size() > 0 else throw EndpointDenied.denied;
+        confirm allowed.size() > 0 else throw ClientError.denied(url::Parts::host else "");
         allowed;
     }
 }
-
-// A URL a client cannot connect to; reason says why.
-enum InvalidHttpEndpoint is Error = (because(reason is string));
-
-// Every address of the host was refused.
-enum EndpointDenied is Error = (denied);
-
-// Too many addresses; stage says where.
-enum EndpointSelectionLimit is Error = (stage(stage is string));
 
 test "explicit empty network selection grants no endpoint" {
     let url = ParsedUrl("https://example.test/").parts();

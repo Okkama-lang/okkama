@@ -1,0 +1,1169 @@
+module http/internal/client_pool v1.0.0;
+
+// The connections of HttpTransport: which request goes on which conversation, and what of it is closed when.
+
+import "async/atomic" take Atomic;
+import "async/channel" take Channel, ChannelClosed, Receiving;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "async/scope" take FutureGroup;
+import "async/semaphore" take Permit, Semaphore;
+import "async/timeout" take TimedOut, Within;
+import "crypto/x509" take TrustedCertificates;
+import "error" take InvalidState;
+import "http" take BodyOpening, BodyReading, Headers, HttpVersion, Request;
+import "http/client_policy" take ClientPolicy;
+import "http/endpoint" take EndpointAllowing, HttpEndpointSelection;
+import "http/exchange" take ClientError, ExchangeDetails;
+import "http/internal/acquisition" take HttpAcquisitionCleanup;
+import "http/internal/conversation" take HttpConversation, HttpConversationAcquisition,
+    HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting;
+import "http/internal/selected_connection" take HttpSelectedConnecting;
+import "io/stream" take Closing, InvalidReadLimit;
+import "net/dns" take FixedResolution, Resolving;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/tls" take TlsClientPolicy;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take ParsedUrl, UrlParts;
+
+// The conversations of a client. Every one holds one of connections. An HTTP/1.1 conversation in use, or one still connecting
+// when multiplexing is false (it may become HTTP/1.1), takes another request only when no new connection fits: then the
+// request waits for it (#1310).
+object ClientPool does Closing {
+    has capacity is Semaphore;
+    has connections is int;
+    has multiplexing is bool;
+    has connector is PoolConnector;
+    has stopped is Event;
+    has serial is Atomic<int>;
+    has operations is Atomic<@PoolOperation>;
+    has shared is Atomic<@PoolEntry>;
+    // Each conversation's task, which owns its transport and is let go when the
+    // conversation ends (#1309); close() cancels what still runs.
+    has transports is DiscardingFutureGroup<bool>;
+
+    ClientPool(
+        connections is int,
+        multiplexing is bool,
+        connector is PoolConnector
+    ) {
+        capacity = Semaphore(connections);
+        self.connector = connector;
+        transports = DiscardingFutureGroup();
+        self.connections = connections;
+        self.multiplexing = multiplexing;
+        stopped = Event();
+        serial = Atomic(0);
+        let active is @PoolOperation = [];
+        operations = Atomic(active);
+        let empty is @PoolEntry = [];
+        shared = Atomic(empty);
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    capacity() is Semaphore {
+        capacity;
+    }
+
+    operation() is PoolOperation {
+        confirm !self.closed() else throw InvalidState.because("the client is closed");
+        let old = operations.value();
+        confirm old.size() < 256
+            else throw ClientError.request("256 requests of the client are waiting");
+        let position = serial.value();
+        serial.replace(position + 1);
+        let operation = PoolOperation(owner: self, position: position);
+        let next_operations is @PoolOperation = old + [operation];
+        operations.replace(next_operations);
+        operation;
+    }
+
+    remove(position is int) is void {
+        operations.replace(operations.value().filter() -> operation {
+            operation.position() != position;
+        });
+    }
+
+    take(key is string, url is UrlParts) is PoolChoice {
+        confirm !self.closed() else throw InvalidState.because("the client is closed");
+        let old = shared.value();
+        for old -> entry {
+            if entry.transport().closed() {
+                entry.transport().close();
+            }
+        }
+        let live is @PoolEntry = old.filter() -> entry {
+            !entry.transport().closed();
+        };
+        shared.replace(live);
+        for live -> entry {
+            if entry.key() == key
+                && entry.transport().usable()
+                && !entry.transport().occupied(multiplexing) {
+                entry.transport().retain();
+                return PoolChoice(transport: entry.transport(), reused: true);
+            }
+        }
+        // Evict only idle conversations, never another request's shared owner.
+        let disposable = live.filter() -> entry {
+            entry.transport().users() == 0;
+        };
+        if live.size() >= connections && disposable.size() == 0 {
+            // No new connection fits: wait for the least used one of this origin.
+            let queued = live.filter() -> entry {
+                entry.key() == key && entry.transport().usable();
+            };
+            if queued.size() > 0 {
+                let least = Atomic(queued[0].transport());
+                for queued -> entry {
+                    if entry.transport().users() < least.value().users() {
+                        least.replace(entry.transport());
+                    }
+                }
+                least.value().retain();
+                return PoolChoice(transport: least.value(), reused: true);
+            }
+        }
+        if disposable.size() > 0 {
+            disposable[0].transport().close();
+        }
+        let retained is @PoolEntry = live.filter() -> entry {
+            !entry.transport().closed();
+        };
+        let empty is @PoolTransport = [];
+        let made = Atomic(empty);
+        transports.start(PoolTransport(made).run(capacity.permit()));
+        let transport = made.value()[0];
+        // Opened by a task of its own, which ends once it hands the conversation over, so the transport's task never reaches
+        // the connecting, the policy or the clock (#1313). The connecting is made here for this opening alone: a request that
+        // leaves while others wait for this conversation keeps nothing in it (#1316).
+        let opening = transport.opening(connector.connecting(url));
+        transports.start(opening);
+        transport.hold(opening);
+        transport.retain();
+        let entry = PoolEntry(key: key, transport: transport);
+        let next_entries is @PoolEntry = retained + [entry];
+        shared.replace(next_entries);
+        PoolChoice(transport: transport, reused: false);
+    }
+
+    close() is void {
+        if !stopped.ready() {
+            stopped.set();
+            let active = operations.value();
+            for active -> operation {
+                operation.cancel();
+            }
+            for active -> operation {
+                operation.close();
+            }
+            operations.replace([]);
+            let entries = shared.value();
+            shared.replace([]);
+            for entries -> entry {
+                entry.transport().close();
+            }
+            transports.cancel();
+        }
+    }
+}
+
+object PoolOperation does Closing {
+    has owner is ClientPool;
+    has position is int;
+    has stopped, finished, entered is Event;
+    has transports is Atomic<@PoolTransport>;
+    // The conversations it released; settle() waits for those that closed.
+    has left is Atomic<@PoolTransport>;
+    has held is Atomic<@HttpConversationExchange>;
+    // The reservation its request awaits, named for cancel(); not in a group
+    // of this operation, which would own its own receiver (#1309).
+    has reserving is Atomic<@Future<PoolLease>>;
+    has acquisitions is FutureGroup<HttpConversationAcquisition>;
+    has exchanges is FutureGroup<HttpConversationExchange>;
+
+    PoolOperation(owner is ClientPool, position is int) {
+        self.owner = owner;
+        self.position = position;
+        stopped = Event();
+        finished = Event();
+        entered = Event();
+        let empty_transports is @PoolTransport = [];
+        transports = Atomic(empty_transports);
+        left = Atomic(empty_transports);
+        let empty_exchanges is @HttpConversationExchange = [];
+        held = Atomic(empty_exchanges);
+        let no_reservation is @Future<PoolLease> = [];
+        reserving = Atomic(no_reservation);
+        acquisitions = FutureGroup();
+        exchanges = FutureGroup();
+    }
+
+    position() is int {
+        position;
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    exchanges() is FutureGroup<HttpConversationExchange> {
+        exchanges;
+    }
+
+    // The reservation its request awaits.
+    reserved(pending is Future<PoolLease>) is void {
+        reserving.replace([pending]);
+    }
+
+    published(exchange is HttpConversationExchange) is void {
+        held.replace([exchange]);
+    }
+
+    async acquisition(
+        key is string,
+        url is UrlParts,
+        limit is Duration,
+        clock is Timing
+    ) is PoolLease {
+        loop {
+            confirm !self.closed() && !owner.closed()
+                else throw InvalidState.because("the client is closed");
+            let selected = owner.take(key, url);
+            let transport = selected.transport();
+            transports.replace([transport]);
+            let attempt is FutureGroup<bool> = FutureGroup();
+            let cleanup = GroupEnd(attempt);
+            defer await cleanup.close();
+            let admission = transport.admitted();
+            attempt.start(admission);
+            await admission;
+            let opening = transport.acquisition();
+            acquisitions.start(opening);
+            let bounded is ClientDeadline<HttpConversationAcquisition> = ClientDeadline(
+                origin: opening,
+                limit: limit,
+                clock: clock,
+                phase: "connection"
+            );
+            let connection = await bounded.outcome();
+            confirm !self.closed() && !owner.closed()
+                else throw InvalidState.because("the client is closed");
+            let entering = transport.enter(entered);
+            attempt.start(entering);
+            let accepted = try {
+                await entering;
+                true;
+            }
+            catch e is ConversationGone {
+                false;
+            };
+            if accepted {
+                return PoolLease(
+                    acquired: connection,
+                    transport: transport,
+                    reused: selected.reused()
+                );
+            }
+            // No exchange or request write was started. Release this obsolete
+            // reservation and acquire a new conversation for the unsent request.
+            confirm !self.closed() && !owner.closed()
+                else throw InvalidState.because("the client is closed");
+            transports.replace([]);
+            transport.release();
+        }
+    }
+
+    release() is void {
+        let leases = transports.value();
+        transports.replace([]);
+        for leases -> transport {
+            if entered.ready() {
+                transport.leave();
+            }
+            transport.release();
+        }
+        let gone is @PoolTransport = left.value() + leases;
+        left.replace(gone);
+        owner.remove(position);
+    }
+
+    finish() is void {
+        if !finished.ready() && !self.closed() {
+            finished.set();
+            held.replace([]);
+            self.release();
+        }
+    }
+
+    cancel() is void {
+        for reserving.value() -> pending {
+            pending.cancel();
+        }
+        acquisitions.cancel();
+        exchanges.cancel();
+    }
+
+    close() is void {
+        if !stopped.ready() && !finished.ready() {
+            stopped.set();
+            self.cancel();
+            for held.value() -> exchange {
+                exchange.close();
+            }
+            held.replace([]);
+            self.release();
+        }
+    }
+
+    async settle() is void {
+        let retention = PoolSettlement(left.value());
+        let opened = GroupEnd(acquisitions);
+        defer await opened.close();
+        let answered = GroupEnd(exchanges);
+        defer await answered.close();
+    }
+}
+
+object PoolLease {
+    has acquired is HttpConversationAcquisition;
+    has transport is PoolTransport;
+    has reused is bool;
+
+    PoolLease(
+        acquired is HttpConversationAcquisition,
+        transport is PoolTransport,
+        reused is bool
+    ) {
+        self.acquired = acquired;
+        self.transport = transport;
+        self.reused = reused;
+    }
+
+    acquired() is HttpConversationAcquisition {
+        acquired;
+    }
+
+    reused() is bool {
+        reused;
+    }
+}
+
+object PooledBody does BodyOpening {
+    has origin is BodyOpening;
+    has operation is PoolOperation;
+    has retained is PoolLease;
+    has limit is Duration;
+    has clock is Timing;
+    has opened is Atomic<bool>;
+
+    PooledBody(
+        origin is BodyOpening,
+        operation is PoolOperation,
+        retained is PoolLease,
+        limit is Duration,
+        clock is Timing
+    ) {
+        self.origin = origin;
+        self.operation = operation;
+        self.retained = retained;
+        self.limit = limit;
+        self.clock = clock;
+        opened = Atomic(false);
+    }
+
+    length() is Maybe<int> {
+        origin.length();
+    }
+
+    replayable() is bool {
+        false;
+    }
+
+    // The whole body when it is already in memory (#115).
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    reading() is BodyReading {
+        confirm !operation.closed() else throw InvalidState.because("the body is closed");
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
+        PooledReading(
+            origin: origin.reading(),
+            operation: operation,
+            retained: retained,
+            limit: limit,
+            clock: clock
+        );
+    }
+
+    destroy {
+        try {
+            if !opened.value() {
+                operation.close();
+            }
+        }
+        catch e is Error {}
+        catch e is NativeFailure {}
+    }
+}
+
+object PoolStart {
+    has operation is PoolOperation;
+    has published is Event;
+
+    PoolStart(operation is PoolOperation, published is Event) {
+        self.operation = operation;
+        self.published = published;
+    }
+
+    async close() is void {
+        defer await operation.settle();
+        if !published.ready() {
+            operation.close();
+        }
+    }
+}
+
+object ClientDeadline<T> {
+    has origin is Future<T>;
+    has limit is Duration;
+    has clock is Timing;
+    has phase is string;
+
+    ClientDeadline(origin is Future<T>, limit is Duration, clock is Timing, phase is string) {
+        self.origin = origin;
+        self.limit = limit;
+        self.clock = clock;
+        self.phase = phase;
+    }
+
+    async outcome() is T {
+        if limit::Span::seconds == 0.rat() {
+            return await origin;
+        }
+        let bounded is Within<T> = Within(origin: origin, limit: limit, clock: clock);
+        try {
+            await bounded.outcome();
+        }
+        catch e is TimedOut {
+            throw ClientError.timeout(phase);
+        }
+    }
+}
+
+// How the pool reaches an origin: directly or through routing. Each opening gets a connecting of its own, so what it borrows
+// is the client's, never a request's (#1316).
+object PoolConnector {
+    has resolver is Resolving;
+    has tls is TlsClientPolicy;
+    has policy is ClientPolicy;
+    has clock is Timing;
+    has routing is @HttpConversationRouting;
+
+    PoolConnector(
+        resolver is Resolving,
+        tls is TlsClientPolicy,
+        policy is ClientPolicy,
+        clock is Timing,
+        routing is @HttpConversationRouting
+    ) {
+        self.resolver = resolver;
+        self.tls = tls;
+        self.policy = policy;
+        self.clock = clock;
+        self.routing = routing;
+    }
+
+    // A new connecting to the origin of url, for one opening.
+    connecting(url is UrlParts) is HttpConversationConnecting {
+        if routing.size() == 1 {
+            return routing[0].connecting(url);
+        }
+        HttpSelectedConnecting(
+            route: HttpEndpointSelection(
+                url: url,
+                resolver: resolver,
+                access: policy::Policy::endpoints
+            ),
+            policy: tls,
+            client: policy,
+            clock: clock
+        );
+    }
+}
+
+hidden object PoolEntry {
+    has key is string;
+    has transport is PoolTransport;
+
+    PoolEntry(key is string, transport is PoolTransport) {
+        self.key = key;
+        self.transport = transport;
+    }
+
+    key() is string {
+        key;
+    }
+
+    transport() is PoolTransport {
+        transport;
+    }
+}
+
+object PoolChoice {
+    has transport is PoolTransport;
+    has reused is bool;
+
+    PoolChoice(transport is PoolTransport, reused is bool) {
+        self.transport = transport;
+        self.reused = reused;
+    }
+
+    transport() is PoolTransport {
+        transport;
+    }
+
+    reused() is bool {
+        reused;
+    }
+}
+
+// A conversation of the shared pool, owned by its task in the client's
+// transports group and opened by a task of its own (#1309, #1313).
+object PoolTransport {
+    has made is Atomic<@PoolTransport>;
+    has ready, stopped, admission, granted, ended, opened is Event;
+    has inbox is Channel<HttpConversationAcquisition>;
+    has openings is Atomic<@Future<bool>>;
+    has refs is Atomic<int>;
+    has busy is Atomic<bool>;
+    has changed is Atomic<Event>;
+    has acquired is Atomic<@HttpConversationAcquisition>;
+    has failed is Atomic<@Error>;
+
+    PoolTransport(made is Atomic<@PoolTransport>) {
+        self.made = made;
+        ready = Event();
+        stopped = Event();
+        admission = Event();
+        granted = Event();
+        ended = Event();
+        opened = Event();
+        inbox = Channel(capacity: 1);
+        let no_opening is @Future<bool> = [];
+        openings = Atomic(no_opening);
+        refs = Atomic(0);
+        busy = Atomic(false);
+        changed = Atomic(Event());
+        let empty is @HttpConversationAcquisition = [];
+        acquired = Atomic(empty);
+        let no_failure is @Error = [];
+        failed = Atomic(no_failure);
+    }
+
+    async enter(marker is Event) is bool {
+        let values = acquired.value();
+        confirm values.size() == 1 && self.usable()
+            else throw ConversationGone.unavailable;
+        if values[0].session().multiplexed() {
+            marker.set();
+            return true;
+        }
+        loop {
+            confirm self.usable() else throw ConversationGone.unavailable;
+            let signal = changed.value();
+            if busy.compare_and_replace(false, true) {
+                marker.set();
+                return true;
+            }
+            await signal.wait();
+        }
+    }
+
+    leave() is void {
+        let values = acquired.value();
+        if values.size() == 1 && !values[0].session().multiplexed() {
+            busy.replace(false);
+            changed.value().set();
+            changed.replace(Event());
+        }
+    }
+
+    retain() is void {
+        refs.replace(refs.value() + 1);
+    }
+
+    // Whether a request already holds it and it cannot take another at once:
+    // HTTP/1.1, or still connecting unless the pool only multiplexes.
+    occupied(multiplexing is bool) is bool {
+        if refs.value() == 0 {
+            return false;
+        }
+        let values = acquired.value();
+        if values.size() == 0 {
+            return !multiplexing;
+        }
+        !values[0].session().multiplexed();
+    }
+
+    users() is int {
+        refs.value();
+    }
+
+    release() is void {
+        confirm refs.value() > 0;
+        refs.replace(refs.value() - 1);
+        if refs.value() == 0 && (!ready.ready() || !self.usable()) {
+            self.close();
+        }
+    }
+
+    // Waits for a permit from waiting, then for the conversation its opening
+    // hands over, and keeps it until close(). A failure is kept for admitted()
+    // and acquisition(), so the task itself ends quietly. It ends after its
+    // opening, which borrows it.
+    async run(waiting is Future<Permit>) is bool {
+        made.replace([self]);
+        let ending = Signalled(ended);
+        defer ending.close();
+        defer await opened.wait();
+        let halting = OpeningHalt(
+            openings: openings,
+            opened: opened,
+            inbox: inbox.receiving()
+        );
+        defer halting.close();
+        let signal = Signalled(ready);
+        defer signal.close();
+        let admitted = Signalled(admission);
+        defer admitted.close();
+        let watching is FutureGroup<bool> = FutureGroup();
+        let watch = GroupEnd(watching);
+        defer await watch.close();
+        let permits is FutureGroup<Permit> = FutureGroup();
+        let raw_permits is @Future<Permit> = [];
+        let pending_permits = Atomic(raw_permits);
+        let permit_taken = Event();
+        let permit_cleanup = HttpAcquisitionCleanup(
+            group: permits,
+            pending: pending_permits,
+            taken: permit_taken,
+            dispose: PermitRelease().release
+        );
+        defer await permit_cleanup.close();
+        pending_permits.replace([waiting]);
+        permits.start(waiting);
+        watching.start(PermitHalt(stopped: stopped, group: permits).watch());
+        let no_permit is @Permit = [];
+        let permitted = try {
+            [await waiting];
+        }
+        catch e is Cancelled {
+            if !stopped.ready() {
+                throw;
+            }
+            no_permit;
+        }
+        catch e is Error {
+            failed.replace([e]);
+            no_permit;
+        };
+        if permitted.size() == 0 {
+            return false;
+        }
+        let permit = permitted[0];
+        permit_taken.set();
+        defer permit.close();
+        granted.set();
+        admission.set();
+        let unopened is @HttpConversationAcquisition = [];
+        let connected = try {
+            [await inbox.receiving().item()];
+        }
+        catch e is ChannelClosed {
+            unopened;
+        }
+        catch e is Cancelled {
+            if !stopped.ready() {
+                throw;
+            }
+            unopened;
+        };
+        if connected.size() == 0 {
+            return false;
+        }
+        let connection = connected[0];
+        defer await connection.session().settled();
+        defer connection.session().close();
+        if stopped.ready() {
+            return false;
+        }
+        acquired.replace([connection]);
+        ready.set();
+        await stopped.wait();
+        true;
+    }
+
+    // Opens the conversation from connecting once the transport holds a
+    // permit, and hands it to run(). A failure to open is kept for
+    // acquisition(), so the task itself ends quietly.
+    async opening(connecting is HttpConversationConnecting) is bool {
+        let ending = Signalled(opened);
+        defer ending.close();
+        let sending = inbox.sending();
+        defer sending.close();
+        try {
+            await granted.wait();
+            confirm !stopped.ready() else throw InvalidState.because("the client is closed");
+            await sending.send(await connecting.acquisition());
+            true;
+        }
+        catch e is InvalidState {
+            false;
+        }
+        catch e is Cancelled {
+            false;
+        }
+        catch e is Error {
+            failed.replace([e]);
+            false;
+        };
+    }
+
+    // Names its opening's task.
+    hold(opening is Future<bool>) is void {
+        openings.replace([opening]);
+    }
+
+    // Why the task ended without a permit or a conversation.
+    async ending() is void {
+        await ended.wait();
+        for failed.value() -> failure {
+            throw failure;
+        }
+        throw InvalidState.because("the client is closed");
+    }
+
+    async admitted() is bool {
+        await admission.wait();
+        if !granted.ready() {
+            await self.ending();
+        }
+        confirm !self.closed() else throw InvalidState.because("the client is closed");
+        true;
+    }
+
+    async acquisition() is HttpConversationAcquisition {
+        await ready.wait();
+        let values = acquired.value();
+        if values.size() == 0 {
+            await self.ending();
+        }
+        confirm !self.closed() else throw InvalidState.because("the client is closed");
+        values[0];
+    }
+
+    closed() is bool {
+        if stopped.ready() {
+            return true;
+        }
+        let values = acquired.value();
+        values.size() == 1 && values[0].session().closed();
+    }
+
+    usable() is bool {
+        if self.closed() {
+            return false;
+        }
+        let values = acquired.value();
+        values.size() == 0 || values[0].session().accepting();
+    }
+
+    close() is void {
+        stopped.set();
+        changed.value().set();
+        OpeningHalt(openings: openings, opened: opened, inbox: inbox.receiving()).close();
+    }
+
+    async settle() is void {
+        if stopped.ready() && !ended.ready() {
+            await ended.wait();
+        }
+    }
+}
+
+// Stops a transport's opening: cancels its task and closes the transport's
+// inbox, so a transport still waiting for its connection ends.
+hidden object OpeningHalt<T> {
+    has openings is Atomic<@Future<bool>>;
+    has opened is Event;
+    has inbox is Receiving<T>;
+
+    OpeningHalt(
+        openings is Atomic<@Future<bool>>,
+        opened is Event,
+        inbox is Receiving<T>
+    ) {
+        self.openings = openings;
+        self.opened = opened;
+        self.inbox = inbox;
+    }
+
+    close() is void {
+        if !opened.ready() {
+            for openings.value() -> opening {
+                opening.cancel();
+            }
+        }
+        inbox.close();
+    }
+}
+
+// Stops a transport that is still opening when it is closed: cancels group.
+hidden object PermitHalt<T> {
+    has stopped is Event;
+    has group is FutureGroup<T>;
+
+    PermitHalt(stopped is Event, group is FutureGroup<T>) {
+        self.stopped = stopped;
+        self.group = group;
+    }
+
+    async watch() is bool {
+        await stopped.wait();
+        group.cancel();
+        true;
+    }
+}
+
+hidden object Signalled {
+    has ready is Event;
+
+    Signalled(ready is Event) {
+        self.ready = ready;
+    }
+
+    close() is void {
+        ready.set();
+    }
+}
+
+hidden object PermitRelease {
+    PermitRelease();
+
+    release(permit is Permit) is void {
+        permit.close();
+    }
+}
+
+hidden object PoolSettlement {
+    has origins is @PoolTransport;
+
+    PoolSettlement(origins is @PoolTransport) {
+        self.origins = origins;
+    }
+
+    async destroy {
+        for origins -> origin {
+            await origin.settle();
+        }
+    }
+}
+
+hidden object GroupEnd<T> {
+    has group is FutureGroup<T>;
+
+    GroupEnd(group is FutureGroup<T>) {
+        self.group = group;
+    }
+
+    async close() is void {
+        if group.active() > 0 {
+            group.cancel();
+            await group.wait();
+        }
+    }
+}
+
+hidden object PooledReading does BodyReading {
+    has origin is BodyReading;
+    has operation is PoolOperation;
+    has retained is PoolLease;
+    has limit is Duration;
+    has clock is Timing;
+    has complete is Event;
+
+    PooledReading(
+        origin is BodyReading,
+        operation is PoolOperation,
+        retained is PoolLease,
+        limit is Duration,
+        clock is Timing
+    ) {
+        self.origin = origin;
+        self.operation = operation;
+        self.retained = retained;
+        self.limit = limit;
+        self.clock = clock;
+        complete = Event();
+    }
+
+    closed() is bool {
+        operation.closed() || origin.closed();
+    }
+
+    close() is void {
+        if !complete.ready() {
+            operation.close();
+            origin.close();
+        }
+    }
+
+    trailers() is Headers {
+        origin.trailers();
+    }
+
+    async bytes(amount is int) is @byte {
+        confirm amount > 0 else throw InvalidReadLimit.limit(amount);
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
+        if complete.ready() {
+            return [];
+        }
+        let successful = Event();
+        let cleanup = PooledReadEnd(operation: operation, successful: successful);
+        defer cleanup.close();
+        let bounded is ClientDeadline<@byte> = ClientDeadline(
+            origin: origin.bytes(amount),
+            limit: limit,
+            clock: clock,
+            phase: "body_idle"
+        );
+        let chunk = await bounded.outcome();
+        if chunk.size() == 0 {
+            complete.set();
+            operation.finish();
+        }
+        successful.set();
+        chunk;
+    }
+
+    destroy {
+        try {
+            self.close();
+        }
+        catch e is Error {}
+        catch e is NativeFailure {}
+    }
+}
+
+hidden object PooledReadEnd {
+    has operation is PoolOperation;
+    has successful is Event;
+
+    PooledReadEnd(operation is PoolOperation, successful is Event) {
+        self.operation = operation;
+        self.successful = successful;
+    }
+
+    close() is void {
+        if !successful.ready() {
+            operation.close();
+        }
+    }
+}
+
+// No connection could take the request.
+hidden enum ConversationGone is Error = (unavailable);
+
+// A conversation of no connection, one request at a time.
+hidden object ProbeConversation does HttpConversation {
+    has stopped is Event;
+
+    ProbeConversation() {
+        stopped = Event();
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+
+    accepting() is bool {
+        !stopped.ready();
+    }
+
+    multiplexed() is bool {
+        false;
+    }
+
+    async settled() is bool {
+        await stopped.wait();
+        true;
+    }
+
+    async exchange(request is Request) is HttpConversationExchange {
+        throw ClientError.request("a probe answers nothing");
+    }
+}
+
+// Opens a ProbeConversation for every URL.
+hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnecting {
+    has opened is Atomic<int>;
+
+    ProbeRouting() {
+        opened = Atomic(0);
+    }
+
+    connecting(url is UrlParts) is HttpConversationConnecting {
+        self;
+    }
+
+    allowed(url is UrlParts, details is ExchangeDetails, access is EndpointAllowing) is bool {
+        true;
+    }
+
+    async acquisition() is HttpConversationAcquisition {
+        opened.replace(opened.value() + 1);
+        let endpoint = IpEndpoint(IpAddress("127.0.0.1"), 80);
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint, endpoint);
+        HttpConversationAcquisition(
+            session: ProbeConversation(),
+            details: ExchangeDetails(ends, HttpVersion.http_1_1)
+        );
+    }
+
+    opened() is int {
+        opened.value();
+    }
+}
+
+hidden object PoolTesting {
+    has routing is ProbeRouting;
+    has pool is ClientPool;
+
+    PoolTesting(connections is int) {
+        let probe = ProbeRouting();
+        routing = probe;
+        pool = ClientPool(
+            connections: connections,
+            multiplexing: false,
+            connector: PoolConnector(
+                resolver: FixedResolution(),
+                tls: TlsClientPolicy(TrustedCertificates()),
+                policy: ClientPolicy(),
+                clock: SystemClock(),
+                routing: [probe]
+            )
+        );
+    }
+
+    pool() is ClientPool {
+        pool;
+    }
+
+    opened() is int {
+        routing.opened();
+    }
+
+    async lease(operation is PoolOperation, host is string) is PoolLease {
+        await operation.acquisition(
+            host,
+            ParsedUrl("http://" + host + "/").parts(),
+            Duration(seconds: 5.rat()),
+            SystemClock()
+        );
+    }
+}
+
+async test "a finished request leaves its connection to the next one of the same origin" {
+    let testing = PoolTesting(4);
+    let pool = testing.pool();
+    let first = pool.operation();
+    test.is((await testing.lease(first, "a.test")).reused(), false);
+    let beside = pool.operation();
+    test.is((await testing.lease(beside, "a.test")).reused(), false);
+    first.finish();
+    let after = pool.operation();
+    test.is((await testing.lease(after, "a.test")).reused(), true);
+    let elsewhere = pool.operation();
+    test.is((await testing.lease(elsewhere, "b.test")).reused(), false);
+    test.is(testing.opened(), 3);
+    pool.close();
+}
+
+async test "at its limit a pool closes an idle connection of another origin" {
+    let testing = PoolTesting(1);
+    let pool = testing.pool();
+    let first = pool.operation();
+    let kept = await testing.lease(first, "a.test");
+    first.finish();
+    let second = pool.operation();
+    test.is((await testing.lease(second, "b.test")).reused(), false);
+    test.is(kept.acquired().session().closed(), true);
+    pool.close();
+}
+
+async test "a closed pool closes its connections and takes no request" {
+    let testing = PoolTesting(2);
+    let pool = testing.pool();
+    let lease = await testing.lease(pool.operation(), "a.test");
+    pool.close();
+    test.is(pool.closed(), true);
+    test.is(await lease.acquired().session().settled(), true);
+    test.throws(InvalidState) {
+        pool.operation();
+    };
+}
+
+// Waits for an event that never comes.
+hidden object NeverAnswering {
+    has never is Event;
+
+    NeverAnswering() {
+        never = Event();
+    }
+
+    async value() is int {
+        await never.wait();
+        0;
+    }
+}
+
+async test "a step that takes longer than its timeout names the step" {
+    let probe = NeverAnswering();
+    let waiting is async () is int = probe.value;
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let deadline is ClientDeadline<int> = ClientDeadline(
+        origin: spawn waiting(),
+        limit: Duration(seconds: 2.rat()),
+        clock: clock,
+        phase: "headers"
+    );
+    let outcome is async () is int = deadline.outcome;
+    let pending = spawn outcome();
+    for 0..1000 -> attempt {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    clock.advance(Duration(seconds: 2.rat()));
+    let phase = try {
+        await pending;
+        "";
+    }
+    catch ClientError.timeout(phase) {
+        phase;
+    };
+    test.is(phase, "headers");
+}

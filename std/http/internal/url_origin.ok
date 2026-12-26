@@ -1,0 +1,35 @@
+module http/internal/url_origin v1.0.0;
+
+import "url/value" take ParsedUrl, UrlParts;
+
+// The origin of a URL, the scheme, host and port that a connection and credentials are for.
+object UrlOrigin {
+    has key is string;
+
+    // Of url.
+    UrlOrigin(url is UrlParts) {
+        let port = url::Parts::port else if url::Parts::scheme == "https" {
+            443;
+        }
+        else {
+            80;
+        };
+        key = url::Parts::scheme + "://" + (url::Parts::host else "") + ":" + port.string();
+    }
+
+    // `scheme://host:port`.
+    string() is string {
+        key;
+    }
+}
+
+test "an origin has the port of its scheme" {
+    test.is(
+        UrlOrigin(ParsedUrl("https://example.com/a").parts()).string(),
+        "https://example.com:443"
+    );
+    test.is(
+        UrlOrigin(ParsedUrl("http://example.com:8080/a").parts()).string(),
+        "http://example.com:8080"
+    );
+}

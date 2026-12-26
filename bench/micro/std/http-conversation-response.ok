@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/conversation" take HttpConversationExchange;
+import "http/internal/conversation" take HttpConversationExchange;
 import "http" take ByteBodyInput, Request, Response, StatusCode;
 
 

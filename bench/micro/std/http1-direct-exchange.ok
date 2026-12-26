@@ -19,8 +19,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "http/http1_session" take Http1Session;
-import "http/connection" take Http1Acquisition;
-import "http/conversation" take Http1Conversation, HttpConversationAcquisition,
+import "http/internal/conversation" take Http1Conversation, HttpConversationAcquisition,
     HttpConversationAcquisitionDisposal;
 
 object Sink does AsyncWriting {
@@ -104,7 +103,6 @@ object Bench {
             let session = Http1Session(input, sink, input);
             let ends = Context().value().endpoints();
             let details = ExchangeDetails(ends, HttpVersion.http_1_1);
-            Http1Acquisition(session, details).begin();
             let result = await session.exchange(
                 Request(
                     method: Method.get,

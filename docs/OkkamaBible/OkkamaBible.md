@@ -29846,13 +29846,9 @@ documented.
 | `http/cache_memory` | Cached responses and a cache in memory. |
 | `http/cache_validation` | Revalidating a stale cached response (RFC 9111 §4.3): the conditional request, and the entry a 304 refreshes. |
 | `http/client` | An HTTP client. |
-| `http/client_policy` | What a client allows itself: limits, timeouts, protocols, connections and endpoints. |
-| `http/client_protocols` | Which HTTP version a client speaks on a connection: what ALPN selected on TLS, or the configured one on cleartext. |
-| `http/client_request` | A request checked before it leaves: an absolute http or https URL and at most one Host, matching it. |
+| `http/client_policy` | What a client allows itself: limits, timeouts, protocols. |
 | `http/coding` | A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing. |
 | `http/conditional` | Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges. |
-| `http/connection` | HTTP/1 connections for a client: TCP to an address already checked, racing the candidates a little apart, then TLS when the URL is https. |
-| `http/conversation` | Conversations: one connection speaking HTTP/1.1 or HTTP/2, as a client pool holds them. |
 | `http/cookie` | Cookies (RFC 6265bis): Set-Cookie on the way out, Cookie on the way in. |
 | `http/cookie_client` | Sending and keeping cookies around a client. |
 | `http/cookie_date` | Cookie dates: the forgiving Expires grammar of RFC 6265bis. |
@@ -29876,11 +29872,9 @@ documented.
 | `http/http1_reading` | Reading HTTP/1.1 heads from a stream, keeping whatever was read past them. |
 | `http/http1_session` | One HTTP/1.1 client connection: one request at a time, no pipelining. |
 | `http/http1_writing` | Writing HTTP/1.1 heads: checked and bounded before a single write. |
-| `http/http2_connection` | Opening HTTP/2 client connections (RFC 9113): prior knowledge over cleartext, or h2 selected by ALPN over TLS. |
 | `http/http2_server` | The server side of one HTTP/2 connection. |
 | `http/http2_session` | The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings. |
 | `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
-| `http/http2_tls` | HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough. |
 | `http/negotiation` | What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset. |
 | `http/proxy` | A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end. |
 | `http/proxy_connection` | Connections through a proxy for one client pool. |
@@ -29889,16 +29883,12 @@ documented.
 | `http/proxy_tunnel` | A CONNECT tunnel on a proxy connection: the request, and the proxy's answer read byte by byte so that TLS can follow on the same stream. |
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
 | `http/request_context` | What a handler knows about a request besides the request itself. |
-| `http/retry` | Sending a request once more when a reused connection closed before it answered. |
 | `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
 | `http/routing` | Routing: patterns, routes and a table that picks the handler. |
-| `http/selected_connection` | Select an enabled conversation from actual ALPN, or explicit cleartext policy. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts, connections and ranges per request. |
 | `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
-| `http/tls_session` | HTTP/1.1 over a verified TLS connection, once ALPN agrees: `http/1.1`, or no ALPN at all. |
-| `http/transport_observation` | Whether a response started to arrive on an HTTP/1 connection. |
 | `http/websocket` | WebSocket connections (RFC 6455): messages, limits and close codes. |
 | `http/websocket_client` | Opening a WebSocket connection as a client. |
 | `http/websocket_handshake` | The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request, the server's 101, and subprotocols. |

@@ -13,7 +13,7 @@ module http/request_context v1.0.0;
 // the wire (#1281): a request log written from that report says what the
 // client got, not what the handler returned.
 
-import "http/exchange" take ExchangeDetails, PlainHttpHasNoTls;
+import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
@@ -85,8 +85,8 @@ object HttpRequestContext {
         details.secure();
     }
 
-    // The TLS details; PlainHttpHasNoTls without TLS.
-    tls() is TlsDetails {
+    // The TLS details; none without TLS.
+    tls() is Maybe<TlsDetails> {
         details.tls();
     }
 
@@ -242,9 +242,7 @@ test "a context gives the transport facts, the route parameters and replaces the
     test.is(context.endpoints().remote_endpoint().string(), "127.0.0.1:40000");
     test.is(context.parameters()["id"], "7");
     test.ok(!context.cancelling().requested());
-    test.throws(PlainHttpHasNoTls) {
-        context.tls();
-    };
+    test.is(context.tls(), Maybe<TlsDetails>.none);
     let routed = context.parameters(["name": "x"]);
     test.is(routed.parameters()["name"], "x");
     test.is(routed.parameters().size(), 1);

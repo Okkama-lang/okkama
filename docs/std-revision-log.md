@@ -8,6 +8,77 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 3, the client: #1742. Done 2026-12-26
+
+The client, its policy, redirects, the retry, which addresses it may reach, and what an exchange says about itself.
+
+**What was wrong.** A client with a decorator around it lost `get` and `post`. A GET failed when the server had closed the kept
+connection in the meantime, and the cure was a decorator that one had to know about and that took the verbs away. To change one
+timeout a program gave three. HTTP/2 was asked for with a set of versions, some of which were refused. There were two pools, one
+for HTTP/1.1 and one for the rest, with the same code twice, and three openers of a connection. Nine modules said "programs use
+`HttpClient` instead". There were about fifteen error enums, most of one case.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `client.get(url)`, `head`, `options`, `delete` without headers | `client.get(url, headers)`, and so for every verb |
+| `Retrying(HttpClient())` of `http/retry` | `HttpClient()` |
+| a decorator has `response(request)` only | `HttpClient(BearerExchanging(…)).get(url)`: a client around any `Exchanging` |
+| `HttpClient(redirects: Redirects(limit: 5))` | `HttpClient(redirects: 5)` |
+| `Redirecting(client, Redirects(limit: 5, https_downgrade: true))` | `Redirecting(origin: client, limit: 5, https_downgrade: true)` |
+| `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` | `protocols: HttpProtocols.both`, or `http_1_1`, `http_2` |
+| `ClientTimeouts(connection:, headers:, body_idle:)`, `HttpLimits(header_bytes:, line_bytes:, body_bytes:)`, `ClientPolicy(…)`: every argument or none | each argument has a default |
+| `limits.body_bytes()`, `timeouts.connection_timeout()`, `policy.access()` | `limits::Limits::body_bytes`, `timeouts::Timeouts::connection`, `policy::Policy::endpoints` |
+| `ListedNetworks([a, b])` | `ListedNetworks(a, b)` |
+| `details.tls()` throwing `PlainHttpHasNoTls` | `details.tls() is Maybe<TlsDetails>`, in `request_context` too |
+| `HttpTimeout.phase(name)` | `ClientError.timeout(phase)` |
+| `EndpointDenied` | `ClientError.denied(host)` |
+| `HttpStaleConnection` | `ClientError.stale(reason)` |
+| `InvalidHttpEndpoint`, `EndpointSelectionLimit`, `InvalidClientRequest` | `ClientError.request(reason)` |
+| `TooManyRedirects`, `RedirectLoop`, `NonReplayableRedirect`, `UnsafeRedirect` | `ClientError.redirect(reason)` |
+| `ClientClosed`, `HttpConversationUnavailable` | `InvalidState` |
+| `InvalidClientPolicy` | `InvalidArgument` |
+| `UnsupportedBodyCharset` | `EncodingError.unknown(charset)` |
+| `http/connection`, `http/conversation`, `http/selected_connection`, `http/transport_observation`, `http/client_request`, `http/client_protocols`, `HttpClientKey`, `RedirectResponseCleanup` | `http/internal/…` |
+| `http/http2_connection`, `http/http2_tls`, `http/tls_session`, `Http1ClientProtocols` | gone; `HttpTransport` connects for every version |
+
+**Behaves differently.**
+- A request that may be sent twice (an idempotent method, a body that can be read again) goes out again when a kept connection
+  turns out closed before it answered. A POST does not: it is `ClientError.stale`, and nothing was answered.
+- The same holds for HTTP/2, where such a request used to fail with `Http2SessionClosed`. A request that the server says it did
+  not read (GOAWAY, RFC 9113 §8.7) goes out again whatever its method, when its body can be read again.
+- A `HttpClient` around a decorator is a set of verbs: closing it leaves what is under it open.
+
+**Speed**, release build, µs, the best of six runs in turn; before is `develop` with part 1.
+
+| | Before | After |
+|---|---|---|
+| a GET on a kept connection, client and server in one process | 184 | 178 |
+| the same, eight at a time | 172 | 177 |
+| look an address up in the IANA registries | 2.8 | 0.4 |
+
+A request costs what it did: the difference is within the noise. The registry of addresses read about 25 prefixes from
+hexadecimal text for every request; it compares integers now. The answers
+are the same for 1498 addresses: both sides of every edge of every prefix, and random ones.
+
+**Decided.**
+- One pool. A connection of which the version is not known yet counts as one that takes one request at a time (#1310).
+- The retry is in the transport, under cookies, redirects and decoding, so that each of them sees one answer.
+- `ClientError` is what a client itself says. What `net`, `tls` and `http` say goes through as it is.
+- `HttpTransport` stays public: it is the client for a TLS policy of one's own and for a proxy.
+
+**Tests.** Inline: `http/client` (the retry, the POST that is not sent twice, verbs around a decorator), `http/internal/client_pool`
+(without sockets), `http/internal/selected_connection` (the tests of #1460 and of ALPN from the modules that went),
+`http/internal/unclaimed_response`. `okkama-cli` `http_clients_leave_nothing_to_the_root`, `an_http_clients_connection_timeout…`,
+`a_shared_clients_opening…` hold for the one pool. Benchmarks `http-exchange-*`, `http-client-*`, `http-redirect-response`,
+`ip-classification`; `http-retry-response`, `http-tls-session-version` and `http2-tls-version` went with their objects.
+
+**Left.** A GET makes about 90 frames of async actions and reads its URL four or five times on both sides: part 8, with the
+sessions. The server's policy still has its set of versions and all-or-none constructors: part 7. The next parts: (4)
+credentials and proxies, (5) cookies, (6) the cache, (7) the server and routing, (8) the insides of HTTP/1 and HTTP/2, (9)
+WebSocket, SSE, XML-RPC, robots.
+
 ## `http`, part 2, what a message says about its content: #1741. Done 2026-12-26
 
 Media types, negotiation, codings, dates.

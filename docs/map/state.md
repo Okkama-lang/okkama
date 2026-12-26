@@ -112,7 +112,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `http` (#1739): `std/http.ok` holds the messages (fields, methods, statuses, targets, versions, bodies, `HttpError`); every
   other module of `std/http/` and `std/web/` takes them from it. Part 2 (#1741): `MediaType` and `HttpToken` are there too,
   `http/negotiation`, `http/coding` and `http/date` speak in strings; `http/internal/scanning` is a leftover of the old media
-  type parser for auth, cache and proxy. The next parts are listed in the std revision log.
+  type parser for auth, cache and proxy. Part 3 (#1742): the client.
+  `http/client` (`HttpClient`, `HttpTransport` with the retry), `http/client_policy`, `http/exchange` (`ClientError`); the one pool
+  is `http/internal/client_pool`, the opening `http/internal/selected_connection`. The next parts are listed in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

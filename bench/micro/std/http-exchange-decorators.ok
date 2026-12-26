@@ -12,8 +12,7 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "http/exchange" take Exchanging;
-import "http/retry" take Retrying;
-import "http/redirect" take RedirectResponseCleanup;
+import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "http/cookie_client" take CookieExchanging, FirstPartyCookies;
 import "http/cookie_jar" take MemoryCookieJar;
 import "async/event" take Event;
@@ -40,12 +39,12 @@ object Bench {
             let entry = CachedHttpEntry(request,response,timing,[v.byte()],Headers());
 
             let origin = Origin(details,x);
-            let retried = await Retrying(origin).once(request);
             let jar = MemoryCookieJar(FixedClock());
             let cookies = await CookieExchanging(origin,jar,FirstPartyCookies()).response(request);
-            let cleanup = RedirectResponseCleanup(cookies::Exchange::response,Event());
+            let length = (await cookies.text()).length();
+            let cleanup = UnclaimedResponse(cookies::Exchange::response,Event());
             cleanup.close();
-            let contribution = (await retried.text()).length()+cookies::Head::code;
+            let contribution = length+cookies::Head::code;
             jar.close();
             sum = sum.add(contribution);
         }

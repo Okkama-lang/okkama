@@ -20,7 +20,7 @@ import "http/auth" take InvalidAuthentication, HttpAuthorizing, AuthenticationSc
     AuthenticationConflict;
 import "http/auth_challenge" take AuthenticationChallenge, AuthenticationChallenges,
     InvalidAuthenticationChallenge;
-import "http/client_request" take HttpDirectRequest;
+import "http/internal/client_request" take HttpDirectRequest;
 import "crypto" take SecretBytes;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take AsciiEncoded, Latin1Encoded, Latin1Decoded;
