@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## 0.12.4: fix release (2026-12-26; #1710, #1713, #1716, #1718, #1722–#1724, #1726–#1729)
+
+Branch `release/0124` from main; the defects were found by the std revision in develop.
+
+- #1713: `okkama-native/src/roots.rs` asks the Security framework; `okkama-runtime-core/src/native/x509.rs` `platform_roots`
+  keeps the answer for the process, `SSL_CERT_FILE` and `SSL_CERT_DIR` go first (`roots_named`).
+- #1718: `lowering/body/collections.rs` `array_part_into`: a range in an `@any` literal is a loop that boxes each number; a
+  literal with one goes through `guarded_array`. Test: `t/op/any-range.ok`.
+- #1726: `sparrow-core/src/lib.rs` `test_program`: a runtime without its host has panicked, and its error is the failure.
+  Test: `test_panic_tests` (`natives::PANIC_IN_HOST`).
+- #1722, #1723, #1724, #1727, #1728, #1729: `std/fs/*.ok` and `sparrow-core/src/host/{native_directory,native_file_state,
+  native_glob,file_lock}.rs`. In develop `std/fs` is another module (#1725) that has all six: a merge keeps develop's files.
+
 ## #1710 — `reduce` from a named empty map (2026-12-25, for 0.12.4)
 
 Branch `fix/named-empty-map` from main. `lowering/body/mod.rs` `empty_maps`: the locals bound to `[:]`, captured ones too

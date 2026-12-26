@@ -13,6 +13,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   version of the map: 10 000 names took 6.5 ms and take 0.95 ms, 100 names 52 µs and 7 µs (#1710).
 - `Dumper` and the interactive session show a value of an enum with data and a range: `Status.sent(3) (Status)`,
   `Maybe.none`, `1..5 (range)`, alone and inside arrays, maps and objects. They were `<native>` (#1716).
+- A range inside an `@any` literal is expanded, as in every other array: `let xs is @any = [1, 2..5];` has four elements. It
+  was a lowering error (#1718).
+- `okkama run -t` reports a test in which the runtime itself panics as failed, with the panic. It said `PASS` (#1726).
+- On macOS `SystemTrustStore` has the roots the system trusts, 150 where there were 123: `https://example.com/` opens as in
+  Safari and `curl`. They were read from `/etc/ssl/cert.pem`, which lags behind. `SSL_CERT_FILE` and `SSL_CERT_DIR` still go
+  first. The roots are asked for once in a process, which takes about 50 ms (#1713).
+- `FileEntry.existence()` is true for a link whose target is gone, as its description says (#1722), and all three
+  `existence()` answer `false` below a file, `notes.txt/x`, instead of failing (#1723). `stat()` of such a path is
+  `FileError.not_found`.
+- `File(path).binary().bytes()` reads what is left in one call and not byte by byte: a megabyte takes 76 µs, it took 2.4 ms (#1724).
+- Two shared locks of one program on one file live together; the second was refused (#1727).
+- `MatchingPaths` starts at a link to a directory, such as `/tmp` on macOS; it was refused (#1728).
+- `FileTimes.creation()` gives the time where the file system keeps it. It always threw `MissingCreationTime` (#1729).
 
 ## [0.12.3] — 2026-12-25
 
