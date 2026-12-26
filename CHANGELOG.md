@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.5] — 2026-12-27
+
+A fix release of the stable line. A program that compiled with 0.12.4 compiles with 0.12.5 and needs no change. The fixes are
+mostly for HTTP clients: the cache no longer hangs or refuses requests, the jar keeps the cookies that servers set, and digest
+authentication goes on for as long as the program does. A `defer` no longer destroys the value an action returns.
+
 ### Fixed
 
 - `HtmlEvents` reads a page whose tags have no `>` in time proportional to its length. The end of each tag was looked for up
@@ -11714,7 +11720,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...HEAD
+[0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...v0.12.2
