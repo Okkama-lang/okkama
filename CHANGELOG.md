@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - `FormText` reads a field of a multipart form that names no charset as UTF-8, which is what browsers send. A field with any
   letter beyond ASCII failed with `InvalidAsciiByte` (#1758).
+- `FileReply` sends its file on a route that ends with a slash too. The answer to `GET /report/` was 404 (#1760).
 
 ## [0.12.5] — 2026-12-27
 

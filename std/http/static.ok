@@ -191,11 +191,14 @@ hidden object StaticCoordinate {
 hidden object StaticPath {
     has segments is @string;
     has wire, query is string;
-    has slash is bool;
+    has slash, chosen is bool;
 
     // relative: the file's path below the root when a route parameter holds
     // it, already decoded; none takes the request path.
-    StaticPath(request is Request, relative is Maybe<string>) {
+    // chosen: the program named the file, so the final slash of the request
+    // says nothing about it (#1760).
+    StaticPath(request is Request, relative is Maybe<string>, chosen is bool) {
+        self.chosen = chosen;
         let target = request::Head::target;
         let path = if target.kind() == RequestTargetKind.origin {
             target.path();
@@ -291,8 +294,9 @@ hidden object StaticPath {
         segments;
     }
 
-    slash() is bool {
-        slash;
+    // Whether the request can mean a directory, and a file.
+    fits(directory is bool) is bool {
+        chosen || slash == directory;
     }
 
     redirect() is string {
@@ -357,24 +361,29 @@ object StaticFiles does Handling {
         else {
             Maybe.some(context.parameters()[parameter] else "");
         };
-        ResponseHandling(self.answered(request, now, relative));
+        ResponseHandling(self.answered(request, now, relative, false));
     }
 
     // The response for the file at path below root, as a GET of request asks
     // for it (validators and ranges), with the Date of now: web/reply's
     // FileReply (#82). A missing file is 404, a bad path 400.
     file_response(request is Request, path is string) is Response {
-        self.answered(request, clock.instant(), Maybe.some(path));
+        self.answered(request, clock.instant(), Maybe.some(path), true);
     }
 
     // The answer to request at now.
     response(request is Request, now is Instant) is Response {
-        self.served(request, now, Maybe<string>.none);
+        self.served(request, now, Maybe<string>.none, false);
     }
 
-    hidden answered(request is Request, now is Instant, relative is Maybe<string>) is Response {
+    hidden answered(
+        request is Request,
+        now is Instant,
+        relative is Maybe<string>,
+        chosen is bool
+    ) is Response {
         let response = try {
-            self.served(request, now, relative);
+            self.served(request, now, relative, chosen);
         }
         catch e is InvalidStaticPath {
             Response(status: Status.bad_request);
@@ -413,14 +422,19 @@ object StaticFiles does Handling {
         );
     }
 
-    hidden served(request is Request, now is Instant, relative is Maybe<string>) is Response {
-        let path = StaticPath(request: request, relative: relative);
+    hidden served(
+        request is Request,
+        now is Instant,
+        relative is Maybe<string>,
+        chosen is bool
+    ) is Response {
+        let path = StaticPath(request: request, relative: relative, chosen: chosen);
         let coordinates = path.segments();
         let opened = root.entry(coordinates);
         let owned = StaticSelection(entry: opened, coding: "");
         defer owned.close_unclaimed();
         let metadata = opened.stat();
-        if metadata::Shape::kind == FileKind.directory && !path.slash() {
+        if metadata::Shape::kind == FileKind.directory && !path.fits(true) {
             return Response(
                 status: Status.permanent_redirect,
                 headers: Headers(Header(name: HeaderName("Location"), value: path.redirect()))
@@ -438,7 +452,7 @@ object StaticFiles does Handling {
         }
         else {
             confirm metadata::Shape::kind == FileKind.file else throw InvalidStaticPath.invalid;
-            if path.slash() {
+            if !path.fits(false) {
                 return Response(status: Status.not_found);
             }
             owned.name(if coordinates.size() > 0 {
@@ -1413,6 +1427,10 @@ async test "files are served below a route parameter with a cache rule and conte
     test.is(one::Head::status, Status.ok);
     test.is(await StaticText(one).text(), "body{}");
     test.is(files.file_response(request, "../secret")::Head::status, Status.bad_request);
+    // The slash of the request says nothing about a file the program names (#1760).
+    let slashed = Request(target: OriginTarget(path: "/download/", query: Maybe<string>.none));
+    test.is(await StaticText(files.file_response(slashed, "css/site.css")).text(), "body{}");
+    test.is(await StaticText(files.file_response(request, "")).text(), "<h1>hi</h1>");
     root.close();
     scratch.close();
 }
