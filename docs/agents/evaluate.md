@@ -1,6 +1,6 @@
 # Okkama design evaluation (v0.2)
 
-**This guide is 78 KB, more than many tools show of one command.** Read it in
+**This guide is 82 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents evaluate 0-2`, each step ends with the command of the next one.
 `okkama agents evaluate --index` lists the steps and every section with its size;
@@ -29,6 +29,7 @@ readiness for release or the author's qualification from them.
 
 | Parameter | Value |
 |---|---|
+| Revision | 0.2.1, a clarification of v0.2: the same criteria, scales and denominators (see History) |
 | Object of evaluation | One fixed version of an application, a library or an explicitly bounded part of a system |
 | Grounds | The 18 accepted Okkama idioms (`okkama agents idioms`), Application Design v0.6 (`okkama agents design`), Project Layout v0.4 (`okkama agents layout`) |
 | Two results | A profile of adherence to the idioms, OI, and an independent evaluation of ten design properties, D |
@@ -41,6 +42,15 @@ organisation. Items of the AD and PL checklists give no points. This edition was
 written against the
 [catalogue of accepted idioms](https://github.com/Okkama-lang/okkama-idioms/blob/def8999ff293188b3502cf0826d7185a6bbb0fe5/idioms/README.md)
 at commit `def8999`.
+
+## History
+
+- **0.2.1** (2026-12-26). Clarifies how to choose a mark, and changes no criterion, anchor, scale or denominator. The OI scale states the order of the decision and what to do when two neighbouring marks fit the same facts: the lower one, as the D scale already had it. D-08 has a worked example of a project in one file. The protocol says that a request for an evaluation is no permission to edit or to run the project.
+- **0.2.** The first edition in the toolchain.
+
+Name the version and the revision in the results. Scores of 0.2 and 0.2.1 are on
+the same scale; when a row differs between them, check first whether one of
+these clarifications explains it.
 
 ## Short route
 
@@ -206,7 +216,8 @@ Establish applicability first. The absence of a language construct does not mean
 the absence of the problem. If the evidence suffices for an unambiguous
 conclusion, the unavailability of secondary details does not prevent scoring. If
 the unknown could change the score, record insufficient evidence. Do not use 1
-as a substitute for uncertainty.
+as a substitute for uncertainty, do not lower a mark for missing evidence, and
+do not average the marks of several reviewers.
 
 Each card gives reference points for the scope that was checked. A permitted
 variant is scored by the same consequences as any other. The general rule for
@@ -214,10 +225,24 @@ insufficient evidence holds for all cards.
 
 ### How to choose a mark for each card
 
-1. Name the situation in which the principle makes sense. If there is no such situation, choose N/A. If the area is closed to checking, record insufficient evidence.
-2. Find positive evidence, and check the main and the alternative paths. The absence of violations found does not by itself give 2.
-3. For 1, state both the part of the promise that is preserved and the specific deviation. For 0, show the decisive counterexample to the main decision. When there are both good and bad paths, establish whether the contradiction is inevitable for the main promise.
-4. Write down why the neighbouring mark does not fit. For N/A name the condition that is absent, for insufficient evidence the evidence that is missing.
+1. **Applicability.** Name the situation in which the principle makes sense. Choose N/A only when that subject is absent.
+2. **Evidence.** If the area is closed to checking, or a missing fact could change the mark, record insufficient evidence and name the fact.
+3. **The mark, by the anchors of the card.** 2 needs positive evidence over the significant paths; the absence of violations found does not by itself give it. 1 needs both the part of the promise that is preserved and a specific deviation. 0 needs the decisive counterexample to the main decision. When there are both good and bad paths, establish whether the contradiction is inevitable for the main promise.
+4. **The neighbour.** Write down why the neighbouring mark does not fit. If the facts are established and two neighbouring marks still fit them equally well, choose the lower one; record both readings and the fact that decides between them.
+
+**A tie.** A report object answers every question about its period itself, and
+one public action also returns the stored start date, which its only caller
+prints. All callers were read. One reading: the date is part of the promised
+report, so autonomy is upheld, 2. The other: the promise speaks of a period
+only, so the date is a small deviation, 1. Nothing is unknown and the contract
+supports both. Record 1, both readings, and the deciding fact: whether the start
+date belongs to the promise.
+
+**A missing fact.** The same report is exported, and the module that calls the
+action is not available. If that caller compares the date to decide whether the
+period is over, the mark is 1; if it prints it, 2. The mark depends on a fact
+that exists and was not seen: record insufficient evidence and name the caller.
+Not 1.
 
 ### OI-001 · Behavioral Objects
 
@@ -842,6 +867,20 @@ the code.
 | 9 | Navigation and visibility correspond to responsibility; the known price of one boundary is justified. |
 | 10 | The tree correctly predicts the owners of the edits that were checked. Comparing the options revealed no useful move without a loss of clarity or guarantees. |
 
+**One file can earn any score.** A single file is no reason for a deduction, a
+directory is no reason for a point, and an alternative nobody examined proves
+neither a 9 nor a 10. Take one program in one file, with an order, the discount
+rules and `main`, and one edit: a new discount.
+
+- **8.** The file also holds the parsing of a delivery timetable, between the order and its discounts. The reader looking for the discount rule went through the parser first. Name that detour: the topic, and the places visited on the way.
+- **9.** The rule was where the reader predicted it. The order's constructor is `hidden`, so only the rules in the same module can build a discounted order; a separate imported module would need it public. The price, one longer file with two topics that change apart, is named, and the hidden constructor is the evidence that it buys something.
+- **10.** For the edits checked (a new discount, a new way to print the total) the reader predicted both owners, and compared three layouts for them. Keep the file: one place for each edit. Split it into files of one build module: the constructor stays hidden, each edit still touches one place, and the reader has two files to open instead of one. Extract the discounts as an imported module: the constructor becomes public. No move brought an edit closer to its owner without a loss of clarity, visibility or cohesion. Show this comparison in the report.
+
+Whether files can share one build module comes from the actual build, for example
+`[build] entry` of `blade.toml`. If that decides the score and you cannot
+establish it, record insufficient evidence. How many participants the program
+has is the subject of D-10, not of D-08.
+
 ### D-09 · Expressiveness and readability
 
 References: OI-001, OI-004, OI-014, OI-028, PL-04.
@@ -945,6 +984,8 @@ the superiority of an author or a method.
 | Two consumers use one representation | For OI-009, change the permitted precision or form of one answer. If the other consumer has to keep the original fact, establish where it gets it from. |
 | No `fake` is found in the code | If no behaviour is substituted, OI-064 gets N/A. If the relevant sources are unavailable, record insufficient evidence. If there is a simplified implementation, assess its contract regardless of the syntax. |
 | A producer returns the result of a later step | Clarify whether that step is delegated to it and whether it receives a confirmation. An available possibility to issue an unconfirmed outcome affects OI-013. For OI-036 or OI-038, establish in addition a loss of meaning or a wrong place of decision. |
+| Two neighbouring OI marks fit the same established facts | Choose the lower one, and record both readings and the deciding fact. If the fact is unknown rather than disputed, record insufficient evidence. |
+| The whole program is one file | For D-08, any score is possible. Compare keeping it, splitting it within one build module and extracting an imported module on the same edit; the card has a worked example. |
 | One file contains a complex test rig | For D-08, show which edit is hard to find. One extra topic may justify an 8. A 6 requires the problem to recur in independent places. |
 | A coordinator performs several calls in a row | For D-07, find out whether the order belongs to the common operation. If every change of one participant forces the coordinator to restore that participant's internal rule, establish who should know this rule. |
 | A computation happens only on request | For OI-007, name the substantial choice of strategy. If there is no such choice, record N/A. If the decisive characteristic is unavailable, record insufficient evidence. |
@@ -1074,7 +1115,7 @@ omissions.
 
 ### 7.1. Scope and conclusion
 
-- The snapshot, the scope, the mode, the versions of the methodology, the catalogue and the guides. For a comparative series, add the anonymised ID of the run.
+- The snapshot, the scope, the mode, the version and the revision of the methodology (v0.2, revision 0.2.1), the versions of the catalogue and the guides. For a comparative series, add the anonymised ID of the run.
 - The available sources, the exclusions and the limitations.
 - The strongest decision, and the most significant limitation if one was established.
 

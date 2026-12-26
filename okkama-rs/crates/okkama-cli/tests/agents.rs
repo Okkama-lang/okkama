@@ -1117,3 +1117,35 @@ fn the_static_commands_of_a_review_leave_the_project_as_it_is() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1736: the clarified rules for a tie, a missing fact and a project in one file, in every view that shows them.
+#[test]
+fn the_evaluation_says_how_to_settle_a_tie_and_how_to_score_one_file() {
+    let flat = |args: &[&str]| evaluate(args).split_whitespace().collect::<Vec<_>>().join(" ");
+    let rules = flat(&["3.1-3.2"]);
+    for rule in [
+        "Choose N/A only when that subject is absent",
+        "a missing fact could change the mark, record insufficient evidence",
+        "choose the lower one; record both readings and the fact that decides between them",
+        "do not lower a mark for missing evidence, and do not average",
+        "**A tie.**",
+        "**A missing fact.**",
+    ] {
+        assert!(rules.contains(rule), "{rule}: {rules}");
+        assert!(flat(&["idioms"]).contains(rule), "{rule} in the part");
+    }
+    // A card says where its rules are, by a command that works.
+    assert!(evaluate(&["OI-013"]).contains("`okkama agents evaluate 3.1-3.2`"));
+    let design = evaluate(&["D-08"]);
+    assert!(design.contains("`okkama agents evaluate 4.1-4.2`") && evaluate(&["4.1-4.2"]).contains("### How to justify the neighbouring scores"));
+    assert!(design.contains("**One file can earn any score.**"), "{design}");
+    for level in ["- **8.** ", "- **9.** ", "- **10.** "] {
+        assert_eq!(design.matches(&format!("\n{level}")).count(), 1, "{level}: {design}");
+    }
+    assert!(!evaluate(&["D-10"]).contains("One file"), "D-10 stays about the participants");
+    // The revision is in the guide, in the JSON and in the report; the version and the scales stay.
+    let found = json(&["evaluate", "report"]);
+    assert_eq!((found["version"].as_str(), found["revision"].as_str()), (Some("0.2"), Some("0.2.1")));
+    assert_eq!(json(&[])["evaluate"]["revision"], "0.2.1");
+    assert!(evaluate(&["report"]).contains("(v0.2, revision 0.2.1)") && flat(&["0"]).contains("- **0.2.1** (2026-12-26)."));
+}

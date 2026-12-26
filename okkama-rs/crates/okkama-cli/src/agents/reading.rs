@@ -112,34 +112,47 @@ impl<'a> Guide<'a> {
 
     /// The route: as few steps as fit, in order, whole sections; a section too long for a step goes by its parts.
     fn steps(&self) -> Vec<Stretch> {
-        let mut steps: Vec<Stretch> = Vec::new();
+        let mut steps = Vec::new();
         if !self.route {
             return steps;
         }
-        // Whether the last step may take the next piece: pieces of a long section stay among themselves.
-        let mut open = false;
-        let mut add = |piece: Stretch, joins: bool| {
-            match steps.last_mut() {
-                Some(last) if joins && self.fits(Stretch { from: last.from, to: piece.to }) => last.to = piece.to,
-                _ => steps.push(piece),
-            };
-        };
+        let whole = LIMIT - NAVIGATION;
+        // The sections in a row that fit a step each.
+        let mut row = Vec::new();
         for (at, part) in self.parts.iter().enumerate().filter(|(_, part)| !part.sub) {
-            let whole = Stretch { from: at, to: at };
-            let subs = self.parts[at + 1..].iter().take_while(|next| next.sub && next.end <= part.end).count();
-            if self.fits(whole) || subs == 0 {
-                add(whole, open);
-                open = true;
+            let section = Stretch { from: at, to: at };
+            let subs = self.parts[at + 1..].iter().take_while(|next| next.sub).count();
+            if self.fits(section) || subs == 0 {
+                row.push(section);
                 continue;
             }
+            steps.extend(self.joined(&row, whole));
+            row.clear();
             // The section's own heading and lead go with its first part.
-            for sub in at + 1..=at + subs {
-                let first = sub == at + 1;
-                add(Stretch { from: if first { at } else { sub }, to: sub }, !first);
+            let pieces: Vec<Stretch> = (at + 1..=at + subs).map(|sub| Stretch { from: if sub == at + 1 { at } else { sub }, to: sub }).collect();
+            // As few steps as fit, then as even as that number allows, so that no crumb is left for the last one.
+            let count = self.joined(&pieces, whole).len();
+            let (mut low, mut high) = (part.end.saturating_sub(part.start) / count, whole);
+            while low < high {
+                let middle = (low + high) / 2;
+                if self.joined(&pieces, middle).len() <= count { high = middle } else { low = middle + 1 }
             }
-            open = false;
+            steps.extend(self.joined(&pieces, high));
         }
+        steps.extend(self.joined(&row, whole));
         steps
+    }
+
+    /// Neighbouring pieces put together while they stay within `most` bytes.
+    fn joined(&self, pieces: &[Stretch], most: usize) -> Vec<Stretch> {
+        let mut out: Vec<Stretch> = Vec::new();
+        for piece in pieces {
+            match out.last_mut() {
+                Some(last) if self.body(Stretch { from: last.from, to: piece.to }).len() <= most => last.to = piece.to,
+                _ => out.push(*piece),
+            }
+        }
+        out
     }
 
     /// The steps that together print an oversized part.
