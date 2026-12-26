@@ -115,8 +115,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   type parser for auth, cache and proxy. Part 3 (#1742): the client.
   `http/client` (`HttpClient`, `HttpTransport` with the retry), `http/client_policy`, `http/exchange` (`ClientError`); the one pool
   is `http/internal/client_pool`, the opening `http/internal/selected_connection`. Part 4 (#1745): `http/auth` (`Authorizing`,
-  challenges), `http/digest` over `http/internal/digest_answer`, `http/proxy`; `HttpClient(proxy:)`. The next parts are listed in
-  the std revision log.
+  challenges), `http/digest` over `http/internal/digest_answer`, `http/proxy`; `HttpClient(proxy:)`. Part 5 (#1747):
+  `http/cookie` (what is written and read by name), `http/cookie_context`, `http/cookie_jar` over
+  `http/internal/{cookie_shelves,kept_cookie,cookie_date}`. The next parts are listed in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.
@@ -587,7 +588,7 @@ cursor). The search is a `loop` with the successor `SplitWhileScan.accepted(item
 
 New module `std/strings/split.ok`: `left() is string`, `right() is Maybe<string>`; the position comes from `find` /
 `find_last` once per object (`once let` in a hidden `position()`); an empty separator is `InvalidArgument`
-("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs) use `SplitFirst`.
+("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs, until #1747) use `SplitFirst`.
 Tests: std tests, `t/op/split-first-last.ok` (14), new query tests in `http/target`, OCS `L09.strings.split-first-last`
 (contract `STD.STRINGS.SPLIT`). Cost equals manual find + slice on 100,000-character texts.
 

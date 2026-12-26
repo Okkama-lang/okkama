@@ -75,6 +75,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "json" take Json, JsonField, ParsedJson;
 import "error" take InvalidArgument, InvalidState;
 import "operators" take Adding, Subtracting;
+import "http/internal/optional_space" take OptionalSpace;
 import "io/stream" take AsyncReading, Closing, InvalidReadLimit;
 import "io/decorators" take InvalidReading;
 import "io/transfer" take ReadUntilEnd, ReadLimitExceeded;
@@ -1304,7 +1305,7 @@ hidden object HeaderListMembers {
 
     hidden kept(members is @string) is @string {
         let trimmed is @string = members.map() -> member {
-            member.trim();
+            OptionalSpace(member).removed();
         };
         trimmed.filter() -> member {
             member != "";

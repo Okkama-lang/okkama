@@ -5,10 +5,9 @@ import "fs/path" take Path;
 import "fs" take File, TemporaryDirectory;
 import "fs/root" take FileRoot;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "http/cookie_jar" take MemoryCookieJar, SavedCookieJar, LoadedCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http" take Header, Headers, Method;
-import "url/value" take ParsedUrl;
+import "http/cookie_jar" take MemoryCookieJar;
+import "http/cookie_context" take CookieContext;
+import "http" take Header, Headers;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Bench {
     has temporary is TemporaryDirectory;
@@ -19,10 +18,10 @@ destroy { temporary.close(); }
         let v = i % 251 + 1;
         let x = v.string();
         let jar = MemoryCookieJar(FixedClock());
-        let url = ParsedUrl("https://example.test/").parts();
-        jar.store(url,Headers(Header("Set-Cookie","n="+x+"; Path=/; Max-Age=1000")),CookieContext(url,true,Method.get));
-        let saved = SavedCookieJar(jar,File(temporary.path().child("cookies"))).file();
-        let loaded = LoadedCookieJar(saved,FixedClock()).jar();
+        jar.store(Headers(Header("Set-Cookie","n="+x+"; Path=/; Max-Age=1000")),CookieContext("https://example.test/"));
+        let file = File(temporary.path().child("cookies"));
+        file.replace(jar.saved());
+        let loaded = MemoryCookieJar(file.text(),FixedClock());
         let contribution = loaded.size();
         loaded.close(); jar.close();
         self.run(i + 1, n, acc + contribution);

@@ -1,7 +1,7 @@
 // #244: http-cookie-read; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/cookie" take RequestCookies;
+import "http/cookie" take Cookies;
 import "http" take Header, Headers, Request;
 
 object Bench {
@@ -10,7 +10,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let cookies = RequestCookies(Request(url:"http://example.test/",headers:Headers(Header("Cookie","sid="+x+"; sid="+(v+1).string()))));
+        let cookies = Cookies(Request(url:"http://example.test/",headers:Headers(Header("Cookie","sid="+x+"; sid="+(v+1).string()))));
         let contribution = cookies.text("sid").length()+cookies.int("sid")+cookies.list("sid").size()+(cookies.maybe("sid").int() else 0);
         self.run(i + 1, n, acc + contribution);
     }

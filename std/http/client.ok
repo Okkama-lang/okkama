@@ -55,8 +55,7 @@ import "http" take BodyOpening, ByteBodyInput, BytesBody, Content, EmptyBody, Fo
     RequestTarget, RequestTargetKind, Response, Status, StatusClass, StreamBodyReading, TextBody;
 import "http/client_policy" take ClientPolicy, ClientTimeouts, HttpLimits, HttpProtocols;
 import "http/coding" take DecodedBody;
-import "http/cookie_client" take CookieExchanging, FirstPartyCookies;
-import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
+import "http/cookie_jar" take CookieExchanging, CookieStoring, MemoryCookieJar;
 import "http/endpoint" take EndpointAllowing, HttpEndpointSelection, LoopbackEndpoints,
     PublicEndpoints;
 import "http/exchange" take ClientError, ClientResponse, Exchanging;
@@ -131,7 +130,7 @@ object HttpClient does Exchanging, Closing {
             proxy: proxy
         );
         // Cookies inside the redirects: each hop gets its own.
-        let kept = CookieExchanging(origin: built, jar: cookies, contexts: FirstPartyCookies());
+        let kept = CookieExchanging(built, cookies);
         transport = Maybe.some(built);
         chain = Decoding(Followed(kept, redirects).exchanging(), limits::Limits::body_bytes);
     }

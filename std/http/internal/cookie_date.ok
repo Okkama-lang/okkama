@@ -1,4 +1,4 @@
-module http/cookie_date v1.0.0;
+module http/internal/cookie_date v1.0.0;
 
 // Cookie dates: the forgiving Expires grammar of RFC 6265bis.
 //

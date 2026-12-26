@@ -1,0 +1,31 @@
+module http/internal/optional_space v1.0.0;
+
+// The spaces and tabs that HTTP allows around a piece of a field value (OWS, RFC 9110 5.6.3).
+//
+// A value has a character for each byte, so string.trim() would also take the last byte of a UTF-8 letter that ends in A0 or
+// 85, which are spaces in Unicode (#1748).
+object OptionalSpace {
+    has origin is string;
+
+    // Around origin.
+    OptionalSpace(origin is string) {
+        self.origin = origin;
+    }
+
+    // origin without it.
+    removed() is string {
+        if !origin.contains("\u{a0}") && !origin.contains("\u{85}") {
+            return origin.trim();
+        }
+        origin =~ s/^[ \t]+|[ \t]+$//g;
+    }
+}
+
+test "only spaces and tabs are taken" {
+    test.is(OptionalSpace(" \ta b\t ").removed(), "a b");
+    test.is(OptionalSpace("").removed(), "");
+    // UTF-8 of `х`, `Р` and `à`, a character for each byte.
+    for ["\u{d1}\u{85}", "\u{d0}\u{a0}", "\u{c3}\u{a0}"] -> letter {
+        test.is(OptionalSpace("\t" + letter + " ").removed(), letter);
+    }
+}

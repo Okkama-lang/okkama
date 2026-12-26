@@ -1,0 +1,247 @@
+module http/cookie_context v1.0.0;
+
+// What a jar needs to know about a request before it gives or takes cookies: where it goes, and on whose behalf.
+//
+//     CookieContext("https://example.com/docs/");                    // a program's own GET
+//     CookieContext(request);                                       // a program's own request
+//     CookieContext(request: request, site: "https://news.example/");        // an image or a frame of a page on another site
+//     CookieContext(request: request, site: "https://news.example/", top_level: true);    // a link followed from there
+//
+// A program's own requests come from nowhere else, so every cookie of the host goes with them. The other two are for a
+// program that acts as a browser: SameSite and Partitioned are about them, and nothing here guesses the page.
+
+import "error" take InvalidArgument;
+import "http" take Method, MethodName, Request, RequestTargetKind;
+import "http/cookie" take SameSite;
+import "net/endpoint" take HostName;
+import "net/public_suffix" take MissingRegistrableDomain, PublicSuffixList;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+
+// Says on whose behalf a request is sent, for a client that keeps cookies.
+role CookieContextualizing {
+    // The context of request.
+    context(request is Request) is CookieContext;
+}
+
+// Every request is the program's own.
+object FirstPartyCookies does CookieContextualizing {
+    // The policy.
+    FirstPartyCookies();
+
+    // The context of request alone.
+    context(request is Request) is CookieContext {
+        CookieContext(request);
+    }
+}
+
+// A request as cookies see it.
+object CookieContext {
+    has url is UrlParts;
+    has method is Method;
+    has page is Maybe<UrlParts>;
+    has top_level is bool;
+
+    // The program's own request to url; InvalidArgument unless it is http or https with a host.
+    CookieContext(url is string, method is Method = Method.get) {
+        self.url = CookieUrl(ParsedUrl(url).parts()).parts();
+        self.method = method;
+        page = Maybe<UrlParts>.none;
+        top_level = true;
+    }
+
+    // The program's own request; InvalidArgument unless its target is an absolute http or https URL.
+    CookieContext(request is Request) {
+        confirm request::Head::target.kind() == RequestTargetKind.absolute
+            else throw InvalidArgument.because("cookies need the absolute URL of a request");
+        url = CookieUrl(request::Head::target.url()).parts();
+        method = request::Head::method;
+        page = Maybe<UrlParts>.none;
+        top_level = true;
+    }
+
+    // A request that a page of site, an http or https URL, leads to: a part of the page, or with top_level the next page.
+    CookieContext(request is Request, site is string, top_level is bool = false) {
+        confirm request::Head::target.kind() == RequestTargetKind.absolute
+            else throw InvalidArgument.because("cookies need the absolute URL of a request");
+        url = CookieUrl(request::Head::target.url()).parts();
+        method = request::Head::method;
+        page = Maybe.some(CookieUrl(ParsedUrl(site).parts()).parts());
+        self.top_level = top_level;
+    }
+
+    // The host that the request goes to: a name in ASCII, or an address.
+    domain() is string {
+        once let host = CookieHost(url).string();
+        host;
+    }
+
+    // The site that the request belongs to, such as `https://example.com`: what keeps partitioned cookies apart.
+    site() is string {
+        once let key = match page {
+            case Maybe.some(other): CookieSite(other, CookieHost(other).string()).string();
+            case _: CookieSite(url, self.domain()).string();
+        };
+        key;
+    }
+
+    // Whether a cookie with same_site goes with the request.
+    sends(same_site is SameSite) is bool {
+        same_site == SameSite.cross_site
+            || self.own()
+            || (same_site != SameSite.strict && top_level && MethodName(method).safe());
+    }
+
+    // Whether the response may set a cookie with same_site.
+    accepts(same_site is SameSite) is bool {
+        same_site == SameSite.cross_site || top_level || self.own();
+    }
+
+    // Whether the request goes to the site it belongs to.
+    hidden own() is bool {
+        once let same = page == Maybe<UrlParts>.none
+            || CookieSite(url, self.domain()).string() == self.site();
+        same;
+    }
+
+    // The path, at least "/", whether it goes over TLS, and whether the host is an address.
+    cap Target {
+        path is string {
+            if url::Parts::path == "": "/" else: url::Parts::path;
+        }
+
+        secure is bool {
+            url::Parts::scheme == "https";
+        }
+
+        address is bool {
+            url.host_kind() == UrlHostKind.address;
+        }
+    }
+}
+
+// A URL that cookies are kept for.
+hidden object CookieUrl {
+    has url is UrlParts;
+
+    CookieUrl(url is UrlParts) {
+        self.url = url;
+    }
+
+    parts() is UrlParts {
+        confirm (url::Parts::scheme == "http" || url::Parts::scheme == "https")
+            && (url::Parts::host else "") != ""
+            else throw InvalidArgument.because("cookies need an http or https URL");
+        let kind = url.host_kind();
+        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
+            else throw InvalidArgument.because("cookies need a host name or an IP address");
+        url;
+    }
+}
+
+// The host of a URL as cookies compare it: in ASCII, without a dot at the end.
+hidden object CookieHost {
+    has url is UrlParts;
+
+    CookieHost(url is UrlParts) {
+        self.url = url;
+    }
+
+    string() is string {
+        if url.host_kind() == UrlHostKind.address {
+            return url.host_address().string();
+        }
+        let name = url.host_name().ascii();
+        if name.ends_with("."): name.slice(0, name.length() - 1) else: name;
+    }
+}
+
+// The scheme and the registrable domain of a URL, or its host when that has none.
+hidden object CookieSite {
+    has url is UrlParts;
+    has host is string;
+
+    CookieSite(url is UrlParts, host is string) {
+        self.url = url;
+        self.host = host;
+    }
+
+    string() is string {
+        url::Parts::scheme + "://" + self.owner();
+    }
+
+    hidden owner() is string {
+        if url.host_kind() == UrlHostKind.address {
+            return url::Parts::host else "";
+        }
+        try {
+            PublicSuffixList().registrable(HostName(host)).ascii();
+        }
+        catch failure is MissingRegistrableDomain {
+            host;
+        };
+    }
+}
+
+test "a site is the registrable domain with the scheme" {
+    let sites = [
+        ["https://a.example.com", "https://example.com"],
+        ["https://a.example.com.", "https://example.com"],
+        ["https://a.github.io", "https://a.github.io"],
+        ["http://github.io", "http://github.io"],
+        ["http://127.0.0.1:8080/a", "http://127.0.0.1"],
+        ["http://[::1]/", "http://[::1]"],
+        ["http://localhost/", "http://localhost"],
+    ];
+    for sites -> pair {
+        test.is(CookieContext(pair[0]).site(), pair[1]);
+    }
+}
+
+test "a program's own request sends and takes every cookie" {
+    let context = CookieContext(Request(url: "https://A.Example.com?q", method: Method.post));
+    test.is(context.domain(), "a.example.com");
+    test.is(context::Target::path, "/");
+    test.ok(context::Target::secure && !context::Target::address);
+    for [SameSite.strict, SameSite.lax, SameSite.unspecified, SameSite.cross_site] -> same_site {
+        test.ok(context.sends(same_site) && context.accepts(same_site));
+    }
+    test.ok(CookieContext("http://127.0.0.1/")::Target::address);
+}
+
+test "a request from another site's page sends what SameSite allows" {
+    let request = Request(url: "https://example.com/pixel");
+    let part = CookieContext(request: request, site: "https://news.example/today");
+    test.is(part.site(), "https://news.example");
+    test.ok(part.sends(SameSite.cross_site) && part.accepts(SameSite.cross_site));
+    test.ok(!part.sends(SameSite.lax) && !part.accepts(SameSite.lax));
+    let followed = CookieContext(request: request, site: "https://news.example/", top_level: true);
+    test.ok(followed.sends(SameSite.lax) && followed.sends(SameSite.unspecified));
+    test.ok(!followed.sends(SameSite.strict) && followed.accepts(SameSite.strict));
+    let posted = CookieContext(
+        request: Request(url: "https://example.com/", method: Method.post),
+        site: "https://news.example/",
+        top_level: true
+    );
+    test.ok(!posted.sends(SameSite.lax));
+    // Another host of the same site, but http is another site.
+    let beside = CookieContext(request: request, site: "https://www.example.com/");
+    test.ok(beside.sends(SameSite.strict));
+    test.ok(
+        !CookieContext(request: request, site: "http://www.example.com/").sends(SameSite.strict)
+    );
+}
+
+test "cookies need an http or https URL with a host" {
+    for ["ftp://example.com/", "/path", "mailto:a@example.com"] -> url {
+        test.throws(InvalidArgument) {
+            CookieContext(url);
+        };
+    }
+}
+
+test "a program's own requests are first-party" {
+    let policy is CookieContextualizing = FirstPartyCookies();
+    let context = policy.context(Request(url: "https://a.example.com/"));
+    test.is(context.site(), "https://example.com");
+    test.ok(context.sends(SameSite.strict));
+}

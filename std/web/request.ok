@@ -20,7 +20,7 @@ module web/request v1.0.0;
 import "http" take ByteBody, Header, Headers, HttpError, HttpVersion, MediaType, Method, Request,
     RequestTarget, RequestTargetKind, Responding;
 import "http/request_context" take HttpRequestContext;
-import "http/cookie" take RequestCookies;
+import "http/cookie" take Cookies;
 import "http/routing" take RoutePattern, RouteSegmentKind;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
@@ -124,7 +124,7 @@ object WebRequest {
 
     // Cookies (#206): request.cookies().text("sid").
     cookies() is RequestValues {
-        CookieValues(RequestCookies(origin));
+        CookieValues(Cookies(origin));
     }
 
     // Query decoded the way browsers and URLSearchParams encode it
@@ -495,9 +495,9 @@ hidden object HeaderValues does RequestValues {
 }
 
 hidden object CookieValues does RequestValues {
-    has cookies is RequestCookies;
+    has cookies is Cookies;
 
-    CookieValues(cookies is RequestCookies) {
+    CookieValues(cookies is Cookies) {
         self.cookies = cookies;
     }
 

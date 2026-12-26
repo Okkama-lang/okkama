@@ -144,6 +144,50 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
   against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
 
+- **Cookies by name, in a jar that is asked with a URL (#1747).**
+
+  ```okkama
+  import "http/client" take HttpClient;
+  import "http/cookie" take Cookies, SetCookie;
+  import "http/cookie_jar" take MemoryCookieJar;
+
+  Headers(SetCookie(name: "theme", value: "dark", http_only: false, same_site: SameSite.strict));
+  Cookies(request).maybe("theme").text() else "light";
+
+  let jar = MemoryCookieJar();
+  let client = HttpClient(cookies: jar);
+  jar.cookies("https://example.com/").text("sid");       // what a request there would send
+  File("cookies").replace(jar.saved());
+  MemoryCookieJar(saved: File("cookies").text());
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `SetCookie(Cookie(name:, value:, attributes: CookieAttributes(domain: "", path: "/", expiry: CookieExpiry(), same_site: SameSite.lax, flags: OrderedSet([CookieFlag.secure]))))` | `SetCookie(name:, value:, http_only: false)`; also `domain:`, `path:`, `same_site:`, `secure:`, `partitioned:` |
+  | `CookieExpiry(instant)` | `SetCookie(name:, value:, expires: instant)`, as `max_age:` |
+  | `ExpiredCookie(name)`, for Path=/ only | `ExpiredCookie(name:, domain:, path:)` |
+  | `RequestCookies(request)` | `Cookies(request)`, `Cookies(headers)`; also `has(name)`, `items()` |
+  | `Header(name: "Cookie", value: "a=1; b=2")` | `Cookies(Cookie(name: "a", value: "1"), Cookie(name: "b", value: "2"))`, a field |
+  | `cookie.pair()` | `cookie.string()` |
+  | `jar.cookies(url, CookieContext(site: url, top_level: true, method: Method.get))`, a `Sequencing<Cookie>` | `jar.cookies("https://example.com/")`, a `Cookies`: `.text("sid")` |
+  | `jar.store(url, headers, context)` | `jar.store(headers, context)` |
+  | `CookieContext(site:, top_level:, method:)` | `CookieContext(request)`, `CookieContext("https://…")`; `CookieContext(request:, site:, top_level:)` for another site's page |
+  | `MemoryCookieJar(clock:, limits: CookieLimits(total:, per_domain:))` | `MemoryCookieJar(clock:, total:, per_domain:)` |
+  | `SavedCookieJar(origin: jar, destination: file).file()`, `jar.persisted_text()` | `file.replace(jar.saved())` |
+  | `LoadedCookieJar(origin: file, clock: SystemClock()).jar()`, `jar.restored(text)` | `MemoryCookieJar(saved: file.text())` |
+  | `CookieExchanging(origin:, jar: MemoryCookieJar(), contexts: FirstPartyCookies(), conflict:)` | `CookieExchanging(client)`; `jar:`, `contexts:`, `caller:` |
+  | `InvalidCookie` | `InvalidArgument`; `CookieError.value(name, reason)` for a value that is read |
+  | `MissingCookie.name(name)` | `CookieError.missing(name)` |
+  | `InvalidCookieStore` | `CookieError.saved(reason)`, with the line |
+  | `CookieJarClosed` | `InvalidState` |
+  | `CallerCookieConflict`, `CookieExchangeLimit` | `ClientError.request(reason)`; the limits of `Headers` |
+  | `http/cookie_client`; `http/cookie_policy` | `http/cookie_jar`; `http/cookie_context` |
+  | `http/cookie_date`, `ParsedSetCookie`, `CookieOrigin`, `CookiePathMatch`, `CookieDomainMatch` | `http/internal/…` |
+
+  A saved jar is read after an update of Okkama too; it was refused as a whole when the list of public suffixes had changed.
+  A jar keeps what servers set in practice (#1746), and `х` at the end of a value (#1748). What a jar adds to a request takes
+  1.2 µs instead of 19.4 when it is empty and 2.8 instead of 36.5 with 300 cookies of a hundred sites.
+
 - **The HTTP client repeats what may be repeated, and every wrapped client has its verbs (#1742).**
 
   ```okkama

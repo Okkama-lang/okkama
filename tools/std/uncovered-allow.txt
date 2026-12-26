@@ -21,15 +21,7 @@ http/conditional/ByteRange
 http/conditional/ConditionalItems
 http/conditional/ConditionalLimits
 http/cookie/CookieMaybeReader
-http/cookie_client/CookieContextualizing
-http/cookie_client/CookieExchanging
-http/cookie_jar/CookieLimits
 http/cookie_jar/CookieStoring
-http/cookie_jar/LoadedCookieJar
-http/cookie_jar/SavedCookieJar
-http/cookie_policy/CookieContext
-http/cookie_policy/CookieDomainMatch
-http/cookie_policy/CookiePathMatch
 http/endpoint/EndpointAllowing
 http/endpoint/HttpEndpointSelection
 http/exchange/ExchangeHop

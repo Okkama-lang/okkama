@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-334 of 381 non-runtime module files have an explicitly declared measured action.
+334 of 383 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -36,7 +36,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `collections/list` | heap-top, random-list-removal |
 | `collections/ordering` | sorted, collections-sorted, collections-ordering-search |
 | `collections/repetition` | repeated, collections-views-reversed |
-| `collections/sequence` | http-static-indexes, imap-metadata-uids, http-cookie-jar-store |
+| `collections/sequence` | http-static-indexes, imap-metadata-uids |
 | `collections/set` | keyed-set, ordered-set-union, collections-set-union, collections-set-difference, collections-set-edits |
 | `collections/views` | views-filtered-chunked, collections-views-bounds, collections-views-transform, collections-views-reversed |
 | `compare` | compare-keys |
@@ -104,10 +104,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/coding` | http-body-coding-contained, http-body-gzip, http-body-brotli, http-body-brotli-contained |
 | `http/conditional` | http-entity-tags, http-conditional-tags, http-conditional-ranges |
 | `http/cookie` | http-cookie-pair, web-session-text, http-cookie-jar-store, http-cookie-render, http-cookie-read |
-| `http/cookie_client` | http-cookie-client-context, http-exchange-decorators |
-| `http/cookie_date` | cookie-date |
-| `http/cookie_jar` | http-cookie-jar-store, http-cookie-storage, http-cookie-files |
-| `http/cookie_policy` | http-cookie-policy-matches, http-cookie-client-context, http-cookie-jar-store, http-cookie-storage |
+| `http/cookie_context` | http-cookie-client-context, http-cookie-jar-store |
+| `http/cookie_jar` | http-cookie-jar-store, http-cookie-storage, http-exchange-decorators, http-cookie-files |
 | `http/date` | http-date-format, http-date-parse, http-cache-directives |
 | `http/digest` | http-digest-exchange |
 | `http/endpoint` | http-endpoint-allowed, websocket-client-limits, http-endpoint-selection |
@@ -133,6 +131,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/internal/client_protocols` | http-client-protocols-selected, http-policy-protocols |
 | `http/internal/client_request` | http-client-request |
 | `http/internal/conversation` | http-conversation-response, http1-session-memory, http1-direct-exchange, http2-conversation-exchange |
+| `http/internal/cookie_date` | cookie-date |
+| `http/internal/cookie_shelves` | — |
 | `http/internal/digest_answer` | http-digest-response-digest, http-digest-fields |
 | `http/internal/failure_response` | — |
 | `http/internal/hpack` | hpack-decoded, http2-headers-frames, http2-header-blocks |
@@ -153,6 +153,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/internal/http2_receiving` | http2-receiving-bodies, http2-receive-ledger |
 | `http/internal/http2_sending` | http2-sending-close, http2-send-reservations, http2-send-data |
 | `http/internal/http2_settings` | http2-settings-setting, http2-preface-settings, http2-input-run, http2-server-preface |
+| `http/internal/kept_cookie` | http-cookie-policy-matches |
+| `http/internal/optional_space` | — |
 | `http/internal/proxy_request` | http-proxy-request, http-connection-policies |
 | `http/internal/proxy_tunnel` | http-proxy-tunnel-ready |
 | `http/internal/scanning` | — |
@@ -369,7 +371,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `url/form` | form-parse, url-form |
 | `url/percent` | percent-encode, percent-decode, url-form |
 | `url/query` | query-parse, form-parse, http-form-parameters, url-query, url-form |
-| `url/value` | url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-cookie-client-context, http-endpoint-allowed, http-cookie-jar-store, url-parts-read, url-parts-edit |
+| `url/value` | url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-endpoint-allowed, url-parts-read, url-parts-edit |
 | `uuid/generation` | uuid5-name, uuid-named, uuid-custom |
 | `uuid/value` | uuid-parse, uuid-custom, uuid-text |
 | `web/app` | — |

@@ -1670,7 +1670,7 @@
     },
     {
       "id": "STD.HTTP.COOKIE",
-      "title": "std http/cookie public contract (Cookie, CookieAttributes, CookieExpiry, CookieFlag, CookieMaybeReader, ExpiredCookie, InvalidCookie, MissingCookie, MissingCookieExpiry, RequestCookies, SameSite, SetCookie)",
+      "title": "std http/cookie public contract (Cookie, CookieError, CookieMaybeReader, Cookies, ExpiredCookie, SameSite, SetCookie)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/cookie.ok"
@@ -1685,27 +1685,11 @@
       }
     },
     {
-      "id": "STD.HTTP.COOKIE_CLIENT",
-      "title": "std http/cookie_client public contract (CallerCookieConflict, CallerCookiePolicy, CookieContextualizing, CookieExchangeLimit, CookieExchanging, FirstPartyCookies)",
+      "id": "STD.HTTP.COOKIE_CONTEXT",
+      "title": "std http/cookie_context public contract (CookieContext, CookieContextualizing, FirstPartyCookies)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/cookie_client.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.COOKIE_DATE",
-      "title": "std http/cookie_date public contract (InvalidCookieDate, ParsedCookieDate)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cookie_date.ok"
+        "std/http/cookie_context.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1718,26 +1702,10 @@
     },
     {
       "id": "STD.HTTP.COOKIE_JAR",
-      "title": "std http/cookie_jar public contract (CookieJarClosed, CookieLimits, CookieStoring, InvalidCookieStore, LoadedCookieJar, MemoryCookieJar, SavedCookieJar)",
+      "title": "std http/cookie_jar public contract (CallerCookiePolicy, CookieExchanging, CookieStoring, MemoryCookieJar)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/cookie_jar.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.COOKIE_POLICY",
-      "title": "std http/cookie_policy public contract (CookieContext, CookieDomainMatch, CookieOrigin, CookiePathMatch, ParsedSetCookie)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/cookie_policy.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2421,6 +2389,38 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.COOKIE_DATE",
+      "title": "std http/internal/cookie_date public contract (InvalidCookieDate, ParsedCookieDate)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/cookie_date.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.COOKIE_SHELVES",
+      "title": "std http/internal/cookie_shelves public contract (CookieShelves, SavedShelves)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/cookie_shelves.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.DIGEST_ANSWER",
       "title": "std http/internal/digest_answer public contract (DigestAnswer, DigestChallenge, DigestOffer, DigestProvenBody)",
       "family": "Standard library: http",
@@ -2730,6 +2730,38 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_settings.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.KEPT_COOKIE",
+      "title": "std http/internal/kept_cookie public contract (CookiePath, KeptCookie, ReceivedCookie)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/kept_cookie.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.OPTIONAL_SPACE",
+      "title": "std http/internal/optional_space public contract (OptionalSpace)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/optional_space.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

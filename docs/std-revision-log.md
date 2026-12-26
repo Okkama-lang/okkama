@@ -8,6 +8,71 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 5, cookies: #1747. Done 2026-12-27
+
+`cookie`, `cookie_date`, `cookie_policy`, `cookie_jar`, `cookie_client`.
+
+**What was wrong.** One flag other than the default took three objects and every attribute. A cookie with a path or a domain
+could not be removed. A jar was asked with `UrlParts` and a context made of the same URL, and gave a sequence without names.
+Two objects stood around the text of a saved jar, and a jar saved under another list of public suffixes was lost. Seven error
+enums. The rules of a jar were four public objects. Every request looked its site up in the public suffix list three times and
+went through all cookies of all sites twice.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `SetCookie(Cookie(name:, value:, attributes: CookieAttributes(domain: "", path: "/", expiry: CookieExpiry(), same_site: SameSite.lax, flags: OrderedSet([CookieFlag.secure]))))` | `SetCookie(name:, value:, http_only: false)`; also `domain:`, `path:`, `same_site:`, `secure:`, `partitioned:` |
+| `CookieExpiry(instant)` | `SetCookie(name:, value:, expires: instant)`, as `max_age:` |
+| `ExpiredCookie(name)`, for Path=/ only | `ExpiredCookie(name:, domain:, path:)` |
+| `RequestCookies(request)` | `Cookies(request)`, `Cookies(headers)`; also `has(name)`, `items()` |
+| `Header(name: "Cookie", value: "a=1; b=2")` | `Cookies(Cookie(name: "a", value: "1"), Cookie(name: "b", value: "2"))`, a field |
+| `cookie.pair()` | `cookie.string()` |
+| `jar.cookies(url, CookieContext(site: url, top_level: true, method: Method.get))`, a `Sequencing<Cookie>` | `jar.cookies("https://example.com/")`, a `Cookies`: `.text("sid")` |
+| `jar.store(url, headers, context)` | `jar.store(headers, context)` |
+| `CookieContext(site:, top_level:, method:)` | `CookieContext(request)`, `CookieContext("https://…")`; `CookieContext(request:, site:, top_level:)` for another site's page |
+| `MemoryCookieJar(clock:, limits: CookieLimits(total:, per_domain:))` | `MemoryCookieJar(clock:, total:, per_domain:)` |
+| `SavedCookieJar(origin: jar, destination: file).file()`, `jar.persisted_text()` | `file.replace(jar.saved())` |
+| `LoadedCookieJar(origin: file, clock: SystemClock()).jar()`, `jar.restored(text)` | `MemoryCookieJar(saved: file.text())` |
+| `CookieExchanging(origin:, jar: MemoryCookieJar(), contexts: FirstPartyCookies(), conflict:)` | `CookieExchanging(client)`; `jar:`, `contexts:`, `caller:` |
+| `InvalidCookie` | `InvalidArgument`; `CookieError.value(name, reason)` for a value that is read |
+| `MissingCookie.name(name)` | `CookieError.missing(name)` |
+| `InvalidCookieStore` | `CookieError.saved(reason)`, with the line |
+| `CookieJarClosed` | `InvalidState` |
+| `CallerCookieConflict`, `CookieExchangeLimit` | `ClientError.request(reason)`; the limits of `Headers` |
+| `http/cookie_client`; `http/cookie_policy` | `http/cookie_jar`; `http/cookie_context` |
+| `http/cookie_date`, `ParsedSetCookie`, `CookieOrigin`, `CookiePathMatch`, `CookieDomainMatch` | `http/internal/…` |
+
+**Behaves differently.**
+- A jar keeps any name and value without controls (#1746); the strict grammar is that of `SetCookie`. In 0.12.5 too.
+- Values lose spaces and tabs around them and nothing else (#1748, `http/internal/optional_space`). In 0.12.5 too, there for
+  the members of list fields as well.
+- `SetCookie` needs a name: one without can no longer be written, only received and sent back.
+- A saved cookie that the public suffix list does not allow any more is left out, and the rest is read. The format is the same.
+- Set-Cookie fields of a response without TLS are compared with the Secure cookies of the whole jar, as before.
+
+**Speed**, release build, the best of three runs in turn; before is `develop` with part 4. The client asks a server in memory.
+
+| ns a request | Before | After |
+|---|---|---|
+| an empty jar, a response without cookies | 19389 | 1217 |
+| an empty jar, a response that sets one | 33813 | 5458 |
+| 3 cookies, without | 21056 | 2506 |
+| 3 cookies, sets one | 35023 | 6600 |
+| 300 cookies of 100 sites, without | 36548 | 2800 |
+| 300 cookies, sets one | 58068 | 7063 |
+
+`http-cookie-pair` 0.66 → 0.26 µs, `http-cookie-render` 6.07 → 5.02 (another mix), `http-cookie-read` and `cookie-date` the
+same.
+
+**Decided.**
+- A context is the request and the page it comes from; without a page it is the program's own, and then no list of suffixes is
+  asked. `CookieContext` is a module of its own, so that a server that reads cookies does not load the suffix list.
+- A jar has a shelf for each domain. When a cookie was last sent is noted in place, everything else makes new shelves.
+- Saving is a text and not a file: where it is kept is the program's choice. The text is as secret as the cookies.
+- A Cookie field of the caller is refused by a client with a jar, as before: `CallerCookiePolicy` says otherwise.
+- `HttpClient` keeps two constructors: one without a jar does not pay for one.
+
 ## `http`, part 4, credentials and proxies: #1745. Done 2026-12-27
 
 Basic, Bearer and Digest, the challenges of a 401, a proxy given by the program or named by the environment.

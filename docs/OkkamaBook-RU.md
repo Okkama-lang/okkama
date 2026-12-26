@@ -5482,7 +5482,8 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 и `headers:` для того, что отличается, — или полностью собранным `Response`.
 Заголовки — поля поштучно: `Headers(Header(name: "Cache-Control", value:
 "no-store"), SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, где
-у `SetCookie` по умолчанию Path=/, Secure, HttpOnly и SameSite=Lax.
+у `SetCookie` по умолчанию Path=/, Secure, HttpOnly и SameSite=Lax; иное задают `max_age:` или
+`expires:`, `domain:`, `path:`, `same_site:`, `secure:`, `http_only:` и `partitioned:`.
 `Files(path: "/assets", root:, cache:, tags:)` отдаёт файлы под путём, а
 `FileReply(request:, root:, path:)` — один файл из endpoint; оба датируют ответы
 по системным часам, если не передан `clock:`, и оба с диапазонами и
@@ -5655,34 +5656,37 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 `joined` добавляет сегменты обычного текста и кодирует то, что изменило бы
 структуру; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced` и
 `normalized()` меняют по одной части (так строит URL
-`examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookie с явными
-часами и явным контекстом обращения:
+`examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookies для
+`HttpClient(cookies: jar)`; программа может и спросить у него, что он отправил бы,
+и положить cookies сама:
 
 <!-- check: run -->
 ```typescript okkama
 module app v1.0.0;
+import "http" take Headers;
+import "http/cookie" take SetCookie;
+import "http/cookie_context" take CookieContext;
 import "http/cookie_jar" take MemoryCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http" take Header, Headers, Method;
-import "url/value" take ParsedUrl;
-import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
 
 main() is int {
-    let jar = MemoryCookieJar(SystemClock());
+    let jar = MemoryCookieJar();
     defer jar.close();
-    let origin = ParsedUrl("https://example.com/a/b").parts();
-    let context = CookieContext(site: origin, top_level: true, method: Method.get);
-    jar.store(origin, Headers(Header("Set-Cookie",
-        "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
-    let cookies = jar.cookies(origin, context);
-    confirm cookies.size() == 1;
-    Stdout().writeln(cookies.item(0).diagnostic());
+    jar.store(
+        Headers(SetCookie(name: "session", value: "opaque")),
+        CookieContext("https://example.com/login")
+    );
+    let cookies = jar.cookies("https://example.com/a/b");
+    confirm cookies.text("session") == "opaque";
+    Stdout().writeln(cookies.items()[0].diagnostic());
     0;
 }
 ```
 
 `string()` у cookie — её текст для передачи; `diagnostic()` скрывает значение.
+`jar.saved()` — текст с теми cookies, у которых есть срок, а
+`MemoryCookieJar(saved: text)` — jar с ними. Запрос от имени страницы другого
+сайта так и называется: `CookieContext(request:, site:, top_level:)`.
 
 ### Типизированные шаблоны (`template2`)
 

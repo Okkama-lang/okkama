@@ -1,0 +1,574 @@
+module http/internal/kept_cookie v1.0.0;
+
+// A cookie as a client keeps it, and how a Set-Cookie field becomes one (RFC 6265bis 5.6 and 5.7).
+//
+// The jar keeps more than a server may write: any octets but controls. It drops a cookie that the response had no right to
+// set, without a word, as browsers do.
+
+import "async/atomic" take Atomic;
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
+import "http/cookie" take Cookie, SameSite;
+import "http/cookie_context" take CookieContext;
+import "http/internal/cookie_date" take InvalidCookieDate, ParsedCookieDate;
+import "http/internal/optional_space" take OptionalSpace;
+import "net/endpoint" take HostName, InvalidHostName;
+import "net/public_suffix" take PublicSuffixList;
+import "strings/parse" take Number;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+
+// A cookie, where it goes and until when. Everything but the turn it was last sent in stays as it was set.
+object KeptCookie does Comparing<KeptCookie> {
+    has cookie is Cookie;
+    has domain, path, partition is string;
+    has same_site is SameSite;
+    has host_only, secure, http_only is bool;
+    has expires is Maybe<Instant>;
+    has created is Instant;
+    has turn is int;
+    has used is Atomic<int>;
+
+    // cookie for domain, or only for that host, and path; partition is the site of the page it belongs to, "" for any. Made in
+    // turn and last sent in used.
+    KeptCookie(
+        cookie is Cookie,
+        domain is string,
+        host_only is bool,
+        path is string,
+        partition is string,
+        same_site is SameSite,
+        secure is bool,
+        http_only is bool,
+        expires is Maybe<Instant>,
+        created is Instant,
+        turn is int,
+        used is int
+    ) {
+        self.cookie = cookie;
+        self.domain = domain;
+        self.host_only = host_only;
+        self.path = path;
+        self.partition = partition;
+        self.same_site = same_site;
+        self.secure = secure;
+        self.http_only = http_only;
+        self.expires = expires;
+        self.created = created;
+        self.turn = turn;
+        self.used = Atomic(used);
+    }
+
+    // The name and the value.
+    cookie() is Cookie {
+        cookie;
+    }
+
+    // Whether its time has passed at now.
+    expired(now is Instant) is bool {
+        match expires {
+            case Maybe.some(end): end.order(now) != Order.greater;
+            case _: false;
+        }
+    }
+
+    // Whether it goes with a request to its domain or to a host under it.
+    sent(context is CookieContext) is bool {
+        (!secure || context::Target::secure)
+            && (!host_only || domain == context.domain())
+            && CookiePath(path).covers(context::Target::path)
+            && context.sends(same_site)
+            && (partition == "" || partition == context.site());
+    }
+
+    // Notes that it was sent in turn.
+    touch(turn is int) is void {
+        used.replace(turn);
+    }
+
+    // The turn it was last sent in, or was set in.
+    used() is int {
+        used.value();
+    }
+
+    // Whether other would take its place.
+    same(other is KeptCookie) is bool {
+        let theirs = other::Place::host_only;
+        cookie.name() == other.cookie().name()
+            && domain == other::Place::domain
+            && host_only == theirs
+            && path == other::Place::path
+            && partition == other::Place::partition;
+    }
+
+    // Whether it is a Secure cookie that other, set without TLS, would hide.
+    hidden_by(other is KeptCookie) is bool {
+        let beside = other::Place::domain;
+        secure
+            && cookie.name() == other.cookie().name()
+            && partition == other::Place::partition
+            && (domain == beside
+            || domain.ends_with("." + beside)
+            || beside.ends_with("." + domain))
+            && CookiePath(path).covers(other::Place::path);
+    }
+
+    // This cookie in the place of old, which keeps its age among the others.
+    replacing(old is KeptCookie) is KeptCookie {
+        self.aged(old::Place::created, old::Place::turn);
+    }
+
+    hidden aged(created is Instant, turn is int) is ^KeptCookie {
+        ^created = created;
+        ^turn = turn;
+    }
+
+    // The one to send first: with the longer path, then the older.
+    order(other is KeptCookie) is Order {
+        let longer = other::Place::path.length().order(path.length());
+        if longer != Order.equal {
+            return longer;
+        }
+        let older = created.order(other::Place::created);
+        if older != Order.equal: older else: turn.order(other::Place::turn);
+    }
+
+    // Where it goes, and its age.
+    cap Place {
+        domain is string {
+            domain;
+        }
+
+        path is string {
+            path;
+        }
+
+        partition is string {
+            partition;
+        }
+
+        same_site is SameSite {
+            same_site;
+        }
+
+        host_only is bool {
+            host_only;
+        }
+
+        secure is bool {
+            secure;
+        }
+
+        http_only is bool {
+            http_only;
+        }
+
+        expires is Maybe<Instant> {
+            expires;
+        }
+
+        created is Instant {
+            created;
+        }
+
+        turn is int {
+            turn;
+        }
+    }
+}
+
+// The path of a cookie.
+object CookiePath {
+    has path is string;
+
+    // path, which starts with "/".
+    CookiePath(path is string) {
+        self.path = path;
+    }
+
+    // Whether requested is this path or below it: /docs covers /docs/web, and not /docsets.
+    covers(requested is string) is bool {
+        path == requested
+            || (requested.starts_with(path)
+            && (path.ends_with("/") || requested.slice(path.length(), path.length() + 1) == "/"));
+    }
+}
+
+// A Set-Cookie field that came with the response to a request.
+object ReceivedCookie {
+    has origin is string;
+    has context is CookieContext;
+    has now is Instant;
+
+    // The value of the field, for the request of context, received at now.
+    ReceivedCookie(origin is string, context is CookieContext, now is Instant) {
+        self.origin = origin;
+        self.context = context;
+        self.now = now;
+    }
+
+    // The cookie, made in turn; none when the response may not set it.
+    kept(turn is int) is Maybe<KeptCookie> {
+        let refused = Maybe<KeptCookie>.none;
+        let pieces = origin.split(";");
+        let pair = pieces[0];
+        let at = pair.find("=") else -1;
+        let name = if at < 0: "" else: OptionalSpace(pair.slice(0, at)).removed();
+        let value = OptionalSpace(pair.slice(at + 1, pair.length())).removed();
+        let size = name.length() + value.length();
+        if size == 0 || size > 4096 || pair.contains("\t") && (name + value).contains("\t") {
+            return refused;
+        }
+        let attributes = ReceivedAttributes();
+        for 1..pieces.size() -> index {
+            attributes = attributes.following(pieces[index]);
+        }
+        if !attributes.allowed(if name == "": value else: name, context) {
+            return refused;
+        }
+        match ReceivedDomain(attributes::Attributes::domain, context).shared() {
+            case Maybe.some(domain) {
+                Maybe.some(
+                    KeptCookie(
+                        cookie: Cookie(name: name, value: value),
+                        domain: if domain == "": context.domain() else: domain,
+                        host_only: domain == "",
+                        path: attributes.path(context::Target::path),
+                        partition: if attributes::Attributes::partitioned: context.site() else: "",
+                        same_site: attributes::Attributes::same_site,
+                        secure: attributes::Attributes::secure,
+                        http_only: attributes::Attributes::http_only,
+                        expires: attributes.expires(now),
+                        created: now,
+                        turn: turn,
+                        used: turn
+                    )
+                );
+            }
+            else {
+                refused;
+            }
+        };
+    }
+}
+
+// The Domain that a response asked for.
+hidden object ReceivedDomain {
+    has asked is string;
+    has context is CookieContext;
+
+    ReceivedDomain(asked is string, context is CookieContext) {
+        self.asked = asked;
+        self.context = context;
+    }
+
+    // The domain whose hosts share the cookie, "" when it is for its own host alone, and none when the response may not ask
+    // for it: another domain, or one under which anybody has a name, such as co.uk.
+    shared() is Maybe<string> {
+        if asked == "" || asked == context.domain() && context::Target::address {
+            return Maybe.some("");
+        }
+        if context::Target::address {
+            return Maybe<string>.none;
+        }
+        let host = try {
+            HostName(if asked.starts_with("."): asked.slice(1, asked.length()) else: asked);
+        }
+        catch failure is InvalidHostName {
+            return Maybe<string>.none;
+        };
+        let name = host.ascii();
+        if context.domain() != name && !context.domain().ends_with("." + name) {
+            return Maybe<string>.none;
+        }
+        if !PublicSuffixList().public(host) {
+            return Maybe.some(name);
+        }
+        if name == context.domain(): Maybe.some("") else: Maybe<string>.none;
+    }
+}
+
+// The attributes of a Set-Cookie field, read one by one; of two with a name the last one counts, and an unknown one is
+// skipped.
+hidden object ReceivedAttributes {
+    has domain, path is string;
+    has date is Maybe<Instant>;
+    has age is Maybe<int>;
+    has same_site is SameSite;
+    has secure, http_only, partitioned is bool;
+
+    ReceivedAttributes() {
+        domain = "";
+        path = "";
+        date = Maybe<Instant>.none;
+        age = Maybe<int>.none;
+        same_site = SameSite.unspecified;
+        secure = false;
+        http_only = false;
+        partitioned = false;
+    }
+
+    following(piece is string) is ^ReceivedAttributes {
+        let at = piece.find("=") else piece.length();
+        let name = OptionalSpace(piece.slice(0, at)).removed().lower();
+        let value = if at == piece.length(): "" else: OptionalSpace(
+            piece.slice(at + 1, piece.length())
+        ).removed();
+        if value.length() <= 1024 {
+            match name {
+                case "domain" {
+                    ^domain = value.lower();
+                }
+                case "path" {
+                    ^path = if value.starts_with("/") && !value.contains("\t"): value else: "";
+                }
+                case "expires" {
+                    try {
+                        ^date = Maybe.some(ParsedCookieDate(value).instant());
+                    }
+                    catch failure is InvalidCookieDate {};
+                }
+                case "max-age" {
+                    if value =~ m/^-?[0-9]+$/ {
+                        ^age = Maybe.some(ReceivedAge(value).seconds());
+                    }
+                }
+                case "samesite" {
+                    ^same_site = match value.lower() {
+                        case "strict": SameSite.strict;
+                        case "lax": SameSite.lax;
+                        case "none": SameSite.cross_site;
+                        case _: SameSite.unspecified;
+                    };
+                }
+                case "secure" {
+                    ^secure = true;
+                }
+                case "httponly" {
+                    ^http_only = true;
+                }
+                case "partitioned" {
+                    ^partitioned = true;
+                }
+                else {}
+            }
+        }
+    }
+
+    // Whether a cookie that starts with these letters, the name or the value of one without, may have them in context.
+    allowed(name is string, context is CookieContext) is bool {
+        if secure && !context::Target::secure
+            || !secure && (partitioned || same_site == SameSite.cross_site)
+            || !context.accepts(same_site) {
+            return false;
+        }
+        if !name.starts_with("__") {
+            return true;
+        }
+        let prefix = name.lower();
+        if prefix.starts_with("__host-") {
+            return secure && domain == "" && path == "/";
+        }
+        secure || !prefix.starts_with("__secure-");
+    }
+
+    // The Path, or the directory of the request.
+    path(requested is string) is string {
+        if path != "" {
+            return path;
+        }
+        let names = requested.split("/");
+        let above = names.slice(0, names.size() - 1).join("/");
+        if above == "" || !requested.starts_with("/"): "/" else: above;
+    }
+
+    // When it ends: Max-Age goes before Expires, and nothing lasts more than 400 days; none for as long as the jar is there.
+    expires(now is Instant) is Maybe<Instant> {
+        match age {
+            case Maybe.some(seconds) {
+                return Maybe.some(now.plus(Duration(seconds: seconds.rat())));
+            }
+            else {}
+        };
+        match date {
+            case Maybe.some(end) {
+                let longest = now.plus(Duration(seconds: COOKIE_LONGEST.rat()));
+                Maybe.some(if end.order(longest) == Order.greater: longest else: end);
+            }
+            else {
+                Maybe<Instant>.none;
+            }
+        }
+    }
+
+    cap Attributes {
+        domain is string {
+            domain;
+        }
+
+        same_site is SameSite {
+            same_site;
+        }
+
+        secure is bool {
+            secure;
+        }
+
+        http_only is bool {
+            http_only;
+        }
+
+        partitioned is bool {
+            partitioned;
+        }
+    }
+}
+
+// The seconds of a Max-Age: not below zero, and at most 400 days.
+hidden object ReceivedAge {
+    has origin is string;
+
+    ReceivedAge(origin is string) {
+        self.origin = origin;
+    }
+
+    seconds() is int {
+        if origin.starts_with("-") {
+            return 0;
+        }
+        let digits = origin =~ s/^0+//;
+        if digits.length() > 8 {
+            return COOKIE_LONGEST;
+        }
+        let given = if digits == "": 0 else: Number(digits).int();
+        if given > COOKIE_LONGEST: COOKIE_LONGEST else: given;
+    }
+}
+
+// 400 days in seconds.
+hidden const COOKIE_LONGEST = 34560000;
+
+hidden object Received {
+    has url is string;
+
+    Received(url is string = "https://www.example.com/docs/page") {
+        self.url = url;
+    }
+
+    // What the jar would send back, where, and with which attributes; "refused" when it drops the cookie.
+    shown(field is string) is string {
+        let kept = ReceivedCookie(field, CookieContext(url), Instant(Duration(seconds: 0.rat())))
+            .kept(1);
+        match kept {
+            case Maybe.some(cookie) {
+                let place = if cookie::Place::host_only: "=" else: ".";
+                let ending = match cookie::Place::expires {
+                    case Maybe.some(end): " " + end.unix_duration()::Span::seconds.int().string();
+                    case _: "";
+                };
+                cookie.cookie().string() + " " + place + cookie::Place::domain +
+                    cookie::Place::path + (if cookie::Place::secure: " secure" else: "") +
+                    (if cookie::Place::http_only: " http_only" else: "") +
+                    (if cookie::Place::partition == "": "" else: " in " + cookie::Place::partition) +
+                    ending;
+            }
+            else {
+                "refused";
+            }
+        };
+    }
+}
+
+test "a Set-Cookie field becomes a cookie with its place and time" {
+    let cases = [
+        ["a=1", "a=1 =www.example.com/docs"],
+        ["a = two words ; Path=/", "a=two words =www.example.com/"],
+        [
+            "user[id]={\"n\": 1, \"m\": 2}; path=/x",
+            "user[id]={\"n\": 1, \"m\": 2} =www.example.com/x"
+        ],
+        ["alone", "alone =www.example.com/docs"],
+        ["a=b=c; Path=docs", "a=b=c =www.example.com/docs"],
+        [
+            "a=1; Domain=.Example.COM; Path=/; Secure; HttpOnly",
+            "a=1 .example.com/ secure http_only"
+        ],
+        ["a=1; Domain=www.example.com; Path=/", "a=1 .www.example.com/"],
+        [
+            "a=1; Path=/; Max-Age=10; Expires=Thu, 01 Jan 1970 00:00:05 GMT",
+            "a=1 =www.example.com/ 10"
+        ],
+        ["a=1; Path=/; Max-Age=-5", "a=1 =www.example.com/ 0"],
+        ["a=1; Path=/; Max-Age=000099999999999", "a=1 =www.example.com/ 34560000"],
+        ["a=1; Path=/; Max-Age=1.5", "a=1 =www.example.com/"],
+        ["a=1; Path=/; Expires=Fri, 01 Jan 2100 00:00:00 GMT", "a=1 =www.example.com/ 34560000"],
+        ["a=1; Path=/; Expires=soon; color=red;;", "a=1 =www.example.com/"],
+        ["a=1; Path=/; Secure; Partitioned", "a=1 =www.example.com/ secure in https://example.com"],
+        ["__Host-a=1; Path=/; Secure", "__Host-a=1 =www.example.com/ secure"],
+    ];
+    for cases -> pair {
+        test.is(Received().shown(pair[0]), pair[1]);
+    }
+}
+
+test "a cookie that the response may not set is dropped" {
+    let refused = [
+        "=",
+        "a=x\ty",
+        "a=" + "x".repeat(4096),
+        "a=1; Domain=example.org",
+        "a=1; Domain=com",
+        "a=1; Domain=ample.com",
+        "a=1; Domain=deep.www.example.com",
+        "a=1; Domain=bad name",
+        "a=1; SameSite=None",
+        "a=1; Partitioned",
+        "__Secure-a=1; Path=/",
+        "__Host-a=1; Secure",
+        "__Host-a=1; Secure; Path=/; Domain=www.example.com",
+        "__secure-a",
+    ];
+    for refused -> field {
+        test.is(Received().shown(field), "refused");
+    }
+    test.is(Received("http://www.example.com/").shown("a=1; Secure"), "refused");
+}
+
+test "an address and a public suffix have cookies of their own only" {
+    test.is(Received("http://127.0.0.1/").shown("a=1; Domain=127.0.0.1"), "a=1 =127.0.0.1/");
+    test.is(Received("http://127.0.0.1/").shown("a=1; Domain=0.0.1"), "refused");
+    test.is(Received("https://github.io/").shown("a=1; Domain=github.io"), "a=1 =github.io/");
+    test.is(Received("https://me.github.io/").shown("a=1; Domain=github.io"), "refused");
+}
+
+test "a path covers itself and what is below it" {
+    test.ok(CookiePath("/").covers("/docs") && CookiePath("/docs").covers("/docs"));
+    test.ok(CookiePath("/docs").covers("/docs/web") && CookiePath("/docs/").covers("/docs/web"));
+    test.ok(!CookiePath("/docs").covers("/docsets") && !CookiePath("/docs/").covers("/docs"));
+}
+
+test "a cookie that takes the place of another keeps its age" {
+    let context = CookieContext("https://example.com/");
+    let start = Instant(Duration(seconds: 0.rat()));
+    let later = Instant(Duration(seconds: 5.rat()));
+    let given is %int:KeptCookie = [
+        1: ReceivedCookie("a=1", context, start).kept(1) else throw InvalidArgument.because(
+            "dropped"
+        ),
+        2: ReceivedCookie("b=2", context, start).kept(2) else throw InvalidArgument.because(
+            "dropped"
+        ),
+        3: ReceivedCookie("a=3", context, later).kept(3) else throw InvalidArgument.because(
+            "dropped"
+        ),
+        4: ReceivedCookie("c=4; Path=/c", context, later)
+            .kept(4) else throw InvalidArgument.because("dropped")
+    ];
+    test.is(given[1].order(given[2]), Order.less);
+    test.ok(given[3].same(given[1]) && !given[2].same(given[1]));
+    test.is(given[3].order(given[2]), Order.greater);
+    let renewed is KeptCookie = given[3].replacing(given[1]);
+    test.is(renewed.order(given[2]), Order.less);
+    test.is(renewed.cookie().string(), "a=3");
+    test.is(given[4].order(given[1]), Order.less);
+}

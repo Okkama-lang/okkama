@@ -770,7 +770,7 @@ def http244_contribution(name, i):
     # RFC 9111 age: Age + response delay + residence
     if name == 'http-cache-freshness-age': return v+12
     # First-party cookie context
-    if name == 'http-cookie-client-context': return len("https://site"+x+".test/a")
+    if name == 'http-cookie-client-context': return len("https://site"+x+".test")+len("site"+x+".test")
     # Proxy из явно заданного изолированного Environment
     if name == 'http-environment-proxy': return len("http://proxy"+x+".test:8080")
     # Endpoint policy: loopback IPv4 без DNS
@@ -912,9 +912,9 @@ WORK244_ORACLES = {
     'http-negotiation-media': lambda i, v, x: v+1+len('text/plain;q=')+len(("0."+str(v).zfill(3)).rstrip("0"))+len('text/plain'),
     'http-auth-challenge-fields': lambda i, v, x: v+1+len(x),
     'http-auth-scoped': lambda i, v, x: 2*len("Bearer token"+x)+len("Basic "+base64.b64encode(("u:"+x).encode()).decode()),
-    'http-cookie-render': lambda i, v, x: 2*(4+len(x)+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly"))+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly")+2+100+v+len("sid"+x+"=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
+    'http-cookie-render': lambda i, v, x: 2*(4+len(x))+len("; Path=/; SameSite=Lax; Secure; HttpOnly; Expires=Thu, 01 Jan 1970 00:00:00 GMT")+len("; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age="+str(100+v))+len("sid"+x+"=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
     'http-cookie-read': lambda i, v, x: 2*v+len(x)+2,
-    'http-cookie-storage': lambda i, v, x: v+2+2*len(x),
+    'http-cookie-storage': lambda i, v, x: 2+len(x),
     'http-target-forms': lambda i, v, x: 32+6*len(x),
     'http-target-kind-errors': lambda i, v, x: v+10,
     'web-session-memory': lambda i, v, x: v,

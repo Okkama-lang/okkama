@@ -30121,11 +30121,9 @@ is a role`, раздел 4.7).
 | `http/client_policy` | What a client allows itself: limits, timeouts, protocols. |
 | `http/coding` | A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing. |
 | `http/conditional` | Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges. |
-| `http/cookie` | Cookies (RFC 6265bis): Set-Cookie on the way out, Cookie on the way in. |
-| `http/cookie_client` | Sending and keeping cookies around a client. |
-| `http/cookie_date` | Cookie dates: the forgiving Expires grammar of RFC 6265bis. |
-| `http/cookie_jar` | Cookie jars: where a client keeps cookies between requests. |
-| `http/cookie_policy` | Which cookies go where: domain and path matching (RFC 6265bis) and the context of a request. |
+| `http/cookie` | Cookies (RFC 6265bis). |
+| `http/cookie_context` | What a jar needs to know about a request before it gives or takes cookies: where it goes, and on whose behalf. |
+| `http/cookie_jar` | The cookies that a client keeps between its requests. |
 | `http/date` | HTTP dates (RFC 9110 5.6.7), in Date, Last-Modified, Expires and the cookies: `Sun, 06 Nov 1994 08:49:37 GMT`. |
 | `http/digest` | Digest authentication (RFC 7616): the password itself is never sent. |
 | `http/endpoint` | Which addresses a client may connect to, checked after DNS and before the socket. |

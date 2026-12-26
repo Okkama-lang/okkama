@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A jar is asked with a request, a cookie with a name (#1747, 2026-12-27)
+
+- `CookieContext` is the whole question to a jar: the URL, the method and the page of another site, if there is one. A role of a
+  jar takes it alone. A program's own request is first-party without a look at the public suffix list.
+- What is received may hold anything but controls; what `SetCookie` writes keeps the grammar of a server.
+- A field value has a character for each byte: trim its pieces with `http/internal/optional_space`, never with `trim()`.
+- A saved jar is a text. Cookies that newer rules refuse are left out, a damaged text is `CookieError.saved` with the line.
+- A wave is merged when its conclusion is `success`, not when the waiter has ended (part 4 was merged on a red one).
+
 ## An authorization sends the request; a proxy is a part of the client (#1745, 2026-12-27)
 
 - `Authorizing(client, scope, authorization)` is the one decorator for credentials; `Authorization` has

@@ -2668,12 +2668,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "http/cookie_date"
+      "http/internal/cookie_date"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "http/cookie_date:ParsedCookieDate.instant",
-      "http/cookie_date:ParsedCookieDate.new"
+      "http/internal/cookie_date:ParsedCookieDate.instant",
+      "http/internal/cookie_date:ParsedCookieDate.new"
     ]
   },
   "fs-path": {
@@ -2872,9 +2872,8 @@
       "http/cookie"
     ],
     "actions": [
-      "http/cookie:Cookie.pair",
-      "http/cookie:Cookie.new",
-      "http/cookie:CookieAttributes.new"
+      "http/cookie:Cookie.string",
+      "http/cookie:Cookie.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2884,11 +2883,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cookie_policy"
+      "http/internal/kept_cookie"
     ],
     "actions": [
-      "http/cookie_policy:CookiePathMatch.matches",
-      "http/cookie_policy:CookiePathMatch.new"
+      "http/internal/kept_cookie:CookiePath.covers",
+      "http/internal/kept_cookie:CookiePath.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3796,17 +3795,16 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cookie_client",
       "http",
-      "http/cookie_policy",
-      "url/value"
+      "http/cookie_context"
     ],
     "actions": [
-      "http/cookie_client:FirstPartyCookies.context",
-      "http/cookie_client:FirstPartyCookies.new",
-      "http:Request.new",
-      "http/cookie_policy:CookieContext.site",
-      "url/value:UrlParts.string"
+      "http/cookie_context:FirstPartyCookies.context",
+      "http/cookie_context:FirstPartyCookies.new",
+      "http/cookie_context:CookieContext.new",
+      "http/cookie_context:CookieContext.site",
+      "http/cookie_context:CookieContext.domain",
+      "http:Request.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4439,25 +4437,20 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cookie_jar",
-      "url/value",
       "http",
-      "http/cookie_policy",
-      "collections/sequence",
-      "http/cookie"
+      "http/cookie",
+      "http/cookie_context",
+      "http/cookie_jar"
     ],
     "actions": [
       "http/cookie_jar:MemoryCookieJar.store",
       "http/cookie_jar:MemoryCookieJar.new",
       "http/cookie_jar:MemoryCookieJar.cookies",
       "http/cookie_jar:MemoryCookieJar.close",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
+      "http/cookie_context:CookieContext.new",
+      "http/cookie:Cookies.text",
       "http:Headers.new",
-      "http:Header.new",
-      "http/cookie_policy:CookieContext.new",
-      "collections/sequence:Sequencing.first",
-      "http/cookie:Cookie.value"
+      "http:Header.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -6595,13 +6588,10 @@
       "http/cookie"
     ],
     "actions": [
-      "http/cookie:Cookie.string",
-      "http/cookie:CookieAttributes.flags",
-      "http/cookie:CookieAttributes.string",
-      "http/cookie:CookieExpiry.instant",
       "http/cookie:ExpiredCookie.header",
       "http/cookie:ExpiredCookie.new",
-      "http/cookie:SetCookie.header"
+      "http/cookie:SetCookie.header",
+      "http/cookie:SetCookie.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6615,10 +6605,10 @@
     ],
     "actions": [
       "http/cookie:CookieMaybeReader.int",
-      "http/cookie:RequestCookies.int",
-      "http/cookie:RequestCookies.list",
-      "http/cookie:RequestCookies.maybe",
-      "http/cookie:RequestCookies.text"
+      "http/cookie:Cookies.int",
+      "http/cookie:Cookies.list",
+      "http/cookie:Cookies.maybe",
+      "http/cookie:Cookies.text"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6628,18 +6618,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cookie_jar",
-      "http/cookie_policy"
+      "http/cookie_jar"
     ],
     "actions": [
-      "http/cookie_jar:CookieLimits.new",
       "http/cookie_jar:MemoryCookieJar.clear",
-      "http/cookie_jar:MemoryCookieJar.persisted_text",
-      "http/cookie_jar:MemoryCookieJar.restored",
-      "http/cookie_jar:MemoryCookieJar.size",
-      "http/cookie_policy:CookieDomainMatch.matches",
-      "http/cookie_policy:CookieOrigin.new",
-      "http/cookie_policy:ParsedSetCookie.cookie"
+      "http/cookie_jar:MemoryCookieJar.saved",
+      "http/cookie_jar:MemoryCookieJar.new",
+      "http/cookie_jar:MemoryCookieJar.size"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7507,11 +7492,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/cookie_client",
+      "http/cookie_jar",
       "http/internal/unclaimed_response"
     ],
     "actions": [
-      "http/cookie_client:CookieExchanging.response",
+      "http/cookie_jar:CookieExchanging.response",
       "http/internal/unclaimed_response:UnclaimedResponse.close",
       "http/internal/unclaimed_response:UnclaimedResponse.new"
     ],
@@ -7937,8 +7922,8 @@
       "http/cookie_jar"
     ],
     "actions": [
-      "http/cookie_jar:LoadedCookieJar.jar",
-      "http/cookie_jar:SavedCookieJar.file"
+      "http/cookie_jar:MemoryCookieJar.new",
+      "http/cookie_jar:MemoryCookieJar.saved"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

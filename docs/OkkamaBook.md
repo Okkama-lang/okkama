@@ -5281,7 +5281,8 @@ anything `Responding`: a reply with defaults, `TextReply("hi")`, `HtmlReply(…)
 and `headers:` for what differs, or a `Response` built in full. Headers are
 fields one by one: `Headers(Header(name: "Cache-Control", value: "no-store"),
 SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, where a
-`SetCookie` defaults to Path=/, Secure, HttpOnly and SameSite=Lax.
+`SetCookie` defaults to Path=/, Secure, HttpOnly and SameSite=Lax; `max_age:` or
+`expires:`, `domain:`, `path:`, `same_site:`, `secure:`, `http_only:` and `partitioned:` say otherwise.
 `Files(path: "/assets", root:, cache:, tags:)` serves files under a path and
 `FileReply(request:, root:, path:)` one file from an endpoint, both with ranges
 and validators, dated on the system's clock unless `clock:` is given. `WebSocket(path:, application:)` routes a WebSocket, whose application walks
@@ -5451,34 +5452,37 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 `joined` appends plain text segments and escapes what would change the
 structure; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced`
 and `normalized()` change one part each (`examples/http/client/build_url.ok`
-builds a URL this way). `http/cookie_jar` keeps cookies with
-an explicit clock and an explicit browsing context:
+builds a URL this way). `http/cookie_jar` keeps the cookies
+of `HttpClient(cookies: jar)`; a program may ask a jar what it would send, or
+give it cookies itself:
 
 <!-- check: run -->
 ```typescript okkama
 module app v1.0.0;
+import "http" take Headers;
+import "http/cookie" take SetCookie;
+import "http/cookie_context" take CookieContext;
 import "http/cookie_jar" take MemoryCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http" take Header, Headers, Method;
-import "url/value" take ParsedUrl;
-import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
 
 main() is int {
-    let jar = MemoryCookieJar(SystemClock());
+    let jar = MemoryCookieJar();
     defer jar.close();
-    let origin = ParsedUrl("https://example.com/a/b").parts();
-    let context = CookieContext(site: origin, top_level: true, method: Method.get);
-    jar.store(origin, Headers(Header("Set-Cookie",
-        "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
-    let cookies = jar.cookies(origin, context);
-    confirm cookies.size() == 1;
-    Stdout().writeln(cookies.item(0).diagnostic());
+    jar.store(
+        Headers(SetCookie(name: "session", value: "opaque")),
+        CookieContext("https://example.com/login")
+    );
+    let cookies = jar.cookies("https://example.com/a/b");
+    confirm cookies.text("session") == "opaque";
+    Stdout().writeln(cookies.items()[0].diagnostic());
     0;
 }
 ```
 
 `string()` of a cookie is its wire text; `diagnostic()` hides the value.
+`jar.saved()` is a text with the cookies that have a time to live, and
+`MemoryCookieJar(saved: text)` is a jar with them. A request made on behalf of
+another site's page says so: `CookieContext(request:, site:, top_level:)`.
 
 ### Typed templates (`template2`)
 

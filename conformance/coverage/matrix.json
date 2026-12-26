@@ -16745,7 +16745,7 @@
     "std/http/cookie.ok"
    ],
    "status": "mandatory",
-   "title": "std http/cookie public contract (Cookie, CookieAttributes, CookieExpiry, CookieFlag, CookieMaybeReader, ExpiredCookie, InvalidCookie, MissingCookie, MissingCookieExpiry, RequestCookies, SameSite, SetCookie)"
+   "title": "std http/cookie public contract (Cookie, CookieError, CookieMaybeReader, Cookies, ExpiredCookie, SameSite, SetCookie)"
   },
   {
    "aspects": {
@@ -16773,51 +16773,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.COOKIE_CLIENT",
+   "contract": "STD.HTTP.COOKIE_CONTEXT",
    "discrepancies": [],
    "family": "Standard library: http",
    "scope": "stdlib",
    "spec_refs": [
-    "std/http/cookie_client.ok"
+    "std/http/cookie_context.ok"
    ],
    "status": "mandatory",
-   "title": "std http/cookie_client public contract (CallerCookieConflict, CallerCookiePolicy, CookieContextualizing, CookieExchangeLimit, CookieExchanging, FirstPartyCookies)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.COOKIE_DATE",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cookie_date.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cookie_date public contract (InvalidCookieDate, ParsedCookieDate)"
+   "title": "std http/cookie_context public contract (CookieContext, CookieContextualizing, FirstPartyCookies)"
   },
   {
    "aspects": {
@@ -16853,43 +16817,7 @@
     "std/http/cookie_jar.ok"
    ],
    "status": "mandatory",
-   "title": "std http/cookie_jar public contract (CookieJarClosed, CookieLimits, CookieStoring, InvalidCookieStore, LoadedCookieJar, MemoryCookieJar, SavedCookieJar)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.COOKIE_POLICY",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/cookie_policy.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/cookie_policy public contract (CookieContext, CookieDomainMatch, CookieOrigin, CookiePathMatch, ParsedSetCookie)"
+   "title": "std http/cookie_jar public contract (CallerCookiePolicy, CookieExchanging, CookieStoring, MemoryCookieJar)"
   },
   {
    "aspects": {
@@ -17817,6 +17745,78 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP.INTERNAL.COOKIE_DATE",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/cookie_date.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/cookie_date public contract (InvalidCookieDate, ParsedCookieDate)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.COOKIE_SHELVES",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/cookie_shelves.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/cookie_shelves public contract (CookieShelves, SavedShelves)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.INTERNAL.DIGEST_ANSWER",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -18510,6 +18510,78 @@
    ],
    "status": "mandatory",
    "title": "std http/internal/http2_settings public contract (Http2PeerSettings, ReceivedHttp2Settings)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.KEPT_COOKIE",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/kept_cookie.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/kept_cookie public contract (CookiePath, KeptCookie, ReceivedCookie)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.OPTIONAL_SPACE",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/optional_space.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/optional_space public contract (OptionalSpace)"
   },
   {
    "aspects": {
@@ -33880,18 +33952,12 @@
    "STD.HTTP.COOKIE [normal]",
    "STD.HTTP.COOKIE [boundary]",
    "STD.HTTP.COOKIE [invalid]",
-   "STD.HTTP.COOKIE_CLIENT [normal]",
-   "STD.HTTP.COOKIE_CLIENT [boundary]",
-   "STD.HTTP.COOKIE_CLIENT [invalid]",
-   "STD.HTTP.COOKIE_DATE [normal]",
-   "STD.HTTP.COOKIE_DATE [boundary]",
-   "STD.HTTP.COOKIE_DATE [invalid]",
+   "STD.HTTP.COOKIE_CONTEXT [normal]",
+   "STD.HTTP.COOKIE_CONTEXT [boundary]",
+   "STD.HTTP.COOKIE_CONTEXT [invalid]",
    "STD.HTTP.COOKIE_JAR [normal]",
    "STD.HTTP.COOKIE_JAR [boundary]",
    "STD.HTTP.COOKIE_JAR [invalid]",
-   "STD.HTTP.COOKIE_POLICY [normal]",
-   "STD.HTTP.COOKIE_POLICY [boundary]",
-   "STD.HTTP.COOKIE_POLICY [invalid]",
    "STD.HTTP.DATE [normal]",
    "STD.HTTP.DATE [boundary]",
    "STD.HTTP.DATE [invalid]",
@@ -33967,6 +34033,12 @@
    "STD.HTTP.INTERNAL.CONVERSATION [normal]",
    "STD.HTTP.INTERNAL.CONVERSATION [boundary]",
    "STD.HTTP.INTERNAL.CONVERSATION [invalid]",
+   "STD.HTTP.INTERNAL.COOKIE_DATE [normal]",
+   "STD.HTTP.INTERNAL.COOKIE_DATE [boundary]",
+   "STD.HTTP.INTERNAL.COOKIE_DATE [invalid]",
+   "STD.HTTP.INTERNAL.COOKIE_SHELVES [normal]",
+   "STD.HTTP.INTERNAL.COOKIE_SHELVES [boundary]",
+   "STD.HTTP.INTERNAL.COOKIE_SHELVES [invalid]",
    "STD.HTTP.INTERNAL.DIGEST_ANSWER [normal]",
    "STD.HTTP.INTERNAL.DIGEST_ANSWER [boundary]",
    "STD.HTTP.INTERNAL.DIGEST_ANSWER [invalid]",
@@ -34027,6 +34099,12 @@
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [normal]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [invalid]",
+   "STD.HTTP.INTERNAL.KEPT_COOKIE [normal]",
+   "STD.HTTP.INTERNAL.KEPT_COOKIE [boundary]",
+   "STD.HTTP.INTERNAL.KEPT_COOKIE [invalid]",
+   "STD.HTTP.INTERNAL.OPTIONAL_SPACE [normal]",
+   "STD.HTTP.INTERNAL.OPTIONAL_SPACE [boundary]",
+   "STD.HTTP.INTERNAL.OPTIONAL_SPACE [invalid]",
    "STD.HTTP.INTERNAL.PROXY_REQUEST [normal]",
    "STD.HTTP.INTERNAL.PROXY_REQUEST [boundary]",
    "STD.HTTP.INTERNAL.PROXY_REQUEST [invalid]",
@@ -34677,10 +34755,8 @@
    "STD.HTTP.CODING",
    "STD.HTTP.CONDITIONAL",
    "STD.HTTP.COOKIE",
-   "STD.HTTP.COOKIE_CLIENT",
-   "STD.HTTP.COOKIE_DATE",
+   "STD.HTTP.COOKIE_CONTEXT",
    "STD.HTTP.COOKIE_JAR",
-   "STD.HTTP.COOKIE_POLICY",
    "STD.HTTP.DATE",
    "STD.HTTP.DIGEST",
    "STD.HTTP.ENDPOINT",
@@ -34706,6 +34782,8 @@
    "STD.HTTP.INTERNAL.CLIENT_PROTOCOLS",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST",
    "STD.HTTP.INTERNAL.CONVERSATION",
+   "STD.HTTP.INTERNAL.COOKIE_DATE",
+   "STD.HTTP.INTERNAL.COOKIE_SHELVES",
    "STD.HTTP.INTERNAL.DIGEST_ANSWER",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
    "STD.HTTP.INTERNAL.HPACK",
@@ -34726,6 +34804,8 @@
    "STD.HTTP.INTERNAL.HTTP2_RECEIVING",
    "STD.HTTP.INTERNAL.HTTP2_SENDING",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS",
+   "STD.HTTP.INTERNAL.KEPT_COOKIE",
+   "STD.HTTP.INTERNAL.OPTIONAL_SPACE",
    "STD.HTTP.INTERNAL.PROXY_REQUEST",
    "STD.HTTP.INTERNAL.PROXY_TUNNEL",
    "STD.HTTP.INTERNAL.SCANNING",
@@ -34920,5 +35000,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e0ad4fc31e11c2318fc3d2e69e016402ea95879b12149da61c4af3a9845cf81c"
+ "suite_tree_sha256": "c5a11d096e9a4ce564dfe510288d401c766a99e1cdd20cd9c8d850d8ff35d9c4"
 }

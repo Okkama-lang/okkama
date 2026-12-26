@@ -410,23 +410,15 @@
    ],
    [
     "http/cookie",
-    "Cookies (RFC 6265bis): Set-Cookie on the way out, Cookie on the way in."
+    "Cookies (RFC 6265bis)."
    ],
    [
-    "http/cookie_client",
-    "Sending and keeping cookies around a client."
-   ],
-   [
-    "http/cookie_date",
-    "Cookie dates: the forgiving Expires grammar of RFC 6265bis."
+    "http/cookie_context",
+    "What a jar needs to know about a request before it gives or takes cookies: where it goes, and on whose behalf."
    ],
    [
     "http/cookie_jar",
-    "Cookie jars: where a client keeps cookies between requests."
-   ],
-   [
-    "http/cookie_policy",
-    "Which cookies go where: domain and path matching (RFC 6265bis) and the context of a request."
+    "The cookies that a client keeps between its requests."
    ],
    [
     "http/date",

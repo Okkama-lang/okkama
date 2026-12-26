@@ -49,38 +49,36 @@ module web/testing v1.0.0;
 // (408), HttpError.message (400) and Http1LimitExceeded (413 or 431). A test
 // that wants the error itself calls handling() of the table directly.
 
-import "http/handler" take Handling, HandlingKind;
-import "http/request_context" take HttpRequestContext, ExchangeEnd;
+import "async/atomic" take Atomic;
+import "async/cancellation" take Cancellation;
+import "async/timeout" take TimedOut;
+import "crypto" take SecretBytes;
 import "http" take BytesBody, Content, EmptyBody, Header, Headers, HttpError, HttpVersion, JsonBody,
     Method, Request, RequestTarget, RequestTargetKind, Responding, Response, Status, StatusCode,
     TextBody;
+import "http/client" take HttpClient;
+import "http/cookie" take Cookies;
+import "http/cookie_context" take CookieContext;
+import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
+import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "http/handler" take Handling, HandlingKind;
 import "http/http1_head" take Http1LimitExceeded;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
-import "async/timeout" take TimedOut;
-import "async/cancellation" take Cancellation;
-import "net/stream" take ConnectionEndpoints;
+import "http/request_context" take ExchangeEnd, HttpRequestContext;
+import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "json" take Json, JsonField;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "web/routing" take WebRoutes, Get, Post, Delete, Resource, Around, Surrounding;
-import "web/exception" take Exception;
-import "web/around" take BearerAuth;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply, JsonReply, CreatedReply, RedirectReply;
-import "web/session" take Sessions, SessionValue;
-import "crypto" take SecretBytes;
-import "json" take Json, JsonField;
-import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http/cookie" take Cookie;
-import "url/value" take ParsedUrl, UrlParts;
-import "collections/sequence" take Sequencing;
-import "async/atomic" take Atomic;
+import "net/stream" take ConnectionEndpoints;
 import "net/tcp" take TcpListening;
-import "http/client" take HttpClient;
-import "http/endpoint" take LoopbackEndpoints;
 import "time/duration" take Duration;
+import "web/around" take BearerAuth;
+import "web/exception" take Exception;
+import "web/reply" take CreatedReply, JsonReply, RedirectReply, TextReply;
+import "web/request" take WebRequest;
+import "web/routing" take Around, Delete, Get, Post, Resource, Surrounding, WebRoutes;
+import "web/session" take SessionValue, Sessions;
 
 // Calls a route table like an HTTP client, without a network, for tests.
 object WebTestClient {
@@ -105,30 +103,15 @@ object WebTestClient {
         // Cookies follow requests for paths (origin-form targets) on the site
         // https://127.0.0.1: Secure cookies are kept and sent back (#1652).
         let pathed = request::Head::target.kind() == RequestTargetKind.origin;
-        let site = ParsedUrl(
-            "https://127.0.0.1" + (if pathed: request::Head::target.string() else: "/")
-        ).parts();
         let cookie_context = CookieContext(
-            site: site,
-            top_level: true,
-            method: request::Head::method
+            "https://127.0.0.1" + (if pathed: request::Head::target.string() else: "/"),
+            request::Head::method
         );
-        let caller_cookie = request::Head::headers.has("Cookie");
-        let pairs = if pathed && !caller_cookie: TestCookiePairs(
-            cookies.cookies(site, cookie_context)
-        ).string() else: "";
-        let sent = if pairs == "" {
-            request;
-        }
-        else {
-            Request(
-                target: request::Head::target,
-                method: request::Head::method,
-                headers: request::Head::headers + Header(name: "Cookie", value: pairs),
-                body: request.body(),
-                version: request::Head::version
-            );
-        };
+        // A Cookie field of the caller goes instead of the jar's.
+        let kept = if pathed && !request::Head::headers.has("Cookie"): cookies.cookies(
+            cookie_context
+        ) else: Cookies();
+        let sent = if kept.string() == "": request else: request + kept.header();
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
             remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
@@ -179,7 +162,7 @@ object WebTestClient {
         };
         context.report(ExchangeEnd.answered(answered::Head::status));
         if pathed {
-            cookies.store(site, answered::Head::headers, cookie_context);
+            cookies.store(answered::Head::headers, cookie_context);
         }
         let response = if request::Head::method == Method.head {
             Response(
@@ -292,30 +275,13 @@ hidden object TestRequest {
 hidden object NoTestCookies does CookieStoring {
     NoTestCookies() {}
 
-    cookies(origin is UrlParts, context is CookieContext) is Sequencing<Cookie> {
-        let empty is @Cookie = [];
-        empty;
+    cookies(context is CookieContext) is Cookies {
+        Cookies();
     }
 
-    store(origin is UrlParts, headers is Headers, context is CookieContext) is void {}
+    store(headers is Headers, context is CookieContext) is void {}
 
     clear() is void {}
-}
-
-// The jar's cookies as one Cookie field value: "a=1; b=2".
-hidden object TestCookiePairs {
-    has text is string;
-
-    TestCookiePairs(cookies is Sequencing<Cookie>) {
-        let pairs is @string = (0..cookies.size()).map() -> index {
-            cookies.item(index).pair();
-        };
-        text = pairs.join("; ");
-    }
-
-    string() is string {
-        text;
-    }
 }
 
 hidden object TestSessionSite {

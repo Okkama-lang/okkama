@@ -4,11 +4,9 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/cookie_jar" take MemoryCookieJar;
-import "url/value" take ParsedUrl;
-import "http" take Header, Headers, Method;
-import "http/cookie_policy" take CookieContext;
-import "collections/sequence" take Sequencing;
-import "http/cookie" take Cookie;
+import "http" take Header, Headers;
+import "http/cookie_context" take CookieContext;
+import "http/cookie" take Cookies;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
 
@@ -21,10 +19,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let jar = MemoryCookieJar(clock:FixedClock());
-        let url = ParsedUrl("https://example.test/a").parts();
-        let context = CookieContext(url,true,Method.get);
-        jar.store(url,Headers(Header("Set-Cookie","sid="+x+"; Path=/; Secure")),context);
-        let contribution = jar.cookies(url,context).first().value().length();
+        let context = CookieContext("https://example.test/a");
+        jar.store(Headers(Header("Set-Cookie","sid="+x+"; Path=/; Secure")),context);
+        let contribution = jar.cookies(context).text("sid").length();
         jar.close();
         self.run(i + 1, n, acc + contribution);
     }

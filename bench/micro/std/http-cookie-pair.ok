@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/cookie" take Cookie, CookieAttributes;
+import "http/cookie" take Cookie;
 
 
 
@@ -13,7 +13,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = Cookie(name: "sid", value: x, attributes: CookieAttributes()).pair().length();
+        let contribution = Cookie(name: "sid", value: x).string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

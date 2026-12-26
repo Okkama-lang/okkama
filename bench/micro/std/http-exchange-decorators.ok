@@ -13,8 +13,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "http/exchange" take Exchanging;
 import "http/internal/unclaimed_response" take UnclaimedResponse;
-import "http/cookie_client" take CookieExchanging, FirstPartyCookies;
-import "http/cookie_jar" take MemoryCookieJar;
+import "http/cookie_jar" take CookieExchanging, MemoryCookieJar;
 import "async/event" take Event;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Origin does Exchanging { has details is ExchangeDetails; has text is string; Origin(details is ExchangeDetails,text is string) { self.details=details; self.text=text; } async response(request is Request) is ClientResponse { ClientResponse(request,Response(status:Status.ok,content:TextBody(text)),details); } }
@@ -40,7 +39,7 @@ object Bench {
 
             let origin = Origin(details,x);
             let jar = MemoryCookieJar(FixedClock());
-            let cookies = await CookieExchanging(origin,jar,FirstPartyCookies()).response(request);
+            let cookies = await CookieExchanging(origin,jar).response(request);
             let length = (await cookies.text()).length();
             let cleanup = UnclaimedResponse(cookies::Exchange::response,Event());
             cleanup.close();
