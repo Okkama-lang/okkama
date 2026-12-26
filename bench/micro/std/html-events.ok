@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "html/events" take HtmlEvents, HtmlEventKind;
+import "html" take ParsedHtml, HtmlEvent;
 import "cell" take Cell;
 
 object Bench {
@@ -13,9 +13,12 @@ object Bench {
         let text = "<p class=x>Hello <b>" + i.string() + "</b>" + line + "</p><!-- c -->";
         let events = Cell(0);
         let starts = Cell(0);
-        for HtmlEvents(text) -> event {
+        for ParsedHtml(text) -> event {
             events.replace(events.value() + 1);
-            if event.kind() == HtmlEventKind.start_tag { starts.replace(starts.value() + 1); }
+            match event {
+                case HtmlEvent.start(tag) { starts.replace(starts.value() + 1); }
+                else {}
+            }
         }
         self.run(i + 1, n, acc + (events.value() + 3 * starts.value()) % 7);
     }

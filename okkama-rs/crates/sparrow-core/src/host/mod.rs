@@ -936,6 +936,10 @@ fn needs_tokio(native: Native) -> bool {
         provider(native),
         Some(
             Provider::Json
+                | Provider::Cbor
+                | Provider::Csv
+                | Provider::Debug
+                | Provider::Diff
                 | Provider::Regex
                 | Provider::Idna
                 | Provider::Net

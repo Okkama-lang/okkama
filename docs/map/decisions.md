@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## HTML is what the standard's tokenizer makes of it (#1737, 2026-12-26)
+
+- `html` follows WHATWG 13.2.5; a difference from a browser is a bug, except in `svg` and `math`. No tree is built. The judge is
+  the tokenizer part of html5lib-tests, run by hand (its files are not in the repository).
+- `EscapedHtml(text)` is safe between tags and in a quoted attribute; leaving the quotes is what has to be said.
+- A large constant table that few programs use is not a map: a map of 2231 names cost 5 ms at every start.
+
 ## A file is one object, named by its path (#1725, 2026-12-26)
 
 - `File` and `Directory` of `fs` only name a place; every action opens what it needs and closes it. What stays open is an

@@ -1006,12 +1006,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "html/entities"
+      "html"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "html/entities:EscapedHtml.new",
-      "html/entities:EscapedHtml.string"
+      "html:EscapedHtml.new",
+      "html:EscapedHtml.string"
     ]
   },
   "html-unescape": {
@@ -1020,12 +1020,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "html/entities"
+      "html"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "html/entities:UnescapedHtml.new",
-      "html/entities:UnescapedHtml.string"
+      "html:UnescapedHtml.new",
+      "html:UnescapedHtml.string"
     ]
   },
   "query-parse": {
@@ -2717,16 +2717,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "html/events"
+      "html"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "html/events:HtmlComment.kind",
-      "html/events:HtmlEndTag.kind",
-      "html/events:HtmlEvents.cursor",
-      "html/events:HtmlEvents.new",
-      "html/events:HtmlStartTag.kind",
-      "html/events:HtmlText.kind"
+      "html:ParsedHtml.cursor",
+      "html:ParsedHtml.new"
     ]
   },
   "currency-digits": {
@@ -12031,17 +12027,33 @@
       "async/channel:Receiving.next"
     ]
   },
-  "html-attribute": {
-    "path": "std/html-attribute.ok",
+  "html-tag": {
+    "path": "std/html-tag.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "html/events"
+      "html"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "html/events:HtmlAttribute.new"
+      "html:HtmlTag.new",
+      "html:HtmlTag.string"
+    ]
+  },
+  "html-page": {
+    "path": "std/html-page.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "html"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "html:HtmlTag.attribute",
+      "html:ParsedHtml.tags",
+      "html:ParsedHtml.text"
     ]
   },
   "parallel-workers": {

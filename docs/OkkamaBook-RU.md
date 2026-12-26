@@ -5233,10 +5233,14 @@ CommandCapture(origin:, limit:).completion()` собирает вывод: те�
 `XmlName(namespace:, local:, prefix:)` связывает пространство имён. Узел
 отказывает плохим именам и символам при создании, а элемент записывает себя
 при первом `xml()`. `XmlDocument(root).xml()` добавляет объявление.
-`html/events` читает HTML потоком событий (`for HtmlEvents(origin: page) ->
-event`), а `event.dispatch(handler)` отдаёт каждое в его `handle`. Текст,
-комментарии и объявления отвечают `text()`. `EscapedHtml` и `UnescapedHtml`
-занимаются ссылками на символы.
+
+`html` читает страницу так, как её делит на теги и текст браузер.
+`for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`
+обходит её ссылки, `text()` — это её слова, а `for ParsedHtml(page) -> event`
+даёт каждое `HtmlEvent`: `start(tag)`, `end(name)`, `text`, `raw` (скрипт или
+стиль), `comment`, `doctype` и `instruction`. `HtmlTag("a", ["href": url])`
+пишет тег, `EscapedHtml(text)` делает текст безопасным между тегами и в
+атрибуте в кавычках, `UnescapedHtml(text)` читает ссылки на символы.
 
 `csv` читает и пишет текст RFC 4180. `for CsvRecords(text) -> record` берёт
 имена столбцов из первой строки, и запись отвечает по ним:

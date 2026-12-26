@@ -2,17 +2,17 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "html/events" take HtmlAttribute;
+import "html" take ParsedHtml;
 
-// An attribute built with and without a value.
+// The links and the text of a small page.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let x = (i % 9 + 1).string();
-        let valued = HtmlAttribute(name: "data-" + x, valued: true, value: x + x);
-        let bare = HtmlAttribute(name: "hidden", valued: false, value: "");
-        self.run(i + 1, n, acc + (valued.name().length() + bare.name().length()) % 7);
+        let page = ParsedHtml("<ul class=menu><li><a href='/?a=1&amp;b=" + x + "'>Tea &amp; milk</a></li></ul><script>1</script>");
+        let links = page.tags("a").reduce(0) -> sum, link { sum + (link.attribute("href") else "").length(); };
+        self.run(i + 1, n, acc + (links + page.text().length()) % 7);
     }
 }
 

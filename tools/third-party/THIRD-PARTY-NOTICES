@@ -45,7 +45,7 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
   HTML named character references (WHATWG HTML Living Standard) (2,231 entries)
       licence: CC-BY-4.0 (the HTML Standard); see the open questions
       source: https://html.spec.whatwg.org/entities.json (provenance in the repository not recorded before #1341)
-      in: std/html/events.ok
+      in: std/html.ok
       text: none reproduced (see the open questions)
   IANA Language Subtag Registry (File-Date 2026-09-17)
       licence: CC0-1.0 for the IANA/IETF rights in the registry data (joint statement https://www.iana.org/help/licensing-terms; linked RFC text excluded; third-party rights not affected)

@@ -393,7 +393,7 @@ Summary: 3 deferred, 44 resolved, 2 resolved..
 - Authority: std module headers.
 - Conformance expectation: Unicode cases use code points whose properties are identical in both versions and require the `unicode-data` environment tag.
 - Resolution: **resolved**
-- Cases: `L09.unicode.normalization`, `L09.html.entities`
+- Cases: `L09.unicode.normalization`, `L09.html.text`
 
 ## D-028
 

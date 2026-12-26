@@ -111,7 +111,7 @@ const PURE: &[&str] = &[
     "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation",
     "runtime/collections", "runtime/compression", "runtime/crypto", "runtime/csv", "runtime/db",
     "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex",
-    "runtime/host_crypto", "runtime/hpack", "runtime/idna", "runtime/input_state", "runtime/io_decorators",
+    "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/idna", "runtime/input_state", "runtime/io_decorators",
     "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem",
     "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution", "runtime/regex",
@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 210), ((AbiKind::Sync, Transport::Handle), 339),
+        let expected = [((AbiKind::Sync, Transport::Data), 211), ((AbiKind::Sync, Transport::Handle), 339),
             ((AbiKind::Sync, Transport::Opaque), 7), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 43)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -280,16 +280,17 @@ mod tests {
         // #1082, #1689: the 44 natives of runtime/cbor use (26) or publish (18) its value handles, all pure.
         // #1714: the 12 natives of runtime/csv: 7 use its handles, 4 publish them, 1 writes rows of data.
         // #1719: the seven natives of runtime/diff: 5 use its handle, 2 publish it.
+        // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 216), (HandleRole::Uses, 247), (HandleRole::Publishes, 112),
+        let roles_expected = [(HandleRole::None, 217), (HandleRole::Uses, 247), (HandleRole::Publishes, 112),
             (HandleRole::Closes, 23)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
         // #1133: 23 natives that compute without the host (input_state, net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
-        let effects_expected = [(Effect::Pure, 331), (Effect::Stdio, 7), (Effect::Host, 260)];
+        let effects_expected = [(Effect::Pure, 332), (Effect::Stdio, 7), (Effect::Host, 260)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

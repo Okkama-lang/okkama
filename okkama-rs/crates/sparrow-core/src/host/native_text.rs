@@ -12,6 +12,7 @@ pub(crate) fn handles(native: Native) -> bool {
             // Every log line's (#1180), written in runtime-core and called here directly.
             | UnicodeCharacterDisplayInvalidIndex
             | TimeZoneRfc3339Text
+            | HtmlHtmlEscaped
     )
 }
 fn failed(native: Native) -> Error {
@@ -40,6 +41,10 @@ impl Heap {
                 let text = okkama_runtime_core::native::rfc3339_text(rat(args[0])?, rat(args[1])?).unwrap_or_default();
                 self.allocate_text(text).map(Outcome::Value)
             }
+            HtmlHtmlEscaped => {
+                let text = html_escaped(self.text(args[0])?, args[1].bits != 0).unwrap_or_default();
+                self.allocate_text(text).map(Outcome::Value)
+            }
             NumberTextIntParse | NumberTextIntParseValid => {
                 let parsed = self
                     .int64(args[1])?
@@ -53,6 +58,51 @@ impl Heap {
         }
     }
 }
+/// What stands for a byte in HTML, by the byte; "" for one that stands for itself.
+static HTML_REFERENCES: [&str; 256] = {
+    let mut references = [""; 256];
+    references[b'&' as usize] = "&amp;";
+    references[b'<' as usize] = "&lt;";
+    references[b'>' as usize] = "&gt;";
+    references[b'"' as usize] = "&quot;";
+    references[b'\'' as usize] = "&#39;";
+    references
+};
+
+/// `text` with the characters that mean something in HTML as references; `None` when it has none.
+fn html_escaped(text: &str, quotes: bool) -> Option<String> {
+    const CHUNK: usize = 32;
+    let marked = |byte: u8| {
+        (byte == b'&') | (byte == b'<') | (byte == b'>') | (quotes & ((byte == b'"') | (byte == b'\'')))
+    };
+    let mut escaped = String::new();
+    let mut copied = 0;
+    // A whole chunk is asked first: the compiler makes that one a few vector instructions.
+    for (at, chunk) in text.as_bytes().chunks(CHUNK).enumerate() {
+        if !chunk.iter().fold(false, |any, &byte| any | marked(byte)) {
+            continue;
+        }
+        for (index, &byte) in chunk.iter().enumerate() {
+            let reference = HTML_REFERENCES[usize::from(byte)];
+            if reference.is_empty() || !marked(byte) {
+                continue;
+            }
+            if escaped.is_empty() {
+                escaped.reserve(text.len() + text.len() / 2 + 8);
+            }
+            let place = at * CHUNK + index;
+            escaped.push_str(&text[copied..place]);
+            escaped.push_str(reference);
+            copied = place + 1;
+        }
+    }
+    if copied == 0 {
+        return None;
+    }
+    escaped.push_str(&text[copied..]);
+    Some(escaped)
+}
+
 fn int_parse(text: &str, radix: i64) -> Option<BigInt> {
     if radix != 0 && !(2..=36).contains(&radix) {
         return None;

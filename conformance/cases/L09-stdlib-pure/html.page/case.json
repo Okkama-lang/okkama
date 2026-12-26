@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.html.page",
+  "title": "A page read by the tokenizer of the HTML standard",
+  "purpose": "Verify that a page splits into tags, text and comments as the HTML standard says.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.HTML",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "unicode-data"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - order\nok 2 - first attribute counts\nok 3 - reference in an attribute\nok 4 - raw contents\nok 5 - script in a script\nok 6 - comment ends\nok 7 - unfinished tag\nok 8 - tags\nok 9 - attribute\nok 10 - absent attribute\nok 11 - text\nok 12 - written\nok 13 - bad name\nchecks: 13, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/html.ok",
+    "WHATWG HTML 13.2.5, tokenization"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1737",
+    "expected_basis": "the states of WHATWG HTML 13.2.5: duplicate attributes are dropped, a reference without a semicolon before = in an attribute is text, script data double escaped state, comment start and end bang states, end of file in a tag; the header of std/html.ok for tags, text and HtmlTag."
+  },
+  "status": "mandatory"
+}

@@ -109,6 +109,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `encoding` (#1721): `std/encoding/*.ok` over `runtime/{hex,base64,base32,base85,quoted_printable,utf,single_byte,pem,binary,
   bytes}`; the codecs are `okkama-runtime-core/src/codec.rs`, the providers `sparrow-core/src/host/native_encoding.rs` and
   `native_binary.rs`, the hot ones in `sparrow-core/src/natives.rs`. Benchmarks `encoding-*`, `utf16-encode`, `binary-*`.
+- `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
+  `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
+  first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.
 - `fs` (#1725): `std/fs.ok` (`File`, `OpenFile`, `Directory`, `FileStat`, locks, temporary files, `FileError`) over `runtime/fs`:
   `path_kind`, `path_facts` (nine integers, times in nanoseconds), `file_text`, `file_put`, `directory_kinds`;
   `sparrow-core/src/host/native_file_state.rs` holds the open file and what waits to be written, `native_directory.rs` the

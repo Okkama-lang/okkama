@@ -24,6 +24,37 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`html` is one module, and it reads a page as a browser does (#1737).**
+
+  ```okkama
+  import "html" take ParsedHtml, HtmlEvent, HtmlTag, EscapedHtml;
+
+  for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }
+  ParsedHtml(page).text();                         // the words, without scripts and styles
+  for ParsedHtml(page) -> event {
+      match event {
+          case HtmlEvent.start(tag) { tag.name(); }
+          case HtmlEvent.text(text) { text; }
+          else {}
+      }
+  }
+  HtmlTag("a", ["href": "/?a=1&b=2"]).string();    // <a href="/?a=1&amp;b=2">
+  EscapedHtml(text).string();                      // the quotes too
+  ```
+
+  | Before | After |
+  |---|---|
+  | `import "html/entities"`, `"html/events"` | `import "html"` |
+  | `EscapedHtml(text)` | `EscapedHtml(origin: text, quotes: false)` |
+  | `EscapedHtml(origin: text, quotes: true)` | `EscapedHtml(text)` |
+  | `for HtmlEvents(page) -> event { event.dispatch(handler); }`, `HandlingHtmlEvent`, `HtmlEventKind` | `for ParsedHtml(page) -> event { match event { … } }` |
+  | `HtmlStartTag`, `HtmlAttribute`, `tag.attributes()` | `HtmlTag`, `tag.attribute(name)`, `has(name)`, `names()` |
+  | `HtmlEndTag`, `HtmlText`, `HtmlComment`, `HtmlDeclaration`, `HtmlProcessingInstruction` and their roles | `HtmlEvent.end(name)`, `text`, `raw`, `comment`, `doctype`, `instruction(target, data)` |
+
+  Tags are split by the tokenizer of the HTML standard: the contents of `title`, `textarea`, `script` and `style` are not
+  tags, a tag that the page does not finish is dropped, the first of two attributes of one name counts. Markup without `>`
+  no longer takes quadratic time. A program that escapes HTML, and so every one with templates or static files, starts 3 ms
+  sooner; escaping a short text takes half the time.
 - **`fs` is one module: a file and a directory are named by a string, and each does everything that can be done to it
   (#1725).**
 

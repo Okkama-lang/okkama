@@ -76,6 +76,12 @@ The language itself rather than a module.
 |---|---|
 | `csv/rows.ok` | read rows with quotes inside, read records by column name, write rows back, use another delimiter, read a stream, report a bad value and a bad quote |
 
+## html
+
+| Program | Task |
+|---|---|
+| `html/page.ok` | the links and the text of a page, the page with only harmless tags left, escaping and unescaping |
+
 ## archive
 
 | Program | Task |

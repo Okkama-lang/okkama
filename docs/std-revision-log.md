@@ -8,6 +8,69 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `html`: #1737. Done 2026-12-26
+
+**What was wrong.** To collect the links of a page one wrote an object with six `handle` actions for six roles of six event
+objects, and searched the attributes of a tag by hand. The page was not read as browsers read it: the contents of `title` and
+`textarea` were tags, `<script/>` began nothing, an unclosed tag was text, a no-break space ended an attribute, a comment in
+a script was not heeded. `EscapedHtml(text)` left the quotes, unsafe in an attribute. A page of unclosed tags took quadratic
+time. A map of 2231 names was loaded by every program with templates or static files.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `html/entities`, `html/events` | `html` |
+| `EscapedHtml(text)` left quotes; `EscapedHtml(origin: text, quotes: true)` | `EscapedHtml(text)` escapes them; `EscapedHtml(origin: text, quotes: false)` leaves them |
+| `UnescapedHtml(text).string()` | the same |
+| `HtmlEvents(page)`, `event.dispatch(handler)`, role `HandlingHtmlEvent` | `ParsedHtml(page)`, `match event { case HtmlEvent.start(tag) … }`; `items()` |
+| role `HtmlEvent`, `HtmlEventKind`, `event.kind()` | enum `HtmlEvent` |
+| `HtmlStartTag`, `StartingHtmlTag` | `HtmlEvent.start(tag)`, `HtmlTag` |
+| `HtmlEndTag`, `EndingHtmlTag` | `HtmlEvent.end(name)` |
+| `HtmlText`, `ContainingHtmlText` | `HtmlEvent.text(text)`; the contents of a script or a style are `HtmlEvent.raw(text)` |
+| `HtmlComment`, `ContainingHtmlComment` | `HtmlEvent.comment(text)` |
+| `HtmlDeclaration`, `DeclaringHtml` | `HtmlEvent.doctype(text)`, the text after the word; other declarations are comments |
+| `HtmlProcessingInstruction`, `ProcessingHtmlInstruction` | `HtmlEvent.instruction(target, data)` |
+| `tag.attributes()`, `HtmlAttribute` with `name()`, `value()`, `valued()` | `tag.attribute(name) is Maybe<string>`, `has(name)`, `names()` |
+| | `ParsedHtml(page).tags("a")`, `ParsedHtml(page).text()` |
+| | `HtmlTag("a", ["href": url]).string()`: a tag written |
+
+**Behaves differently.** The tokenizer is the one of the HTML standard (13.2.5), with what tree construction tells it about
+`script`, `style`, `title`, `textarea`, `iframe`, `noembed`, `noframes`, `xmp` and `plaintext`. So a tag that the page does not
+finish is dropped, `</>` is nothing, of two attributes of one name the first counts, only ASCII white space separates, CR and
+CRLF are LF, a NUL outside of text is U+FFFD. `<p hidden>` and `<p hidden="">` are the same. A walk reads as it goes.
+
+**Speed**, release build, µs, the best of three runs, the three programs in turn; Python is `html` and `html.parser`.
+
+| | Before | After | Python |
+|---|---|---|---|
+| escape a short text, with marks / without | 0.15 / 0.11 | 0.09 / 0.04 | 0.24 / 0.15 |
+| escape 62 KB, with marks / without | 159 / 19 | 160 / 4.2 | 308 / 98 |
+| unescape a short text, with references / without | 1.3 / 0.37 | 0.9 / 0.03 | 0.9 / 0.04 |
+| unescape 90 KB full of references | 3674 | 2159 | 3113 |
+| unescape 62 KB without one | 262 | 2.5 | 1.4 |
+| a page of 64 KB, 4100 events | 1961 | 1718 | 5403 |
+| `<a ` 4000 times | 73 114 | 343 | 585 |
+| `</a ` 4000 times | 59 149 | 629 | 7.7 |
+| start of a program that escapes, more than one that does not | 5700 | 2600 | |
+
+**Decided.**
+- The HTML standard is the judge, not the old native. The html5lib tokenizer tests (6984 cases with their states) all pass; the
+  one difference is `<plaintext>`, which their tokenizer alone does not know.
+- No tree, as before. `svg` and `math` are read like the rest, so a `<title>` or a CDATA section in them is not what a browser
+  makes of it.
+- Attributes are a map: their order means nothing in HTML, and `names()` is sorted.
+- The table of names is one text for each first letter: a map of 2231 names costs 5 ms at every start.
+- One module. Escaping apart from the rest would save less than 2 ms at the start.
+- `html_escaped` is native: it stands under every insertion of a template. The rest is Okkama, as #13 decided.
+
+**Found on the way.** Unclosed tags in 0.12: #1738, the patch keeps the old events. Natives of `csv`, `cbor`, `debug` and
+`diff` entered Tokio for nothing (`needs_tokio` in `sparrow-core/src/host/mod.rs`).
+
+**Tests.** Inline; OCS `L09.html.text` and `L09.html.page`; `examples/html/page.ok`. Benchmarks `html-*`.
+
+**Left for later.** For `http/xmlrpc`: it escapes XML with `EscapedHtml`, where `xml` has `EscapedXml`.
+
 ## `fs`: #1725. Done 2026-12-26
 
 **What was wrong.** To read a text took two imports and three objects, `File(path: Path("a")).text().content()`, and the file

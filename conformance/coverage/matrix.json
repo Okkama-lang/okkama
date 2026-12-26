@@ -16234,10 +16234,12 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.html.entities"
+      "L09.html.page",
+      "L09.html.text"
      ],
      "mandatory_cases": [
-      "L09.html.entities"
+      "L09.html.page",
+      "L09.html.text"
      ],
      "requirement": "required"
     },
@@ -16247,66 +16249,35 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.html.page"
+     ],
+     "mandatory_cases": [
+      "L09.html.page"
+     ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.html.entities"
+      "L09.html.page",
+      "L09.html.text"
      ],
      "mandatory_cases": [
-      "L09.html.entities"
+      "L09.html.page",
+      "L09.html.text"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.HTML.ENTITIES",
+   "contract": "STD.HTML",
    "discrepancies": [],
    "family": "Standard library: html",
    "scope": "stdlib",
    "spec_refs": [
-    "std/html/entities.ok"
+    "std/html.ok"
    ],
    "status": "mandatory",
-   "title": "std html/entities public contract (EscapedHtml, UnescapedHtml)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTML.EVENTS",
-   "discrepancies": [],
-   "family": "Standard library: html",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/html/events.ok"
-   ],
-   "status": "mandatory",
-   "title": "std html/events public contract (ContainingHtmlComment, ContainingHtmlText, DeclaringHtml, EndingHtmlTag, HandlingHtmlEvent, HtmlAttribute, HtmlComment, HtmlDeclaration, HtmlEndTag, HtmlEvent, HtmlEventKind, HtmlEvents, HtmlProcessingInstruction, HtmlStartTag, HtmlText, ProcessingHtmlInstruction, StartingHtmlTag)"
+   "title": "std html public contract (EscapedHtml, HtmlEvent, HtmlTag, ParsedHtml, UnescapedHtml)"
   },
   {
    "aspects": {
@@ -26220,6 +26191,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.HTML",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/html.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/html public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.IDNA",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -34269,10 +34273,6 @@
    "STD.FS.WATCH [normal]",
    "STD.FS.WATCH [boundary]",
    "STD.FS.WATCH [invalid]",
-   "STD.HTML.ENTITIES [invalid]",
-   "STD.HTML.EVENTS [normal]",
-   "STD.HTML.EVENTS [boundary]",
-   "STD.HTML.EVENTS [invalid]",
    "STD.HTTP.AUTH [normal]",
    "STD.HTTP.AUTH [boundary]",
    "STD.HTTP.AUTH [invalid]",
@@ -35132,7 +35132,6 @@
    "STD.ERROR",
    "STD.FS.ROOT",
    "STD.FS.WATCH",
-   "STD.HTML.EVENTS",
    "STD.HTTP.AUTH",
    "STD.HTTP.AUTH_CHALLENGE",
    "STD.HTTP.BODY",
@@ -35401,5 +35400,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b42f1f5448cab186a9573b29525d1c8e0654ac2d8645141feea1cce60a5ffc30"
+ "suite_tree_sha256": "031d71cd0c60379504a9f737c2729c6fef35faa3335f6d26b68dd1e130b75a3c"
 }

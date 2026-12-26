@@ -213,7 +213,7 @@ def contribution(name, i):
     if name=='toml-parse':return (1+len(str(i)))%7
     if name=='statistics-median':return int(statistics.median([1.0,5.0,float(i%10)]))%7
     if name=='text-indent':return len('  first\n  second'+str(i))%7
-    if name=='html-escape':return len(html.escape('<a&'+str(i)+'>',quote=False))%7
+    if name=='html-escape':return len(html.escape('<a&'+str(i)+'>'))%7
     if name=='html-unescape':return len('café <'+str(i))%7
     if name=='query-parse':return len(str(i))%7
     if name=='regex-replace':return len(re.sub(r'\s+',' ','a  b   c'+str(i)))%7
@@ -2750,7 +2750,8 @@ LAST244_ORACLES = {
     # Two sends then two next(): some(i%5), some(i%3).
     'channel-next': lambda i: (i % 5 + i % 3) % 7,
     # "data-<digit>" and "hidden": six characters each.
-    'html-attribute': lambda i: (6 + 6) % 7,
+    'html-tag': lambda i: len('<a href="' + html.escape('/?a=1&b=' + str(i % 9 + 1)) + '" title="' + str(i % 9 + 1) + '">') % 7,
+    'html-page': lambda i: (len('/?a=1&b=' + str(i % 9 + 1)) + len('Tea & milk')) % 7,
     # The worker bound as given.
     'parallel-workers': lambda i: (i % 4 + 1) % 7,
 }

@@ -513,7 +513,7 @@
       "resolution": "resolved",
       "cases": [
         "L09.unicode.normalization",
-        "L09.html.entities"
+        "L09.html.text"
       ],
       "contracts": []
     },

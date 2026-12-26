@@ -1,6 +1,6 @@
 module template/filter v1.0.0;
 
-import "html/entities" take EscapedHtml, UnescapedHtml;
+import "html" take EscapedHtml, UnescapedHtml;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "json" take Json;
 import "error" take InvalidArgument;
@@ -104,7 +104,7 @@ object HtmlFilter does TemplateFilter {
 
     // Escapes references again, just like EscapedHtml.
     apply(value is string, arguments is @string) is string {
-        EscapedHtml(origin: value, quotes: true).string();
+        EscapedHtml(value).string();
     }
 }
 

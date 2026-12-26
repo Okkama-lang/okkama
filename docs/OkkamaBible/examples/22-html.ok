@@ -1,0 +1,28 @@
+module bible/html v1.0.0;
+
+// The links and the words of a page, whatever its markup looks like, and a
+// tag written from values.
+import "html" take ParsedHtml, HtmlEvent, HtmlTag;
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let page = ParsedHtml("<title>Tea &amp; milk</title><p><A HREF=/list?a=1&amp;b=2>The list" +
+        "<script>if (a < b) { document.write('<a href=x>'); }</script>");
+    for page.tags("a") -> link {
+        out.writeln("link " + (link.attribute("href") else "none"));
+    }
+    for page -> event {
+        match event {
+            case HtmlEvent.text(text) {
+                out.writeln("text " + text);
+            }
+            case HtmlEvent.raw(text) {
+                out.writeln("raw, " + text.length().string() + " characters");
+            }
+            else {}
+        }
+    }
+    out.writeln(HtmlTag("a", ["href": "/find?q=\"tea\"&page=2"]).string());
+    0;
+}

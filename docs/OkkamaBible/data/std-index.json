@@ -71,6 +71,10 @@
     "Files and directories by their path."
    ],
    [
+    "html",
+    "HTML text: escaped, unescaped, and read tag by tag."
+   ],
+   [
     "json",
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
    ],
@@ -353,16 +357,6 @@
    [
     "fs/watch",
     "What changes in a file or a directory, as it happens."
-   ]
-  ],
-  "html": [
-   [
-    "html/entities",
-    "HTML escaping and unescaping of text."
-   ],
-   [
-    "html/events",
-    "A deterministic event tokenizer for one already available string."
    ]
   ],
   "http": [
@@ -1319,6 +1313,10 @@
    [
     "runtime/hpack",
     "The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime."
+   ],
+   [
+    "runtime/html",
+    "The native layer under html: the call that module makes into the host runtime."
    ],
    [
     "runtime/idna",

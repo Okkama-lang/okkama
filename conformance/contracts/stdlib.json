@@ -277,6 +277,22 @@
       }
     },
     {
+      "id": "STD.HTML",
+      "title": "std html public contract (EscapedHtml, HtmlEvent, HtmlTag, ParsedHtml, UnescapedHtml)",
+      "family": "Standard library: html",
+      "spec_refs": [
+        "std/html.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.JSON",
       "title": "std json public contract (Json, JsonError, JsonField, JsonItems, JsonKind, JsonKindName, JsonLines, JsonLocation, JsonMaybeReader, JsonPointerToken, JsonPresenceReader, ParsedJson)",
       "family": "Standard library: json",
@@ -1450,38 +1466,6 @@
       "family": "Standard library: fs",
       "spec_refs": [
         "std/fs/watch.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTML.ENTITIES",
-      "title": "std html/entities public contract (EscapedHtml, UnescapedHtml)",
-      "family": "Standard library: html",
-      "spec_refs": [
-        "std/html/entities.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTML.EVENTS",
-      "title": "std html/events public contract (ContainingHtmlComment, ContainingHtmlText, DeclaringHtml, EndingHtmlTag, HandlingHtmlEvent, HtmlAttribute, HtmlComment, HtmlDeclaration, HtmlEndTag, HtmlEvent, HtmlEventKind, HtmlEvents, HtmlProcessingInstruction, HtmlStartTag, HtmlText, ProcessingHtmlInstruction, StartingHtmlTag)",
-      "family": "Standard library: html",
-      "spec_refs": [
-        "std/html/events.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5783,6 +5767,23 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/hpack.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
+      "id": "STD.RUNTIME.HTML",
+      "title": "std runtime/html public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/html.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

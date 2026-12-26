@@ -156,7 +156,7 @@
       "version": "2,231 entries",
       "license": "CC-BY-4.0 (the HTML Standard); see the open questions",
       "source": "https://html.spec.whatwg.org/entities.json (provenance in the repository not recorded before #1341)",
-      "in": "std/html/events.ok",
+      "in": "std/html.ok",
       "text": null
     },
     {

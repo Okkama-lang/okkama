@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-347 of 394 non-runtime module files have an explicitly declared measured action.
+346 of 393 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -90,8 +90,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `fs/path` | mime-extension, unix-address, fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
-| `html/entities` | html-escape, html-unescape |
-| `html/events` | html-events, html-attribute |
+| `html` | html-escape, html-unescape, html-events, html-tag, html-page |
 | `http/auth` | http-auth-authorization, http-auth-scoped |
 | `http/auth_challenge` | http-auth-challenge-values, http-digest-response-digest, http-auth-challenge-fields |
 | `http/body` | http-body-opening, http-message-new, http1-body-check-known, http1-reading-head, http2-reading-frame, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, smtp-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http1-body-writing-output, http1-message-writing-output, http1-body-bytes, http-conversation-response, http2-preface-settings, http-proxy-tunnel-ready, imap-exchange-perform, http2-input-run, http-body-stream, http-body-content |

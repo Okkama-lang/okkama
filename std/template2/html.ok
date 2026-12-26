@@ -3,7 +3,7 @@ module template2/html v1.0.0;
 // Typed output for generated templates. Scalars escape HTML, including quotes,
 // in every context. URL checks and other encodings require explicit filters.
 import "io/stream" take WritingText;
-import "html/entities" take EscapedHtml;
+import "html" take EscapedHtml;
 import "strings/buffer" take TextBuffer;
 import "template/filter" take TemplateFilter;
 import "async/atomic" take Atomic;
@@ -104,7 +104,7 @@ object HtmlOut {
 
     // Escapes every HTML-sensitive scalar, including both quotes.
     text(value is string) is void {
-        destination.write(EscapedHtml(origin: value, quotes: true).string());
+        destination.write(EscapedHtml(value).string());
     }
 
     // Writes explicitly trusted markup.

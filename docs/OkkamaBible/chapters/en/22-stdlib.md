@@ -648,6 +648,24 @@ namespace even when it has none: that is the `xmlns=""` in the output, and a
 fragment cut out of a larger document keeps its meaning. Limits on depth and
 on the number of parse events are constructor arguments, as for json.
 
+### Pages: `html`
+
+{{example:22-html}}
+
+`ParsedHtml` reads a page the way a browser splits it into tags and text, by
+the tokenizer of the HTML standard, so there is no malformed page and no
+error to catch: the attribute without quotes, the tag in capitals and the
+paragraph that nobody closed are all in order. The page is walked with `for`,
+and each step is a case of `HtmlEvent`: a start tag, the name of an end tag,
+text with its references read, `raw` for the contents of a script or a style,
+in which `<a href=x>` is not a tag, a comment, a doctype, an instruction. The
+common question has a shorter form, `tags("a")`, and a tag answers by the name
+of an attribute with a `Maybe`, since any may be missing. What the module does
+not do is build a tree: it does not close the paragraph for you. In the other
+direction `HtmlTag` writes a tag from values and `EscapedHtml` makes any text
+safe between tags and inside a quoted attribute; whole pages are the work of a
+template (Section 22.18).
+
 ### Identifiers and media types: `uuid`, `mime`
 
 {{example:22-ids}}

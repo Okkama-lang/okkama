@@ -5035,11 +5035,15 @@ writes one.
 `XmlText`, `XmlComment`, `XmlProcessingInstruction` and other elements.
 `XmlName(namespace:, local:, prefix:)` binds a namespace. A node refuses bad
 names and characters when made, and an element writes itself on the first
-`xml()`. `XmlDocument(root).xml()` adds the declaration. `html/events` reads
-HTML as a stream of events (`for HtmlEvents(origin: page) -> event`), and
-`event.dispatch(handler)` sends each to its `handle`. Text, comments and
-declarations answer `text()`. `EscapedHtml` and `UnescapedHtml` cover the
-character references.
+`xml()`. `XmlDocument(root).xml()` adds the declaration.
+
+`html` reads a page as a browser splits it into tags and text.
+`for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`
+walks its links, `text()` is its words, and `for ParsedHtml(page) -> event`
+gives every `HtmlEvent`: `start(tag)`, `end(name)`, `text`, `raw` (a script or
+a style), `comment`, `doctype` and `instruction`. `HtmlTag("a", ["href": url])`
+writes a tag, `EscapedHtml(text)` makes text safe between tags and in a quoted
+attribute, and `UnescapedHtml(text)` reads the character references.
 
 `csv` reads and writes RFC 4180 text. `for CsvRecords(text) -> record` takes
 the names of the columns from the first row, and a record answers by them:

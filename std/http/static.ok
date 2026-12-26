@@ -34,7 +34,7 @@ import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidP
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/hex" take HexEncoded;
-import "html/entities" take EscapedHtml;
+import "html" take EscapedHtml;
 import "collections/sequence" take Sequencing;
 import "strings/parse" take Number;
 import "compare" take Order;
@@ -770,10 +770,8 @@ object StaticFiles does Handling {
         let used = Atomic(text.value().length());
         for names -> name {
             let href = PercentEncoded(origin: name, component: UrlComponent.data).string();
-            let row = "<li><a href=\"./" + EscapedHtml(origin: href, quotes: true).string() +
-                "\">" + EscapedHtml(
-                    name
-                ).string() + "</a></li>";
+            let row = "<li><a href=\"./" + EscapedHtml(href).string() + "\">" +
+                EscapedHtml(origin: name, quotes: false).string() + "</a></li>";
             let width = Utf8Encoded(row).bytes().size();
             confirm width <= 1048576 - used.value()
                 else throw InvalidStaticPolicy.because("listing byte budget");

@@ -23893,6 +23893,62 @@ version 2
 документа, сохраняет смысл. Пределы глубины и числа событий разбора — это
 аргументы конструктора, как у json.
 
+### Страницы: `html`
+
+```typescript okkama
+module bible/html v1.0.0;
+
+// The links and the words of a page, whatever its markup looks like, and a
+// tag written from values.
+import "html" take ParsedHtml, HtmlEvent, HtmlTag;
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let page = ParsedHtml("<title>Tea &amp; milk</title><p><A HREF=/list?a=1&amp;b=2>The list" +
+        "<script>if (a < b) { document.write('<a href=x>'); }</script>");
+    for page.tags("a") -> link {
+        out.writeln("link " + (link.attribute("href") else "none"));
+    }
+    for page -> event {
+        match event {
+            case HtmlEvent.text(text) {
+                out.writeln("text " + text);
+            }
+            case HtmlEvent.raw(text) {
+                out.writeln("raw, " + text.length().string() + " characters");
+            }
+            else {}
+        }
+    }
+    out.writeln(HtmlTag("a", ["href": "/find?q=\"tea\"&page=2"]).string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+link /list?a=1&b=2
+text Tea & milk
+text The list
+raw, 44 characters
+<a href="/find?q=&quot;tea&quot;&amp;page=2">
+```
+
+`ParsedHtml` читает страницу так, как её делит на теги и текст браузер, по
+правилам стандарта HTML, поэтому испорченных страниц не бывает и ловить
+нечего: атрибут без кавычек, тег заглавными буквами и абзац, который никто не
+закрыл, в порядке вещей. Страницу обходит `for`, и каждый шаг — это случай
+`HtmlEvent`: открывающий тег, имя закрывающего, текст, где ссылки на символы
+уже прочитаны, `raw` для содержимого скрипта или стиля, где `<a href=x>` не
+тег, комментарий, doctype, инструкция. Для частого вопроса есть короткая форма
+`tags("a")`, а тег отвечает по имени атрибута значением `Maybe`, ведь любого
+может не быть. Чего модуль не делает, так это дерева: абзац он за вас не
+закроет. В обратную сторону `HtmlTag` пишет тег из значений, а `EscapedHtml`
+делает любой текст безопасным между тегами и внутри атрибута в кавычках; целые
+страницы — дело шаблона (раздел 22.18).
+
 ### Идентификаторы и типы данных: `uuid`, `mime`
 
 ```typescript okkama
@@ -30055,13 +30111,6 @@ is a role`, раздел 4.7).
 | `fs/root` | Reads below one directory that cannot be led out of it: names are followed one at a time, links never. |
 | `fs/watch` | What changes in a file or a directory, as it happens. |
 
-### `html`
-
-| Модуль | Для чего |
-|---|---|
-| `html/entities` | HTML escaping and unescaping of text. |
-| `html/events` | A deterministic event tokenizer for one already available string. |
-
 ### `http`
 
 | Модуль | Для чего |
@@ -30381,6 +30430,7 @@ is a role`, раздел 4.7).
 | `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
 | `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime. |
+| `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/input_state` | The native layer under io/stdin: the calls those modules make into the host runtime. |
 | `runtime/io_decorators` | The native layer under io/decorators: the calls those modules make into the host runtime. |
@@ -30564,6 +30614,7 @@ is a role`, раздел 4.7).
 | `digest` | Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others. |
 | `error` | Common argument and state failures. |
 | `fs` | Files and directories by their path. |
+| `html` | HTML text: escaped, unescaped, and read tag by tag. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

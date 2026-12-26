@@ -46,7 +46,7 @@ native is reviewed with the public module that uses it. The generated `locale/in
 9. **Fill in the progress table**, then the next module.
 
 A bug in the compiler or the runtime that the review finds gets its own ticket. A defect, of speed too, whose fix changes
-neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.4), its
+neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.5), its
 branch starts from main. When that milestone holds ten tickets or more, the module in hand is finished and the patch release
 follows at once (the owner, 2026-12-25). The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
@@ -75,7 +75,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `encoding` | 10 | 1855 | #1721 | done 2026-12-26 |
 | `error` | 1 | 20 | — | read 2026-12-26, left as it is |
 | `fs` | 12 | 4233 | #1725 | done 2026-12-26 |
-| `html` | 2 | 3622 |  |  |
+| `html` | 2 | 3622 | #1737 | done 2026-12-26 |
 | `http` | 105 | 52784 |  |  |
 | `i18n` | 4 | 3621 |  |  |
 | `io` | 8 | 2645 |  |  |
