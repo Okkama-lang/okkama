@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/proxy_tunnel" take HttpProxyTunnel;
+import "http/internal/proxy_tunnel" take HttpProxyTunnel;
 import "http" take ByteBodyInput;
 import "url/value" take ParsedUrl;
 import "encoding/utf" take Utf8Encoded;
@@ -24,7 +24,7 @@ object Bench {
             let input = ByteBodyInput(Utf8Encoded("HTTP/1.1 200 Connection established\r\n\r\n").bytes());
             let sink = Sink();
             let target = ParsedUrl("https://site"+x+".test:443").parts();
-            let ready = await HttpProxyTunnel(input,sink,target,[]).ready();
+            let ready = await HttpProxyTunnel(input,sink,target).ready();
             let contribution = if ready { sink.checksum(); } else { 0; };
             input.close();
             sum = sum.add(contribution);

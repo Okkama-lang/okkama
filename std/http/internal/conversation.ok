@@ -12,9 +12,8 @@ import "async/event" take Event;
 import "collections/sequence" take Sequencing;
 import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
-import "http" take ByteBodyInput, EmptyBody, Header, HttpVersion, Request, Response, Status;
+import "http" take ByteBodyInput, EmptyBody, Headers, HttpVersion, Request, Response, Status;
 import "http/client_policy" take HttpLimits;
-import "http/endpoint" take EndpointAllowing;
 import "http/exchange" take ExchangeDetails;
 import "http/http1_session" take Http1Session;
 import "http/http2_session" take Http2Exchange, Http2Session, Http2SessionClosed, Http2Unprocessed;
@@ -23,9 +22,9 @@ import "http/internal/client_request" take HttpDirectRequest;
 import "http/internal/http2_controls" take Http2GoAwayFrame;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
 import "http/internal/http2_settings" take Http2PeerSettings;
+import "http/internal/proxy_request" take HttpForwardRequest;
 import "http/internal/transport_observation" take HttpPeerGoneBeforeResponse,
     HttpResponseObservation;
-import "http/proxy_request" take HttpForwardRequest;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
@@ -60,8 +59,8 @@ role HttpConversationConnecting {
 role HttpConversationRouting {
     // How to reach url.
     connecting(url is UrlParts) is HttpConversationConnecting;
-    // Whether a connection with details may serve url under access.
-    allowed(url is UrlParts, details is ExchangeDetails, access is EndpointAllowing) is bool;
+    // Whether a connection with details may serve url.
+    allowed(url is UrlParts, details is ExchangeDetails) is bool;
 }
 
 // A new conversation and how it connected.
@@ -136,35 +135,31 @@ object HttpConversationExchange does Closing {
 object Http1Conversation does HttpConversation, Closing {
     has origin is Http1Session;
     has observation is @HttpResponseObservation;
-    has forward is bool;
-    has proxy_fields is @Header;
+    has forward is Maybe<Headers>;
 
     // Over origin.
     Http1Conversation(origin is Http1Session) {
         self.origin = origin;
         observation = [];
-        forward = false;
-        proxy_fields = [];
+        forward = Maybe<Headers>.none;
     }
 
     // Over origin, watching for the first response.
     Http1Conversation(origin is Http1Session, observation is HttpResponseObservation) {
         self.origin = origin;
         self.observation = [observation];
-        forward = false;
-        proxy_fields = [];
+        forward = Maybe<Headers>.none;
     }
 
-    // The same, adding the proxy's fields to every request.
+    // The same with a proxy, which gets every request whole, with the fields for it.
     Http1Conversation(
         origin is Http1Session,
         observation is HttpResponseObservation,
-        proxy_fields is @Header
+        fields is Headers
     ) {
         self.origin = origin;
         self.observation = [observation];
-        forward = true;
-        self.proxy_fields = proxy_fields;
+        forward = Maybe.some(fields);
     }
 
     // Whether it was closed.
@@ -190,11 +185,9 @@ object Http1Conversation does HttpConversation, Closing {
 
     // Sends request and gives the response head; the body follows.
     async exchange(request is Request) is HttpConversationExchange {
-        let prepared = if forward {
-            HttpForwardRequest(origin: request, proxy_fields: proxy_fields).request();
-        }
-        else {
-            HttpDirectRequest(request).request();
+        let prepared = match forward {
+            case Maybe.some(fields): HttpForwardRequest(request, fields).request();
+            case _: HttpDirectRequest(request).request();
         };
         for observation -> value {
             value.begin();

@@ -8,6 +8,82 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 4, credentials and proxies: #1745. Done 2026-12-27
+
+Basic, Bearer and Digest, the challenges of a 401, a proxy given by the program or named by the environment.
+
+**What was wrong.** A token took three objects and a parsed URL. Basic, Bearer and Digest were three clients, and a fourth stood
+under two of them. Digest asked for a source of randomness, had its hashing and its proof public, and sent every request twice.
+A client through a proxy was another client: five required parts, no defaults, no verbs, no redirects, no cookies. The proxy
+of the environment had to be chosen for each URL by hand, and no proxy was an exception. With the default `PublicEndpoints` a
+proxy inside the network was refused, which is where proxies are. Ten error enums.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `BearerExchanging(origin:, scope: ParsedUrl("https://…").parts(), authorization: BearerAuthorization(SecretBytes(token)))` | `Authorizing(origin, "https://…", BearerAuthorization(token))` |
+| `BasicExchanging(…, credentials: BasicCredentials(username:, password:))` | `Authorizing(origin, "https://…", BasicAuthorization("ann", password))` |
+| `DigestExchanging(…, credentials: DigestCredentials(username:, password:), random: SecureRandom())` | `Authorizing(origin, "https://…", DigestAuthorization("ann", password))` |
+| `ScopedAuthorization` with a role `HttpAuthorizing` that gives a header | `Authorizing` with a role `Authorization`: `response(request, origin)`, which may ask more than once |
+| `BasicCredentials.authorization()` | `BasicAuthorization.header()`, `proxy_header()` |
+| `AuthenticationChallenges(headers.text("WWW-Authenticate")).values()` | `AuthenticationChallenges(headers).items()`, `maybe("digest")` |
+| `challenge.present(name)`, `parameter(name)` that throws, `quoted(name)`, `AuthenticationParameter` | `challenge.parameter(name) is Maybe<string>`, `parameters()` |
+| `challenge::Challenge::token68`, `""` for none | `challenge::Challenge::token`, a `Maybe` |
+| `Proxied(proxy: ProxyPolicy(url), resolver:, tls:, policy:, clock:)` | `HttpClient(proxy: Proxy("http://proxy.internal:3128"))` |
+| `ProxyPolicy(origin: url, credentials: BasicCredentials(…))` | `Proxy(url, "ann", password)`, or both in the URL |
+| `EnvironmentProxy(Environment()).proxy(url)` that throws `MissingProxy` | `HttpClient(proxy: EnvironmentProxy())`; `proxy(url) is Maybe<Proxy>` |
+| | `Proxying`: the program chooses the proxy for a URL; `NoProxy` |
+| | `request + field`: a request with one more field |
+| `InvalidAuthentication`, `InvalidProxy` | `InvalidArgument` |
+| `AuthenticationConflict`, `ProxyAuthorizationConflict`, `InvalidProxyRequest` | `ClientError.request(reason)` |
+| `InvalidAuthenticationChallenge` | `HttpError.field("WWW-Authenticate", reason)` |
+| `ProxyConnectRejected.status(status)` | `ClientError.proxy(status)` |
+| a wrong proof of the server, `InvalidAuthentication` | `ClientError.authentication(reason)` |
+| `UnsupportedDigestChallenge`, `MissingProxy`, `MissingProxyCredentials` | gone |
+| `http/auth_challenge`; `http/proxy_policy`, `http/environment_proxy` | `http/auth`; `http/proxy` |
+| `http/proxy_connection`, `http/proxy_tunnel`, `http/proxy_request`, `DigestChallenge`, `DigestServerProof` | `http/internal/…` |
+| `HttpTransport(…, routing:)` | `HttpTransport(…, proxy:)` |
+
+**Behaves differently.**
+- Digest keeps the last challenge and answers with it at once. It asks again when the server wants another nonce, twice at most
+  for a request. A body that is read once can be sent when a challenge is known; before that its 401 is the answer.
+- Digest hands out a 401 whose challenge is not supported or cannot be read; it used to throw for the second.
+- `Authentication-Info` without `rspauth` proves nothing and is no failure (#1744), and there is no limit of 128 nonces (#1743).
+  Both are fixed in 0.12.5 too.
+- Basic takes a user name and a password in UTF-8. Wrong ones, a wrong token, scope or proxy fail in the constructor.
+- A proxy's URL may hold its user name and password; one from the environment may come without `http://`. `no_proxy` takes
+  `*.example.com` and spaces between entries. A variable that cannot be read is named by the error, its value is not shown.
+- `endpoints` applies to what a request asks for and not to the proxy's own address: an address in the URL is checked before it
+  goes to the proxy, a name is looked up by the proxy.
+- `Proxy-Authorization` in a request is refused by every client, as without a proxy it would reach the server.
+
+**Speed**, release build, µs, the best of five runs in turn; before is `develop` with part 3.
+
+| | Before | After |
+|---|---|---|
+| a request with Digest to a server in memory | 43.3, two exchanges | 21.0, one exchange |
+| a request with Basic, the same | 14.9 | 14.9 |
+| a GET on a kept connection, client and server in one process | 187 | 186 |
+| the same, eight at a time | 184 | 183 |
+| read the proxy of the environment and choose | 26.4 | 26.0 |
+
+**Decided.**
+- An authorization sends the request and does not only give a header. That is what Digest needs, and a token that is asked for
+  again after a 401; one that only adds a field is a line, `origin.response(request + field)`.
+- The scope is a text, as the URL of a request is. An https URL only.
+- `EnvironmentProxy` is not a default: a client goes where the program says.
+- No MD5 in Digest, as before.
+- A connection to a server and one to a proxy are opened by one object, `http/internal/selected_connection`.
+
+**Tests.** Inline: `http/auth`, `http/digest` (against a server that counts), `http/internal/digest_answer` (the examples of
+RFC 7616 3.9), `http/proxy` (tables of hosts), `http/client` (a proxy on a socket), `http/internal/selected_connection` (TLS
+through a tunnel). Benchmarks `http-auth-*`, `http-digest-*`, `http-proxy-*`, `http-environment-proxy`,
+`http-connection-policies`.
+
+**Left.** `http/internal/scanning` serves only the cache now and goes with part 6; so does `runtime/crypto`, whose `digest` is
+the last use. A proxy that is spoken to over TLS or wants Digest is not supported. Parts 5 to 9 as listed under part 3.
+
 ## `http`, part 3, the client: #1742. Done 2026-12-26
 
 The client, its policy, redirects, the retry, which addresses it may reach, and what an exchange says about itself.

@@ -18,11 +18,12 @@ module http/client v1.0.0;
 //     HttpClient(redirects: 5, cookies: MemoryCookieJar());
 //     HttpClient(timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())), protocols: HttpProtocols.both);
 //     HttpClient(endpoints: LoopbackEndpoints());                                     // a server on this machine
+//     HttpClient(proxy: Proxy("http://proxy.internal:3128"));                         // or EnvironmentProxy(), see http/proxy
 //
-// A decorator, such as Caching or BearerExchanging, wraps a client and is one itself, with response(request) alone. The verbs
+// A decorator, such as Caching or Authorizing, wraps a client and is one itself, with response(request) alone. The verbs
 // come back with HttpClient(decorator):
 //
-//     let api = HttpClient(BearerExchanging(HttpClient(), scope, authorization));
+//     let api = HttpClient(Authorizing(HttpClient(), "https://api.example.com/v1/", BearerAuthorization(token)));
 //     await api.get("https://api.example.com/v1/items");
 //
 // A response body is read once: whole with bytes(), text() or json(), or piece by piece with reading(). Either way it is at
@@ -58,24 +59,26 @@ import "http/cookie_client" take CookieExchanging, FirstPartyCookies;
 import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/endpoint" take EndpointAllowing, HttpEndpointSelection, LoopbackEndpoints,
     PublicEndpoints;
-import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
-import "http/internal/client_pool" take ClientDeadline, ClientPool, PoolConnector, PoolStart,
+import "http/exchange" take ClientError, ClientResponse, Exchanging;
+import "http/internal/client_pool" take ClientDeadline, ClientPool, ClientRouting, PoolStart,
     PooledBody;
 import "http/internal/client_protocols" take HttpClientProtocols;
-import "http/internal/conversation" take HttpConversationExchange, HttpConversationRouting;
+import "http/internal/conversation" take HttpConversationExchange;
 import "http/internal/transport_observation" take HttpPeerGoneBeforeResponse;
 import "http/internal/url_origin" take UrlOrigin;
+import "http/proxy" take EnvironmentProxy, NoProxy, Proxy, Proxying;
 import "http/redirect" take Redirecting;
 import "io/stream" take AsyncReading, Closing;
 import "json" take Json, JsonField;
 import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientPolicy, TlsVersion;
+import "os/environment" take Environment;
 import "strings/parse" take Number;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/query" take QueryParameter, QueryParameters;
-import "url/value" take ParsedUrl, UrlParts;
+import "url/value" take ParsedUrl;
 
 // An HTTP client.
 object HttpClient does Exchanging, Closing {
@@ -92,13 +95,15 @@ object HttpClient does Exchanging, Closing {
         timeouts is ClientTimeouts = ClientTimeouts(),
         connections is int = 8,
         clock is Timing = SystemClock(),
-        redirects is int = 0
+        redirects is int = 0,
+        proxy is Proxying = NoProxy()
     ) {
         let built = HttpTransport(
             resolver: resolver,
             tls: ClientTls(trust, protocols).policy(),
             policy: ClientPolicy(protocols, limits, timeouts, connections, endpoints),
-            clock: clock
+            clock: clock,
+            proxy: proxy
         );
         transport = Maybe.some(built);
         chain = Decoding(Followed(built, redirects).exchanging(), limits::Limits::body_bytes);
@@ -115,13 +120,15 @@ object HttpClient does Exchanging, Closing {
         timeouts is ClientTimeouts = ClientTimeouts(),
         connections is int = 8,
         clock is Timing = SystemClock(),
-        redirects is int = 0
+        redirects is int = 0,
+        proxy is Proxying = NoProxy()
     ) {
         let built = HttpTransport(
             resolver: resolver,
             tls: ClientTls(trust, protocols).policy(),
             policy: ClientPolicy(protocols, limits, timeouts, connections, endpoints),
-            clock: clock
+            clock: clock,
+            proxy: proxy
         );
         // Cookies inside the redirects: each hop gets its own.
         let kept = CookieExchanging(origin: built, jar: cookies, contexts: FirstPartyCookies());
@@ -312,46 +319,28 @@ object HttpTransport does Exchanging, Closing {
     has resolver is Resolving;
     has policy is ClientPolicy;
     has clock is Timing;
-    has routing is @HttpConversationRouting;
+    has routing is ClientRouting;
     has pool is ClientPool;
 
-    // Connects directly, with resolver, tls and policy; InvalidArgument when tls offers a protocol that policy does not allow.
+    // With resolver, tls and policy, through the proxy that proxy names; InvalidArgument when tls offers a protocol that
+    // policy does not allow.
     HttpTransport(
         resolver is Resolving,
         tls is TlsClientPolicy,
         policy is ClientPolicy = ClientPolicy(),
-        clock is Timing = SystemClock()
+        clock is Timing = SystemClock(),
+        proxy is Proxying = NoProxy()
     ) {
         HttpClientProtocols(policy::Policy::protocols, tls);
-        let direct is @HttpConversationRouting = [];
+        let reaching = ClientRouting(resolver, tls, policy, clock, proxy);
         self.resolver = resolver;
         self.policy = policy;
         self.clock = clock;
-        routing = direct;
+        routing = reaching;
         pool = ClientPool(
             connections: policy::Policy::connections,
             multiplexing: policy::Policy::protocols == HttpProtocols.http_2,
-            connector: PoolConnector(resolver, tls, policy, clock, direct)
-        );
-    }
-
-    // Connects through routing, such as a proxy.
-    HttpTransport(
-        resolver is Resolving,
-        tls is TlsClientPolicy,
-        policy is ClientPolicy,
-        clock is Timing,
-        routing is HttpConversationRouting
-    ) {
-        HttpClientProtocols(policy::Policy::protocols, tls);
-        self.resolver = resolver;
-        self.policy = policy;
-        self.clock = clock;
-        self.routing = [routing];
-        pool = ClientPool(
-            connections: policy::Policy::connections,
-            multiplexing: false,
-            connector: PoolConnector(resolver, tls, policy, clock, [routing])
+            routing: reaching
         );
     }
 
@@ -393,15 +382,14 @@ object HttpTransport does Exchanging, Closing {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
             else throw ClientError.request("an absolute http or https URL is required");
         let url = request::Head::target.url();
-        // Fails here for a URL the client cannot reach; an opening makes its own route (#1316).
+        confirm !request::Head::headers.has("Proxy-Authorization")
+            else throw ClientError.request("the credentials for a proxy are given to Proxy");
+        // Fails here for a URL the client cannot reach; an opening makes a connecting of its own (#1316).
         HttpEndpointSelection(url: url, resolver: resolver, access: policy::Policy::endpoints);
         let operation = pool.operation();
         let published = Event();
         let start = PoolStart(operation: operation, published: published);
         defer await start.close();
-        for routing -> route {
-            route.connecting(url);
-        }
         let reserving = operation.acquisition(
             UrlOrigin(url).string(),
             url,
@@ -412,7 +400,7 @@ object HttpTransport does Exchanging, Closing {
         let lease = await reserving;
         let acquired = lease.acquired();
         if lease.reused() {
-            confirm self.allowed(url, acquired.details())
+            confirm routing.allowed(url, acquired.details())
                 else throw ClientError.denied(url::Parts::host else "");
         }
         let waiting = acquired.session().exchange(request);
@@ -480,14 +468,6 @@ object HttpTransport does Exchanging, Closing {
         );
         published.set();
         result;
-    }
-
-    // Whether a kept connection may serve url.
-    hidden allowed(url is UrlParts, details is ExchangeDetails) is bool {
-        if routing.size() == 1 {
-            return routing[0].allowed(url, details, policy::Policy::endpoints);
-        }
-        policy::Policy::endpoints.allowed(url, details.endpoints().remote_endpoint());
     }
 
     destroy {
@@ -924,4 +904,109 @@ async test "every verb takes headers, and a decorator gets the verbs from a clie
     test.ok(asked.contains("\r\nX-Signature: s1\r\n"));
     client.close();
     test.ok(!origin.closed());
+}
+
+// A proxy on this machine: it reads the head of one request and gives an answer.
+hidden object ProxyWire {
+    has url is string;
+    has listener is TcpListener;
+
+    ProxyWire(listener is TcpListener) {
+        self.listener = listener;
+        url = "http://127.0.0.1:" + listener::Local::port.string();
+    }
+
+    url() is string {
+        url;
+    }
+
+    async answered(answer is string) is string {
+        let wire = await listener.connection();
+        defer wire.close();
+        let head = await LoopbackRequest(wire.input()).text();
+        await wire.output().write(Utf8Encoded(answer).bytes());
+        head;
+    }
+}
+
+async test "a proxy gets the whole URL and its own credentials, whatever addresses the client may reach" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let wire = ProxyWire(listener);
+    // PublicEndpoints does not have the proxy's address, and the client is not told of it.
+    let client = HttpClient(proxy: Proxy(wire.url(), "ada", "pw"), resolver: FixedResolution());
+    defer client.close();
+    let answering is async (string) is string = wire.answered;
+    let asked = spawn answering(
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    );
+    let reply = await client.get("http://example.test/page?q=1");
+    test.is(await reply.text(), "ok");
+    let head = await asked;
+    test.ok(head.starts_with("GET http://example.test/page?q=1 HTTP/1.1\r\n"));
+    test.ok(head.contains("\r\nProxy-Authorization: Basic YWRhOnB3\r\n"));
+    test.ok(head.lower().contains("\r\nhost: example.test\r\n"));
+    let refusing = spawn answering("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+    let status = try {
+        await client.get("https://example.test/");
+        Status.ok;
+    }
+    catch ClientError.proxy(status) {
+        status;
+    };
+    test.is(status, Status.forbidden);
+    test.ok((await refusing).starts_with("CONNECT example.test:443 HTTP/1.1\r\n"));
+}
+
+async test "a client does not send what a proxy cannot be trusted with" {
+    let client = HttpClient(proxy: Proxy("http://127.0.0.1:9"), resolver: FixedResolution());
+    defer client.close();
+    // An address in the URL is still the client's to check.
+    for ["http://127.0.0.1/", "https://[::1]/", "http://169.254.169.254/latest"] -> url {
+        test.ok(try {
+            await client.get(url);
+            false;
+        }
+        catch ClientError.denied(_) {
+            true;
+        });
+    }
+    let fields = Headers(Header(name: "Proxy-Authorization", value: "Basic eA=="));
+    test.ok(try {
+        await client.get("http://example.test/", fields);
+        false;
+    }
+    catch ClientError.request(_) {
+        true;
+    });
+    let modern = HttpClient(
+        proxy: Proxy("http://127.0.0.1:9"),
+        protocols: HttpProtocols.http_2,
+        resolver: FixedResolution()
+    );
+    defer modern.close();
+    test.throws(ClientError) {
+        await modern.get("http://example.test/");
+    };
+}
+
+async test "the environment sends some hosts through a proxy and others directly" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let wire = ProxyWire(listener);
+    let environment = Environment(["http_proxy": wire.url(), "no_proxy": "127.0.0.1"]);
+    let client = HttpClient(
+        proxy: EnvironmentProxy(environment),
+        resolver: FixedResolution(),
+        endpoints: LoopbackEndpoints()
+    );
+    defer client.close();
+    let answering is async (string) is string = wire.answered;
+    let answer = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+    let first = spawn answering(answer);
+    await client.get("http://example.test/a");
+    test.ok((await first).starts_with("GET http://example.test/a "));
+    let second = spawn answering(answer);
+    await client.get(wire.url() + "/b");
+    test.ok((await second).starts_with("GET /b "));
 }

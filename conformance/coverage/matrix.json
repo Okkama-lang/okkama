@@ -16349,43 +16349,7 @@
     "std/http/auth.ok"
    ],
    "status": "mandatory",
-   "title": "std http/auth public contract (AuthenticationConflict, AuthenticationScope, BasicAuthorization, BasicCredentials, BasicExchanging, BearerAuthorization, BearerExchanging, HttpAuthorizing, InvalidAuthentication, ScopedAuthorization)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.AUTH_CHALLENGE",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/auth_challenge.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/auth_challenge public contract (AuthenticationChallenge, AuthenticationChallenges, AuthenticationParameter, InvalidAuthenticationChallenge)"
+   "title": "std http/auth public contract (AuthenticationChallenge, AuthenticationChallenges, Authorization, Authorizing, BasicAuthorization, BearerAuthorization)"
   },
   {
    "aspects": {
@@ -16997,7 +16961,7 @@
     "std/http/digest.ok"
    ],
    "status": "mandatory",
-   "title": "std http/digest public contract (DigestAuthorization, DigestChallenge, DigestCredentials, DigestExchanging, DigestServerProof, UnsupportedDigestChallenge)"
+   "title": "std http/digest public contract (DigestAuthorization)"
   },
   {
    "aspects": {
@@ -17034,42 +16998,6 @@
    ],
    "status": "mandatory",
    "title": "std http/endpoint public contract (AllEndpoints, EndpointAllowing, HttpEndpointSelection, ListedNetworks, LoopbackEndpoints, PublicEndpoints)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.ENVIRONMENT_PROXY",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/environment_proxy.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/environment_proxy public contract (EnvironmentProxy, MissingProxy, NoProxyKind)"
   },
   {
    "aspects": {
@@ -17753,7 +17681,7 @@
     "std/http/internal/client_pool.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, PoolChoice, PoolConnector, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)"
+   "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, ClientRouting, PoolChoice, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)"
   },
   {
    "aspects": {
@@ -17862,6 +17790,42 @@
    ],
    "status": "mandatory",
    "title": "std http/internal/conversation public contract (Http1Conversation, Http2Conversation, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.DIGEST_ANSWER",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/digest_answer.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/digest_answer public contract (DigestAnswer, DigestChallenge, DigestOffer, DigestProvenBody)"
   },
   {
    "aspects": {
@@ -18573,6 +18537,78 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP.INTERNAL.PROXY_REQUEST",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/proxy_request.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/proxy_request public contract (HttpConnectRequest, HttpForwardRequest)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.PROXY_TUNNEL",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/proxy_tunnel.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/proxy_tunnel public contract (HttpProxyTunnel)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.INTERNAL.SCANNING",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -19049,151 +19085,7 @@
     "std/http/proxy.ok"
    ],
    "status": "mandatory",
-   "title": "std http/proxy public contract (Proxied)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.PROXY_CONNECTION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/proxy_connection.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/proxy_connection public contract (HttpProxyRouting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.PROXY_POLICY",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/proxy_policy.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/proxy_policy public contract (InvalidProxy, MissingProxyCredentials, ProxyAuthorizationConflict, ProxyConnectRejected, ProxyPolicy)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.PROXY_REQUEST",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/proxy_request.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/proxy_request public contract (HttpConnectRequest, HttpForwardRequest, InvalidProxyRequest)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.PROXY_TUNNEL",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/proxy_tunnel.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/proxy_tunnel public contract (HttpProxyTunnel)"
+   "title": "std http/proxy public contract (EnvironmentProxy, NoProxy, Proxy, Proxying)"
   },
   {
    "aspects": {
@@ -33955,9 +33847,6 @@
    "STD.HTTP.AUTH [normal]",
    "STD.HTTP.AUTH [boundary]",
    "STD.HTTP.AUTH [invalid]",
-   "STD.HTTP.AUTH_CHALLENGE [normal]",
-   "STD.HTTP.AUTH_CHALLENGE [boundary]",
-   "STD.HTTP.AUTH_CHALLENGE [invalid]",
    "STD.HTTP.CACHE [normal]",
    "STD.HTTP.CACHE [boundary]",
    "STD.HTTP.CACHE [invalid]",
@@ -34012,9 +33901,6 @@
    "STD.HTTP.ENDPOINT [normal]",
    "STD.HTTP.ENDPOINT [boundary]",
    "STD.HTTP.ENDPOINT [invalid]",
-   "STD.HTTP.ENVIRONMENT_PROXY [normal]",
-   "STD.HTTP.ENVIRONMENT_PROXY [boundary]",
-   "STD.HTTP.ENVIRONMENT_PROXY [invalid]",
    "STD.HTTP.EXCHANGE [normal]",
    "STD.HTTP.EXCHANGE [boundary]",
    "STD.HTTP.EXCHANGE [invalid]",
@@ -34081,6 +33967,9 @@
    "STD.HTTP.INTERNAL.CONVERSATION [normal]",
    "STD.HTTP.INTERNAL.CONVERSATION [boundary]",
    "STD.HTTP.INTERNAL.CONVERSATION [invalid]",
+   "STD.HTTP.INTERNAL.DIGEST_ANSWER [normal]",
+   "STD.HTTP.INTERNAL.DIGEST_ANSWER [boundary]",
+   "STD.HTTP.INTERNAL.DIGEST_ANSWER [invalid]",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE [normal]",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE [boundary]",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE [invalid]",
@@ -34138,6 +34027,12 @@
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [normal]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [invalid]",
+   "STD.HTTP.INTERNAL.PROXY_REQUEST [normal]",
+   "STD.HTTP.INTERNAL.PROXY_REQUEST [boundary]",
+   "STD.HTTP.INTERNAL.PROXY_REQUEST [invalid]",
+   "STD.HTTP.INTERNAL.PROXY_TUNNEL [normal]",
+   "STD.HTTP.INTERNAL.PROXY_TUNNEL [boundary]",
+   "STD.HTTP.INTERNAL.PROXY_TUNNEL [invalid]",
    "STD.HTTP.INTERNAL.SCANNING [normal]",
    "STD.HTTP.INTERNAL.SCANNING [boundary]",
    "STD.HTTP.INTERNAL.SCANNING [invalid]",
@@ -34180,18 +34075,6 @@
    "STD.HTTP.PROXY [normal]",
    "STD.HTTP.PROXY [boundary]",
    "STD.HTTP.PROXY [invalid]",
-   "STD.HTTP.PROXY_CONNECTION [normal]",
-   "STD.HTTP.PROXY_CONNECTION [boundary]",
-   "STD.HTTP.PROXY_CONNECTION [invalid]",
-   "STD.HTTP.PROXY_POLICY [normal]",
-   "STD.HTTP.PROXY_POLICY [boundary]",
-   "STD.HTTP.PROXY_POLICY [invalid]",
-   "STD.HTTP.PROXY_REQUEST [normal]",
-   "STD.HTTP.PROXY_REQUEST [boundary]",
-   "STD.HTTP.PROXY_REQUEST [invalid]",
-   "STD.HTTP.PROXY_TUNNEL [normal]",
-   "STD.HTTP.PROXY_TUNNEL [boundary]",
-   "STD.HTTP.PROXY_TUNNEL [invalid]",
    "STD.HTTP.REDIRECT [normal]",
    "STD.HTTP.REDIRECT [boundary]",
    "STD.HTTP.REDIRECT [invalid]",
@@ -34783,7 +34666,6 @@
    "STD.FS.WATCH",
    "STD.HTTP",
    "STD.HTTP.AUTH",
-   "STD.HTTP.AUTH_CHALLENGE",
    "STD.HTTP.CACHE",
    "STD.HTTP.CACHE_ADMISSION",
    "STD.HTTP.CACHE_CONTROL",
@@ -34802,7 +34684,6 @@
    "STD.HTTP.DATE",
    "STD.HTTP.DIGEST",
    "STD.HTTP.ENDPOINT",
-   "STD.HTTP.ENVIRONMENT_PROXY",
    "STD.HTTP.EXCHANGE",
    "STD.HTTP.FORM",
    "STD.HTTP.HANDLER",
@@ -34825,6 +34706,7 @@
    "STD.HTTP.INTERNAL.CLIENT_PROTOCOLS",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST",
    "STD.HTTP.INTERNAL.CONVERSATION",
+   "STD.HTTP.INTERNAL.DIGEST_ANSWER",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
    "STD.HTTP.INTERNAL.HPACK",
    "STD.HTTP.INTERNAL.HPACK_PRIMITIVES",
@@ -34844,6 +34726,8 @@
    "STD.HTTP.INTERNAL.HTTP2_RECEIVING",
    "STD.HTTP.INTERNAL.HTTP2_SENDING",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS",
+   "STD.HTTP.INTERNAL.PROXY_REQUEST",
+   "STD.HTTP.INTERNAL.PROXY_TUNNEL",
    "STD.HTTP.INTERNAL.SCANNING",
    "STD.HTTP.INTERNAL.SELECTED_CONNECTION",
    "STD.HTTP.INTERNAL.TRAILERS",
@@ -34858,10 +34742,6 @@
    "STD.HTTP.INTERNAL.WIRE_BYTES",
    "STD.HTTP.NEGOTIATION",
    "STD.HTTP.PROXY",
-   "STD.HTTP.PROXY_CONNECTION",
-   "STD.HTTP.PROXY_POLICY",
-   "STD.HTTP.PROXY_REQUEST",
-   "STD.HTTP.PROXY_TUNNEL",
    "STD.HTTP.REDIRECT",
    "STD.HTTP.REQUEST_CONTEXT",
    "STD.HTTP.ROBOTS",
@@ -35040,5 +34920,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e664e2dde96ee6e46e90cf2be2f3fc061410e8a608dbab6161ea8feebf4cd4fc"
+ "suite_tree_sha256": "e0ad4fc31e11c2318fc3d2e69e016402ea95879b12149da61c4af3a9845cf81c"
 }

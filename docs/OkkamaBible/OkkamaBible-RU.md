@@ -30110,8 +30110,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `http/auth` | Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials, sent only inside a scope. |
-| `http/auth_challenge` | WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers. |
+| `http/auth` | Credentials of a client: Basic (RFC 7617) and Bearer (RFC 6750); Digest is in http/digest. |
 | `http/cache` | A private HTTP cache around a client (RFC 9111). |
 | `http/cache_admission` | One request at a time per cache key: concurrent misses for one URL wait for the first to fill the cache. |
 | `http/cache_control` | Cache-Control directives (RFC 9111 §5.2). |
@@ -30128,9 +30127,8 @@ is a role`, раздел 4.7).
 | `http/cookie_jar` | Cookie jars: where a client keeps cookies between requests. |
 | `http/cookie_policy` | Which cookies go where: domain and path matching (RFC 6265bis) and the context of a request. |
 | `http/date` | HTTP dates (RFC 9110 5.6.7), in Date, Last-Modified, Expires and the cookies: `Sun, 06 Nov 1994 08:49:37 GMT`. |
-| `http/digest` | Digest authentication (RFC 7616) with SHA-256 and SHA-512-256, qop=auth. |
+| `http/digest` | Digest authentication (RFC 7616): the password itself is never sent. |
 | `http/endpoint` | Which addresses a client may connect to, checked after DNS and before the socket. |
-| `http/environment_proxy` | The proxy the environment names: http_proxy, https_proxy (or HTTPS_PROXY), all_proxy (or ALL_PROXY) and no_proxy (or NO_PROXY). |
 | `http/exchange` | What a client sends and gets back. |
 | `http/form` | Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data` (RFC 7578). |
 | `http/handler` | Handlers: what answers a request. |
@@ -30149,11 +30147,7 @@ is a role`, раздел 4.7).
 | `http/http2_session` | The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings. |
 | `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
 | `http/negotiation` | What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset. |
-| `http/proxy` | A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end. |
-| `http/proxy_connection` | Connections through a proxy for one client pool. |
-| `http/proxy_policy` | An HTTP proxy and its credentials. |
-| `http/proxy_request` | The requests a client sends to a proxy: a forwarded request in absolute form, or CONNECT for a tunnel. |
-| `http/proxy_tunnel` | A CONNECT tunnel on a proxy connection: the request, and the proxy's answer read byte by byte so that TLS can follow on the same stream. |
+| `http/proxy` | Proxies: how a client reaches the servers it is asked for. |
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
 | `http/request_context` | What a handler knows about a request besides the request itself. |
 | `http/robots` | robots.txt (RFC 9309): what a crawler may fetch. |
@@ -30390,7 +30384,7 @@ is a role`, раздел 4.7).
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
 | `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
-| `runtime/crypto` | The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime. |
+| `runtime/crypto` | The native layer under http/cache_admission: the calls it makes into the host runtime. |
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
 | `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
 | `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |

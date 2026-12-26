@@ -1,6 +1,6 @@
 module http/internal/scanning v1.0.0;
 
-// Steps of the readers of fields that go octet by octet: auth_challenge, cache_control and cache_memory. They go when those
+// Steps of the readers of fields that go octet by octet: cache_control and cache_memory. They go when those
 // modules are revised (#1739).
 
 import "collections/list" take List, EmptyList;

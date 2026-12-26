@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/auth" take BasicCredentials;
+import "http/auth" take BasicAuthorization;
 import "crypto" take SecretBytes;
 
 
@@ -15,7 +15,7 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let secret = SecretBytes("pw" + x);
-        let value = BasicCredentials("user" + x, secret).authorization().value();
+        let value = BasicAuthorization("user" + x, secret).header().value();
         let contribution = value.characters().reduce(0) -> total, c { total + c.code(); };
         self.run(i + 1, n, acc + contribution);
     }

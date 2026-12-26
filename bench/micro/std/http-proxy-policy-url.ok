@@ -3,8 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/proxy_policy" take ProxyPolicy;
-import "url/value" take ParsedUrl, UrlParts;
+import "http/proxy" take Proxy;
 
 
 
@@ -14,7 +13,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = ProxyPolicy(ParsedUrl("http://proxy" + x + ".test:8080").parts()).url().string().length();
+        let proxy = Proxy("http://proxy" + x + ".test:8080");
+        let contribution = proxy::Proxy::url.string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

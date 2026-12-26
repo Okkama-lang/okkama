@@ -1,147 +1,479 @@
 module http/proxy v1.0.0;
 
-// A client that goes through an HTTP proxy: http requests are forwarded, https
-// ones tunnelled with CONNECT and verified end to end.
+// Proxies: how a client reaches the servers it is asked for.
 //
-//     let proxy = ProxyPolicy(ParsedUrl("http://proxy.internal:3128").parts());
-//     let client = Proxied(proxy: proxy, resolver: SystemResolution(), tls: tls, policy: ClientPolicy(), clock: SystemClock());
+//     HttpClient(proxy: Proxy("http://proxy.internal:3128"));
+//     HttpClient(proxy: Proxy("http://proxy.internal:3128", "ann", password));      // or http://ann:…@proxy.internal:3128
+//     HttpClient(proxy: EnvironmentProxy());                                        // http_proxy, https_proxy, no_proxy
+//
+// The proxy is spoken to in plain HTTP. A request to an http URL is handed to it whole; for an https one it opens a tunnel
+// (CONNECT), and TLS goes through that to the server itself, whose certificate is checked as ever. A tunnel that the proxy
+// refuses is ClientError.proxy with its status.
+//
+// The proxy looks up the names of the servers, so the client's `endpoints` cannot check them; it still checks an address that
+// stands in a URL. The address of the proxy itself is the program's own choice and is not checked.
+//
+// Which proxy a URL goes through may be decided by the program:
+//
+//     object Inside does Proxying {
+//         Inside();
+//         proxy(url is UrlParts) is Maybe<Proxy> {
+//             if (url::Parts::host else "").ends_with(".internal") { Maybe<Proxy>.none; }
+//             else { Maybe.some(Proxy("http://proxy.internal:3128")); }
+//         }
+//     }
 
-import "async/atomic" take Atomic;
+import "compare" take Order;
 import "crypto" take SecretBytes;
-import "crypto/x509" take TrustedCertificates;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "http" take Request;
-import "http/auth" take BasicCredentials;
-import "http/client" take HttpTransport;
-import "http/client_policy" take ClientPolicy;
-import "http/endpoint" take LoopbackEndpoints;
-import "http/exchange" take ClientResponse, Exchanging;
-import "http/proxy_connection" take HttpProxyRouting;
-import "http/proxy_policy" take ProxyAuthorizationConflict, ProxyPolicy;
-import "io/stream" take AsyncReading, Closing;
-import "net/dns" take FixedResolution, Resolving;
-import "net/tcp" take TcpConnection, TcpListening;
-import "net/tls" take TlsClientPolicy;
-import "time/clock" take SystemClock, Timing;
-import "url/value" take ParsedUrl;
+import "error" take InvalidArgument;
+import "http" take Headers;
+import "http/auth" take BasicAuthorization;
+import "net/ip" take IpAddress, IpNetwork;
+import "os/environment" take Environment;
+import "strings/parse" take Number;
+import "url/percent" take PercentDecoded;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
-// A client that sends everything through one proxy.
-object Proxied does Exchanging, Closing {
-    has client is HttpTransport;
+// Chooses the proxy for a URL. A client asks it for every request, so it answers from what it knows.
+role Proxying {
+    // The proxy that requests to url go through; none for a connection to the server itself.
+    proxy(url is UrlParts) is Maybe<Proxy>;
+}
 
-    // Through proxy; only the proxy's own address is resolved here.
-    Proxied(
-        proxy is ProxyPolicy,
-        resolver is Resolving,
-        tls is TlsClientPolicy,
-        policy is ClientPolicy,
-        clock is Timing
-    ) {
-        let routing = HttpProxyRouting(
-            proxy: proxy,
-            resolver: resolver,
-            tls: tls,
-            client: policy,
-            clock: clock
-        );
-        client = HttpTransport(
-            resolver: resolver,
-            tls: tls,
-            policy: policy,
-            clock: clock,
-            routing: routing
-        );
+// No proxy at all, as a client has it unless told.
+object NoProxy does Proxying {
+    // The choice.
+    NoProxy();
+
+    // none.
+    proxy(url is UrlParts) is Maybe<Proxy> {
+        Maybe<Proxy>.none;
+    }
+}
+
+// An HTTP proxy, for every URL.
+object Proxy does Proxying {
+    has url is UrlParts;
+    has fields is Headers;
+
+    // The proxy at url, "http://proxy.internal:3128", with the user name and the password that stand in it, if any.
+    Proxy(url is string) {
+        let read = ProxyUrl(url);
+        self.url = read.address();
+        fields = read.fields();
     }
 
-    // Whether it was closed.
-    closed() is bool {
-        client.closed();
+    // The proxy at url for this user name and password.
+    Proxy(url is string, username is string, password is SecretBytes) {
+        self.url = ProxyUrl(url).without_credentials();
+        fields = Headers(BasicAuthorization(username, password).proxy_header());
     }
 
-    // Closes every connection.
-    close() is void {
-        client.close();
+    // The same with a password as text.
+    Proxy(url is string, username is string, password is string) {
+        self.url = ProxyUrl(url).without_credentials();
+        fields = Headers(BasicAuthorization(username, password).proxy_header());
     }
 
-    // Sends request through the proxy.
-    async response(request is Request) is ClientResponse {
-        confirm !request::Head::headers.has("Proxy-Authorization")
-            else throw ProxyAuthorizationConflict.conflict;
-        await client.response(request);
+    // This one.
+    proxy(url is UrlParts) is Maybe<Proxy> {
+        Maybe.some(self);
     }
 
-    destroy {
+    // The fields that the proxy gets with a request: Proxy-Authorization, or none.
+    fields() is Headers {
+        fields;
+    }
+
+    // Where it is, without a user name and a password.
+    cap Proxy {
+        url is UrlParts {
+            url;
+        }
+    }
+}
+
+// The text of a proxy's URL. What is refused is not shown, since a password may stand in it.
+hidden object ProxyUrl {
+    has url is UrlParts;
+
+    ProxyUrl(text is string) {
+        let read = try {
+            ParsedUrl(text).parts();
+        }
+        catch e is Error {
+            throw InvalidArgument.because("a proxy is an http URL, http://host:port");
+        };
+        confirm read::Parts::scheme == "http"
+            && (read::Parts::host else "") != ""
+            && (read::Parts::port else 80) > 0
+            && (read::Parts::path == "" || read::Parts::path == "/")
+            && read::Parts::query == Maybe<string>.none
+            && read::Parts::fragment == Maybe<string>.none
+            else throw InvalidArgument.because("a proxy is an http URL, http://host:port");
+        url = read;
+    }
+
+    address() is UrlParts {
+        if url::Parts::path == "" && url::Parts::userinfo == Maybe<string>.none {
+            return url;
+        }
+        UrlParts(scheme: "http", host: url::Parts::host, port: url::Parts::port);
+    }
+
+    without_credentials() is UrlParts {
+        confirm url::Parts::userinfo == Maybe<string>.none
+            else throw InvalidArgument.because("the user name of a proxy is given twice");
+        self.address();
+    }
+
+    fields() is Headers {
+        match url::Parts::userinfo {
+            case Maybe.some(given) {
+                let parts = given.split(":");
+                let username = self.decoded(parts[0]);
+                let password = self.decoded(parts.slice(1, parts.size()).join(":"));
+                Headers(BasicAuthorization(username, password).proxy_header());
+            }
+            else {
+                Headers();
+            }
+        }
+    }
+
+    hidden decoded(text is string) is string {
         try {
-            client.close();
+            PercentDecoded(text).string();
         }
-        catch e is Error {}
-        catch e is NativeFailure {}
+        catch e is Error {
+            throw InvalidArgument.because(
+                "the user name or the password of a proxy cannot be read"
+            );
+        }
     }
 }
 
-// A raw loopback proxy: it reads one request head and answers it.
-hidden object ProxyWire {
-    has input is AsyncReading;
+// The proxies that the environment names, as curl and most programs read them: http_proxy for http URLs, https_proxy for
+// https ones, all_proxy for those without one of their own, and no_proxy with what is reached directly. Each may be in upper
+// case, but for HTTP_PROXY: a CGI server sets that from a field of a request (CVE-2016-5385). An empty one is no proxy.
+//
+// no_proxy lists, with commas or spaces: a host, which takes its subdomains along (`example.com`, `.example.com`,
+// `*.example.com`), an address, either of them with a port (`example.com:8080`, `[::1]:8080`), a network (`10.0.0.0/8`),
+// or `*` for everything.
+object EnvironmentProxy does Proxying {
+    has plain, secure is Maybe<Proxy>;
+    has direct is @DirectRule;
 
-    ProxyWire(input is AsyncReading) {
-        self.input = input;
+    // Of environment, read now; InvalidArgument names the variable that is not a proxy or a list.
+    EnvironmentProxy(environment is Environment = Environment()) {
+        let variables = ProxyVariables(environment);
+        plain = variables.proxy("http_proxy");
+        secure = variables.proxy("https_proxy", "HTTPS_PROXY");
+        direct = variables.direct();
     }
 
-    async head() is string {
-        let received = Atomic("");
-        loop {
-            let chunk = await input.bytes(4096);
-            last if chunk.size() == 0;
-            received.replace(received.value() + Utf8Decoded(chunk).string());
-            last if received.value().contains("\r\n\r\n");
+    // The proxy for url; none when no variable names one, or no_proxy has the host.
+    proxy(url is UrlParts) is Maybe<Proxy> {
+        let chosen = match url::Parts::scheme {
+            case "http": plain;
+            case "https": secure;
+            case _: Maybe<Proxy>.none;
+        };
+        if chosen == Maybe<Proxy>.none || self.direct(url) {
+            return Maybe<Proxy>.none;
         }
-        received.value().split("\r\n\r\n")[0];
+        chosen;
+    }
+
+    hidden direct(url is UrlParts) is bool {
+        match direct.find() -> rule {
+            rule.includes(url);
+        } {
+            case Maybe.some(_): true;
+            case _: false;
+        }
     }
 }
 
-async test "a proxied exchange sends the absolute target and the proxy credentials" {
-    let listener = await TcpListening(port: 0).listener();
-    defer listener.close();
-    let clock = SystemClock();
-    let proxy_url = ParsedUrl("http://127.0.0.1:" + listener::Local::port.string()).parts();
-    let policy = ClientPolicy(connections: 4, endpoints: LoopbackEndpoints());
-    let proxied = Proxied(
-        proxy: ProxyPolicy(
-            origin: proxy_url,
-            credentials: BasicCredentials(
-                username: "ada",
-                password: SecretBytes("pw")
+hidden object ProxyVariables {
+    has environment is Environment;
+
+    ProxyVariables(environment is Environment) {
+        self.environment = environment;
+    }
+
+    // The value of the first of names that is set.
+    text(names is ...string) is Maybe<string> {
+        let every is @string = names...;
+        match every.find() -> name {
+            environment.membership(name);
+        } {
+            case Maybe.some(name): Maybe.some(environment.text(name).trim());
+            case _: Maybe<string>.none;
+        }
+    }
+
+    proxy(names is ...string) is Maybe<Proxy> {
+        let every is @string = names...;
+        let own = self.text(names...);
+        let text = own else (self.text("all_proxy", "ALL_PROXY") else "");
+        if text == "" {
+            return Maybe<Proxy>.none;
+        }
+        try {
+            Maybe.some(Proxy(if text.contains("://") {
+                text;
+            }
+            else {
+                "http://" + text;
+            }));
+        }
+        catch InvalidArgument.because(reason) {
+            let name = if own == Maybe<string>.none {
+                "all_proxy";
+            }
+            else {
+                every[0];
+            };
+            throw InvalidArgument.because(name + ": " + reason);
+        }
+    }
+
+    direct() is @DirectRule {
+        let text = self.text("no_proxy", "NO_PROXY") else "";
+        let entries is @string = (text =~ s/[ \t]+/,/g).split(",").filter() -> entry {
+            entry != "";
+        };
+        entries.map() -> entry {
+            try {
+                DirectRule(entry);
+            }
+            catch e is Error {
+                throw InvalidArgument.because("no_proxy: " + entry);
+            }
+        };
+    }
+}
+
+// What an entry of no_proxy names.
+hidden enum Direct = (
+    everything,
+    network(range is IpNetwork),
+    address(host is IpAddress, port is Maybe<int>),
+    name(host is string, port is Maybe<int>)
+);
+
+hidden object DirectRule {
+    has rule is Direct;
+
+    DirectRule(entry is string) {
+        rule = if entry == "*" {
+            Direct.everything;
+        }
+        else {
+            DirectText(entry).rule();
+        };
+    }
+
+    // Whether url is reached directly by this rule.
+    includes(url is UrlParts) is bool {
+        let port = url::Parts::port else if url::Parts::scheme == "https" {
+            443;
+        }
+        else {
+            80;
+        };
+        let kind = url.host_kind();
+        match rule {
+            case Direct.everything {
+                true;
+            }
+            case Direct.network(range) {
+                kind == UrlHostKind.address && range.membership(url.host_address());
+            }
+            case Direct.address(host, only) {
+                kind == UrlHostKind.address
+                    && (only else port) == port
+                    && url.host_address().order(host) == Order.equal;
+            }
+            case Direct.name(host, only) {
+                kind == UrlHostKind.name
+                    && (only else port) == port
+                    && ("." + url.host_name().ascii()).ends_with("." + host);
+            }
+        }
+    }
+}
+
+// An entry of no_proxy but `*`. Any failure says that it is not one.
+hidden object DirectText {
+    has entry is string;
+
+    DirectText(entry is string) {
+        self.entry = entry;
+    }
+
+    rule() is Direct {
+        if entry =~ m/^(?<base>[0-9A-Fa-f:.]+)\/(?<bits>[0-9]{1,3})$/ {
+            return Direct.network(IpNetwork(IpAddress(base), Number(bits).int()));
+        }
+        let host = entry =~ s/^\*?\.//;
+        // An IPv6 address may come without its brackets.
+        let bare = host =~ m/^[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*$/;
+        let url = ParsedUrl("http://" + if bare {
+            "[" + host + "]";
+        }
+        else {
+            host;
+        }).parts();
+        confirm url::Parts::path == ""
+            && url::Parts::query == Maybe<string>.none
+            && url::Parts::fragment == Maybe<string>.none
+            && url::Parts::userinfo == Maybe<string>.none
+            else throw InvalidArgument.because("a host is required");
+        if url.host_kind() == UrlHostKind.address {
+            Direct.address(url.host_address(), url::Parts::port);
+        }
+        else {
+            Direct.name(url.host_name().ascii(), url::Parts::port);
+        }
+    }
+}
+
+hidden object ProxyTesting {
+    has choice is Proxying;
+
+    ProxyTesting(choice is Proxying) {
+        self.choice = choice;
+    }
+
+    // Where url goes: the address of the proxy, or "direct".
+    route(url is string) is string {
+        match choice.proxy(ParsedUrl(url).parts()) {
+            case Maybe.some(proxy): proxy::Proxy::url.string();
+            case _: "direct";
+        }
+    }
+}
+
+test "a proxy keeps its credentials out of its address" {
+    let given = Proxy("http://ann:p%40s:s@proxy.test:3128/");
+    test.is(given::Proxy::url.string(), "http://proxy.test:3128");
+    test.is(given.fields().text("Proxy-Authorization"), "Basic YW5uOnBAczpz");
+    test.is(
+        Proxy("http://proxy.test", "ann", "p@s:s").fields().text("Proxy-Authorization"),
+        "Basic YW5uOnBAczpz"
+    );
+    test.is(Proxy("http://proxy.test").fields().items().size(), 0);
+}
+
+test "without a proxy every URL is reached directly, and with one none" {
+    test.is(ProxyTesting(NoProxy()).route("https://site.test/"), "direct");
+    test.is(ProxyTesting(Proxy("http://p.test")).route("https://site.test/"), "http://p.test");
+}
+
+test "what is not a proxy is refused, without showing it" {
+    for [
+        "https://proxy.test",
+        "socks5://proxy.test",
+        "http://proxy.test/path",
+        "http://proxy.test?q",
+        "http://proxy.test#f",
+        "http://",
+        "proxy.test:3128",
+        "http://proxy.test:0",
+        "http://ann:%zz@proxy.test"
+    ] -> url {
+        let shown = try {
+            Proxy(url).fields();
+            "nothing";
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        };
+        test.is(url + " " + (shown != "nothing" && !shown.contains("ann")).string(), url + " true");
+    }
+    test.throws(InvalidArgument) {
+        Proxy("http://ann@proxy.test", "bob", "pw");
+    };
+}
+
+test "the environment names a proxy for each scheme" {
+    let one = ProxyTesting(
+        EnvironmentProxy(
+            Environment(
+                [
+                    "http_proxy": "http://a.test:1",
+                    "HTTPS_PROXY": " b.test:2 ",
+                    "ALL_PROXY": "http://c.test:3"
+                ]
             )
-        ),
-        resolver: FixedResolution(),
-        tls: TlsClientPolicy(TrustedCertificates()),
-        policy: policy,
-        clock: clock,
+        )
     );
-    defer proxied.close();
-    let accepting is async () is TcpConnection = listener.connection;
-    let arriving = spawn accepting();
-    let asking is async (Request) is ClientResponse = proxied.response;
-    let answer = spawn asking(Request(url: "http://example.test/page?q=1"));
-    let wire = await arriving;
-    defer wire.close();
-    let head = await ProxyWire(wire.input()).head();
-    let lines = head.split("\r\n");
-    test.is(lines[0], "GET http://example.test/page?q=1 HTTP/1.1");
-    test.is(
-        lines.filter() -> line {
-            line == "Proxy-Authorization: Basic YWRhOnB3";
-        }.size(),
-        1
+    test.is(one.route("http://site.test/"), "http://a.test:1");
+    test.is(one.route("https://site.test/"), "http://b.test:2");
+    let rest = ProxyTesting(
+        EnvironmentProxy(Environment(["all_proxy": "http://c.test:3", "https_proxy": ""]))
     );
-    test.is(
-        lines.filter() -> line {
-            line.lower() == "host: example.test";
-        }.size(),
-        1
+    test.is(rest.route("http://site.test/"), "http://c.test:3");
+    test.is(rest.route("https://site.test/"), "direct");
+    // A request to a CGI program sets HTTP_PROXY.
+    let cgi = ProxyTesting(EnvironmentProxy(Environment(["HTTP_PROXY": "http://evil.test"])));
+    test.is(cgi.route("http://site.test/"), "direct");
+}
+
+test "no_proxy names hosts, addresses and networks" {
+    let chosen = ProxyTesting(
+        EnvironmentProxy(
+            Environment(
+                [
+                    "all_proxy": "http://p.test",
+                    "no_proxy": "example.com, .b\u{fc}cher.test *.wild.test:8080,192.168.1.7,10.0.0.0/8, ::1,[fd00::1]:81,fe80::/10,"
+                ]
+            )
+        )
     );
-    await wire.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").bytes()
+    let table is %string:string = [
+        "http://example.com/": "direct",
+        "https://www.EXAMPLE.com/": "direct",
+        "http://badexample.com/": "http://p.test",
+        "http://a.xn--bcher-kva.test/": "direct",
+        "http://wild.test:8080/": "direct",
+        "http://a.wild.test:8080/": "direct",
+        "http://a.wild.test/": "http://p.test",
+        "http://192.168.1.7:99/": "direct",
+        "http://192.168.1.8/": "http://p.test",
+        "http://10.1.2.3/": "direct",
+        "http://11.1.2.3/": "http://p.test",
+        "http://[::1]/": "direct",
+        "http://[fd00::1]:81/": "direct",
+        "http://[fd00::1]/": "http://p.test",
+        "http://[fe80::5]/": "direct"
+    ];
+    for table.keys() -> url {
+        test.is(url + " " + chosen.route(url), url + " " + table[url]);
+    }
+    let everything = ProxyTesting(
+        EnvironmentProxy(Environment(["all_proxy": "http://p.test", "NO_PROXY": "*"]))
     );
-    test.is(await (await answer).text(), "ok");
+    test.is(everything.route("https://example.com/"), "direct");
+}
+
+test "a variable that cannot be read is named" {
+    let table is %string:string = [
+        "https_proxy": "socks5://p.test",
+        "no_proxy": "10.0.0.0/33",
+        "NO_PROXY": "a/b",
+        "all_proxy": "http://p.test/x"
+    ];
+    for table.keys() -> name {
+        let reason = try {
+            EnvironmentProxy(Environment([name: table[name]]));
+            "nothing";
+        }
+        catch InvalidArgument.because(text) {
+            text;
+        };
+        test.is(reason.split(":")[0], name.lower());
+    }
 }

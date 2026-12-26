@@ -93,7 +93,11 @@ enum ClientError is Error = (
     // The request cannot be sent: not an http or https URL, two Host fields.
     request(reason is string),
     // A redirect that is not followed: over the limit, in a circle, to where it may not go.
-    redirect(reason is string)
+    redirect(reason is string),
+    // The proxy did not open a tunnel to the host; status is its answer, 407 when it wants credentials.
+    proxy(status is Status),
+    // The server did not prove who it is, or cannot take the credentials.
+    authentication(reason is string)
 );
 
 // One redirect before the final response.

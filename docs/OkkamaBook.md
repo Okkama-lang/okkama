@@ -5315,9 +5315,14 @@ MemoryCookieJar())` keeps the cookies replies set and sends them back, so a
 login and the requests after it are tested end to end.
 
 `Caching(origin: client, cache: MemoryHttpCache(clock:, maximum:), clock:)`
-answers fresh responses from memory, and `Proxied(proxy: ProxyPolicy(…), …)`
-sends requests through a forward proxy. Both are `Exchanging`, like
-`HttpClient`, and `HttpClient(decorator)` gives any of them the shortcuts. `WebSocketConnecting(url:, …).connection()` opens a WebSocket
+answers fresh responses from memory, and
+`Authorizing(client, "https://api.example.com/v1/", BearerAuthorization(token))`
+sends the token to that place and nowhere else; `BasicAuthorization` and
+`DigestAuthorization` take a user name and a password. Both are `Exchanging`,
+like `HttpClient`, and `HttpClient(decorator)` gives any of them the shortcuts.
+`HttpClient(proxy: Proxy("http://proxy.internal:3128"))` goes through a proxy,
+and `HttpClient(proxy: EnvironmentProxy())` through the one that `https_proxy`
+and `no_proxy` name. `WebSocketConnecting(url:, …).connection()` opens a WebSocket
 client, and `mime` parses and renders media types, multipart bodies and
 encoded words. `examples/web/` and `examples/http/websocket/` show a JSON
 service and a WebSocket echo.

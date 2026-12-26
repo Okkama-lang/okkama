@@ -1,306 +1,600 @@
 module http/auth v1.0.0;
 
-// Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials,
-// sent only inside a scope.
+// Credentials of a client: Basic (RFC 7617) and Bearer (RFC 6750); Digest is in http/digest.
 //
-//     let api = BearerExchanging(
-//         origin: HttpClient(),
-//         scope: ParsedUrl("https://api.example.com/v1/").parts(),
-//         authorization: BearerAuthorization(token),
-//     );
-//     await api.response(Request(url: "https://api.example.com/v1/items"));
+//     let api = HttpClient(Authorizing(HttpClient(), "https://api.example.com/v1/", BearerAuthorization(token)));
+//     await api.get("https://api.example.com/v1/items");              // Authorization: Bearer …
+//     await api.get("https://example.com/");                          // without it
 //
-// The scope is an https URL: the credentials go to the same scheme, host and
-// port, under the scope's path, and never through a redirect elsewhere. Secrets
-// are SecretBytes and do not show in diagnostics. Digest authentication is in
-// http/digest.
+// The second argument says where the credentials may go: an https URL, its host and port, and the paths under its path. A
+// redirect to another place does not take them along.
+//
+// Anything else that a server wants is an Authorization of the program's own, such as a key in a field, or a token that is
+// asked for again after a 401:
+//
+//     object ApiKey does Authorization {
+//         has key is SecretBytes;
+//         ApiKey(:key);
+//         async response(request is Request, origin is Exchanging) is ClientResponse {
+//             await origin.response(request + Header(name: "X-Api-Key", value: key.text()));
+//         }
+//     }
+//
+// What a server offers with a 401 is read with AuthenticationChallenges:
+//
+//     let offered = AuthenticationChallenges(reply::Head::headers);
+//     match offered.maybe("basic") {
+//         case Maybe.some(basic): basic.parameter("realm") else "";
+//         case _: "no password is asked for";
+//     }
 
+import "async/atomic" take Atomic;
 import "crypto" take SecretBytes;
 import "encoding/base64" take Base64Encoded;
-import "encoding/charset" take AsciiDecoded, AsciiEncoded;
-import "encoding/error" take EncodingError;
-import "http" take Header, Method, Request, RequestTarget, RequestTargetKind;
-import "http/endpoint" take AllEndpoints, HttpEndpointSelection;
-import "http/exchange" take ClientResponse, Exchanging;
+import "encoding/charset" take Latin1Decoded;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
+import "http" take Header, Headers, HttpError, HttpVersion, Request, RequestTargetKind, Response,
+    Status;
+import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
 import "http/internal/url_origin" take UrlOrigin;
-import "net/dns" take FixedResolution;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
 import "url/value" take ParsedUrl, UrlParts;
 
-// A username and a password for Basic authentication.
-object BasicCredentials {
+// A way to send a request with credentials. Authorizing asks it for every request inside the scope.
+role Authorization {
+    // Sends request with the credentials through origin, more than once when the server has to be asked again.
+    async response(request is Request, origin is Exchanging) is ClientResponse;
+}
+
+// A user name and a password in every request.
+object BasicAuthorization does Authorization {
     has username is string;
     has password is SecretBytes;
 
-    // The credentials; InvalidAuthentication for text that is not ASCII or a
-    // username Basic cannot carry.
-    BasicCredentials(username is string, password is SecretBytes) {
-        confirm username.length() <= 1024 && password.size() <= 4096
-            else throw InvalidAuthentication.because("credential size");
-        let octets = try {
-            AsciiEncoded(username).bytes();
-        }
-        catch e is EncodingError {
-            throw InvalidAuthentication.because("ASCII username required");
-        };
-        let valid is bool = octets.reduce(true) -> valid, octet {
-            valid && octet.int() >= 32 && octet.int() <= 126 && octet.int() != 58;
-        };
-        confirm valid else throw InvalidAuthentication.because("username syntax");
+    // A user name without a colon, and a password. Both are sent as UTF-8.
+    BasicAuthorization(username is string, password is SecretBytes) {
+        PlainCredentials(username, password);
         self.username = username;
         self.password = password;
     }
 
-    // The Authorization field.
-    authorization() is Header {
-        let password = password.bytes();
-        let valid is bool = password.reduce(true) -> valid, octet {
-            valid && octet.int() >= 32 && octet.int() <= 126;
-        };
-        confirm valid else throw InvalidAuthentication.because("ASCII password required");
-        let prefix = AsciiEncoded(self::Credentials::username + ":").bytes();
-        let value is @byte = prefix + password;
-        Header(name: "Authorization", value: "Basic " + Base64Encoded(value).string());
-    }
-
-    // The username.
-    cap Credentials {
-        username is string {
-            username;
-        }
-    }
-}
-
-// Something that gives an Authorization field.
-role HttpAuthorizing {
-    // The field.
-    header() is Header;
-}
-
-// Explicit wire serialization capabilities. Neither diagnostic nor ordinary
-// SecretBytes observation performs this export; scoped consumers choose it.
-object BasicAuthorization does HttpAuthorizing {
-    has credentials is BasicCredentials;
-
-    // Basic authorization with credentials.
-    BasicAuthorization(credentials is BasicCredentials) {
-        self.credentials = credentials;
+    // The same with a password as text.
+    BasicAuthorization(username is string, password is string) {
+        let secret = SecretBytes(password);
+        PlainCredentials(username, secret);
+        self.username = username;
+        self.password = secret;
     }
 
     // `Authorization: Basic …`.
     header() is Header {
-        credentials.authorization();
+        Header(name: "Authorization", value: "Basic " + self.encoded());
+    }
+
+    // `Proxy-Authorization: Basic …`.
+    proxy_header() is Header {
+        Header(name: "Proxy-Authorization", value: "Basic " + self.encoded());
+    }
+
+    // Sends request with the header.
+    async response(request is Request, origin is Exchanging) is ClientResponse {
+        await origin.response(request + self.header());
+    }
+
+    hidden encoded() is string {
+        Base64Encoded(Utf8Encoded(username + ":").bytes() + password.bytes()).string();
     }
 }
 
-// Bearer authorization with a token.
-object BearerAuthorization does HttpAuthorizing {
+// Refuses a user name and a password that Basic cannot carry.
+hidden object PlainCredentials {
+    PlainCredentials(username is string, password is SecretBytes) {
+        confirm !(username =~ m/[\x{0}-\x{1f}\x{7f}:]/)
+            else throw InvalidArgument.because("a user name has no colon and no control character");
+        confirm !(Latin1Decoded(password.bytes()).string() =~ m/[\x{0}-\x{1f}\x{7f}]/)
+            else throw InvalidArgument.because("a password has no control character");
+    }
+}
+
+// Refuses a token that is not a token68.
+hidden object PlainToken {
+    PlainToken(token is SecretBytes) {
+        confirm Latin1Decoded(token.bytes()).string() =~ m/^[A-Za-z0-9._~+\/-]+=*$/
+            else throw InvalidArgument.because(
+                "a token has letters, digits and -._~+/ with = at the end"
+            );
+    }
+}
+
+// A token in every request.
+object BearerAuthorization does Authorization {
     has token is SecretBytes;
 
-    // The token; InvalidAuthentication when it is not a token68.
+    // A token as a server gives it: letters, digits and - . _ ~ + /, and = at the end.
     BearerAuthorization(token is SecretBytes) {
-        confirm token.size() >= 1 && token.size() <= 8192
-            else throw InvalidAuthentication.because("bearer size");
+        PlainToken(token);
         self.token = token;
+    }
+
+    // The same as text.
+    BearerAuthorization(token is string) {
+        let secret = SecretBytes(token);
+        PlainToken(secret);
+        self.token = secret;
     }
 
     // `Authorization: Bearer …`.
     header() is Header {
-        let octets = token.bytes();
-        let padding is int = (0..octets.size()).reduce(octets.size()) -> position, index {
-            if position == octets.size() && octets[index].int() == 61 {
-                index;
-            }
-            else {
-                position;
-            }
-        };
-        let valid is bool = (0..octets.size()).reduce(padding > 0) -> correct, index {
-            let code = octets[index].int();
-            correct
-                && if index >= padding {
-                code == 61;
-            }
-            else {
-                (code >= 65 && code <= 90)
-                    || (code >= 97 && code <= 122)
-                    || (code >= 48 && code <= 57)
-                    || code == 45
-                    || code == 46
-                    || code == 95
-                    || code == 126
-                    || code == 43
-                    || code == 47;
-            };
-        };
-        confirm valid else throw InvalidAuthentication.because("bearer token syntax");
-        Header(name: "Authorization", value: "Bearer " + AsciiDecoded(octets).string());
+        Header(name: "Authorization", value: "Bearer " + Latin1Decoded(token.bytes()).string());
+    }
+
+    // Sends request with the header.
+    async response(request is Request, origin is Exchanging) is ClientResponse {
+        await origin.response(request + self.header());
     }
 }
 
-// A client that sends Basic credentials inside a scope.
-object BasicExchanging does Exchanging {
-    has scoped is ScopedAuthorization;
+// A client that sends its requests with credentials, inside a scope. HttpClient(authorizing) has the verbs.
+object Authorizing does Exchanging {
+    has origin is Exchanging;
+    has scope is CredentialScope;
+    has authorization is Authorization;
 
-    // Sends through origin, with credentials inside scope.
-    BasicExchanging(origin is Exchanging, scope is UrlParts, credentials is BasicCredentials) {
-        scoped = ScopedAuthorization(
-            origin: origin,
-            scope: scope,
-            authorization: BasicAuthorization(credentials)
-        );
+    // Through origin. scope is an https URL without a query and a fragment: "https://api.example.com/v1/" is that path and
+    // everything under it, "https://api.example.com" the whole host.
+    Authorizing(origin is Exchanging, scope is string, authorization is Authorization) {
+        self.origin = origin;
+        self.scope = CredentialScope(scope);
+        self.authorization = authorization;
     }
 
-    // Adds the field to requests inside the scope; AuthenticationConflict when
-    // one already has Authorization.
+    // Sends request, with credentials when its URL is in the scope. One that has an Authorization of its own there is
+    // ClientError.request.
     async response(request is Request) is ClientResponse {
-        await scoped.response(request);
+        if !scope.includes(request) {
+            return await origin.response(request);
+        }
+        confirm !request::Head::headers.has("Authorization")
+            else throw ClientError.request("the request has an Authorization field of its own");
+        let reply = await authorization.response(request, origin);
+        // The request in the answer is the one that was given, without the credentials.
+        if reply::Exchange::history.size() == 0
+            && reply::Exchange::request::Head::target.string() == request::Head::target.string() {
+            return ClientResponse(
+                request: request,
+                response: reply::Exchange::response,
+                details: reply::Exchange::details
+            );
+        }
+        reply;
     }
 }
 
-// A client that sends a bearer token inside a scope.
-object BearerExchanging does Exchanging {
-    has scoped is ScopedAuthorization;
-
-    // Sends through origin, with authorization inside scope.
-    BearerExchanging(
-        origin is Exchanging,
-        scope is UrlParts,
-        authorization is BearerAuthorization
-    ) {
-        scoped = ScopedAuthorization(origin: origin, scope: scope, authorization: authorization);
-    }
-
-    // Adds the field to requests inside the scope; AuthenticationConflict when
-    // one already has Authorization.
-    async response(request is Request) is ClientResponse {
-        await scoped.response(request);
-    }
-}
-
-// Where credentials may go: an https URL and the paths under it.
-object AuthenticationScope {
+// Where credentials may go.
+hidden object CredentialScope {
     has key, path is string;
 
-    // The scope of origin; InvalidAuthentication unless it is https without
-    // query or fragment.
-    AuthenticationScope(origin is UrlParts) {
-        confirm origin::Parts::scheme == "https"
-            && origin::Parts::query == Maybe<string>.none
-            && origin::Parts::fragment == Maybe<string>.none
-            else throw InvalidAuthentication.because(
-                "HTTPS scope without query or fragment required"
-            );
-        HttpEndpointSelection(url: origin, resolver: FixedResolution(), access: AllEndpoints());
-        key = UrlOrigin(origin).string();
-        let normalized = origin.normalized();
-        let canonical = normalized::Parts::path;
-        path = if canonical == "" {
-            "/";
+    CredentialScope(text is string) {
+        let url = try {
+            ParsedUrl(text).parts();
         }
-        else {
-            canonical;
+        catch e is Error {
+            throw InvalidArgument.because("the scope of credentials is an https URL");
         };
+        confirm url::Parts::scheme == "https"
+            && (url::Parts::host else "") != ""
+            && url::Parts::userinfo == Maybe<string>.none
+            && url::Parts::query == Maybe<string>.none
+            && url::Parts::fragment == Maybe<string>.none
+            else throw InvalidArgument.because(
+                "the scope of credentials is an https URL without a query and a fragment"
+            );
+        key = UrlOrigin(url).string();
+        path = ScopePath(url).string();
     }
 
-    // Whether request goes to the same origin, under the scope's path.
-    matches(request is Request) is bool {
+    // Whether request goes to the same host and port, under the path.
+    includes(request is Request) is bool {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
-            else throw InvalidAuthentication.because("absolute auth target required");
+            else throw ClientError.request("an absolute http or https URL is required");
         let url = request::Head::target.url();
         if UrlOrigin(url).string() != key {
             return false;
         }
-        // Avoid credential emission for encoded path separators with differing
-        // application routing interpretations.
-        let raw = url::Parts::path;
-        if raw.contains("%2F") || raw.contains("%5C") {
+        // Servers do not agree whether an escaped separator divides a path, so such a path is in no scope.
+        if url::Parts::path =~ m/%(?:2[Ff]|5[Cc])/ {
             return false;
         }
+        let asked = ScopePath(url).string();
+        asked == path
+            || asked.starts_with(if path.ends_with("/") {
+            path;
+        }
+        else {
+            path + "/";
+        });
+    }
+}
+
+// The path of url without `.` and `..`, `/` for none.
+hidden object ScopePath {
+    has url is UrlParts;
+
+    ScopePath(url is UrlParts) {
+        self.url = url;
+    }
+
+    string() is string {
         let normalized = url.normalized();
-        let candidate = normalized::Parts::path;
-        let checked = if candidate == "" {
+        if normalized::Parts::path == "" {
             "/";
         }
         else {
-            candidate;
+            normalized::Parts::path;
+        }
+    }
+}
+
+// What a server offers with a 401, WWW-Authenticate (RFC 9110 11.6.1): one or more challenges.
+object AuthenticationChallenges {
+    has items is @AuthenticationChallenge;
+
+    // The challenges in the WWW-Authenticate of headers, none when it was not sent; HttpError.field when it cannot be read.
+    AuthenticationChallenges(headers is Headers) {
+        items = ChallengeMembers(headers.list("WWW-Authenticate")).challenges();
+    }
+
+    // The challenges of a field's value: AuthenticationChallenges(headers.text("Proxy-Authenticate")).
+    AuthenticationChallenges(text is string) {
+        let sent = Headers(Header(name: "WWW-Authenticate", value: text));
+        items = ChallengeMembers(sent.list("WWW-Authenticate")).challenges();
+    }
+
+    // Every one, in the order of the server.
+    items() is @AuthenticationChallenge {
+        items;
+    }
+
+    // The first challenge of a scheme, "basic", in any case, or none.
+    maybe(scheme is string) is Maybe<AuthenticationChallenge> {
+        let name = scheme.lower();
+        items.find() -> item {
+            item::Challenge::scheme == name;
         };
-        if checked == path {
-            return true;
-        }
-        if checked.length() <= path.length() || checked.slice(0, path.length()) != path {
-            return false;
-        }
-        path.ends_with("/")
-            || checked.slice(path.length(), path.length() + 1) == "/";
     }
 }
 
-// A client that adds an Authorization field inside a scope.
-object ScopedAuthorization does Exchanging {
-    has origin is Exchanging;
-    has scope is AuthenticationScope;
-    has authorization is HttpAuthorizing;
+// One challenge: a scheme and its parameters, or a token in their place, as Negotiate has it.
+object AuthenticationChallenge {
+    has scheme is string;
+    has parameters is %string:string;
+    has token is Maybe<string>;
 
-    // Sends through origin, with authorization inside scope.
-    ScopedAuthorization(origin is Exchanging, scope is UrlParts, authorization is HttpAuthorizing) {
-        self.origin = origin;
-        self.scope = AuthenticationScope(scope);
-        self.authorization = authorization;
+    // A scheme with parameters.
+    AuthenticationChallenge(scheme is string, parameters is %string:string = [:]) {
+        self.scheme = scheme.lower();
+        self.parameters = parameters;
+        token = Maybe<string>.none;
     }
 
-    // Adds the field to requests inside the scope; AuthenticationConflict when
-    // one already has Authorization.
-    async response(request is Request) is ClientResponse {
-        if !scope.matches(request) {
-            return await origin.response(request);
+    // A scheme with a token.
+    AuthenticationChallenge(scheme is string, token is string) {
+        self.scheme = scheme.lower();
+        parameters = [:];
+        self.token = Maybe.some(token);
+    }
+
+    // The value of a parameter, "realm", or none.
+    parameter(name is string) is Maybe<string> {
+        let key = name.lower();
+        if parameters.has(key) {
+            Maybe.some(parameters[key]);
         }
-        confirm !request::Head::headers.has("Authorization")
-            else throw AuthenticationConflict.conflict;
-        let outgoing = Request(
-            method: request::Head::method,
-            target: request::Head::target,
-            headers: request::Head::headers + authorization.header(),
-            body: request.body(),
-            version: request::Head::version
+        else {
+            Maybe<string>.none;
+        }
+    }
+
+    // Every parameter by its name, in lower case.
+    parameters() is %string:string {
+        parameters;
+    }
+
+    // The scheme in lower case, "digest", and the token, if there is one.
+    cap Challenge {
+        scheme is string {
+            scheme;
+        }
+
+        token is Maybe<string> {
+            token;
+        }
+    }
+}
+
+// The members of the list, where a comma divides challenges and the parameters of one alike: `Basic realm="a"`,
+// `Digest realm="b"`, `nonce="c"`. A member that is `name=value` belongs to the challenge before it.
+hidden object ChallengeMembers {
+    has members is @string;
+
+    ChallengeMembers(members is @string) {
+        self.members = members;
+    }
+
+    challenges() is @AuthenticationChallenge {
+        let starts is @int = (0..members.size()).filter() -> index {
+            !(members[index] =~ m/^[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]*=/);
+        };
+        confirm members.size() == 0 || (starts.size() > 0 && starts[0] == 0)
+            else throw ChallengeRefusal("a parameter without a scheme").error();
+        (0..starts.size()).map() -> index {
+            let end = if index + 1 < starts.size() {
+                starts[index + 1];
+            }
+            else {
+                members.size();
+            };
+            self.challenge(members[starts[index]], members.slice(starts[index] + 1, end));
+        };
+    }
+
+    hidden challenge(first is string, following is @string) is AuthenticationChallenge {
+        confirm first =~ m/^(?<scheme>[A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]+(?<rest>.+))?$/
+            else throw ChallengeRefusal("a scheme is required").error();
+        let more = rest else "";
+        if more == "" {
+            return AuthenticationChallenge(scheme, ChallengeParameters(following).values());
+        }
+        if more =~ m/^[A-Za-z0-9._~+\/-]+=*$/ {
+            confirm following.size() == 0
+                else throw ChallengeRefusal("a token and parameters").error();
+            return AuthenticationChallenge(scheme, more);
+        }
+        AuthenticationChallenge(scheme, ChallengeParameters([more] + following).values());
+    }
+}
+
+hidden object ChallengeParameters {
+    has members is @string;
+
+    ChallengeParameters(members is @string) {
+        self.members = members;
+    }
+
+    values() is %string:string {
+        let empty is %string:string = [:];
+        members.reduce(empty) -> read, member {
+            confirm member =~ m/^(?<word>[A-Za-z0-9!#$%&'*+.^_`|~-]+)[ \t]*=[ \t]*(?:(?<token>[A-Za-z0-9!#$%&'*+.^_`|~-]+)|"(?<quoted>(?:[^"\\]|\\.)*)")$/
+                else throw ChallengeRefusal("not a parameter").error();
+            let key = word.lower();
+            confirm !read.has(key)
+                else throw ChallengeRefusal("a parameter is given twice").error();
+            read + [key: token else (quoted else "") =~ s/\\(.)/$1/g];
+        };
+    }
+}
+
+hidden object ChallengeRefusal {
+    has reason is string;
+
+    ChallengeRefusal(reason is string) {
+        self.reason = reason;
+    }
+
+    error() is HttpError {
+        HttpError.field("WWW-Authenticate", reason);
+    }
+}
+
+// A server that answers with the credentials it got.
+hidden object EchoServer does Exchanging {
+    has details is ExchangeDetails;
+    has asked is Atomic<int>;
+
+    EchoServer() {
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 443)
         );
-        let result = await origin.response(outgoing);
-        if result::Exchange::history.size() == 0
-            && result::Exchange::request::Head::target.url().string() ==
-            request::Head::target.url().string() {
-            return ClientResponse(
-                request: request,
-                response: result::Exchange::response,
-                details: result::Exchange::details
-            );
-        }
-        result;
+        details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
+        asked = Atomic(0);
+    }
+
+    async response(request is Request) is ClientResponse {
+        asked.replace(asked.value() + 1);
+        let got = request::Head::headers.maybe("Authorization").text() else "nothing";
+        ClientResponse(
+            request: request,
+            response: Response(
+                status: Status.ok,
+                headers: Headers(Header(name: "X-Got", value: got))
+            ),
+            details: details
+        );
+    }
+
+    asked() is int {
+        asked.value();
     }
 }
 
-// Credentials or a scope that cannot be used; reason says why.
-enum InvalidAuthentication is Error = (because(reason is string));
+// Asks for a new token once when the old one is refused.
+hidden object Refreshing does Authorization {
+    has token is Atomic<string>;
 
-// The request already had an Authorization field.
-enum AuthenticationConflict is Error = (conflict);
+    Refreshing() {
+        token = Atomic("old");
+    }
 
-test "authentication scope uses canonical origin and path boundaries" {
-    let scope = AuthenticationScope(ParsedUrl("https://example.test/private/").parts());
-    test.ok(
-        scope.matches(
-            Request(
-                method: Method.get,
-                target: RequestTarget(url: ParsedUrl("https://example.test:443/private/a").parts())
-            )
-        )
+    async response(request is Request, origin is Exchanging) is ClientResponse {
+        let first = await BearerAuthorization(token.value()).response(request, origin);
+        if first::Head::headers.text("X-Got") != "Bearer old" {
+            return first;
+        }
+        token.replace("new");
+        await BearerAuthorization(token.value()).response(request, origin);
+    }
+}
+
+async test "credentials go to the URLs of the scope and nowhere else" {
+    let api = Authorizing(
+        EchoServer(),
+        "https://api.example.test/v1/",
+        BearerAuthorization("t0k==")
     );
-    test.ok(
-        !scope.matches(
-            Request(
-                method: Method.get,
-                target: RequestTarget(
-                    url: ParsedUrl("https://example.test/private/../public").parts()
-                )
-            )
-        )
+    let table is %string:string = [
+        "https://api.example.test/v1/": "Bearer t0k==",
+        "https://api.example.test/v1/items?q=1": "Bearer t0k==",
+        "https://API.example.test:443/v1/items": "Bearer t0k==",
+        "https://api.example.test/v1": "nothing",
+        "https://api.example.test/v10/items": "nothing",
+        "https://api.example.test/v1/../admin": "nothing",
+        "https://api.example.test/v1/%2e%2E/admin": "nothing",
+        "https://api.example.test/v1/a%2f..%2fb": "nothing",
+        "https://api.example.test/v1/a%5Cb": "nothing",
+        "https://api.example.test:8443/v1/items": "nothing",
+        "http://api.example.test/v1/items": "nothing",
+        "https://example.test/v1/items": "nothing"
+    ];
+    for table.keys() -> url {
+        let reply = await api.response(Request(url: url));
+        test.is(url + " " + reply::Head::headers.text("X-Got"), url + " " + table[url]);
+        test.is(reply::Exchange::request::Head::headers.has("Authorization"), false);
+    }
+}
+
+async test "a scope without a slash at the end is the path itself and what is under it" {
+    let api = Authorizing(EchoServer(), "https://example.test/v1", BearerAuthorization("t"));
+    for ["https://example.test/v1", "https://example.test/v1/a"] -> url {
+        test.is(
+            (await api.response(Request(url: url)))::Head::headers.text("X-Got"),
+            "Bearer t"
+        );
+    }
+    test.is(
+        (await api.response(Request(url: "https://example.test/v12")))::Head::headers.text("X-Got"),
+        "nothing"
     );
+    let whole = Authorizing(EchoServer(), "https://example.test", BearerAuthorization("t"));
+    test.is(
+        (await whole.response(Request(url: "https://example.test/any")))::Head::headers.text(
+            "X-Got"
+        ),
+        "Bearer t"
+    );
+}
+
+async test "a request with an Authorization of its own is refused inside the scope" {
+    let origin = EchoServer();
+    let api = Authorizing(origin, "https://example.test/", BasicAuthorization("ann", "pw"));
+    test.throws(ClientError) {
+        await api.response(
+            Request(
+                url: "https://example.test/",
+                headers: Headers(Header(name: "Authorization", value: "Bearer mine"))
+            )
+        );
+    };
+    test.is(origin.asked(), 0);
+}
+
+async test "an authorization of the program's own may ask twice" {
+    let origin = EchoServer();
+    let api = Authorizing(origin, "https://example.test/", Refreshing());
+    let request = Request(url: "https://example.test/");
+    test.is((await api.response(request))::Head::headers.text("X-Got"), "Bearer new");
+    test.is(origin.asked(), 2);
+    test.is((await api.response(request))::Head::headers.text("X-Got"), "Bearer new");
+    test.is(origin.asked(), 3);
+}
+
+test "Basic credentials are the example of RFC 7617, and UTF-8" {
+    test.is(
+        BasicAuthorization("Aladdin", "open sesame").header().value(),
+        "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+    );
+    test.is(BasicAuthorization("test", "123£").header().value(), "Basic dGVzdDoxMjPCow==");
+    let proxied = BasicAuthorization("ann", SecretBytes("")).proxy_header();
+    test.is(proxied.name() + ": " + proxied.value(), "Proxy-Authorization: Basic YW5uOg==");
+}
+
+test "credentials and scopes that cannot be sent are refused at once" {
+    for ["a:b", "a\nb", "a\u{7f}"] -> username {
+        test.throws(InvalidArgument) {
+            BasicAuthorization(username, "pw");
+        };
+    }
+    test.throws(InvalidArgument) {
+        BasicAuthorization("ann", "p\r\nw");
+    };
+    for ["", "=", "a=b", "a b", "tök", "a\n"] -> token {
+        test.throws(InvalidArgument) {
+            BearerAuthorization(token);
+        };
+    }
+    for [
+        "http://example.test/",
+        "https://example.test/?a",
+        "https://example.test/#a",
+        "https://ann@example.test/",
+        "example.test",
+        "https:///",
+        ""
+    ] -> scope {
+        test.throws(InvalidArgument) {
+            Authorizing(EchoServer(), scope, BearerAuthorization("t"));
+        };
+    }
+}
+
+test "challenges are divided from the parameters of one" {
+    let offered = AuthenticationChallenges(
+        "Basic realm=\"legacy\", Digest realm = \"a, \\\"b\\\"\",nonce=n, , Negotiate YWJj==, NTLM"
+    );
+    let schemes is @string = offered.items().map() -> item {
+        item::Challenge::scheme;
+    };
+    test.is(schemes.join(" "), "basic digest negotiate ntlm");
+    let digest = offered.items()[1];
+    test.is(digest.parameter("Realm"), Maybe.some("a, \"b\""));
+    test.is(digest.parameter("nonce"), Maybe.some("n"));
+    test.is(digest.parameter("opaque"), Maybe<string>.none);
+    test.is(digest.parameters().keys().join(","), "nonce,realm");
+    test.is(offered.items()[2]::Challenge::token, Maybe.some("YWJj=="));
+    test.is(digest::Challenge::token, Maybe<string>.none);
+    test.is(
+        (offered.maybe("BASIC") else AuthenticationChallenge("none")).parameter("realm"),
+        Maybe.some("legacy")
+    );
+    let absent = offered.maybe("bearer") else AuthenticationChallenge("absent");
+    test.is(absent::Challenge::scheme, "absent");
+}
+
+test "challenges come from every line of the field" {
+    let headers = Headers(
+        Header(name: "WWW-Authenticate", value: "Bearer"),
+        Header(name: "WWW-Authenticate", value: "Basic realm=\"x\", charset=\"UTF-8\"")
+    );
+    test.is(AuthenticationChallenges(headers).items().size(), 2);
+    test.is(AuthenticationChallenges(Headers()).items().size(), 0);
+    test.is(AuthenticationChallenges("").items().size(), 0);
+}
+
+test "a challenge that cannot be read is a field error" {
+    for [
+        "realm=\"x\"",
+        "Basic realm=\"x",
+        "Basic realm=\"x\", realm=\"y\"",
+        "Basic a=b c",
+        "Basic a==b",
+        "Negotiate abc==, realm=x",
+        "@ realm=x"
+    ] -> text {
+        test.throws(HttpError) {
+            AuthenticationChallenges(text);
+        };
+    }
 }

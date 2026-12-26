@@ -11,15 +11,7 @@ http/HeaderMaybeReader
 http/OneShotBody
 http/Responding
 http/StreamBodyReading
-http/auth/BasicAuthorization
-http/auth/BasicCredentials
-http/auth/BasicExchanging
-http/auth/BearerAuthorization
-http/auth/BearerExchanging
-http/auth/HttpAuthorizing
-http/auth/ScopedAuthorization
-http/auth_challenge/AuthenticationChallenge
-http/auth_challenge/AuthenticationParameter
+http/auth/Authorization
 http/cache_admission/CacheAdmissionSlot
 http/cache_admission/CacheValidatedEntry
 http/cache_control/CacheDeltaSeconds
@@ -38,11 +30,6 @@ http/cookie_jar/SavedCookieJar
 http/cookie_policy/CookieContext
 http/cookie_policy/CookieDomainMatch
 http/cookie_policy/CookiePathMatch
-http/digest/DigestAuthorization
-http/digest/DigestChallenge
-http/digest/DigestCredentials
-http/digest/DigestExchanging
-http/digest/DigestServerProof
 http/endpoint/EndpointAllowing
 http/endpoint/HttpEndpointSelection
 http/exchange/ExchangeHop
@@ -79,7 +66,6 @@ http/internal/acquisition/HttpUnpublishedTcp
 http/internal/acquisition/HttpUnpublishedTls
 http/internal/client_pool/ClientPool
 http/internal/client_pool/PoolChoice
-http/internal/client_pool/PoolConnector
 http/internal/client_pool/PoolLease
 http/internal/client_pool/PoolOperation
 http/internal/client_pool/PoolStart
@@ -89,6 +75,9 @@ http/internal/conversation/HttpConversation
 http/internal/conversation/HttpConversationConnecting
 http/internal/conversation/HttpConversationExchange
 http/internal/conversation/HttpConversationRouting
+http/internal/digest_answer/DigestAnswer
+http/internal/digest_answer/DigestChallenge
+http/internal/digest_answer/DigestOffer
 http/internal/hpack/HpackDecodedBlock
 http/internal/hpack_primitives/HpackString
 http/internal/hpack_primitives/ParsedHpackString
@@ -122,6 +111,7 @@ http/internal/http2_receiving/Http2ReceivingSlot
 http/internal/http2_sending/Http2DataGrant
 http/internal/http2_sending/Http2SendingSlot
 http/internal/http2_settings/ReceivedHttp2Settings
+http/internal/proxy_tunnel/HttpProxyTunnel
 http/internal/scanning/HttpMediaItems
 http/internal/scanning/HttpMediaOctet
 http/internal/scanning/HttpMediaPosition
@@ -132,7 +122,7 @@ http/internal/websocket_frame/WebSocketHeaderPrefix
 http/internal/websocket_frame/WebSocketMaskedBytes
 http/internal/websocket_output/WebSocketOutputSettlement
 http/internal/websocket_output/WebSocketOutputTicket
-http/proxy_connection/HttpProxyRouting
+http/proxy/Proxying
 http/request_context/ExchangeWatching
 http/request_context/HttpRequestContext
 http/robots/FetchedRobots

@@ -2743,15 +2743,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/auth",
-      "http",
-      "crypto"
+      "http/auth"
     ],
     "actions": [
-      "crypto:SecretBytes.new",
-      "http/auth:BasicCredentials.authorization",
-      "http/auth:BasicCredentials.new",
-      "http:Header.value"
+      "http/auth:BasicAuthorization.new",
+      "http/auth:BasicAuthorization.header"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2761,12 +2757,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/auth_challenge"
+      "http/auth"
     ],
     "actions": [
-      "http/auth_challenge:AuthenticationChallenges.values",
-      "http/auth_challenge:AuthenticationChallenges.new",
-      "http/auth_challenge:AuthenticationChallenge.parameter"
+      "http/auth:AuthenticationChallenges.new",
+      "http/auth:AuthenticationChallenges.items",
+      "http/auth:AuthenticationChallenge.parameter"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3178,15 +3174,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/proxy_policy",
-      "url/value"
+      "http/proxy"
     ],
     "actions": [
-      "http/proxy_policy:ProxyPolicy.url",
-      "http/proxy_policy:ProxyPolicy.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
-      "url/value:UrlParts.string"
+      "http/proxy:Proxy.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3196,16 +3187,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/proxy_request",
-      "url/value",
-      "http"
+      "http/internal/proxy_request"
     ],
     "actions": [
-      "http/proxy_request:HttpConnectRequest.request",
-      "http/proxy_request:HttpConnectRequest.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
-      "http:Headers.text"
+      "http/internal/proxy_request:HttpConnectRequest.new",
+      "http/internal/proxy_request:HttpConnectRequest.request"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3830,19 +3816,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/environment_proxy",
-      "os/environment",
-      "url/value",
-      "http/proxy_policy"
+      "http/proxy"
     ],
     "actions": [
-      "http/environment_proxy:EnvironmentProxy.proxy",
-      "http/environment_proxy:EnvironmentProxy.new",
-      "os/environment:Environment.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
-      "http/proxy_policy:ProxyPolicy.url",
-      "url/value:UrlParts.string"
+      "http/proxy:EnvironmentProxy.new",
+      "http/proxy:EnvironmentProxy.proxy"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4307,17 +4285,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/digest",
-      "http/auth_challenge",
-      "crypto"
+      "http/internal/digest_answer"
     ],
     "actions": [
-      "crypto:SecretBytes.new",
-      "http/auth_challenge:AuthenticationChallenges.new",
-      "http/auth_challenge:AuthenticationChallenges.values",
-      "http/digest:DigestChallenge.new",
-      "http/digest:DigestCredentials.new",
-      "http/digest:DigestCredentials.response_digest"
+      "http/internal/digest_answer:DigestAnswer.new",
+      "http/internal/digest_answer:DigestAnswer.header"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4854,26 +4826,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/proxy_tunnel",
-      "http",
-      "url/value",
-      "encoding/utf",
-      "async/atomic",
-      "io/stream"
+      "http/internal/proxy_tunnel"
     ],
     "actions": [
-      "http/proxy_tunnel:HttpProxyTunnel.ready",
-      "http/proxy_tunnel:HttpProxyTunnel.new",
-      "http:ByteBodyInput.close",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
+      "http/internal/proxy_tunnel:HttpProxyTunnel.new",
+      "http/internal/proxy_tunnel:HttpProxyTunnel.ready"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -6601,13 +6558,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/auth_challenge"
+      "http/auth"
     ],
     "actions": [
-      "http/auth_challenge:AuthenticationChallenge.new",
-      "http/auth_challenge:AuthenticationChallenge.present",
-      "http/auth_challenge:AuthenticationChallenge.quoted",
-      "http/auth_challenge:AuthenticationParameter.new"
+      "http/auth:AuthenticationChallenge.new",
+      "http/auth:AuthenticationChallenge.parameter",
+      "http/auth:AuthenticationChallenge.parameters"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6620,15 +6576,13 @@
       "http/auth"
     ],
     "actions": [
-      "http/auth:AuthenticationScope.matches",
-      "http/auth:AuthenticationScope.new",
-      "http/auth:BasicExchanging.new",
-      "http/auth:BasicExchanging.response",
-      "http/auth:BearerAuthorization.header",
+      "http/auth:Authorizing.new",
+      "http/auth:Authorizing.response",
+      "http/auth:BasicAuthorization.new",
+      "http/auth:BasicAuthorization.response",
       "http/auth:BearerAuthorization.new",
-      "http/auth:BearerExchanging.response",
-      "http/auth:ScopedAuthorization.new",
-      "http/auth:ScopedAuthorization.response"
+      "http/auth:BearerAuthorization.header",
+      "http/auth:BearerAuthorization.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7569,16 +7523,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/digest"
+      "http/internal/digest_answer"
     ],
     "actions": [
-      "http/digest:DigestAuthorization.header",
-      "http/digest:DigestAuthorization.new",
-      "http/digest:DigestAuthorization.proof",
-      "http/digest:DigestChallenge.realm_bytes",
-      "http/digest:DigestChallenge.session",
-      "http/digest:DigestCredentials.identity",
-      "http/digest:DigestServerProof.verify"
+      "http/internal/digest_answer:DigestOffer.challenge",
+      "http/internal/digest_answer:DigestChallenge.ticket",
+      "http/internal/digest_answer:DigestAnswer.new",
+      "http/internal/digest_answer:DigestAnswer.header",
+      "http/internal/digest_answer:DigestAnswer.verify"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7591,8 +7543,8 @@
       "http/digest"
     ],
     "actions": [
-      "http/digest:DigestExchanging.new",
-      "http/digest:DigestExchanging.response"
+      "http/digest:DigestAuthorization.new",
+      "http/digest:DigestAuthorization.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -8229,20 +8181,20 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/acquisition",
+      "http/internal/selected_connection",
+      "http/internal/client_pool",
+      "http/internal/proxy_request",
       "http/proxy",
-      "http/proxy_connection",
-      "http/proxy_policy",
-      "http/proxy_request",
-      "http/internal/selected_connection"
+      "http/client"
     ],
     "actions": [
-      "http/proxy:Proxied.new",
-      "http/proxy_connection:HttpProxyRouting.allowed",
-      "http/proxy_connection:HttpProxyRouting.new",
-      "http/proxy_policy:ProxyPolicy.credentials",
-      "http/proxy_request:HttpForwardRequest.new",
-      "http/internal/selected_connection:HttpSelectedConnecting.new"
+      "http/internal/selected_connection:HttpSelectedConnecting.new",
+      "http/internal/client_pool:ClientRouting.new",
+      "http/internal/client_pool:ClientRouting.allowed",
+      "http/internal/proxy_request:HttpForwardRequest.new",
+      "http/internal/proxy_request:HttpForwardRequest.request",
+      "http/proxy:Proxy.new",
+      "http/proxy:Proxy.fields"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

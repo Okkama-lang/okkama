@@ -1,0 +1,141 @@
+module http/internal/proxy_tunnel v1.0.0;
+
+// A tunnel through a proxy: CONNECT, and its answer read one byte at a time, so that TLS can follow on the same stream.
+
+import "encoding/charset" take Latin1Decoded;
+import "encoding/utf" take Utf8Encoded;
+import "http" take ByteBodyInput, Header, Headers, HttpError, Status, StatusClass, StatusCode;
+import "http/exchange" take ClientError;
+import "http/http1_head" take Http1Limits;
+import "http/http1_message_writing" take Http1RequestWriting;
+import "http/http1_reading" take Http1ResponseHeadReading;
+import "http/internal/proxy_request" take HttpConnectRequest;
+import "io/buffer" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
+import "url/value" take ParsedUrl, UrlParts;
+
+// A tunnel to a server over the connection to a proxy.
+object HttpProxyTunnel {
+    has input is AsyncReading;
+    has output is AsyncWriting;
+    has url is UrlParts;
+    has fields is Headers;
+    has limits is Http1Limits;
+
+    // To the host and port of url, over input and output, with the fields of the proxy.
+    HttpProxyTunnel(
+        input is AsyncReading,
+        output is AsyncWriting,
+        url is UrlParts,
+        fields is Headers = Headers(),
+        limits is Http1Limits = Http1Limits()
+    ) {
+        self.input = input;
+        self.output = output;
+        self.url = url;
+        self.fields = fields;
+        self.limits = limits;
+    }
+
+    // Sends CONNECT and waits for a 2xx; ClientError.proxy for another status.
+    async ready() is bool {
+        await Http1RequestWriting(
+            origin: output,
+            request: HttpConnectRequest(url, fields).request(),
+            limits: limits
+        ).output();
+        for 0..=16 -> index {
+            let received = await Http1ResponseHeadReading(
+                origin: input,
+                prefix: [],
+                limits: limits,
+                chunk_bytes: 1
+            ).head();
+            let status = received.head()::Head::status;
+            let class = StatusCode(status).class();
+            if class == StatusClass.successful {
+                return true;
+            }
+            confirm class == StatusClass.informational && status != Status.switching_protocols
+                else throw ClientError.proxy(status);
+        }
+        throw HttpError.message("the proxy sent more than 16 informational responses");
+    }
+}
+
+// Keeps what the tunnel wrote.
+hidden object TunnelTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    TunnelTestOutput() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    text() is string {
+        Latin1Decoded(buffer.content().bytes()).string();
+    }
+}
+
+hidden object TunnelTesting {
+    has input is ByteBodyInput;
+    has output is TunnelTestOutput;
+
+    // A proxy that answers with answer.
+    TunnelTesting(answer is string) {
+        input = ByteBodyInput(Utf8Encoded(answer).bytes());
+        output = TunnelTestOutput();
+    }
+
+    async ready() is bool {
+        await HttpProxyTunnel(
+            input: input,
+            output: output,
+            url: ParsedUrl("https://example.test:8443/").parts(),
+            fields: Headers(Header(name: "Proxy-Authorization", value: "Basic dGVzdA=="))
+        ).ready();
+    }
+
+    sent() is string {
+        output.text();
+    }
+
+    // What the proxy sent after its answer.
+    async rest() is string {
+        Latin1Decoded(await input.bytes(16)).string();
+    }
+}
+
+async test "a tunnel sends CONNECT with the proxy's fields and is ready after a 2xx, skipping a 1xx" {
+    let testing = TunnelTesting(
+        "HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 200 Connection established\r\n\r\nTLS"
+    );
+    test.is(await testing.ready(), true);
+    test.ok(testing.sent().starts_with("CONNECT example.test:8443 HTTP/1.1\r\n"));
+    test.ok(testing.sent().contains("Proxy-Authorization: Basic dGVzdA=="));
+    // Nothing past the proxy's head was consumed: TLS follows on the same stream.
+    test.is(await testing.rest(), "TLS");
+}
+
+async test "a tunnel that the proxy refuses gives its status" {
+    let testing = TunnelTesting("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");
+    let status = try {
+        await testing.ready();
+        Status.ok;
+    }
+    catch ClientError.proxy(status) {
+        status;
+    };
+    test.is(status, Status.proxy_authentication_required);
+    test.throws(HttpError) {
+        await TunnelTesting("HTTP/1.1 102 Processing\r\n\r\n".repeat(17)).ready();
+    };
+}

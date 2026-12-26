@@ -5519,8 +5519,12 @@ MemoryCookieJar())` хранит cookies, которые ставят ответ
 обратно, так что вход и запросы после него проверяются целиком.
 
 `Caching(origin: client, cache: MemoryHttpCache(clock:, maximum:), clock:)`
-отвечает свежими ответами из памяти, а `Proxied(proxy: ProxyPolicy(…), …)`
-шлёт запросы через прямой прокси. Оба — `Exchanging`, как `HttpClient`, и `HttpClient(decorator)` даёт любому из них шорткаты.
+отвечает свежими ответами из памяти, а
+`Authorizing(client, "https://api.example.com/v1/", BearerAuthorization(token))`
+шлёт токен по этому адресу и больше никуда; `BasicAuthorization` и
+`DigestAuthorization` берут имя и пароль. Оба — `Exchanging`, как `HttpClient`, и `HttpClient(decorator)` даёт любому из них шорткаты.
+`HttpClient(proxy: Proxy("http://proxy.internal:3128"))` ходит через прокси, а
+`HttpClient(proxy: EnvironmentProxy())` — через тот, что назван в `https_proxy` и `no_proxy`.
 `WebSocketConnecting(url:, …).connection()` открывает WebSocket-клиента, а
 `mime` разбирает и пишет media types, multipart-тела и encoded words. В
 `examples/web/` и `examples/http/websocket/` есть JSON-сервис и

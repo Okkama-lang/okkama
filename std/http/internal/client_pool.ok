@@ -13,12 +13,12 @@ import "crypto/x509" take TrustedCertificates;
 import "error" take InvalidState;
 import "http" take BodyOpening, BodyReading, Headers, HttpVersion, Request;
 import "http/client_policy" take ClientPolicy;
-import "http/endpoint" take EndpointAllowing, HttpEndpointSelection;
 import "http/exchange" take ClientError, ExchangeDetails;
 import "http/internal/acquisition" take HttpAcquisitionCleanup;
 import "http/internal/conversation" take HttpConversation, HttpConversationAcquisition,
     HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting;
 import "http/internal/selected_connection" take HttpSelectedConnecting;
+import "http/proxy" take NoProxy, Proxy, Proxying;
 import "io/stream" take Closing, InvalidReadLimit;
 import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
@@ -37,7 +37,7 @@ object ClientPool does Closing {
     has capacity is Semaphore;
     has connections is int;
     has multiplexing is bool;
-    has connector is PoolConnector;
+    has routing is HttpConversationRouting;
     has stopped is Event;
     has serial is Atomic<int>;
     has operations is Atomic<@PoolOperation>;
@@ -49,10 +49,10 @@ object ClientPool does Closing {
     ClientPool(
         connections is int,
         multiplexing is bool,
-        connector is PoolConnector
+        routing is HttpConversationRouting
     ) {
         capacity = Semaphore(connections);
-        self.connector = connector;
+        self.routing = routing;
         transports = DiscardingFutureGroup();
         self.connections = connections;
         self.multiplexing = multiplexing;
@@ -142,9 +142,16 @@ object ClientPool does Closing {
         transports.start(PoolTransport(made).run(capacity.permit()));
         let transport = made.value()[0];
         // Opened by a task of its own, which ends once it hands the conversation over, so the transport's task never reaches
-        // the connecting, the policy or the clock (#1313). The connecting is made here for this opening alone: a request that
-        // leaves while others wait for this conversation keeps nothing in it (#1316).
-        let opening = transport.opening(connector.connecting(url));
+        // the connecting, the policy or the clock (#1313). The connecting is made here for this opening alone, and is its own
+        // from the start, without a name of ours: a request that leaves while others wait for this conversation keeps nothing
+        // in it (#1316). It fails for a URL that the client may not reach.
+        let opening = try {
+            transport.opening(routing.connecting(url));
+        }
+        catch e is Error {
+            transport.close();
+            throw;
+        };
         transports.start(opening);
         transport.hold(opening);
         transport.retain();
@@ -460,44 +467,60 @@ object ClientDeadline<T> {
     }
 }
 
-// How the pool reaches an origin: directly or through routing. Each opening gets a connecting of its own, so what it borrows
-// is the client's, never a request's (#1316).
-object PoolConnector {
+// How a client reaches servers: directly, or through the proxy that proxying names. Each opening gets a connecting of its
+// own, so what it borrows is the client's, never a request's (#1316).
+object ClientRouting does HttpConversationRouting {
     has resolver is Resolving;
     has tls is TlsClientPolicy;
     has policy is ClientPolicy;
     has clock is Timing;
-    has routing is @HttpConversationRouting;
+    has proxying is Proxying;
 
-    PoolConnector(
+    ClientRouting(
         resolver is Resolving,
         tls is TlsClientPolicy,
         policy is ClientPolicy,
         clock is Timing,
-        routing is @HttpConversationRouting
+        proxying is Proxying = NoProxy()
     ) {
         self.resolver = resolver;
         self.tls = tls;
         self.policy = policy;
         self.clock = clock;
-        self.routing = routing;
+        self.proxying = proxying;
     }
 
-    // A new connecting to the origin of url, for one opening.
+    // A new connecting to the server of url, for one opening; ClientError for a URL that the client may not reach.
     connecting(url is UrlParts) is HttpConversationConnecting {
-        if routing.size() == 1 {
-            return routing[0].connecting(url);
+        match proxying.proxy(url) {
+            case Maybe.some(proxy) {
+                HttpSelectedConnecting(
+                    url: url,
+                    proxy: proxy,
+                    resolver: resolver,
+                    policy: tls,
+                    client: policy,
+                    clock: clock
+                );
+            }
+            else {
+                HttpSelectedConnecting(
+                    url: url,
+                    resolver: resolver,
+                    policy: tls,
+                    client: policy,
+                    clock: clock
+                );
+            }
         }
-        HttpSelectedConnecting(
-            route: HttpEndpointSelection(
-                url: url,
-                resolver: resolver,
-                access: policy::Policy::endpoints
-            ),
-            policy: tls,
-            client: policy,
-            clock: clock
-        );
+    }
+
+    // Whether a kept connection may serve url. One to a proxy may: what stands in the URL was checked by connecting.
+    allowed(url is UrlParts, details is ExchangeDetails) is bool {
+        match proxying.proxy(url) {
+            case Maybe.some(_): true;
+            case _: policy::Policy::endpoints.allowed(url, details.endpoints().remote_endpoint());
+        }
     }
 }
 
@@ -819,6 +842,10 @@ hidden object OpeningHalt<T> {
     }
 
     close() is void {
+        if openings.value().size() == 0 {
+            // Its connecting was refused, so no task will say that the opening ended.
+            opened.set();
+        }
         if !opened.ready() {
             for openings.value() -> opening {
                 opening.cancel();
@@ -1018,7 +1045,7 @@ hidden object ProbeConversation does HttpConversation {
     }
 }
 
-// Opens a ProbeConversation for every URL.
+// Opens a ProbeConversation for every URL but those of refused.test.
 hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnecting {
     has opened is Atomic<int>;
 
@@ -1027,10 +1054,12 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
     }
 
     connecting(url is UrlParts) is HttpConversationConnecting {
+        confirm (url::Parts::host else "") != "refused.test"
+            else throw ClientError.denied("refused.test");
         self;
     }
 
-    allowed(url is UrlParts, details is ExchangeDetails, access is EndpointAllowing) is bool {
+    allowed(url is UrlParts, details is ExchangeDetails) is bool {
         true;
     }
 
@@ -1059,13 +1088,7 @@ hidden object PoolTesting {
         pool = ClientPool(
             connections: connections,
             multiplexing: false,
-            connector: PoolConnector(
-                resolver: FixedResolution(),
-                tls: TlsClientPolicy(TrustedCertificates()),
-                policy: ClientPolicy(),
-                clock: SystemClock(),
-                routing: [probe]
-            )
+            routing: probe
         );
     }
 
@@ -1113,6 +1136,35 @@ async test "at its limit a pool closes an idle connection of another origin" {
     test.is((await testing.lease(second, "b.test")).reused(), false);
     test.is(kept.acquired().session().closed(), true);
     pool.close();
+}
+
+async test "a URL that the client may not reach takes no connection from the next request" {
+    let testing = PoolTesting(1);
+    let pool = testing.pool();
+    let refused = pool.operation();
+    let denied = try {
+        await testing.lease(refused, "refused.test");
+        "";
+    }
+    catch ClientError.denied(host) {
+        host;
+    };
+    test.is(denied, "refused.test");
+    refused.finish();
+    let next_one = pool.operation();
+    test.is((await testing.lease(next_one, "a.test")).reused(), false);
+    test.is(testing.opened(), 1);
+    pool.close();
+}
+
+async test "a transport whose opening never began ends when it is closed" {
+    let empty is @PoolTransport = [];
+    let made = Atomic(empty);
+    let running = spawn PoolTransport(made).run(Semaphore(1).permit());
+    let transport = made.value()[0];
+    transport.close();
+    await transport.settle();
+    test.is(await running, false);
 }
 
 async test "a closed pool closes its connections and takes no request" {
@@ -1166,4 +1218,24 @@ async test "a step that takes longer than its timeout names the step" {
         phase;
     };
     test.is(phase, "headers");
+}
+
+test "a kept connection is checked against the endpoints, but for one to a proxy" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+        remote: IpEndpoint(IpAddress("127.0.0.1"), 3128)
+    );
+    let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
+    let url = ParsedUrl("http://site.test/").parts();
+    let tls = TlsClientPolicy(TrustedCertificates());
+    let direct = ClientRouting(FixedResolution(), tls, ClientPolicy(), SystemClock());
+    test.is(direct.allowed(url, details), false);
+    let proxied = ClientRouting(
+        FixedResolution(),
+        tls,
+        ClientPolicy(),
+        SystemClock(),
+        Proxy("http://127.0.0.1:3128")
+    );
+    test.is(proxied.allowed(url, details), true);
 }

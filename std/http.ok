@@ -2317,7 +2317,7 @@ object RequestHead {
 }
 
 // An HTTP request: its head through the cap `Head`, and its body.
-object Request {
+object Request does Adding<Header, Request> {
     has head is RequestHead;
     has body is BodyOpening;
 
@@ -2388,6 +2388,19 @@ object Request {
             version: version
         );
         body = opening;
+    }
+
+    // request + field: the same request with one more field at the end.
+    plus(field is Header) is Request {
+        Request(
+            head: RequestHead(
+                target: head::Head::target,
+                method: head::Head::method,
+                headers: head::Head::headers + field,
+                version: head::Head::version
+            ),
+            body: body
+        );
     }
 
     // The method, target, fields and version.

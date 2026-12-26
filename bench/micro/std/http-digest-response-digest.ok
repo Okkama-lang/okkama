@@ -2,12 +2,10 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/digest" take DigestChallenge, DigestCredentials;
-import "http/auth_challenge" take AuthenticationChallenges;
+import "http" take Header, Headers;
+import "http/internal/digest_answer" take DigestAnswer, DigestChallenge, DigestOffer;
+import "http/auth" take AuthenticationChallenge;
 import "crypto" take SecretBytes;
-
-
 
 object Bench {
     Bench();
@@ -15,9 +13,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let challenge = DigestChallenge(AuthenticationChallenges("Digest realm=realm, nonce=nonce, algorithm=SHA-256, qop=auth").values()[0]);
-        let secret = SecretBytes("pw");
-        let value = DigestCredentials("user"+x,secret).response_digest(challenge,"/path","GET","fixed","00000001");
+        let sent = Headers(Header("WWW-Authenticate","Digest realm=realm, nonce=nonce, algorithm=SHA-256, qop=auth"));
+        let challenge = DigestOffer(sent).challenge() else DigestChallenge(AuthenticationChallenge("none"));
+        let value = DigestAnswer("user"+x,SecretBytes("pw"),challenge,"GET","/path","fixed",1).header().value().split("response=\"")[1].slice(0,64);
         let contribution = value.characters().reduce(0) -> s, c { s + c.code(); };
         self.run(i + 1, n, acc + contribution);
     }

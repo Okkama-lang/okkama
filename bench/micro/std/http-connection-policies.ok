@@ -12,17 +12,14 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "http/internal/selected_connection" take HttpSelectedConnecting;
+import "http/internal/client_pool" take ClientRouting;
+import "http/client" take HttpTransport;
 import "http/client_policy" take ClientPolicy;
-import "http/proxy_policy" take ProxyPolicy;
-import "http/proxy_connection" take HttpProxyRouting;
-import "http/proxy_request" take HttpForwardRequest;
-import "http/proxy" take Proxied;
-import "http/auth" take BasicCredentials;
-import "crypto" take SecretBytes;
+import "http/internal/proxy_request" take HttpForwardRequest;
+import "http/proxy" take Proxy;
 import "net/tls" take TlsClientPolicy;
 import "crypto/x509" take TrustedCertificates;
 import "net/dns" take FixedResolution;
-import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
 import "url/value" take ParsedUrl;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Bench {
@@ -42,15 +39,14 @@ object Bench {
         let response = ClientResponse(request,Response(status:Status.ok,headers:fields),details);
         let entry = CachedHttpEntry(request,response,timing,[v.byte()],Headers());
 
-        let route = HttpEndpointSelection(ParsedUrl("http://127.0.0.1/"+x).parts(),FixedResolution(),AllEndpoints());
         let tls = TlsClientPolicy(TrustedCertificates());
         let policy = ClientPolicy();
-        let selected = HttpSelectedConnecting(route,tls,policy,FixedClock());
-        let proxy = ProxyPolicy(ParsedUrl("http://proxy.test:3128").parts(),BasicCredentials("u"+x,SecretBytes("p")));
-        let routing = HttpProxyRouting(proxy,FixedResolution(),tls,policy,FixedClock());
-        let proxied = Proxied(proxy,FixedResolution(),tls,policy,FixedClock());
-        let forwarded = HttpForwardRequest(request,[]).request();
-        let contribution = forwarded::Head::target.string().length()+proxy.credentials().authorization().value().length()+(if routing.allowed(request::Head::target.url(),details,AllEndpoints()) { 1; } else { 0; });
+        let selected = HttpSelectedConnecting(ParsedUrl("http://127.0.0.1/"+x).parts(),FixedResolution(),tls,policy,FixedClock());
+        let proxy = Proxy("http://proxy.test:3128","u"+x,"p");
+        let routing = ClientRouting(FixedResolution(),tls,policy,FixedClock(),proxy);
+        let proxied = HttpTransport(FixedResolution(),tls,policy,FixedClock(),proxy);
+        let forwarded = HttpForwardRequest(request,Headers()).request();
+        let contribution = forwarded::Head::target.string().length()+proxy.fields().text("Proxy-Authorization").length()+(if routing.allowed(request::Head::target.url(),details) { 1; } else { 0; });
         proxied.close();
         self.run(i + 1, n, acc + contribution);
     }

@@ -1494,26 +1494,10 @@
     },
     {
       "id": "STD.HTTP.AUTH",
-      "title": "std http/auth public contract (AuthenticationConflict, AuthenticationScope, BasicAuthorization, BasicCredentials, BasicExchanging, BearerAuthorization, BearerExchanging, HttpAuthorizing, InvalidAuthentication, ScopedAuthorization)",
+      "title": "std http/auth public contract (AuthenticationChallenge, AuthenticationChallenges, Authorization, Authorizing, BasicAuthorization, BearerAuthorization)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/auth.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.AUTH_CHALLENGE",
-      "title": "std http/auth_challenge public contract (AuthenticationChallenge, AuthenticationChallenges, AuthenticationParameter, InvalidAuthenticationChallenge)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/auth_challenge.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1782,7 +1766,7 @@
     },
     {
       "id": "STD.HTTP.DIGEST",
-      "title": "std http/digest public contract (DigestAuthorization, DigestChallenge, DigestCredentials, DigestExchanging, DigestServerProof, UnsupportedDigestChallenge)",
+      "title": "std http/digest public contract (DigestAuthorization)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/digest.ok"
@@ -1802,22 +1786,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/endpoint.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.ENVIRONMENT_PROXY",
-      "title": "std http/environment_proxy public contract (EnvironmentProxy, MissingProxy, NoProxyKind)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/environment_proxy.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2118,74 +2086,10 @@
     },
     {
       "id": "STD.HTTP.PROXY",
-      "title": "std http/proxy public contract (Proxied)",
+      "title": "std http/proxy public contract (EnvironmentProxy, NoProxy, Proxy, Proxying)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/proxy.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.PROXY_CONNECTION",
-      "title": "std http/proxy_connection public contract (HttpProxyRouting)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/proxy_connection.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.PROXY_POLICY",
-      "title": "std http/proxy_policy public contract (InvalidProxy, MissingProxyCredentials, ProxyAuthorizationConflict, ProxyConnectRejected, ProxyPolicy)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/proxy_policy.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.PROXY_REQUEST",
-      "title": "std http/proxy_request public contract (HttpConnectRequest, HttpForwardRequest, InvalidProxyRequest)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/proxy_request.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.PROXY_TUNNEL",
-      "title": "std http/proxy_tunnel public contract (HttpProxyTunnel)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/proxy_tunnel.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2454,7 +2358,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.CLIENT_POOL",
-      "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, PoolChoice, PoolConnector, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)",
+      "title": "std http/internal/client_pool public contract (ClientDeadline, ClientPool, ClientRouting, PoolChoice, PoolLease, PoolOperation, PoolStart, PoolTransport, PooledBody)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/client_pool.ok"
@@ -2506,6 +2410,22 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/conversation.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.DIGEST_ANSWER",
+      "title": "std http/internal/digest_answer public contract (DigestAnswer, DigestChallenge, DigestOffer, DigestProvenBody)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/digest_answer.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2810,6 +2730,38 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_settings.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.PROXY_REQUEST",
+      "title": "std http/internal/proxy_request public contract (HttpConnectRequest, HttpForwardRequest)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/proxy_request.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.PROXY_TUNNEL",
+      "title": "std http/internal/proxy_tunnel public contract (HttpProxyTunnel)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/proxy_tunnel.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

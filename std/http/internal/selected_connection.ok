@@ -1,9 +1,8 @@
 module http/internal/selected_connection v1.0.0;
 
-// Select an enabled conversation from actual ALPN, or explicit cleartext policy.
-// Every TCP attempt uses
-// the exact previously checked numeric endpoint; no second lookup occurs.
-// Bounded staggered TCP racing closes every losing attempt before publication.
+// Connections of a client: TCP to the server of a URL or to a proxy for it, a tunnel and TLS where they are needed, and the
+// conversation that ALPN selected. Every attempt goes to an address that was checked before, without a second lookup, and of
+// the attempts that race the losing ones are closed before the connection is handed out.
 
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -11,11 +10,12 @@ import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut;
 import "collections/set" take OrderedSet, Set;
 import "crypto/x509" take CertificateError, CertificateIdentity, TrustedCertificates;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
 import "http" take Header, Headers, HttpVersion, Method, Request, TextBody;
-import "http/client_policy" take ClientPolicy, HttpProtocols, HttpLimits;
+import "http/client_policy" take ClientPolicy, HttpLimits, HttpProtocols;
 import "http/endpoint" take AllEndpoints, HttpEndpointSelection, LoopbackEndpoints;
-import "http/exchange" take ExchangeDetails;
+import "http/exchange" take ClientError, ExchangeDetails;
 import "http/http1_session" take Http1Session;
 import "http/http2_session" take Http2Session;
 import "http/http2_settings" take Http2Settings;
@@ -23,13 +23,15 @@ import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal,
     HttpUnpublishedTcp, HttpUnpublishedTls;
 import "http/internal/client_protocols" take HttpClientProtocols;
 import "http/internal/conversation" take Http1Conversation, Http2Conversation, HttpConversation,
-    HttpConversationExchange, HttpConversationAcquisition, HttpConversationAcquisitionDisposal,
-    HttpConversationConnecting;
+    HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting,
+    HttpConversationExchange;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
 import "http/internal/http2_preface" take Http2ClientPreface;
+import "http/internal/proxy_tunnel" take HttpProxyTunnel;
 import "http/internal/transport_observation" take HttpResponseObservation;
+import "http/proxy" take Proxy;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
-import "net/dns" take FixedResolution;
+import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening, TcpOptions;
@@ -41,25 +43,52 @@ import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
-// Opens a connection and speaks what ALPN selected, or the cleartext version.
+// Opens a connection to the server of a URL, or to a proxy for it, and speaks what ALPN selected or the version for http.
 object HttpSelectedConnecting does HttpConversationConnecting {
+    has url is UrlParts;
     has route is HttpEndpointSelection;
     has policy is TlsClientPolicy;
     has client is ClientPolicy;
     has clock is Timing;
+    has proxy is Maybe<Proxy>;
 
-    // To route with the TLS policy, the client policy and clock.
+    // To the server of url. ClientError.request for a URL that a client cannot reach.
     HttpSelectedConnecting(
-        route is HttpEndpointSelection,
+        url is UrlParts,
+        resolver is Resolving,
         policy is TlsClientPolicy,
         client is ClientPolicy,
         clock is Timing
     ) {
-        self.route = route;
+        HttpClientProtocols(client::Policy::protocols, policy);
+        self.url = url;
+        route = HttpEndpointSelection(url, resolver, client::Policy::endpoints);
         self.policy = policy;
         self.client = client;
         self.clock = clock;
+        proxy = Maybe<Proxy>.none;
+    }
+
+    // The same through proxy, whose own address may be any.
+    HttpSelectedConnecting(
+        url is UrlParts,
+        proxy is Proxy,
+        resolver is Resolving,
+        policy is TlsClientPolicy,
+        client is ClientPolicy,
+        clock is Timing
+    ) {
         HttpClientProtocols(client::Policy::protocols, policy);
+        HttpEndpointSelection(url, resolver, client::Policy::endpoints);
+        ProxiedAddress(url, client).check();
+        confirm url::Parts::scheme == "https" || client::Policy::protocols != HttpProtocols.http_2
+            else throw ClientError.request("an http URL goes through a proxy with HTTP/1.1 only");
+        self.url = url;
+        route = HttpEndpointSelection(proxy::Proxy::url, resolver, AllEndpoints());
+        self.policy = policy;
+        self.client = client;
+        self.clock = clock;
+        self.proxy = Maybe.some(proxy);
     }
 
     // A new conversation and how it connected.
@@ -89,6 +118,23 @@ object HttpSelectedConnecting does HttpConversationConnecting {
         let published = Event();
         let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
         defer anchor.close();
+        match proxy {
+            case Maybe.some(through) {
+                if url::Parts::scheme == "http" {
+                    let forwarding = self.forwarding(tcp, through);
+                    published.set();
+                    return forwarding;
+                }
+                await HttpProxyTunnel(
+                    input: tcp.input(),
+                    output: tcp.output(),
+                    url: url,
+                    fields: through.fields(),
+                    limits: client::Policy::limits.http1()
+                ).ready();
+            }
+            else {}
+        }
         let adopted_group is FutureGroup<HttpConversationAcquisition> = FutureGroup();
         let empty_acquired is @Future<HttpConversationAcquisition> = [];
         let pending_acquired = Atomic(empty_acquired);
@@ -102,7 +148,7 @@ object HttpSelectedConnecting does HttpConversationConnecting {
         defer await acquired_cleanup.close();
         let adopting = HttpConversationAdopting(
             tcp: tcp,
-            target: route.url(),
+            target: url,
             policy: policy,
             client: client,
             clock: clock
@@ -113,6 +159,49 @@ object HttpSelectedConnecting does HttpConversationConnecting {
         acquired_taken.set();
         published.set();
         acquired;
+    }
+
+    // A connection to a proxy that gets the requests whole.
+    hidden forwarding(tcp is TcpConnection, through is Proxy) is HttpConversationAcquisition {
+        let observation = HttpResponseObservation();
+        HttpConversationAcquisition(
+            session: Http1Conversation(
+                origin: Http1Session(
+                    input: observation.reading(tcp.input()),
+                    output: observation.writing(tcp.output()),
+                    owner: tcp,
+                    limits: client::Policy::limits.http1(),
+                    clock: clock
+                ),
+                observation: observation,
+                fields: through.fields()
+            ),
+            details: ExchangeDetails(tcp.endpoints(), HttpVersion.http_1_1)
+        );
+    }
+}
+
+// The address that stands in a URL for a proxy, which the client can still check.
+hidden object ProxiedAddress {
+    has url is UrlParts;
+    has client is ClientPolicy;
+
+    ProxiedAddress(url is UrlParts, client is ClientPolicy) {
+        self.url = url;
+        self.client = client;
+    }
+
+    check() is void {
+        if url.host_kind() == UrlHostKind.address {
+            let port = url::Parts::port else if url::Parts::scheme == "https" {
+                443;
+            }
+            else {
+                80;
+            };
+            confirm client::Policy::endpoints.allowed(url, IpEndpoint(url.host_address(), port))
+                else throw ClientError.denied(url::Parts::host else "");
+        }
     }
 }
 
@@ -231,12 +320,13 @@ object HttpConversationAdopting does HttpConversationConnecting {
 hidden object SelectedTesting {
     SelectedTesting();
 
-    route(port is int) is HttpEndpointSelection {
-        HttpEndpointSelection(
-            url: ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts(),
-            resolver: FixedResolution(),
-            access: AllEndpoints()
-        );
+    url(port is int) is UrlParts {
+        ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts();
+    }
+
+    // A client that reaches this machine.
+    client() is ClientPolicy {
+        ClientPolicy(endpoints: LoopbackEndpoints());
     }
 
     tls() is TlsClientPolicy {
@@ -265,9 +355,10 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
     let acquired = await HttpSelectedConnecting(
-        route: testing.route(listener::Local::port),
+        url: testing.url(listener::Local::port),
+        resolver: FixedResolution(),
         policy: testing.tls(),
-        client: ClientPolicy(),
+        client: testing.client(),
         clock: SystemClock()
     ).acquisition();
     let wire = await arriving;
@@ -340,6 +431,37 @@ hidden object SelectedTlsServer {
     }
 }
 
+// A proxy that opens a tunnel to a server of its own: it answers CONNECT and then speaks TLS on the same connection.
+hidden object SelectedTunnelProxy {
+    has listener is TcpListener;
+
+    SelectedTunnelProxy(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is string {
+        let accepted = await listener.connection();
+        let read = Atomic("");
+        loop {
+            read.replace(read.value() + Utf8Decoded(await accepted.input().bytes(4096)).string());
+            last if read.value().ends_with("\r\n\r\n");
+        }
+        await accepted.output().write(Utf8Encoded("HTTP/1.1 200 OK\r\n\r\n").bytes());
+        let secure = await TlsServerHandshake(
+            origin: accepted,
+            policy: TlsServerPolicy(
+                identity: TlsIdentity(
+                    certificates: SELECTED_TEST_CERTIFICATE,
+                    key: SELECTED_TEST_KEY
+                )
+            ),
+            protocols: ["http/1.1"]
+        ).connection();
+        secure.close();
+        read.value().split("\r\n")[0];
+    }
+}
+
 // Accepts one connection and reads it to the end, answering nothing.
 hidden object SelectedSilentPeer {
     has listener is TcpListener;
@@ -366,7 +488,8 @@ async test "TLS that offers a protocol the client does not speak is refused befo
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
     test.throws(InvalidArgument) {
         HttpSelectedConnecting(
-            route: testing.route(1),
+            url: testing.url(1),
+            resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(),
                 versions: versions,
@@ -388,11 +511,8 @@ async test "a certificate's dates are checked on the clock the connection is giv
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let outcome = try {
         let acquired = await HttpSelectedConnecting(
-            route: HttpEndpointSelection(
-                url: ParsedUrl("https://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
-                resolver: FixedResolution(),
-                access: AllEndpoints()
-            ),
+            url: ParsedUrl("https://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
+            resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(SELECTED_TEST_CA),
                 versions: versions,
@@ -431,9 +551,10 @@ async test "a session waits for a 100 on the clock its connection is given" {
     let serving = spawn serve();
     let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
     let acquired = await HttpSelectedConnecting(
-        route: testing.route(listener::Local::port),
+        url: testing.url(listener::Local::port),
+        resolver: FixedResolution(),
         policy: testing.tls(),
-        client: ClientPolicy(),
+        client: testing.client(),
         clock: clock
     ).acquisition();
     let session = acquired.session();
@@ -460,4 +581,47 @@ async test "a session waits for a 100 on the clock its connection is given" {
     });
     session.close();
     test.ok(await serving > 0);
+}
+
+async test "TLS through a proxy's tunnel is with the server that the URL names" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let through = Proxy("http://127.0.0.1:" + listener::Local::port.string());
+    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
+    let policy = TlsClientPolicy(
+        trust: TrustedCertificates(SELECTED_TEST_CA),
+        versions: versions,
+        protocols: ["http/1.1"]
+    );
+    let serve is async () is string = SelectedTunnelProxy(listener).serve;
+    let serving = spawn serve();
+    let acquired = await HttpSelectedConnecting(
+        url: ParsedUrl("https://localhost/").parts(),
+        proxy: through,
+        resolver: FixedResolution(),
+        policy: policy,
+        client: ClientPolicy(),
+        clock: SystemClock()
+    ).acquisition();
+    test.is(acquired.details().secure(), true);
+    test.is(acquired.details().version(), HttpVersion.http_1_1);
+    acquired.session().close();
+    test.is(await serving, "CONNECT localhost:443 HTTP/1.1");
+    // The certificate is not for this name, so the tunnel is of no use.
+    let again = spawn serve();
+    test.throws(CertificateError) {
+        await HttpSelectedConnecting(
+            url: ParsedUrl("https://other.test/").parts(),
+            proxy: through,
+            resolver: FixedResolution(),
+            policy: policy,
+            client: ClientPolicy(),
+            clock: SystemClock()
+        ).acquisition();
+    };
+    try {
+        await again;
+    }
+    catch e is Error {}
+    catch e is NativeFailure {}
 }

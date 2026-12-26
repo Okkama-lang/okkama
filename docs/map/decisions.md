@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An authorization sends the request; a proxy is a part of the client (#1745, 2026-12-27)
+
+- `Authorizing(client, scope, authorization)` is the one decorator for credentials; `Authorization` has
+  `response(request, origin)`. New schemes are objects with that role, not new clients.
+- Digest keeps one challenge with its count and answers with it at once. No list of old nonces.
+- `HttpClient(proxy: Proxying)`: `Proxy`, `EnvironmentProxy`, `NoProxy` (the default). The environment is never read unasked.
+- `endpoints` guards the target of a request. The proxy's address is the program's choice and is not checked.
+
 ## One HTTP client, one pool, one error (#1742, 2026-12-26)
 
 - The transport repeats a request on `ClientError.stale` when the method is idempotent and the body can be read again. It is

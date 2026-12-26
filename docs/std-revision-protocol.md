@@ -76,7 +76,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `error` | 1 | 20 | — | read 2026-12-26, left as it is |
 | `fs` | 12 | 4233 | #1725 | done 2026-12-26 |
 | `html` | 2 | 3622 | #1737 | done 2026-12-26 |
-| `http` | 105 | 52784 | #1739 (part 1: messages), #1741 (part 2: content), #1742 (part 3: client) | in work |
+| `http` | 105 | 52784 | #1739 (part 1: messages), #1741 (part 2: content), #1742 (part 3: client), #1745 (part 4: credentials, proxies) | in work |
 | `i18n` | 4 | 3621 |  |  |
 | `io` | 8 | 2645 |  |  |
 | `json` | 1 | 2028 |  |  |

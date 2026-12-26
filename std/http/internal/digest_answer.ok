@@ -1,0 +1,522 @@
+module http/internal/digest_answer v1.0.0;
+
+// The arithmetic of Digest authentication (RFC 7616): a challenge, the answer to it, and the proof that the server sends back.
+// SHA-256 and SHA-512-256, with and without -sess, and qop=auth. DigestAuthorization in http/digest uses it.
+
+import "async/atomic" take Atomic;
+import "crypto" take ConstantTimeEqual, SecretBytes;
+import "digest" take Sha256, Sha512_256;
+import "encoding/charset" take Latin1Encoded;
+import "encoding/hex" take HexEncoded;
+import "encoding/utf" take Utf8Encoded;
+import "http" take BodyOpening, BodyReading, ByteBodyInput, Header, Headers, OneShotBody,
+    StreamBodyReading;
+import "http/auth" take AuthenticationChallenge, AuthenticationChallenges;
+import "http/exchange" take ClientError;
+import "unicode/normalization" take NormalizationForm, Normalized;
+import "url/percent" take PercentEncoded, UrlComponent;
+
+// A challenge that can be answered, with a count of the answers.
+object DigestChallenge {
+    has realm, nonce, algorithm is string;
+    has opaque is Maybe<string>;
+    has userhash, stale, utf8 is bool;
+    has count is Atomic<int>;
+
+    // The parameters of a challenge that DigestOffer has found to be supported.
+    DigestChallenge(origin is AuthenticationChallenge) {
+        realm = origin.parameter("realm") else "";
+        nonce = origin.parameter("nonce") else "";
+        algorithm = origin.parameter("algorithm") else "";
+        opaque = origin.parameter("opaque");
+        userhash = (origin.parameter("userhash") else "").lower() == "true";
+        stale = (origin.parameter("stale") else "").lower() == "true";
+        utf8 = origin.parameter("charset") != Maybe<string>.none;
+        count = Atomic(0);
+    }
+
+    // The number of the next answer, from 1.
+    ticket() is int {
+        loop {
+            let before = count.value();
+            if count.compare_and_replace(before, before + 1) {
+                return before + 1;
+            }
+        }
+    }
+
+    // What the server sent.
+    cap Challenge {
+        realm is string {
+            realm;
+        }
+
+        nonce is string {
+            nonce;
+        }
+
+        algorithm is string {
+            algorithm;
+        }
+
+        opaque is Maybe<string> {
+            opaque;
+        }
+
+        // Whether it wants the user name hashed.
+        userhash is bool {
+            userhash;
+        }
+
+        // Whether the credentials were right and only the nonce too old.
+        stale is bool {
+            stale;
+        }
+
+        // Whether it takes names and passwords in UTF-8.
+        utf8 is bool {
+            utf8;
+        }
+    }
+}
+
+// The challenge of a 401 that can be answered.
+object DigestOffer {
+    has headers is Headers;
+
+    // Of the fields of a response.
+    DigestOffer(headers is Headers) {
+        self.headers = headers;
+    }
+
+    // The first Digest challenge that is supported; none without one, or when the field cannot be read.
+    challenge() is Maybe<DigestChallenge> {
+        try {
+            match AuthenticationChallenges(headers).items().find() -> item {
+                self.supported(item);
+            } {
+                case Maybe.some(found): Maybe.some(DigestChallenge(found));
+                case _: Maybe<DigestChallenge>.none;
+            }
+        }
+        catch e is Error {
+            Maybe<DigestChallenge>.none;
+        }
+    }
+
+    hidden supported(item is AuthenticationChallenge) is bool {
+        item::Challenge::scheme == "digest"
+            && (item.parameter(
+                "algorithm"
+            ) else "") =~ m/^[Ss][Hh][Aa]-(?:256|512-256)(?:-[Ss][Ee][Ss][Ss])?$/
+            && (item.parameter("qop") else "") =~ m/(?:^|,)[ \t]*[Aa][Uu][Tt][Hh][ \t]*(?:,|$)/
+            && item.parameter("realm") != Maybe<string>.none
+            && (item.parameter("nonce") else "") != ""
+            && (item.parameter("charset") else "utf-8").lower() == "utf-8";
+    }
+}
+
+// The answer to a challenge for one request.
+object DigestAnswer {
+    has challenge is DigestChallenge;
+    has uri, count, cnonce, user, response, expected is string;
+
+    // For method and uri, the target as it is sent. cnonce is random, and count the number of the answer to this nonce.
+    DigestAnswer(
+        username is string,
+        password is SecretBytes,
+        challenge is DigestChallenge,
+        method is string,
+        uri is string,
+        cnonce is string,
+        count is int
+    ) {
+        let hash = DigestHash(challenge::Challenge::algorithm);
+        let name = DigestName(username, challenge::Challenge::utf8);
+        // The text of a field holds its octets, one character for each.
+        let realm = Latin1Encoded(":" + challenge::Challenge::realm).bytes();
+        let account = hash.hex(
+            name.bytes() + realm + Utf8Encoded(":").bytes() +
+                DigestName(password.text(), challenge::Challenge::utf8).bytes()
+        );
+        let nonce = challenge::Challenge::nonce;
+        let secret = if challenge::Challenge::algorithm.lower().ends_with("-sess") {
+            hash.hex(Latin1Encoded(account + ":" + nonce + ":" + cnonce).bytes());
+        }
+        else {
+            account;
+        };
+        let digits = HexEncoded(
+            [
+                ((count >> 24) & 255).byte(),
+                ((count >> 16) & 255).byte(),
+                ((count >> 8) & 255).byte(),
+                (count & 255).byte()
+            ]
+        ).string();
+        let start = secret + ":" + nonce + ":" + digits + ":" + cnonce + ":auth:";
+        self.challenge = challenge;
+        self.uri = uri;
+        self.count = digits;
+        self.cnonce = cnonce;
+        user = if challenge::Challenge::userhash {
+            "username=" + DigestQuoted(hash.hex(name.bytes() + realm)).string();
+        }
+        else {
+            name.parameter();
+        };
+        response = hash.hex(
+            Latin1Encoded(start + hash.hex(Utf8Encoded(method + ":" + uri).bytes())).bytes()
+        );
+        expected = hash.hex(
+            Latin1Encoded(start + hash.hex(Utf8Encoded(":" + uri).bytes())).bytes()
+        );
+    }
+
+    // `Authorization: Digest …`.
+    header() is Header {
+        let parts is @string = [
+            user,
+            "realm=" + DigestQuoted(challenge::Challenge::realm).string(),
+            "nonce=" + DigestQuoted(challenge::Challenge::nonce).string(),
+            "uri=" + DigestQuoted(uri).string(),
+            "algorithm=" + challenge::Challenge::algorithm,
+            "response=\"" + response + "\"",
+            "qop=auth",
+            "nc=" + count,
+            "cnonce=" + DigestQuoted(cnonce).string()
+        ];
+        let opaque is @string = match challenge::Challenge::opaque {
+            case Maybe.some(value): ["opaque=" + DigestQuoted(value).string()];
+            case _: [];
+        };
+        let hashed is @string = if challenge::Challenge::userhash {
+            ["userhash=true"];
+        }
+        else {
+            [];
+        };
+        Header(name: "Authorization", value: "Digest " + (parts + opaque + hashed).join(", "));
+    }
+
+    // Checks the rspauth in the Authentication-Info of headers: only a server that knows the password can make it.
+    // ClientError.authentication when it is wrong. Without one there is nothing to check.
+    verify(headers is Headers) is void {
+        let fields = headers.values("Authentication-Info");
+        if fields.size() == 0 {
+            return;
+        }
+        let read is @AuthenticationChallenge = try {
+            AuthenticationChallenges("Digest " + fields.join(", ")).items();
+        }
+        catch e is Error {
+            [];
+        };
+        confirm read.size() == 1 && read[0]::Challenge::token == Maybe<string>.none
+            else throw ClientError.authentication(
+                "the server's Authentication-Info cannot be read"
+            );
+        let info = read[0];
+        match info.parameter("rspauth") {
+            case Maybe.some(proof) {
+                confirm (info.parameter("qop") else "").lower() == "auth"
+                    && info.parameter("cnonce") == Maybe.some(cnonce)
+                    && (info.parameter("nc") else "").lower() == count
+                    && ConstantTimeEqual(proof.lower(), expected).matches()
+                    else throw ClientError.authentication(
+                        "the server did not prove that it knows the password"
+                    );
+            }
+            else {}
+        }
+    }
+}
+
+// SHA-256 or SHA-512-256.
+hidden object DigestHash {
+    has wide is bool;
+
+    DigestHash(algorithm is string) {
+        wide = algorithm.contains("512");
+    }
+
+    hex(origin is @byte) is string {
+        if wide {
+            Sha512_256(origin).hex();
+        }
+        else {
+            Sha256(origin).hex();
+        }
+    }
+}
+
+// A user name or a password as the server takes it: in UTF-8 and NFC, or in ASCII when it did not say UTF-8.
+hidden object DigestName {
+    has text is string;
+
+    DigestName(origin is string, utf8 is bool) {
+        confirm utf8 || !(origin =~ m/[^\x{0}-\x{7f}]/)
+            else throw ClientError.authentication(
+                "the server takes a user name and a password in ASCII only"
+            );
+        text = if utf8 {
+            Normalized(origin: origin, form: NormalizationForm.nfc).string();
+        }
+        else {
+            origin;
+        };
+    }
+
+    bytes() is @byte {
+        Utf8Encoded(text).bytes();
+    }
+
+    // `username="ann"`, or `username*=UTF-8''J%C3%A4s` for a name beyond ASCII.
+    parameter() is string {
+        if text =~ m/[^\x{0}-\x{7f}]/ {
+            "username*=UTF-8''" +
+                PercentEncoded(origin: text, component: UrlComponent.data).string();
+        }
+        else {
+            "username=" + DigestQuoted(text).string();
+        }
+    }
+}
+
+hidden object DigestQuoted {
+    has text is string;
+
+    DigestQuoted(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+}
+
+// A body whose trailers may carry the proof. It is checked when the last byte was read.
+object DigestProvenBody does BodyOpening {
+    has origin is BodyOpening;
+    has answer is DigestAnswer;
+
+    // origin, the body of the response to answer.
+    DigestProvenBody(origin is BodyOpening, answer is DigestAnswer) {
+        self.origin = origin;
+        self.answer = answer;
+    }
+
+    // Its length, when it is known.
+    length() is Maybe<int> {
+        origin.length();
+    }
+
+    // Whether it can be read again.
+    replayable() is bool {
+        origin.replayable();
+    }
+
+    // The whole body when it is in memory, where no trailers can follow.
+    contained() is Maybe<@byte> {
+        origin.contained();
+    }
+
+    // Opens it.
+    reading() is BodyReading {
+        DigestProvenReading(origin.reading(), answer);
+    }
+}
+
+hidden object DigestProvenReading does BodyReading {
+    has origin is BodyReading;
+    has answer is DigestAnswer;
+
+    DigestProvenReading(origin is BodyReading, answer is DigestAnswer) {
+        self.origin = origin;
+        self.answer = answer;
+    }
+
+    closed() is bool {
+        origin.closed();
+    }
+
+    close() is void {
+        origin.close();
+    }
+
+    trailers() is Headers {
+        origin.trailers();
+    }
+
+    async bytes(limit is int) is @byte {
+        let bytes = await origin.bytes(limit);
+        if bytes.size() == 0 {
+            try {
+                answer.verify(origin.trailers());
+            }
+            catch e is Error {
+                origin.close();
+                throw;
+            }
+        }
+        bytes;
+    }
+}
+
+hidden object DigestTesting {
+    has challenge is DigestChallenge;
+
+    // The challenge of RFC 7616 3.9.
+    DigestTesting(text is string) {
+        challenge = DigestOffer(Headers(Header(name: "WWW-Authenticate", value: text)))
+            .challenge() else DigestChallenge(AuthenticationChallenge("none"));
+    }
+
+    answer(
+        username is string,
+        password is string,
+        uri is string,
+        cnonce is string
+    ) is DigestAnswer {
+        DigestAnswer(
+            username: username,
+            password: SecretBytes(password),
+            challenge: challenge,
+            method: "GET",
+            uri: uri,
+            cnonce: cnonce,
+            count: challenge.ticket()
+        );
+    }
+
+    nonce() is string {
+        challenge::Challenge::nonce;
+    }
+}
+
+test "the answer with SHA-256 is the example of RFC 7616 3.9.1" {
+    let testing = DigestTesting(
+        "Digest realm=\"http-auth@example.org\", qop=\"auth, auth-int\", algorithm=SHA-256, " +
+            "nonce=\"7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v\", " +
+            "opaque=\"FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS\""
+    );
+    let answer = testing.answer(
+        "Mufasa",
+        "Circle of Life",
+        "/dir/index.html",
+        "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ"
+    );
+    test.is(
+        answer.header().value(),
+        "Digest username=\"Mufasa\", realm=\"http-auth@example.org\", " +
+            "nonce=\"7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v\", uri=\"/dir/index.html\", " +
+            "algorithm=SHA-256, " +
+            "response=\"753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1\", " +
+            "qop=auth, nc=00000001, cnonce=\"f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ\", " +
+            "opaque=\"FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS\""
+    );
+}
+
+test "a user name in UTF-8 is hashed or sent percent-encoded" {
+    let offered = "Digest realm=\"api@example.org\", qop=\"auth\", algorithm=SHA-512-256, nonce=\"n\", charset=UTF-8";
+    let plain = DigestTesting(offered).answer("Jäsøn Doe", "Secret, or not?", "/doe.json", "c");
+    test.ok(plain.header().value().starts_with("Digest username*=UTF-8''J%C3%A4s%C3%B8n%20Doe, "));
+    // The hash of the user name in RFC 7616 3.9.2.
+    let hashed = DigestTesting(offered + ", userhash=true")
+        .answer("Jäsøn Doe", "Secret, or not?", "/doe.json", "c")
+        .header()
+        .value();
+    test.is(
+        hashed.starts_with(
+            "Digest username=\"793263caabb707a56211940d90411ea4a575adeccb7e360aeb624ed06ece9b0b\", "
+        ),
+        true
+    );
+    test.ok(hashed.ends_with(", userhash=true"));
+}
+
+test "names beyond ASCII need a server that takes UTF-8" {
+    let testing = DigestTesting("Digest realm=r, qop=auth, algorithm=SHA-256, nonce=n");
+    test.throws(ClientError) {
+        testing.answer("Jäsøn", "pw", "/", "c");
+    };
+    test.throws(ClientError) {
+        testing.answer("ann", "pässword", "/", "c");
+    };
+}
+
+test "only what can be answered is taken" {
+    let good = "realm=r, nonce=n, qop=\"auth-int,auth\", algorithm=sha-256-SESS";
+    test.is(DigestTesting("Basic realm=x, Digest " + good).nonce(), "n");
+    test.is(
+        DigestTesting("Digest realm=r, nonce=m, qop=auth, algorithm=MD5, Digest " + good).nonce(),
+        "n"
+    );
+    for [
+        "realm=r, nonce=n, qop=auth",
+        "realm=r, nonce=n, qop=auth-int, algorithm=SHA-256",
+        "nonce=n, qop=auth, algorithm=SHA-256",
+        "realm=r, nonce=\"\", qop=auth, algorithm=SHA-256",
+        "realm=r, nonce=n, qop=auth, algorithm=SHA-256, charset=latin1",
+        "realm=r, realm=r",
+        "realm=r, nonce=n, algorithm=SHA-256"
+    ] -> text {
+        test.is(DigestTesting("Digest " + text).nonce(), "");
+    }
+}
+
+test "the server's proof is checked, and only when there is one" {
+    let answer = DigestTesting("Digest realm=r, qop=auth, algorithm=SHA-256, nonce=n")
+        .answer("ann", "pw", "/a", "c");
+    // H(H("ann:r:pw"):n:00000001:c:auth:H(":/a"))
+    let account = Sha256("ann:r:pw").hex();
+    let proof = Sha256(account + ":n:00000001:c:auth:" + Sha256(":/a").hex()).hex();
+    let info = "qop=auth, cnonce=\"c\", nc=00000001, rspauth=\"";
+    answer.verify(Headers());
+    answer.verify(Headers(Header(name: "Authentication-Info", value: "nextnonce=\"m\"")));
+    answer.verify(Headers(Header(name: "Authentication-Info", value: info + proof + "\"")));
+    let wrong = "0" + proof.slice(1, 64);
+    for [
+        info + wrong + "x\"",
+        info + "\"",
+        "rspauth=\"" + proof + "\"",
+        info.replace("00000001", "00000002") + proof + "\"",
+        "rspauth"
+    ] -> text {
+        test.throws(ClientError) {
+            answer.verify(Headers(Header(name: "Authentication-Info", value: text)));
+        };
+    }
+}
+
+async test "a proof in the trailers is checked when the body ends" {
+    let answer = DigestTesting("Digest realm=r, qop=auth, algorithm=SHA-256, nonce=n")
+        .answer("ann", "pw", "/a", "c");
+    let account = Sha256("ann:r:pw").hex();
+    let proof = Sha256(account + ":n:00000001:c:auth:" + Sha256(":/a").hex()).hex();
+    for [
+        "qop=auth, cnonce=c, nc=00000001, rspauth=" + proof,
+        "qop=auth, cnonce=c, nc=00000001, rspauth=0"
+    ] -> info {
+        let input = ByteBodyInput([1.byte(), 2.byte()]);
+        let body = DigestProvenBody(
+            OneShotBody(
+                StreamBodyReading(
+                    input: input,
+                    owner: input,
+                    trailers: Headers(Header(name: "Authentication-Info", value: info))
+                )
+            ),
+            answer
+        );
+        let reading = body.reading();
+        test.is((await reading.bytes(10)).size(), 2);
+        let ended = try {
+            (await reading.bytes(10)).size() == 0;
+        }
+        catch ClientError.authentication(_) {
+            false;
+        };
+        test.is(ended, info.contains(proof));
+    }
+}

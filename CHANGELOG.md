@@ -100,11 +100,54 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   Of types a client wants equally the program's first is taken, not the client's. A body that is coded while it is read can be
   read again when its source can. Reading an `Accept-Language` and choosing takes 2.3 µs instead of 7.5, an HTTP date is
   written in 0.8 instead of 2.8 and read in 0.9 instead of 2.1.
+- **One way to send credentials, and a proxy as a part of the client (#1745).**
+
+  ```okkama
+  import "http/auth" take Authorizing, BearerAuthorization;
+  import "http/client" take HttpClient;
+  import "http/digest" take DigestAuthorization;
+  import "http/proxy" take EnvironmentProxy, Proxy;
+
+  let api = HttpClient(Authorizing(HttpClient(), "https://api.example.com/v1/", BearerAuthorization(token)));
+  await api.get("https://api.example.com/v1/items");
+
+  HttpClient(proxy: Proxy("http://proxy.internal:3128"), redirects: 5);
+  HttpClient(proxy: EnvironmentProxy());        // http_proxy, https_proxy, all_proxy, no_proxy
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `BearerExchanging(origin:, scope: ParsedUrl("https://…").parts(), authorization: BearerAuthorization(SecretBytes(token)))` | `Authorizing(origin, "https://…", BearerAuthorization(token))` |
+  | `BasicExchanging(…, credentials: BasicCredentials(username:, password:))` | `Authorizing(origin, "https://…", BasicAuthorization("ann", password))` |
+  | `DigestExchanging(…, credentials: DigestCredentials(username:, password:), random: SecureRandom())` | `Authorizing(origin, "https://…", DigestAuthorization("ann", password))` |
+  | `ScopedAuthorization` with a role `HttpAuthorizing` that gives a header | `Authorizing` with a role `Authorization`: `response(request, origin)`, which may ask more than once |
+  | `BasicCredentials.authorization()` | `BasicAuthorization.header()`, `proxy_header()` |
+  | `AuthenticationChallenges(headers.text("WWW-Authenticate")).values()` | `AuthenticationChallenges(headers).items()`, `maybe("digest")` |
+  | `challenge.present(name)`, `parameter(name)` that throws, `quoted(name)`, `AuthenticationParameter` | `challenge.parameter(name) is Maybe<string>`, `parameters()` |
+  | `challenge::Challenge::token68`, `""` for none | `challenge::Challenge::token`, a `Maybe` |
+  | `Proxied(proxy: ProxyPolicy(url), resolver:, tls:, policy:, clock:)` | `HttpClient(proxy: Proxy("http://proxy.internal:3128"))` |
+  | `ProxyPolicy(origin: url, credentials: BasicCredentials(…))` | `Proxy(url, "ann", password)`, or both in the URL |
+  | `EnvironmentProxy(Environment()).proxy(url)` that throws `MissingProxy` | `HttpClient(proxy: EnvironmentProxy())`; `proxy(url) is Maybe<Proxy>` |
+  | | `Proxying`: the program chooses the proxy for a URL; `NoProxy` |
+  | | `request + field`: a request with one more field |
+  | `InvalidAuthentication`, `InvalidProxy` | `InvalidArgument` |
+  | `AuthenticationConflict`, `ProxyAuthorizationConflict`, `InvalidProxyRequest` | `ClientError.request(reason)` |
+  | `InvalidAuthenticationChallenge` | `HttpError.field("WWW-Authenticate", reason)` |
+  | `ProxyConnectRejected.status(status)` | `ClientError.proxy(status)` |
+  | a wrong proof of the server, `InvalidAuthentication` | `ClientError.authentication(reason)` |
+  | `UnsupportedDigestChallenge`, `MissingProxy`, `MissingProxyCredentials` | gone |
+  | `http/auth_challenge`; `http/proxy_policy`, `http/environment_proxy` | `http/auth`; `http/proxy` |
+  | `http/proxy_connection`, `http/proxy_tunnel`, `http/proxy_request`, `DigestChallenge`, `DigestServerProof` | `http/internal/…` |
+  | `HttpTransport(…, routing:)` | `HttpTransport(…, proxy:)` |
+
+  Digest answers with the nonce it has, so a request takes one round trip and not two. A user name and a password of Basic may
+  be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
+  against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
+
 - **The HTTP client repeats what may be repeated, and every wrapped client has its verbs (#1742).**
 
   ```okkama
   import "http" take Headers, Header, JsonBody;
-  import "http/auth" take BearerExchanging;
   import "http/client" take HttpClient;
   import "http/client_policy" take ClientTimeouts, HttpProtocols;
   import "http/exchange" take ClientError;
@@ -119,7 +162,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   |---|---|
   | `client.get(url)`, `head`, `options`, `delete` without headers | `client.get(url, headers)`, and so for every verb |
   | `Retrying(HttpClient())` of `http/retry` | `HttpClient()` |
-  | a decorator has `response(request)` only | `HttpClient(BearerExchanging(…)).get(url)`: a client around any `Exchanging` |
+  | a decorator has `response(request)` only | `HttpClient(Caching(…)).get(url)`: a client around any `Exchanging` |
   | `HttpClient(redirects: Redirects(limit: 5))` | `HttpClient(redirects: 5)` |
   | `Redirecting(client, Redirects(limit: 5, https_downgrade: true))` | `Redirecting(origin: client, limit: 5, https_downgrade: true)` |
   | `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` | `protocols: HttpProtocols.both`, or `http_1_1`, `http_2` |

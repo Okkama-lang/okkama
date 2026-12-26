@@ -366,11 +366,7 @@
   "http": [
    [
     "http/auth",
-    "Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials, sent only inside a scope."
-   ],
-   [
-    "http/auth_challenge",
-    "WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers."
+    "Credentials of a client: Basic (RFC 7617) and Bearer (RFC 6750); Digest is in http/digest."
    ],
    [
     "http/cache",
@@ -438,15 +434,11 @@
    ],
    [
     "http/digest",
-    "Digest authentication (RFC 7616) with SHA-256 and SHA-512-256, qop=auth."
+    "Digest authentication (RFC 7616): the password itself is never sent."
    ],
    [
     "http/endpoint",
     "Which addresses a client may connect to, checked after DNS and before the socket."
-   ],
-   [
-    "http/environment_proxy",
-    "The proxy the environment names: http_proxy, https_proxy (or HTTPS_PROXY), all_proxy (or ALL_PROXY) and no_proxy (or NO_PROXY)."
    ],
    [
     "http/exchange",
@@ -522,23 +514,7 @@
    ],
    [
     "http/proxy",
-    "A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end."
-   ],
-   [
-    "http/proxy_connection",
-    "Connections through a proxy for one client pool."
-   ],
-   [
-    "http/proxy_policy",
-    "An HTTP proxy and its credentials."
-   ],
-   [
-    "http/proxy_request",
-    "The requests a client sends to a proxy: a forwarded request in absolute form, or CONNECT for a tunnel."
-   ],
-   [
-    "http/proxy_tunnel",
-    "A CONNECT tunnel on a proxy connection: the request, and the proxy's answer read byte by byte so that TLS can follow on the same stream."
+    "Proxies: how a client reaches the servers it is asked for."
    ],
    [
     "http/redirect",
@@ -1180,7 +1156,7 @@
    ],
    [
     "runtime/crypto",
-    "The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime."
+    "The native layer under http/cache_admission: the calls it makes into the host runtime."
    ],
    [
     "runtime/csv",

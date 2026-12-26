@@ -24,7 +24,6 @@
   "testing/*": "needs the test context of okkama run -t",
   "web/app": "listens on sockets",
   "http/internal/selected_connection:HttpSelectedConnecting.acquisition": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
-  "http/proxy:Proxied.response": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
   "mail/smtp_session:SmtpConnecting.session": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
   "http/internal/acquisition:HttpUnpublishedTcp.close": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/internal/acquisition:HttpUnpublishedTls.close": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
