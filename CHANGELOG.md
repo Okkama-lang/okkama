@@ -539,6 +539,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `--checklist` one question per idiom; each also as JSON with the revision of the catalogue. The entry page, the help,
   `AGENTS.md` and `CLAUDE.md` send an agent there before it proposes a design or a verdict. `okkama agents init --check`
   now also tells a file that an earlier build of the same version wrote.
+- `okkama agents evaluate` prints Design Evaluation v0.2, a method to review and compare designs by hand (#1734): the
+  protocol, a card for each of the 18 idioms and of ten design properties with levels from 0 to 10, scoring, calibration and
+  the form of the report. `evaluate D-04`, `evaluate OI-013`, `evaluate protocol`, `--checklist`, each also as JSON. It only
+  prints: the reviewer reads the code and gives the scores.
 - `okkama agents design` is Application Design v0.6 (#1732): five questions to the object model, relations between
   constructor arguments, what each side of a contract may claim, grounds for a stronger result. Every section names its
   idioms.
