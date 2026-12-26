@@ -1,136 +1,100 @@
 module http/sse v1.0.0;
 
-// Server-sent events (HTML Living Standard §9.2): `text/event-stream`.
+// Server-sent events: messages that a server sends for as long as a response lasts, `text/event-stream` (HTML, 9.2).
 //
-//     let channel is Channel<ServerEvent> = Channel(16);
-//     Response(status: Status.ok, headers: EventStreamHeaders().headers(), body: EventBody(channel.receiving()));
-//     let sending = channel.sending();
-//     await sending.send(ServerEvent(data: "tick"));
-//     await sending.send(ServerEvent(data: "{}", event: "update", identifier: "42", retry: Duration(seconds: 3.rat())));
+//     let events is Channel<ServerEvent> = Channel(16);
+//     spawn clock.ticks(events.sending());
+//     return EventStream(events.receiving());                      // what a handler answers
 //
-//     let events = ServerEvents(response.reading());
-//     let event = await events.event();                  // EventStreamEnded at the end
-//     event::Event::data;
+//     await sending.send(ServerEvent("tick"));
+//     await sending.send(ServerEvent(data: "{}", event: "update", id: "42"));
 //
-// The writer sends what the channel receives until it closes. The reader splits
-// on any line ending, joins data lines, and remembers the last id for
-// reconnection.
+//     for await ServerEvents(response) -> event {                  // and what a client reads
+//         event::Event::data;
+//     }
+//
+// The stream ends when the channel closes. When the client has gone, the channel is closed for its sender.
+//
+// A client that connects again sends `last_id()` as the field Last-Event-ID, after `retry()` when the server gave one.
 
-import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers;
-import "error" take InvalidState;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/charset" take Latin1Encoded, Latin1Decoded;
-import "time/duration" take Duration;
-import "strings/parse" take Number;
-import "compare" take Order;
 import "async/atomic" take Atomic;
+import "async/channel" take Channel, ChannelClosed, Receiving, SelectedItem, SelectedReceiving,
+    Sending;
 import "async/event" take Event;
-import "async/channel" take Receiving, ChannelClosed;
 import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut, Within;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "http" take Answering, BodyOpening, BodyReading, ByteBody, Content, Header, Headers,
+    HttpError, MediaType, Responding, Response, Status, TextBody, Upgrading;
 import "io/stream" take InvalidReadLimit;
-import "io/decorators" take InvalidReading;
+import "json" take Json, ParsedJson;
+import "strings/parse" take Number;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
 
-// An event that cannot be written or read; reason says why.
-enum InvalidServerEvent is Error = (because(reason is string));
+// Why a response gives no events, or stops giving them.
+enum ServerEventsError is Error = (
+    // The server answered with another status than 200.
+    refused(status is Status),
+    // The response is of another type than text/event-stream.
+    media_type(name is string),
+    // An event has more than limit characters.
+    too_long(limit is int)
+);
 
-// The stream has no more events.
-enum EventStreamEnded is Error = (ended);
-
-// The event has no retry.
-enum MissingEventRetry is Error = (missing);
-
-// Another read of the stream is running.
-enum EventStreamBusy is Error = (busy);
-
-// A line or an event over a limit; kind says which.
-enum EventStreamLimit is Error = (kind(kind is string));
-
-// One event: data, a type, an id and an optional retry, or a keep-alive
-// comment.
+// One event.
+//
+//     ServerEvent("tick")
+//     ServerEvent(data: order.json().string(), event: "order", id: "42")
+//     ServerEvent(data: "", event: "bye", retry: Duration(seconds: 30.rat()))
 object ServerEvent {
-    has data, event, identifier is string;
-    has identifier_supplied, keep_alive is bool;
-    has milliseconds is @int;
+    has data, event, id, comment is string;
+    has retry is Maybe<Duration>;
 
-    // A `message` event with data.
-    ServerEvent(data is string) {
-        ServerEventData(data);
-        self.data = data;
-        event = "message";
-        identifier = "";
-        identifier_supplied = false;
-        keep_alive = false;
-        milliseconds = [];
-    }
-
-    // A comment line, sent to keep the connection open; keep_alive must be
-    // true.
-    ServerEvent(comment is string, keep_alive is bool) {
-        confirm keep_alive else throw InvalidServerEvent.because("comment marker must be true");
-        ServerEventMetadata(comment);
-        data = comment;
-        event = "message";
-        identifier = "";
-        identifier_supplied = false;
-        self.keep_alive = true;
-        milliseconds = [];
-    }
-
-    // An event with every field.
-    ServerEvent(data is string, event is string, identifier is string, retry is Duration) {
-        ServerEventData(data);
-        ServerEventMetadata(event);
-        ServerEventMetadata(identifier);
-        self.data = data;
-        self.event = if event == "" {
-            "message";
-        }
-        else {
-            event;
-        };
-        self.identifier = identifier;
-        identifier_supplied = true;
-        keep_alive = false;
-        milliseconds = [EventRetry(retry).milliseconds()];
-    }
-
-    // Explicit optional retry for parsed events and deliberate output omission.
+    // An event with data, which may have several lines. event is its type, id the place in the stream that a client goes on
+    // from, "" for none. comment goes before it and is seen by nobody but a person who reads the stream. InvalidArgument for a
+    // line end in one of these three, or a NUL in id.
     ServerEvent(
         data is string,
-        event is string,
-        identifier is string,
-        milliseconds is @int,
-        identifier_supplied is bool
+        event is string = "message",
+        id is string = "",
+        comment is string = ""
     ) {
-        ServerEventData(data);
-        ServerEventMetadata(event);
-        ServerEventMetadata(identifier);
-        confirm milliseconds.size() <= 1 else throw InvalidServerEvent.because("retry cardinality");
-        for milliseconds -> value {
-            confirm value >= 0 && value <= 2147483647
-                else throw InvalidServerEvent.because("retry bound");
-        }
+        let fields = ServerEventFields(event: event, id: id, comment: comment);
         self.data = data;
-        self.event = if event == "" {
-            "message";
-        }
-        else {
-            event;
-        };
-        self.identifier = identifier;
-        self.milliseconds = milliseconds;
-        self.identifier_supplied = identifier_supplied;
-        keep_alive = false;
+        self.event = fields.event();
+        self.id = id;
+        self.comment = comment;
+        retry = Maybe<Duration>.none;
     }
 
-    // The retry; MissingEventRetry when there is none.
-    retry() is Duration {
-        confirm milliseconds.size() == 1 else throw MissingEventRetry.missing;
-        Duration(seconds: rat(milliseconds[0], 1000));
+    // The same, and how long a client waits before it connects again: whole milliseconds.
+    ServerEvent(
+        data is string,
+        retry is Duration,
+        event is string = "message",
+        id is string = "",
+        comment is string = ""
+    ) {
+        let fields = ServerEventFields(event: event, id: id, comment: comment);
+        let milliseconds = retry::Span::seconds * 1000.rat();
+        confirm milliseconds >= 0.rat() && milliseconds.denominator() == 1
+            else throw InvalidArgument.because("retry is a whole number of milliseconds");
+        self.data = data;
+        self.event = fields.event();
+        self.id = id;
+        self.comment = comment;
+        self.retry = Maybe.some(retry);
     }
 
-    // Its data, type, id and whether one was given, and whether it is a
-    // comment.
+    // The data as JSON.
+    json() is Json {
+        ParsedJson(data).root();
+    }
+
+    // The parts. An event that was read has in id the last one the stream gave, "" before the first.
     cap Event {
         data is string {
             data;
@@ -140,65 +104,41 @@ object ServerEvent {
             event;
         }
 
-        identifier is string {
-            identifier;
+        id is string {
+            id;
         }
 
-        identifier_supplied is bool {
-            identifier_supplied;
+        comment is string {
+            comment;
         }
 
-        keep_alive is bool {
-            keep_alive;
-        }
-    }
-}
-
-hidden object ServerEventData {
-    ServerEventData(data is string) {
-        confirm Utf8Encoded(data).bytes().size() <= 1048576
-            else throw EventStreamLimit.kind("data_bytes");
-    }
-}
-
-hidden object ServerEventMetadata {
-    ServerEventMetadata(value is string) {
-        let bytes = Utf8Encoded(value).bytes();
-        confirm bytes.size() <= 1024 else throw EventStreamLimit.kind("metadata_bytes");
-        for bytes -> octet {
-            let code = octet.int();
-            confirm code != 0 && code != 10 && code != 13
-                else throw InvalidServerEvent.because("metadata contains CR/LF/NUL");
+        retry is Maybe<Duration> {
+            retry;
         }
     }
 }
 
-hidden object EventRetry {
-    has milliseconds is int;
+hidden object ServerEventFields {
+    has event is string;
 
-    EventRetry(origin is Duration) {
-        let value = origin::Span::seconds * 1000.rat();
-        confirm value.denominator() == 1
-            else throw InvalidServerEvent.because("retry requires integral milliseconds");
-        let amount = (value.numerator());
-        milliseconds = if amount.sign() < 0 {
-            0;
+    ServerEventFields(event is string, id is string, comment is string) {
+        for [event, id, comment] -> text {
+            confirm !text.contains("\n") && !text.contains("\r")
+                else throw InvalidArgument.because(
+                    "the type, the id and the comment of an event have one line"
+                );
         }
-        else {
-            if amount.order((2147483647)) == Order.greater {
-                2147483647;
-            }
-            else {
-                amount;
-            }
-        };
+        confirm !id.contains("\u{0}")
+            else throw InvalidArgument.because("the id of an event has a NUL");
+        self.event = if event == "": "message" else: event;
     }
 
-    milliseconds() is int {
-        milliseconds;
+    event() is string {
+        event;
     }
 }
 
+// An event as the stream has it.
 hidden object ServerEventWire {
     has origin is ServerEvent;
 
@@ -207,116 +147,199 @@ hidden object ServerEventWire {
     }
 
     bytes() is @byte {
-        if origin::Event::keep_alive {
-            return Utf8Encoded(": " + origin::Event::data + "\n\n").bytes();
-        }
-        let lines = origin::Event::data.replace("\r\n", "\n").replace("\r", "\n").split("\n");
-        confirm lines.size() <= 65536 else throw EventStreamLimit.kind("data_lines");
-        let data is @string = lines.map() -> line {
-            "data: " + line + "\n";
+        let comment = origin::Event::comment;
+        let event = origin::Event::event;
+        let id = origin::Event::id;
+        let retry = match origin::Event::retry {
+            case Maybe.some(wait): "retry: " +
+                (wait::Span::seconds * 1000.rat()).numerator().string() + "\n";
+            case _: "";
         };
-        let type = if origin::Event::event == "message" {
-            "";
+        Utf8Encoded(
+            (if comment == "": "" else: ": " + comment + "\n") +
+                (if event == "message": "" else: "event: " + event + "\n") +
+                (if id == "": "" else: "id: " + id + "\n") + retry + "data: " + self.data() +
+                "\n\n"
+        ).bytes();
+    }
+
+    hidden data() is string {
+        let data = origin::Event::data;
+        let lines = if data.contains("\r") {
+            data.replace("\r\n", "\n").replace("\r", "\n");
         }
         else {
-            "event: " + origin::Event::event + "\n";
+            data;
         };
-        let id = if origin::Event::identifier_supplied {
-            "id: " + origin::Event::identifier + "\n";
-        }
-        else {
-            "";
-        };
-        let retry = try {
-            "retry: " + EventRetry(origin.retry()).milliseconds().string() + "\n";
-        }
-        catch e is MissingEventRetry {
-            "";
-        };
-        Utf8Encoded(type + id + retry + data.join("") + "\n").bytes();
+        if lines.contains("\n"): lines.replace("\n", "\ndata: ") else: lines;
     }
 }
 
-// Deliberate response metadata; applications select this rather than receiving
-// hidden cache/proxy defaults from the server or transport.
-object EventStreamHeaders {
-    // The fields.
-    EventStreamHeaders();
+// The answer that sends the events of a channel, each as soon as it comes, until the channel closes.
+//
+//     EventStream(events.receiving())
+//     EventStream(events: events.receiving(), heartbeat: Duration(seconds: 5.rat()))
+//
+// Its fields keep caches and proxies from holding events back: `Cache-Control: no-cache` and `X-Accel-Buffering: no`. When
+// nothing has come for as long as heartbeat, an empty comment is sent: proxies do not take the connection for a dead one, and a
+// client that has gone is noticed.
+object EventStream does Answering, Responding {
+    has events is Receiving<ServerEvent>;
+    has headers is Headers;
+    has heartbeat is Duration;
+    has clock is Timing;
 
-    // `text/event-stream`, no-cache and no proxy buffering.
-    headers() is Headers {
-        Headers(
-            Header(name: "Content-Type", value: "text/event-stream; charset=utf-8"),
-            Header(name: "Cache-Control", value: "no-cache"),
-            Header(name: "X-Accel-Buffering", value: "no")
+    // The events of a channel. headers go beside the stream's own, and one of them may replace Cache-Control or
+    // X-Accel-Buffering. InvalidArgument for a heartbeat that is not positive.
+    EventStream(
+        events is Receiving<ServerEvent>,
+        headers is Headers = Headers(),
+        heartbeat is Duration = Duration(seconds: 15.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        confirm heartbeat::Span::seconds > 0.rat()
+            else throw InvalidArgument.because("a heartbeat takes longer than nothing");
+        self.events = events;
+        self.headers = headers;
+        self.heartbeat = heartbeat;
+        self.clock = clock;
+    }
+
+    // The response, with the status 200. Its body is read once. HttpError.content_type when headers name another type.
+    response() is Response {
+        let fresh = self.completed(headers, "Cache-Control", "no-cache");
+        Response(
+            status: Status.ok,
+            headers: self.completed(fresh, "X-Accel-Buffering", "no"),
+            content: EventStreamBody(events: events, heartbeat: heartbeat, clock: clock)
         );
     }
+
+    hidden completed(fields is Headers, name is string, value is string) is Headers {
+        if fields.has(name): fields else: fields + Header(name: name, value: value);
+    }
+
+    // None: HTTP goes on after it.
+    upgrading() is Maybe<Upgrading> {
+        Maybe<Upgrading>.none;
+    }
 }
 
-// A running read of a stream that can be cancelled and waited for; used inside
-// http/sse.
-role EventDraining {
-    // Stops it.
-    cancel() is void;
-    // Waits for it to finish.
-    async settled() is bool;
-}
+hidden object EventStreamBody does BodyOpening, Content {
+    has events is Receiving<ServerEvent>;
+    has heartbeat is Duration;
+    has clock is Timing;
+    has opened is Atomic<bool>;
 
-hidden object EventGroup<T> does EventDraining {
-    has group is FutureGroup<T>;
-
-    EventGroup(group is FutureGroup<T>) {
-        self.group = group;
+    EventStreamBody(events is Receiving<ServerEvent>, heartbeat is Duration, clock is Timing) {
+        self.events = events;
+        self.heartbeat = heartbeat;
+        self.clock = clock;
+        opened = Atomic(false);
     }
 
-    cancel() is void {
-        group.cancel();
+    media_type() is string {
+        "text/event-stream; charset=utf-8";
     }
 
-    async settled() is bool {
-        await group.wait();
-        true;
+    opening() is BodyOpening {
+        self;
     }
 
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
+    length() is Maybe<int> {
+        Maybe<int>.none;
+    }
+
+    replayable() is bool {
+        false;
+    }
+
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    reading() is BodyReading {
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
+        EventStreamReading(events: events, heartbeat: heartbeat, clock: clock);
+    }
+
+    // Nobody will read: the sender is told.
+    destroy {
+        if !opened.value() {
+            events.close();
         }
     }
 }
 
-hidden object EventRegistration {
-    has owner is EventOperation;
+hidden object EventStreamReading does BodyReading {
+    has events is Receiving<ServerEvent>;
+    has selected is SelectedReceiving<ServerEvent>;
+    has heartbeat is Duration;
+    has clock is Timing;
+    has rest is Atomic<@byte>;
+    has ended, stopped is Event;
 
-    EventRegistration(owner is EventOperation, operation is EventDraining) {
-        self.owner = owner;
-        owner.register(operation);
-    }
-
-    close() is void {
-        owner.release();
-    }
-}
-
-hidden object EventOperation {
-    has active is Atomic<@EventDraining>;
-    has stopped is Event;
-
-    EventOperation() {
-        let empty is @EventDraining = [];
-        active = Atomic(empty);
+    EventStreamReading(events is Receiving<ServerEvent>, heartbeat is Duration, clock is Timing) {
+        self.events = events;
+        // Its item() loses no event when the heartbeat cancels it.
+        selected = SelectedReceiving(events);
+        self.heartbeat = heartbeat;
+        self.clock = clock;
+        let empty is @byte = [];
+        rest = Atomic(empty);
+        ended = Event();
         stopped = Event();
     }
 
-    register(operation is EventDraining) is void {
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
         confirm !stopped.ready() else throw InvalidState.because("the body is closed");
-        confirm active.value().size() == 0 else throw EventStreamBusy.busy;
-        active.replace([operation]);
+        let held = rest.value();
+        let wire = if held.size() > 0 {
+            held;
+        }
+        else {
+            await self.wire();
+        };
+        if wire.size() <= limit {
+            let empty is @byte = [];
+            rest.replace(empty);
+            wire;
+        }
+        else {
+            rest.replace(wire.slice(limit, wire.size()));
+            wire.slice(0, limit);
+        }
     }
 
-    release() is void {
-        active.replace([]);
+    // The next event or a heartbeat; nothing at the end.
+    hidden async wire() is @byte {
+        if ended.ready() {
+            return [];
+        }
+        try {
+            let coming is Within<SelectedItem<ServerEvent>> = Within(
+                origin: selected.item(),
+                limit: heartbeat,
+                clock: clock
+            );
+            ServerEventWire((await coming.outcome()).value()).bytes();
+        }
+        catch _quiet is TimedOut {
+            Utf8Encoded(":\n\n").bytes();
+        }
+        catch _over is ChannelClosed {
+            confirm !stopped.ready() else throw InvalidState.because("the body is closed");
+            ended.set();
+            [];
+        }
+    }
+
+    trailers() is Headers {
+        confirm ended.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        Headers();
     }
 
     closed() is bool {
@@ -326,214 +349,7 @@ hidden object EventOperation {
     close() is void {
         if !stopped.ready() {
             stopped.set();
-            for active.value() -> operation {
-                operation.cancel();
-            }
-        }
-    }
-
-    async settled() is bool {
-        let batch = active.value();
-        for batch -> operation {
-            await operation.settled();
-        }
-        true;
-    }
-}
-
-// Events read from a body.
-object ServerEvents {
-    has input is BodyReading;
-    has operations is EventOperation;
-    has tail, data, type, identifier, published_identifier is Atomic<string>;
-    has retry is Atomic<@int>;
-    has data_bytes is Atomic<int>;
-    has eof, started is Event;
-    has skip_lf is Atomic<bool>;
-
-    // Reads origin.
-    ServerEvents(origin is BodyReading) {
-        confirm !origin.closed() else throw InvalidState.because("the body is closed");
-        input = origin;
-        operations = EventOperation();
-        tail = Atomic("");
-        data = Atomic("");
-        type = Atomic("");
-        identifier = Atomic("");
-        published_identifier = Atomic("");
-        let empty is @int = [];
-        retry = Atomic(empty);
-        data_bytes = Atomic(0);
-        eof = Event();
-        started = Event();
-        skip_lf = Atomic(false);
-    }
-
-    // Whether it was closed.
-    closed() is bool {
-        operations.closed() || eof.ready();
-    }
-
-    // Stops reading.
-    close() is void {
-        operations.close();
-        input.close();
-        tail.replace("");
-        data.replace("");
-    }
-
-    // Waits for the reads still running.
-    async settled() is bool {
-        await operations.settled();
-    }
-
-    // The last id received, for Last-Event-ID.
-    last_identifier() is string {
-        published_identifier.value();
-    }
-
-    // The next event; EventStreamEnded at the end, EventStreamBusy while
-    // another read runs.
-    async event() is ServerEvent {
-        if eof.ready() {
-            throw EventStreamEnded.ended;
-        }
-        let group is FutureGroup<ServerEvent> = FutureGroup();
-        let registration = EventRegistration(owner: operations, operation: EventGroup(group));
-        defer registration.close();
-        let cleanup = EventGroup(group);
-        defer await cleanup.close();
-        let pending = self.read();
-        group.start(pending);
-        await pending;
-    }
-
-    // Reads the next event; event() is the usual call.
-    async read() is ServerEvent {
-        let complete = Event();
-        let cleanup = EventReadCleanup(owner: self, complete: complete);
-        defer cleanup.close();
-        loop {
-            let line = await self.line();
-            if line == "" {
-                published_identifier.replace(identifier.value());
-                let accumulated = data.value();
-                let selected = type.value();
-                data.replace("");
-                data_bytes.replace(0);
-                type.replace("");
-                if accumulated != "" {
-                    complete.set();
-                    return ServerEvent(
-                        data: accumulated.slice(0, accumulated.length() - 1),
-                        event: selected,
-                        identifier: published_identifier.value(),
-                        milliseconds: retry.value(),
-                        identifier_supplied: true
-                    );
-                }
-                next;
-            }
-            if line.starts_with(":") {
-                next;
-            }
-            let parts = line.split(":");
-            let name = parts[0];
-            let value = if parts.size() > 1 {
-                let text = line.slice(name.length() + 1, line.length());
-                if text != "" && text.starts_with(" ") {
-                    text.slice(1, text.length());
-                }
-                else {
-                    text;
-                }
-            }
-            else {
-                "";
-            };
-            if name == "data" {
-                let count = data_bytes.value() + Utf8Encoded(value).bytes().size() + 1;
-                confirm count <= 1048577 else throw EventStreamLimit.kind("data_bytes");
-                data_bytes.replace(count);
-                data.replace(data.value() + value + "\n");
-            }
-            if name == "event" {
-                ServerEventMetadata(value);
-                type.replace(value);
-            }
-            if name == "id" {
-                let valid = Utf8Encoded(value).bytes().reduce(true) -> valid, octet {
-                    valid && octet.int() != 0;
-                };
-                if valid {
-                    ServerEventMetadata(value);
-                    identifier.replace(value);
-                }
-            }
-            if name == "retry" && value != "" {
-                let digits = value.characters().reduce(true) -> valid, character {
-                    valid && character.code() >= 48 && character.code() <= 57;
-                };
-                if digits {
-                    let amount = Number(value).int();
-                    let bounded = if amount.order((2147483647)) == Order.greater {
-                        2147483647;
-                    }
-                    else {
-                        amount;
-                    };
-                    retry.replace([bounded]);
-                }
-            }
-        }
-    }
-
-    // The next line, without its ending.
-    async line() is string {
-        loop {
-            let text = tail.value();
-            if skip_lf.value() && text != "" {
-                skip_lf.replace(false);
-                if text.starts_with("\n") {
-                    tail.replace(text.slice(1, text.length()));
-                    next;
-                }
-            }
-            let cr = text.find("\r") else text.length();
-            let lf = text.find("\n") else text.length();
-            let at = if cr < lf {
-                cr;
-            }
-            else {
-                lf;
-            };
-            if at < text.length() {
-                confirm at <= 8192 else throw EventStreamLimit.kind("line_bytes");
-                let raw = text.slice(0, at);
-                skip_lf.replace(text.slice(at, at + 1) == "\r");
-                tail.replace(text.slice(at + 1, text.length()));
-                let decoded = Utf8Decoded(Latin1Encoded(raw).bytes()).lenient();
-                if !started.ready() {
-                    started.set();
-                    if decoded != "" && decoded.starts_with("﻿") {
-                        return decoded.slice(1, decoded.length());
-                    }
-                }
-                return decoded;
-            }
-            confirm text.length() <= 8192 else throw EventStreamLimit.kind("line_bytes");
-            let pending = input.bytes(4096);
-            let bytes = await pending;
-            confirm bytes.size() <= 4096
-                else throw InvalidReading.because("SSE source exceeded requested limit");
-            if bytes.size() == 0 {
-                eof.set();
-                input.close();
-                tail.replace("");
-                data.replace("");
-                throw EventStreamEnded.ended;
-            }
-            tail.replace(text + Latin1Decoded(bytes).string());
+            events.close();
         }
     }
 
@@ -542,188 +358,539 @@ object ServerEvents {
     }
 }
 
-hidden object EventReadCleanup {
-    has owner is ServerEvents;
-    has complete is Event;
+// The lines of a stream, and the events they make.
+hidden object ServerEventParsing {
+    has limit is int;
+    // The whole lines of the last read, and how many of them were looked at.
+    has lines is Atomic<@string>;
+    has seen is Atomic<int>;
+    // What came of the next line, and of its next character.
+    has line is Atomic<@string>;
+    has bytes is Atomic<@byte>;
+    has begun, returned is Atomic<bool>;
+    // The event that is coming.
+    has data is Atomic<@string>;
+    has type, id is Atomic<string>;
+    has wait is Atomic<Maybe<Duration>>;
+    has size is Atomic<int>;
+    // What a client that connects again needs.
+    has last_id is Atomic<string>;
+    has retry is Atomic<Maybe<Duration>>;
 
-    EventReadCleanup(owner is ServerEvents, complete is Event) {
-        self.owner = owner;
-        self.complete = complete;
+    ServerEventParsing(limit is int) {
+        confirm limit > 0 else throw InvalidArgument.because("an event has 1 character at least");
+        self.limit = limit;
+        let texts is @string = [];
+        let octets is @byte = [];
+        lines = Atomic(texts);
+        seen = Atomic(0);
+        line = Atomic(texts);
+        bytes = Atomic(octets);
+        begun = Atomic(false);
+        returned = Atomic(false);
+        data = Atomic(texts);
+        type = Atomic("");
+        id = Atomic("");
+        wait = Atomic(Maybe<Duration>.none);
+        size = Atomic(0);
+        last_id = Atomic("");
+        retry = Atomic(Maybe<Duration>.none);
     }
 
-    close() is void {
-        if !complete.ready() && !owner.closed() {
-            owner.close();
+    last_id() is string {
+        last_id.value();
+    }
+
+    retry() is Maybe<Duration> {
+        retry.value();
+    }
+
+    // Takes what was read; event() has given all events of the read before.
+    read(chunk is @byte) is void {
+        let pieces = self.text(chunk).split("\n");
+        let count = pieces.size();
+        let empty is @string = [];
+        if count == 1 {
+            line.replace(line.value() + [pieces[0]]);
+            lines.replace(empty);
         }
+        else {
+            let first = (line.value() + [pieces[0]]).join("");
+            lines.replace([first] + pieces.slice(1, count - 1));
+            line.replace([pieces[count - 1]]);
+        }
+        seen.replace(0);
+        size.replace(size.value() + pieces[count - 1].length());
+    }
+
+    // The next event of the lines, or none when more has to be read.
+    event() is Maybe<ServerEvent> {
+        let held = lines.value();
+        for seen.value()..held.size() -> index {
+            let text = held[index];
+            if text == "" {
+                let ready = data.value();
+                let event = self.finished();
+                if ready.size() > 0 {
+                    seen.replace(index + 1);
+                    return Maybe.some(event);
+                }
+            }
+            else {
+                self.field(text);
+                last if size.value() > limit;
+            }
+        }
+        seen.replace(held.size());
+        confirm size.value() <= limit else throw ServerEventsError.too_long(limit);
+        Maybe<ServerEvent>.none;
+    }
+
+    // Chunk as text whose lines end with LF.
+    hidden text(chunk is @byte) is string {
+        let whole = if bytes.value().size() == 0: chunk else: bytes.value() + chunk;
+        let end = self.characters(whole);
+        bytes.replace(whole.slice(end, whole.size()));
+        let read = Utf8Decoded(if end == whole.size(): whole else: whole.slice(0, end)).lenient();
+        // A LF after the CR that the last read ended with, and a byte order mark.
+        let skipped = if returned.value(): read.starts_with("\n") else: !begun.value()
+            && read.starts_with("\u{feff}");
+        let text = if skipped: read.slice(1, read.length()) else: read;
+        if read != "" {
+            begun.replace(true);
+            returned.replace(read.ends_with("\r"));
+        }
+        if text.contains("\r"): text.replace("\r\n", "\n").replace("\r", "\n") else: text;
+    }
+
+    // Where the last character of whole that has all of its bytes ends.
+    hidden characters(whole is @byte) is int {
+        let count = whole.size();
+        for 1..4 -> back {
+            last if back > count;
+            let octet = whole[count - back].int();
+            last if octet < 128;
+            if octet >= 192 {
+                let width = if octet >= 240: 4 else: if octet >= 224: 3 else: 2;
+                return if width > back: count - back else: count;
+            }
+        }
+        count;
+    }
+
+    hidden field(text is string) is void {
+        size.replace(size.value() + text.length() + 1);
+        let colon = text.find(":") else text.length();
+        let rest = if colon < text.length(): text.slice(colon + 1, text.length()) else: "";
+        let value = if rest.starts_with(" "): rest.slice(1, rest.length()) else: rest;
+        match text.slice(0, colon) {
+            case "data" {
+                data.replace(data.value() + [value]);
+            }
+            case "event" {
+                type.replace(value);
+            }
+            case "id" {
+                if !value.contains("\u{0}") {
+                    id.replace(value);
+                }
+            }
+            case "retry" {
+                if value =~ m/^[0-9]+$/ {
+                    let milliseconds = Number(value).int();
+                    wait.replace(Maybe.some(Duration(seconds: rat(milliseconds, 1000))));
+                }
+            }
+            else {}
+        }
+    }
+
+    // The event that ends here, and a fresh start.
+    hidden finished() is ServerEvent {
+        last_id.replace(id.value());
+        let told = wait.value();
+        let text = data.value().join("\n");
+        let event = match told {
+            case Maybe.some(time) {
+                retry.replace(told);
+                ServerEvent(data: text, retry: time, event: type.value(), id: id.value());
+            }
+            else {
+                ServerEvent(data: text, event: type.value(), id: id.value());
+            }
+        };
+        let empty is @string = [];
+        data.replace(empty);
+        type.replace("");
+        wait.replace(Maybe<Duration>.none);
+        size.replace(0);
+        event;
     }
 }
 
-// A body that writes the events a channel receives.
-object EventBody does BodyOpening {
-    has input is Receiving<ServerEvent>;
-    has opened is Atomic<bool>;
+// The events of a response, one after another.
+//
+//     let events = ServerEvents(await client.get("https://api.example.com/answers"));
+//     for await events -> event {
+//         out.writeln(event.json().text("delta"));
+//     }
+//
+// Lines end with CR, LF or both, and what is not UTF-8 is read as U+FFFD, as browsers do. Fields that the standard does not
+// name, comments and an event that the stream breaks off are passed over. close() ends the connection before the stream does.
+object ServerEvents {
+    has input is BodyReading;
+    has parsing is ServerEventParsing;
+    has over is Event;
 
-    // Writes what origin receives until it closes.
-    EventBody(origin is Receiving<ServerEvent>) {
-        input = origin;
-        opened = Atomic(false);
+    // The events of response. ServerEventsError.refused unless its status is 200, .media_type unless it is an event stream;
+    // the body is then left to the caller. An event of more than limit characters is ServerEventsError.too_long.
+    ServerEvents(response is Response, limit is int = 16777216) {
+        confirm response::Head::status == Status.ok
+            else throw ServerEventsError.refused(response::Head::status);
+        let named = response::Head::headers.maybe("Content-Type").text() else "";
+        let type = try {
+            MediaType(named)::Type::name;
+        }
+        catch _malformed is HttpError {
+            "";
+        };
+        confirm type == "text/event-stream" else throw ServerEventsError.media_type(named);
+        parsing = ServerEventParsing(limit);
+        input = response.body().reading();
+        over = Event();
     }
 
-    // None: a stream has no length.
-    length() is Maybe<int> {
-        Maybe<int>.none;
+    // The events of a body.
+    ServerEvents(body is BodyReading, limit is int = 16777216) {
+        parsing = ServerEventParsing(limit);
+        input = body;
+        over = Event();
     }
 
-    // false.
-    replayable() is bool {
-        false;
+    // The next event, or none at the end of the stream and after close().
+    async next() is Maybe<ServerEvent> {
+        loop {
+            if over.ready() {
+                return Maybe<ServerEvent>.none;
+            }
+            let event = try {
+                parsing.event();
+            }
+            catch failure is ServerEventsError {
+                self.close();
+                throw failure;
+            };
+            if event != Maybe<ServerEvent>.none {
+                return event;
+            }
+            let chunk = await input.bytes(65536);
+            if chunk.size() == 0 {
+                self.close();
+            }
+            else {
+                parsing.read(chunk);
+            }
+        }
     }
 
-    // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
+    // The id of the last event that came, "" for none: Last-Event-ID of the next connection.
+    last_id() is string {
+        parsing.last_id();
     }
 
-    // Starts writing; a second call is InvalidState.
-    reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true)
-            else throw InvalidState.because("the body was already opened");
-        EventBodyInput(input);
+    // How long to wait before the next connection, when the server has said it.
+    retry() is Maybe<Duration> {
+        parsing.retry();
     }
 
-    destroy {
-        if !opened.value() {
+    // Whether the stream has ended or was closed.
+    closed() is bool {
+        over.ready();
+    }
+
+    // Stops reading and closes the body.
+    close() is void {
+        if !over.ready() {
+            over.set();
             input.close();
         }
     }
-}
-
-hidden object EventBodyInput does BodyReading {
-    has input is Receiving<ServerEvent>;
-    has operations is EventOperation;
-    has tail is Atomic<string>;
-    has ended is Event;
-
-    EventBodyInput(input is Receiving<ServerEvent>) {
-        self.input = input;
-        operations = EventOperation();
-        tail = Atomic("");
-        ended = Event();
-    }
-
-    closed() is bool {
-        operations.closed();
-    }
-
-    close() is void {
-        operations.close();
-        input.close();
-        tail.replace("");
-    }
-
-    trailers() is Headers {
-        confirm ended.ready()
-            else throw InvalidState.because("trailers are known at the end of the body");
-        Headers();
-    }
-
-    async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        let group is FutureGroup<@byte> = FutureGroup();
-        let registration = EventRegistration(owner: operations, operation: EventGroup(group));
-        defer registration.close();
-        let cleanup = EventGroup(group);
-        defer await cleanup.close();
-        let pending = self.read(limit);
-        group.start(pending);
-        await pending;
-    }
-
-    async read(limit is int) is @byte {
-        let complete = Event();
-        let cleanup = EventBodyCleanup(owner: self, complete: complete);
-        defer cleanup.close();
-        if ended.ready() {
-            complete.set();
-            return [];
-        }
-        if tail.value() == "" {
-            let pending = input.item();
-            let values is @ServerEvent = try {
-                [await pending];
-            }
-            catch e is ChannelClosed {
-                [];
-            };
-            if values.size() == 0 {
-                ended.set();
-                complete.set();
-                return [];
-            }
-            tail.replace(Latin1Decoded(ServerEventWire(values[0]).bytes()).string());
-        }
-        let text = tail.value();
-        let count = if text.length() < limit {
-            text.length();
-        }
-        else {
-            limit;
-        };
-        tail.replace(text.slice(count, text.length()));
-        complete.set();
-        Latin1Encoded(text.slice(0, count)).bytes();
-    }
 
     destroy {
         self.close();
     }
 }
 
-hidden object EventBodyCleanup {
-    has owner is EventBodyInput;
-    has complete is Event;
+hidden object EventTesting {
+    EventTesting();
 
-    EventBodyCleanup(owner is EventBodyInput, complete is Event) {
-        self.owner = owner;
-        self.complete = complete;
+    // The events of wire, which comes in pieces of size bytes, each as type|id|data.
+    async read(wire is string, size is int = 65536) is @string {
+        let events = ServerEvents(PiecesReading(Utf8Encoded(wire).bytes(), size));
+        let texts = Atomic(self.empty());
+        for await events -> event {
+            texts.replace(
+                texts.value() + [
+                    [event::Event::event, event::Event::id, event::Event::data].join("|")
+                ]
+            );
+        }
+        test.ok(events.closed());
+        texts.value();
+    }
+
+    empty() is @string {
+        [];
+    }
+
+    // What a stream of these events writes.
+    async written(events is ...ServerEvent) is string {
+        let all is @ServerEvent = [events...];
+        let channel is Channel<ServerEvent> = Channel(all.size());
+        for all -> event {
+            await channel.sending().send(event);
+        }
+        channel.sending().close();
+        let input = EventStream(channel.receiving()).response().body().reading();
+        let texts = Atomic(self.empty());
+        loop {
+            let bytes = await input.bytes(7);
+            last if bytes.size() == 0;
+            texts.replace(texts.value() + [Latin1Decoded(bytes).string()]);
+        }
+        Utf8Decoded(Latin1Encoded(texts.value().join("")).bytes()).string();
+    }
+}
+
+// Gives its bytes in pieces of one size.
+hidden object PiecesReading does BodyReading {
+    has origin is @byte;
+    has size is int;
+    has offset is Atomic<int>;
+    has stopped is Event;
+
+    PiecesReading(origin is @byte, size is int) {
+        self.origin = origin;
+        self.size = size;
+        offset = Atomic(0);
+        stopped = Event();
+    }
+
+    async bytes(limit is int) is @byte {
+        let start = offset.value();
+        let end = if start + size < origin.size(): start + size else: origin.size();
+        offset.replace(end);
+        test.ok(end - start <= limit);
+        origin.slice(start, end);
+    }
+
+    trailers() is Headers {
+        Headers();
+    }
+
+    closed() is bool {
+        stopped.ready();
     }
 
     close() is void {
-        if !complete.ready() {
-            owner.close();
+        stopped.set();
+    }
+}
+
+async test "an event is written with the fields it has" {
+    let testing = EventTesting();
+    test.is(await testing.written(ServerEvent("tick")), "data: tick\n\n");
+    test.is(
+        await testing.written(
+            ServerEvent(
+                data: "один\r\nдва\rтри\n",
+                event: "update",
+                id: "42",
+                retry: Duration(seconds: rat(5, 2)),
+                comment: "hi"
+            ),
+            ServerEvent(data: "")
+        ),
+        ": hi\nevent: update\nid: 42\nretry: 2500\ndata: один\ndata: два\ndata: три\ndata: \n\ndata: \n\n"
+    );
+    for ["a\nb", "a\rb"] -> text {
+        test.throws(InvalidArgument) {
+            ServerEvent(data: "", event: text);
+        };
+        test.throws(InvalidArgument) {
+            ServerEvent(data: "", id: text);
+        };
+        test.throws(InvalidArgument) {
+            ServerEvent(data: "", comment: text);
+        };
+    }
+    for [-1.rat(), rat(1, 1000000)] -> seconds {
+        test.throws(InvalidArgument) {
+            ServerEvent(data: "", retry: Duration(seconds: seconds));
+        };
+    }
+}
+
+async test "a stream reads the same whatever its line ends and the pieces it comes in" {
+    let testing = EventTesting();
+    let wire = "\u{feff}: hello\ndata: привет 😀\ndata:второй\ndata:  two\ndata\n\nid: 7\nevent: update\ndata: {}\n\n" +
+        "id\nunknown: x\ndata: a: b\n\nevent: lost\n\ndata\n\nid: 8\n\ndata: cut";
+    let expected = [
+        "message||привет 😀\nвторой\n two\n",
+        "update|7|{}",
+        "message||a: b",
+        "message||"
+    ];
+    for ["\n", "\r", "\r\n"] -> end {
+        for [1, 2, 3, 7, 1000] -> size {
+            test.is(await testing.read(wire.replace("\n", end), size), expected);
         }
     }
 }
 
-test "event retry is explicit and negative delays clamp to zero" {
-    test.ok(try {
-        ServerEvent("x").retry();
-        false;
+async test "what is not UTF-8 is replaced, and a character may come in two reads" {
+    let wire = Utf8Encoded("data: h").bytes() +
+        [byte(195), byte(105), byte(226), byte(130), byte(10), byte(10)];
+    for [1, 2, 9, 100] -> size {
+        let event = await ServerEvents(PiecesReading(wire, size)).next();
+        test.is(
+            match event {
+                case Maybe.some(read): read::Event::data;
+                case _: "none";
+            },
+            "h\u{fffd}i\u{fffd}"
+        );
     }
-    catch e is MissingEventRetry {
-        true;
-    });
-    test.is(
-        ServerEvent(data: "x", event: "message", identifier: "", retry: Duration(seconds: -1.rat()))
-            .retry()::Span::seconds,
-        0.rat()
+}
+
+async test "a client learns where to go on from and how long to wait" {
+    let events = ServerEvents(
+        ByteBody(
+            Utf8Encoded("retry: 2500\nid: 1\ndata: {\"n\": 2}\n\nretry: 12x\nid: 2\n\n").bytes()
+        )
+            .reading()
     );
+    test.is(events.last_id(), "");
+    test.ok(events.retry() == Maybe<Duration>.none);
+    for await events -> event {
+        test.is(event.json().int("n"), 2);
+        test.is(event::Event::id, "1");
+        test.ok(event::Event::retry == Maybe.some(Duration(seconds: rat(5, 2))));
+    }
+    test.is(events.last_id(), "2");
+    test.ok(events.retry() == Maybe.some(Duration(seconds: rat(5, 2))));
+    test.ok(await events.next() == Maybe<ServerEvent>.none);
 }
 
-async test "an event stream reads retry digits and replaces ill-formed UTF-8" {
-    let wire = Utf8Encoded("retry: 2500\ndata: привет\n\nretry: 12x\ndata: ").bytes() +
-        [byte(104), byte(195), byte(105), byte(226), byte(130), byte(10), byte(10)];
-    let events = ServerEvents(ByteBody(wire).reading());
-    let first = await events.event();
-    test.is(first::Event::data, "привет");
-    test.is(EventRetry(first.retry()).milliseconds(), 2500);
-    let second = await events.event();
-    test.is(second::Event::data, "h�i�");
+async test "an event is as long as the limit and no longer" {
+    let wire = Utf8Encoded("data: 12345\ndata: 1\n\n").bytes();
+    for await ServerEvents(body: ByteBody(wire).reading(), limit: 20) -> event {
+        test.is(event::Event::data, "12345\n1");
+    }
+    for [1, 100] -> size {
+        let events = ServerEvents(body: PiecesReading(wire, size), limit: 19);
+        test.throws(ServerEventsError) {
+            await events.next();
+        };
+        test.ok(events.closed());
+    }
 }
 
-async test "an event stream ends lines at CR, LF or CRLF, whichever comes first (#260)" {
-    let wire = Utf8Encoded("data: one\rdata: two\r\ndata: three\n\r").bytes();
-    let events = ServerEvents(ByteBody(wire).reading());
-    let first = await events.event();
-    test.is(first::Event::data, "one\ntwo\nthree");
+async test "a response is read when it is an event stream" {
+    let channel is Channel<ServerEvent> = Channel(1);
+    await channel.sending().send(ServerEvent("x".repeat(100000)));
+    channel.sending().close();
+    let response = EventStream(
+        events: channel.receiving(),
+        headers: Headers(Header(name: "Cache-Control", value: "no-store"))
+    )
+        .response();
+    test.is(response::Head::headers.values("Cache-Control"), ["no-store"]);
+    test.is(response::Head::headers.text("X-Accel-Buffering"), "no");
+    for await ServerEvents(response) -> event {
+        test.is(event::Event::data.length(), 100000);
+    }
+    let refused = (response is Response) is string {
+        try {
+            ServerEvents(response);
+            "read";
+        }
+        catch ServerEventsError.refused(status) {
+            if status == Status.unauthorized: "unauthorized" else: "other";
+        }
+        catch ServerEventsError.media_type(name) {
+            name;
+        }
+    };
+    test.is(
+        refused(Response(status: Status.unauthorized, content: TextBody("no"))),
+        "unauthorized"
+    );
+    test.is(
+        refused(Response(status: Status.ok, content: TextBody("no"))),
+        "text/plain; charset=utf-8"
+    );
+    test.is(refused(Response(status: Status.ok)), "");
+}
+
+hidden object SlowSender {
+    SlowSender();
+
+    async run(output is Sending<ServerEvent>, pause is Duration) is int {
+        for 0..20 -> index {
+            await SystemClock().wait(pause);
+            await output.send(ServerEvent(index.string()));
+        }
+        output.close();
+        20;
+    }
+}
+
+test "a stream keeps its type" {
+    let channel is Channel<ServerEvent> = Channel(1);
+    test.throws(HttpError) {
+        EventStream(
+            events: channel.receiving(),
+            headers: Headers(Header(name: "Content-Type", value: "text/html"))
+        ).response();
+    };
+    test.throws(InvalidArgument) {
+        EventStream(events: channel.receiving(), heartbeat: Duration(seconds: 0.rat()));
+    };
+}
+
+async test "a quiet stream sends an empty comment, and no event is lost to it" {
+    let pause = Duration(seconds: rat(1, 1000));
+    let channel is Channel<ServerEvent> = Channel(0);
+    let input = EventStream(events: channel.receiving(), heartbeat: pause)
+        .response()
+        .body()
+        .reading();
+    test.is(Utf8Decoded(await input.bytes(100)).string(), ":\n\n");
+    let sender is FutureGroup<int> = FutureGroup();
+    sender.start(SlowSender().run(channel.sending(), pause));
+    let texts = Atomic(EventTesting().empty());
+    for await ServerEvents(input) -> event {
+        texts.replace(texts.value() + [event::Event::data]);
+    }
+    test.is(
+        texts.value(),
+        (0..20).map() -> index {
+            index.string();
+        }
+    );
+    await sender.wait();
+}
+
+async test "the sender learns that nobody reads" {
+    let channel is Channel<ServerEvent> = Channel(0);
+    let response = EventStream(channel.receiving()).response();
+    let input = response.body().reading();
+    input.close();
+    test.throws(InvalidState) {
+        await input.bytes(1);
+    };
+    test.throws(ChannelClosed) {
+        await channel.sending().send(ServerEvent("x"));
+    };
 }

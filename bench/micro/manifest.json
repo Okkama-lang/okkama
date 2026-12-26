@@ -3215,7 +3215,6 @@
       "time/duration"
     ],
     "actions": [
-      "http/sse:ServerEvent.retry",
       "http/sse:ServerEvent.new",
       "time/duration:Duration.new"
     ],
@@ -7345,11 +7344,10 @@
     "actions": [
       "http/sse:ServerEvents.close",
       "http/sse:ServerEvents.closed",
-      "http/sse:ServerEvents.event",
-      "http/sse:ServerEvents.line",
+      "http/sse:ServerEvents.last_id",
       "http/sse:ServerEvents.new",
-      "http/sse:ServerEvents.read",
-      "http/sse:ServerEvents.settled"
+      "http/sse:ServerEvents.next",
+      "http/sse:ServerEvents.retry"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7363,9 +7361,8 @@
       "web/reply"
     ],
     "actions": [
-      "http/sse:EventBody.new",
-      "http/sse:EventBody.reading",
-      "http/sse:EventStreamHeaders.headers",
+      "http/sse:EventStream.new",
+      "http/sse:EventStream.response",
       "web/reply:EventsReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."

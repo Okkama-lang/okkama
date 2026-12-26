@@ -213,6 +213,32 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   is not UTF-8, 1009 for a message that is too long, 1011 when the application fails. A short message to a server and back takes
   46 µs instead of 71, one of a stream of them 24 µs instead of 60. `http/websocket_session` and `http/websocket_handshake` are
   internal now.
+
+- **Server-sent events: a handler answers with the channel, a client walks the response (#1764).**
+
+  ```okkama
+  return EventStream(events.receiving());                                    // in a handler
+  await sending.send(ServerEvent(data: "{}", event: "update", id: "42"));
+
+  for await ServerEvents(response) -> event {                                // in a client
+      out.writeln(event::Event::data);
+  }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Response(…, headers: EventStreamHeaders().headers(), body: EventBody(events))` | `EventStream(events)`, also with `headers:` and `heartbeat:` |
+  | `await events.event()` until it throws `EventStreamEnded` | `for await events -> event`, or `next()` that gives none |
+  | `ServerEvents(response.body().reading())` | also `ServerEvents(response)`, which checks the status and the type |
+  | `ServerEvent(data)` or all of `event:`, `identifier:`, `retry:` | any of `event:`, `id:`, `retry:`, `comment:` |
+  | `ServerEvent(comment: text, keep_alive: true)` | the heartbeat of the stream, or `comment:` of an event |
+  | `event::Event::identifier`, `identifier_supplied`, `event.retry()` | `event::Event::id`, `event::Event::retry` (`Maybe`), and `event.json()` |
+  | `events.last_identifier()` | `events.last_id()`, `events.retry()` |
+  | `InvalidServerEvent`, `EventStreamLimit`, `EventStreamBusy`, `EventStreamEnded`, `MissingEventRetry` | `ServerEventsError.too_long(limit)`, `refused(status)`, `media_type(name)`; `InvalidArgument` |
+
+  A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
+  client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
+  Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
 - **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
 
   ```okkama

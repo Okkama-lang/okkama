@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A stream of events has a heartbeat (#1764, 2026-12-27)
+
+`EventStream` of `http/sse` sends an empty comment after 15 quiet seconds. Without it a server learns that a client has gone only
+with the next event, and proxies cut the connection. It waits with `Within` over `SelectedReceiving.item()`: that one withdraws
+without losing a value, `Receiving.item()` does not promise it. The end of a stream is none and not an error; the errors are
+`ServerEventsError`.
+
 ## A WebSocket has one task that writes, and one error (#1761, 2026-12-27)
 
 The session of `http/internal/websocket_session` runs two tasks, one that reads and one that writes; `send` puts its message into a

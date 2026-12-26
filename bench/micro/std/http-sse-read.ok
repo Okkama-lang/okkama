@@ -1,7 +1,8 @@
 // #244: http-sse-read; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/sse" take ServerEvents;
+import "http/sse" take ServerEvent, ServerEvents;
+import "time/duration" take Duration;
 import "http" take ByteBody;
 import "encoding/utf" take Utf8Encoded;
 
@@ -14,13 +15,12 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let events = ServerEvents(ByteBody(Utf8Encoded("data: "+x+"\n\ndata: "+x+"\n\nend\n").bytes()).reading());
-            let one = await events.event();
-            let two = await events.read();
-            let line = await events.line();
+            let events = ServerEvents(ByteBody(Utf8Encoded("data: "+x+"\n\ndata: "+x+"\n\nid: end\n\n").bytes()).reading());
+            let one = (await events.next()) else ServerEvent("");
+            let two = (await events.next()) else ServerEvent("");
+            let ending = await events.next();
             events.close();
-            let settled = await events.settled();
-            let contribution = one::Event::data.length()+two::Event::data.length()+line.length()+(if events.closed() && settled { 1; } else { 0; });
+            let contribution = one::Event::data.length()+two::Event::data.length()+events.last_id().length()+(if events.closed() && ending == Maybe<ServerEvent>.none && events.retry() == Maybe<Duration>.none { 1; } else { 0; });
             sum = sum.add(contribution);
         }
         sum.total();

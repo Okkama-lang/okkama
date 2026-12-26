@@ -30148,7 +30148,7 @@ is a role`, раздел 4.7).
 | `http/routing` | Routing: a table that gives each request to the handler of its path and method. |
 | `http/server` | An HTTP server: a listener, a handler and a policy. |
 | `http/server_policy` | What a server allows itself: protocols, limits, timeouts and connections. |
-| `http/sse` | Server-sent events (HTML Living Standard §9.2): `text/event-stream`. |
+| `http/sse` | Server-sent events: messages that a server sends for as long as a response lasts, `text/event-stream` (HTML, 9.2). |
 | `http/static` | Files from a directory, with validators, ranges and precompressed variants. |
 | `http/websocket` | WebSocket connections (RFC 6455): messages, limits and errors. |
 | `http/websocket_client` | Opening a WebSocket connection as a client. |

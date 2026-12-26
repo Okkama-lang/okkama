@@ -7,7 +7,7 @@ import "representation" take Representation, Record, Field;
 import "representation/json" take RepresentationJson;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
+import "http/sse" take EventStream, ServerEvent;
 import "async/channel" take Channel, Receiving;
 import "http/static" take StaticFiles;
 import "fs/root" take FileRoot;
@@ -286,30 +286,23 @@ object StreamReply does Responding {
 //     spawn clock.ticks(events.sending());
 //     EventsReply(events.receiving())
 //
-// The stream ends when the channel closes. The reply sends Cache-Control:
-// no-cache and X-Accel-Buffering: no, so proxies pass each event on at once.
+// EventStream of http/sse under the name that replies have here: the stream ends when the channel closes, and a heartbeat goes
+// out when nothing has come for 15 seconds.
 object EventsReply does Responding {
-    has events is Receiving<ServerEvent>;
-    has given is Headers;
+    has origin is EventStream;
 
-    // Sends each event received from events until it closes.
-    EventsReply(events is Receiving<ServerEvent>, headers is Headers = Headers()) {
-        self.events = events;
-        given = headers;
+    // Sends each event of events until it closes; headers go beside the stream's own.
+    EventsReply(
+        events is Receiving<ServerEvent>,
+        headers is Headers = Headers(),
+        heartbeat is Duration = Duration(seconds: 15.rat())
+    ) {
+        origin = EventStream(events: events, headers: headers, heartbeat: heartbeat);
     }
 
     // The response it makes.
     response() is Response {
-        let stream = EventStreamHeaders().headers().items();
-        let fixed is @Header = (0..stream.size()).map() -> index {
-            stream.item(index);
-        };
-        OpenedReplyResponse(
-            status: Status.ok,
-            fixed: fixed,
-            body: EventBody(events),
-            headers: given
-        ).response();
+        origin.response();
     }
 }
 
@@ -460,7 +453,10 @@ test "bytes and streams declare their media type" {
     let sized = StreamReply(body: ByteBody(png), media_type: "application/octet-stream").response();
     test.is(sized::Head::headers.int("Content-Length"), 4);
     let channel is Channel<ServerEvent> = Channel(capacity: 1);
-    let open = StreamReply(body: EventBody(channel.receiving()), media_type: "text/plain")
+    let open = StreamReply(
+        body: EventStream(channel.receiving()).response().body(),
+        media_type: "text/plain"
+    )
         .response();
     test.ok(!open::Head::headers.has("Content-Length"));
     channel.receiving().close();

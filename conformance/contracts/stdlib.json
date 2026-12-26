@@ -2102,7 +2102,7 @@
     },
     {
       "id": "STD.HTTP.SSE",
-      "title": "std http/sse public contract (EventBody, EventDraining, EventStreamBusy, EventStreamEnded, EventStreamHeaders, EventStreamLimit, InvalidServerEvent, MissingEventRetry, ServerEvent, ServerEvents)",
+      "title": "std http/sse public contract (EventStream, ServerEvent, ServerEvents, ServerEventsError)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/sse.ok"

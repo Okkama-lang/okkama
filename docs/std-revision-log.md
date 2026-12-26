@@ -8,6 +8,52 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 11, server-sent events: #1764. Done 2026-12-27
+
+`http/sse`, and `EventsReply` of `web/reply`, which is `EventStream` under the name that replies have there.
+
+**What was wrong.** Five errors, one of them for the end of a stream, so that `for await` did not work. An event took its data
+alone or all of its parts, and then wrote an `id:` nobody asked for. A handler joined the fields and the body itself. The inside of
+the reader (`read`, `line`, `settled`, `EventDraining`) was public. A line longer than 8 KB broke the stream (#1763, for 0.12.6). A
+server did not notice that the client of a quiet stream had gone.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- An empty comment goes out after 15 quiet seconds, `heartbeat:` sets the time.
+- The end of a stream is none, not an error, and `next()` after `close()` is none too.
+- The limit is 16 Mi characters for a whole event, lines and comments included; there is none for a line, for the type and the id,
+  and none for what a program writes. A type may hold a NUL, as the standard has it.
+- `ServerEvent` refuses a negative `retry`; it wrote 0.
+- `event::Event::retry` is what this event said; before it was what any event before had said. That is `events.retry()`.
+- A read that is cancelled, by `Within` for one, may be repeated; it closed the stream.
+- A second `next()` while one is waiting is not an error of this module (`EventStreamBusy`); what happens is up to the body.
+
+**Speed**, one process, per event of 109 characters, the median of three runs.
+
+| | Before | After |
+|---|---|---|
+| Written, from a channel | 2.27 µs | 1.46 µs |
+| Read, one in a read of the socket | 3.0 µs | 1.13 µs |
+| Read, thirty in a read | 2.8 µs | 0.62 µs |
+| Read, 4000 characters | 8.7 µs | 3.2 µs |
+
+A read is decoded and split into lines at once; what is left of the last line, and of a character, waits for the next read.
+
+**Decided.**
+- `id: ""` is no id, as in the API of browsers. An event that takes the last id back (`id:` without a value) can be read, not
+  written.
+- The heartbeat waits with `Within` over `SelectedReceiving`, whose `item()` loses nothing when it is cancelled. The `item()` of
+  `Receiving` does not promise that.
+- `EventsReply` stays: the replies of `web` are a family of names.
+- `ServerEvents(response)` throws in its constructor and leaves the body, so that a program may read what the server says about the
+  refusal.
+
+**Tests.** Inline: every line end in pieces of 1, 2, 3, 7 and 1000 bytes; a character in two reads; the limit to the character;
+twenty events with a heartbeat as short as the pause between them. Benchmarks: `http-sse-*`.
+
+**Left for later.** A client that connects again by itself, with `last_id()` and `retry()`.
+
 ## `http`, part 10, WebSocket: #1761. Done 2026-12-27
 
 `websocket`, `websocket_client`, `websocket_server`, `websocket_origin`, the internal modules behind them, and the route of `web`.

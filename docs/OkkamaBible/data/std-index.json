@@ -518,7 +518,7 @@
    ],
    [
     "http/sse",
-    "Server-sent events (HTML Living Standard §9.2): `text/event-stream`."
+    "Server-sent events: messages that a server sends for as long as a response lasts, `text/event-stream` (HTML, 9.2)."
    ],
    [
     "http/static",

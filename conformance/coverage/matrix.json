@@ -19337,7 +19337,7 @@
     "std/http/sse.ok"
    ],
    "status": "mandatory",
-   "title": "std http/sse public contract (EventBody, EventDraining, EventStreamBusy, EventStreamEnded, EventStreamHeaders, EventStreamLimit, InvalidServerEvent, MissingEventRetry, ServerEvent, ServerEvents)"
+   "title": "std http/sse public contract (EventStream, ServerEvent, ServerEvents, ServerEventsError)"
   },
   {
    "aspects": {
@@ -34807,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "4f2154f167b31103756296267c1b8e736ca26117a7d201818f8fe313960dcb00"
+ "suite_tree_sha256": "2028124ec4e33e4330cd79579fa11e210317ef6ef0cfd55d8050fa6447650822"
 }

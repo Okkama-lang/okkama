@@ -92,9 +92,6 @@ http/request_context/ExchangeWatching
 http/request_context/HttpRequestContext
 http/robots/FetchedRobots
 http/routing/RouteRejecting
-http/sse/EventBody
-http/sse/EventDraining
-http/sse/EventStreamHeaders
 http/websocket/WebSocketConnection
 http/websocket_origin/WebSocketAllowing
 http/xmlrpc/XmlRpcCalling
