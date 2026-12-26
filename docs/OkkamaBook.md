@@ -3348,7 +3348,7 @@ The rules keep the stored value right for every later call:
   whole program, so a generic library may keep a closure or a role value in
   a `once let` for every caller that passes plain ones (#520).
 
-A slot is not part of the object's value. `==`, map keys and `Dumper` ignore
+A slot is not part of the object's value. `==`, map keys and `Dump` ignore
 it, so an object compares equal before and after its first answer. A
 successor (`^field = …`) starts with empty slots: its fields changed, so the
 old answers no longer hold. When the value throws, the slot stays empty and
@@ -5725,7 +5725,7 @@ exceptional exit.
 | `runtime/net` | `ip_parse`, `ip_format` |
 | `runtime/environment` | environment snapshots (`environment_snapshot`, `environment_add`, `environment_diff`), name normalization, the home directory and the path separator |
 | `runtime/system` | platform, architecture, byte order, host name, CPU count; `secure_random` and friends from the OS CSPRNG with no PRNG fallback |
-| `runtime/debug` | `data_dump(any) is string` and `data_kind`, `data_type`, `data_size`, `data_leaf`, `data_names`, `data_keys`, `data_items`, backing `debug/dumper.Dumper` |
+| `runtime/debug` | `data_dump(any) is string` (a literal of a scalar, an enum, arrays and maps), `data_text`, `data_kind`, `data_type`, `data_size` and `data_names`, backing `debug.Dump` |
 | `runtime/regex` | retained pattern, query, match, replacement and substitution states |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
 | `runtime/crypto` | `digest(algorithm, bytes)` and constant-time `secure_equal` |
@@ -5759,32 +5759,30 @@ leaking through, and runtime-owned resource lifecycles.
 
 ## Chapter 28. Debugging and Diagnostics
 
-### 28.1 `Dumper`
+### 28.1 `Dump`
 
-`debug/dumper` shows any value for debugging: its type, its size and
-everything inside, indented by nesting:
+`debug` shows any value for debugging: its type, its size and everything
+inside, private fields included:
 
 <!-- check: body -->
 ```typescript okkama
-import "debug/dumper" take Dumper;
+import "debug" take Dump;
 
-let values is @int = [1..10];
-Dumper(values).all();
-// @int (9) [
-//     [0] 1,
-//     ...
-// ]
+let names is %string:@int = ["even": [2, 4], "odd": [1, 3, 5]];
+Dump(names).string();
+// %string:@int (2) { "even": @int (2) [2, 4], "odd": @int (3) [1, 3, 5] }
+Dump(42).string();                       // 42 (int)
+Dump(value: names, depth: 1).line();     // %string:@int (2) { "even": @int (2) [...], "odd": @int (3) [...] }
 ```
 
-`Dumper(value).all()` renders numbers, `byte`, `bool`, `char`, `string`,
-enums, arrays and maps, and objects with all their fields, private ones
-included. `type()`, `kind()`, `size()` and `fields()` answer single questions,
-and `max_depth(n)` and `max_items(n)` return a dumper that stops deeper or
-earlier. Actions, futures and native handles are not looked into. It is for
-diagnostics, **not** serialization, and it adds no universal `.dump()` action
-to values. The compact one-line form is the native
-`std.runtime.debug.data_dump(value)` (`["a": 1]`), which covers scalars,
-enums, arrays and maps.
+`string()` puts on one line what fits in 80 columns and gives every other
+object, array and map a line for each part; `line()` is the same text on one
+line, for a log. A value without parts is followed by its type. `type()`,
+`kind()`, `size()` and `fields()` answer single questions. `depth` (8) and
+`items` (100) bound what is shown: deeper values are `...`, and a longer array
+or map says how many items are left. Actions, futures and native objects are
+`<action>`, `<future>` and `<native>`. It is for people, **not** for
+serialization, and it adds no universal `.dump()` action to values.
 
 ### 28.2 Error formats
 
@@ -6263,7 +6261,7 @@ The fixed rules follow the language's existing philosophy:
 - **Empty collections stay untagged without context.** `[]` and `[:]` still
   take their tag from the first explicit boundary; emptiness proves nothing.
 - Inference is recursive through nesting, and the exact identity becomes
-  available in direct expressions too (`Dumper([1, 2, 3]).type()` is `"@int"`, generic inference
+  available in direct expressions too (`Dump([1, 2, 3]).type()` is `"@int"`, generic inference
   from literals, overload resolution).
 
 Map keys preserve exact scalar or enum identity, including `char` and `bool`.
@@ -6701,8 +6699,8 @@ conformance cases under `conformance/cases/` and implementation tests under
   typed maps, and nominal standard `Iterating<T>` and `Batching<T>` sources
   (Chapter 13);
 - native declarations, canonical providers, `NativeFailure`, opaque handles,
-  and the bundled `runtime/*` modules (Chapter 27), with `debug/dumper`'s
-  `Dumper` and `regex/pattern`'s `Regex` above them;
+  and the bundled `runtime/*` modules (Chapter 27), with `debug`'s
+  `Dump` and `regex/pattern`'s `Regex` above them;
 - exact `json` values, strict parsing and writing in the runtime, readers
   with RFC 6901 pointers and one `JsonError`.
 

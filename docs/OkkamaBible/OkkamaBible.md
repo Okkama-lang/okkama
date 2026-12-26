@@ -12556,7 +12556,7 @@ The first successful evaluation is remembered for that object; later calls reuse
 - It must be free of effects: no clock, file, network, process, randomness, `Cell`, async object, `await` or `spawn`. Calls through roles rely on their contracts.
 - Its value must not retain a resource. A closure or role value is allowed only when it cannot retain a resource in this program (issue #520).
 
-The remembered result does not participate in `==`, map keys or `Dumper`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
+The remembered result does not participate in `==`, map keys or `Dump`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
 
 `once let` supports the library style of binding input in a constructor
 and deferring expensive derived work until the first question.
@@ -29759,12 +29759,6 @@ documented.
 | `db/postgres` | PostgreSQL, over its own protocol 3.0 written in Okkama: |
 | `db/sqlite` | SQLite databases, in a file or in memory. |
 
-### `debug`
-
-| Module | What it is for |
-|---|---|
-| `debug/dumper` | Detailed dump of any value for debugging, after Perl's Data::Printer: its type, size and everything inside — object fields (private ones too), array elements, map pairs — indented by nesting. |
-
 ### `digest`
 
 | Module | What it is for |
@@ -30126,7 +30120,7 @@ documented.
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
 | `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
 | `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |
-| `runtime/debug` | The native layer under debug/dumper, testing/check: the calls those modules make into the host runtime. |
+| `runtime/debug` | The native layer under debug and testing/check: the calls those modules make into the host runtime. |
 | `runtime/decimal` | The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime. |
 | `runtime/diff` | The native layer under diff: the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
@@ -30314,6 +30308,7 @@ documented.
 | `crypto` | What every use of cryptography needs: secrets, randomness, a safe comparison, one error. |
 | `csv` | CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written. |
 | `db` | Databases: statements with bound values, rows read by column, transactions. |
+| `debug` | What a value holds, for a look while debugging: its type and everything inside, private fields too. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |

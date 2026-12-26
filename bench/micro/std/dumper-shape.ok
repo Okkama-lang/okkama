@@ -2,24 +2,24 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "debug/dumper" take Dumper;
+import "debug" take Dump;
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let probe = DumpProbe(x: i, y: i % 7, label: "p" + i.string());
-        let dump = Dumper(probe);
+        let probe = Probe(x: i, y: i % 7, label: "p" + i.string());
+        let dump = Dump(probe);
         let names = dump.fields().reduce(0) -> total, field { total + field.length(); };
-        let array = Dumper([1, 2, i % 5]);
-        self.run(i + 1, n, acc + (dump.size() + names + dump.kind().length() + array.size() + Dumper("t" + i.string()).size()) % 7);
+        let array = Dump([1, 2, i % 5]);
+        self.run(i + 1, n, acc + (dump.size() + names + dump.kind().length() + array.size() + Dump("t" + i.string()).size()) % 7);
     }
 }
 
-object DumpProbe {
+object Probe {
     has x, y is int;
     has label is string;
-    DumpProbe(x is int, y is int, label is string) {
+    Probe(x is int, y is int, label is string) {
         self.x = x;
         self.y = y;
         self.label = label;

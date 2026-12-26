@@ -8,6 +8,52 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `debug`: #1717. Done 2026-12-26
+
+**What was wrong.** An enum with data, `Maybe` above all, a range and an array of such values were `<native>`: the values a
+program is debugged for. Every number of an array took a line of its own, so three numbers were five lines. There was no form
+for a log but `runtime/debug.data_dump`, which refuses objects. An empty array was `@?`, a field that a constructor had not
+set yet was an error, a float lost its last digits. The insides of the module, `render`, `array`, `map`, `object` and `more`,
+were public actions. Each question about a value turned all of it into a second value first, at every level again.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `import "debug/dumper" take Dumper` | `import "debug" take Dump` |
+| `Dumper(value).all()` | `Dump(value).string()` |
+| | `Dump(value).line()`: the same on one line |
+| `Dumper(value).max_depth(2).max_items(10)` | `Dump(value: value, depth: 2, items: 10)`; 8 and 100 unless given, `InvalidArgument` for a wrong one |
+| `type()`, `kind()`, `size()`, `fields()` | the same |
+| `render`, `array`, `map`, `object`, `more` | inside |
+| `runtime/debug`: `data_leaf`, `data_keys`, `data_items` | gone; `data_text` writes the whole value |
+
+**Behaves differently.** What fits in 80 columns is on one line; numbers fill their lines, each begins with the index of its
+first. `type()` is the declared type: `@any` and `@string` where `@(int | string)` and `@?` were; `Maybe<int>` has its
+argument, another generic enum does not, because the program does not keep it. `kind()` of a range is `range`. A byte is `7`
+and not `byte(7)`. The interactive session shows its results with it.
+
+**Speed**, release build, the best of five, the lower of two runs.
+
+| | Before | After | Python 3 |
+|---|---|---|---|
+| 5000 objects of two fields, an object | 6594 ns | 555 ns | 5566 ns `pprint`, 999 ns `repr` (20,000 dataclasses) |
+| one object of two fields | 5500 ns | 774 ns | |
+| map of 5000, an entry | 3635 ns | 191 ns | |
+| 20,000 numbers, a number | 1301 ns | 69 ns | |
+| the first 10 of 20,000 numbers | 6.0 ms | 1.4 µs | |
+
+**Decided.**
+- The runtime writes the text in one walk over its own words, `sparrow-core/src/dump.rs`, and reads no more than it shows.
+- `string()` and `line()` differ in line breaks only.
+- `data_dump` stays the primitive of #965: literals of scalars, enums, arrays and maps; an object is refused and the message
+  names `Dump`.
+- Failing tests keep their form of a value, `Point(x: 1)`, as the source writes it (#756).
+
+**Tests.** Inline; Rust tests of the 80th column, of a field not bound yet and of the refusals in `host/native_debug.rs`;
+conformance `debug.dump`, whose expected text was made by hand. Benchmarks `dumper-shape`, `debug-dumper-work`. The patch for
+0.12 (#1716) shows enums with data and ranges in the old `Dumper`.
+
 ## `db`: #1715. Done 2026-12-26
 
 **What was wrong.** 18 modules; a program that read a row imported from six of them. A pool wanted an adapter of each driver,

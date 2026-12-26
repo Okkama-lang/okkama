@@ -51,6 +51,10 @@
     "Databases: statements with bound values, rows read by column, transactions."
    ],
    [
+    "debug",
+    "What a value holds, for a look while debugging: its type and everything inside, private fields too."
+   ],
+   [
     "diff",
     "The differences between two lists of lines, as unified or context diffs."
    ],
@@ -281,12 +285,6 @@
    [
     "db/sqlite",
     "SQLite databases, in a file or in memory."
-   ]
-  ],
-  "debug": [
-   [
-    "debug/dumper",
-    "Detailed dump of any value for debugging, after Perl's Data::Printer: its type, size and everything inside — object fields (private ones too), array elements, map pairs — indented by nesting."
    ]
   ],
   "digest": [
@@ -1342,7 +1340,7 @@
    ],
    [
     "runtime/debug",
-    "The native layer under debug/dumper, testing/check: the calls those modules make into the host runtime."
+    "The native layer under debug and testing/check: the calls those modules make into the host runtime."
    ],
    [
     "runtime/decimal",

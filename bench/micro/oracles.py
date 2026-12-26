@@ -2681,7 +2681,7 @@ TAIL244_ORACLES = {
     'config-settings-layers': lambda i, v, x: 2*v+len(x)+8,
     'config-document-work': lambda i, v, x: 2*len(x),
     'config-ini-write': lambda i, v, x: 2*len(f'[s]\nn = {x}\ntext = a b\n'),
-    'debug-dumper-work': lambda i, v, x: 103+6*len(x),
+    'debug-dumper-work': lambda i, v, x: 101+5*len(x),
     'io-reading-work': lambda i, v, x: 2*v+3,
     'io-buffer-writing': lambda i, v, x: 3*v+11+2*sum(map(ord,x)),
     'io-transfer-work': lambda i, v, x: len(x)+1+120+sum(map(ord,x)),

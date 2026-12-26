@@ -5266,14 +5266,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "debug/dumper"
+      "debug"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "debug/dumper:Dumper.fields",
-      "debug/dumper:Dumper.kind",
-      "debug/dumper:Dumper.new",
-      "debug/dumper:Dumper.size"
+      "debug:Dump.fields",
+      "debug:Dump.kind",
+      "debug:Dump.new",
+      "debug:Dump.size"
     ]
   },
   "message-catalog": {
@@ -11159,15 +11159,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "debug/dumper"
+      "debug"
     ],
     "actions": [
-      "debug/dumper:Dumper.all",
-      "debug/dumper:Dumper.object",
-      "debug/dumper:Dumper.array",
-      "debug/dumper:Dumper.map",
-      "debug/dumper:Dumper.render",
-      "debug/dumper:Dumper.more"
+      "debug:Dump.string",
+      "debug:Dump.line"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

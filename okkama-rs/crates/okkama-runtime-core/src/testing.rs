@@ -233,6 +233,18 @@ pub fn literal(text: &str) -> String {
     quoted(&chars)
 }
 
+/// A character in Okkama literal syntax: `'x'`, `'\n'`, `'\u{1b}'`.
+pub fn char_literal(value: char) -> String {
+    match value {
+        '\'' => "'\\''".into(),
+        '"' => "'\"'".into(),
+        value => {
+            let text = quoted(&[value]);
+            format!("'{}'", &text[1..text.len() - 1])
+        }
+    }
+}
+
 /// The deepest object nesting a test report shows (#756); deeper parts are `…`.
 pub const SHOWN_DEPTH: usize = 8;
 

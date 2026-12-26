@@ -197,6 +197,22 @@
       }
     },
     {
+      "id": "STD.DEBUG",
+      "title": "std debug public contract (Dump)",
+      "family": "Standard library: debug",
+      "spec_refs": [
+        "std/debug.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.DIFF",
       "title": "std diff public contract (Diff, DiffEdit, DiffEditKind, DiffLimitExceeded, InvalidDiff, UnavailableDiff)",
       "family": "Standard library: diff",
@@ -1178,22 +1194,6 @@
       "family": "Standard library: db",
       "spec_refs": [
         "std/db/internal/sqlite.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DEBUG.DUMPER",
-      "title": "std debug/dumper public contract (Dumper)",
-      "family": "Standard library: debug",
-      "spec_refs": [
-        "std/debug/dumper.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

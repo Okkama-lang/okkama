@@ -53,6 +53,7 @@ pub mod reach;
 mod code_memory;
 mod contracts;
 pub mod drivers;
+mod dump;
 pub mod failures;
 pub mod heap;
 pub(crate) mod host;

@@ -1,0 +1,69 @@
+module app v1.0.0;
+
+import "debug" take Dump;
+import "error" take InvalidArgument;
+import "io/stdout" take Stdout;
+
+enum Status = (paid, sent(by is string, days is int), back(line is Line));
+
+role Named {
+    name() is string;
+}
+
+object Line does Named {
+    has sku is string;
+    has count is int;
+
+    Line(:sku, :count);
+
+    name() is string {
+        sku;
+    }
+}
+
+object Order {
+    has id is int;
+    has lines is @Line;
+    has status is Status;
+    has note is Maybe<string>;
+    has work is (int) is int;
+
+    Order(:id, :lines, :status, :note, :work);
+}
+
+main() is int {
+    let out = Stdout();
+    let line = Line(sku: "A-1", count: 2);
+    let order = Order(
+        id: 7,
+        lines: [line, Line(sku: "B-9", count: 1)],
+        status: Status.sent("DHL", 3),
+        note: Maybe.some("a\nb"),
+        work: (n is int) is int { n + 1; }
+    );
+    out.writeln(Dump(order).string());
+    out.writeln(Dump(order).line());
+    out.writeln(Dump(value: order, depth: 1, items: 1).line());
+    out.writeln(Dump(value: order, depth: 0).string());
+    out.writeln(Dump(Status.back(line)).string());
+    out.writeln(Dump(value: Status.back(line), depth: 0).string());
+    out.writeln(Dump(Status.paid).string());
+    let named is @Named = [line];
+    out.writeln(Dump(named).string());
+    let mixed is @any = [1, 2.0, 1 / 2, true, 3.byte(), 'c', "s"];
+    out.writeln(Dump(mixed).string());
+    out.writeln(Dump(1..5).line(), " ", Dump(1..=5).line());
+    out.writeln(Dump((0..40).map() -> n { n.byte(); }).string());
+    let empty is %string:@int = [:];
+    out.writeln(Dump(empty).string());
+    out.writeln(Dump([line: 1]).string());
+    let dump = Dump(order);
+    out.writeln(dump.type(), " ", dump.kind(), " ", dump.size(), " ", dump.fields().join(","));
+    try {
+        Dump(value: 1, depth: -1);
+    }
+    catch InvalidArgument.because(reason) {
+        out.writeln(reason);
+    }
+    0;
+}

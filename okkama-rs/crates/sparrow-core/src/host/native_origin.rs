@@ -70,29 +70,12 @@ fn native_failure(failure: &okkama_runtime_core::failure::Failure, native: Nativ
 
 impl Heap {
     pub(crate) fn native_origin(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
-        if native.module() == "runtime/debug" {
-            if self.origin.objects.is_empty() {
-                self.origin_names();
-            }
-            // Parts stay core values (see `native_debug`).
-            if matches!(native, Native::DebugDataKeys | Native::DebugDataItems) {
-                return self.debug_parts(native == Native::DebugDataKeys, args[0]).map(Outcome::Value);
-            }
-        }
         let values = args
             .iter()
             .zip(native.parameters())
-            .map(|(&slot, ty)| {
-                if native == Native::DebugDataDump {
-                    self.dump_to_origin(slot)
-                } else {
-                    self.to_origin(slot, ty)
-                }
-            })
+            .map(|(&slot, ty)| self.to_origin(slot, ty))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut context = std::mem::take(&mut self.origin);
-        let result = okkama_runtime_core::native::execute(native, &values, &mut ArrayHeap, &mut context);
-        self.origin = context;
+        let result = okkama_runtime_core::native::execute(native, &values, &mut ArrayHeap);
         use okkama_runtime_core::native::Error as Origin;
         match result {
             Ok(Value::Future(promise)) if native.signature().is_async => self.origin_promise(native, promise),

@@ -45,7 +45,6 @@ pub(crate) mod value;
 #[cfg(feature = "host")]
 pub(crate) mod x509;
 
-pub(crate) mod inspect;
 pub(crate) mod support;
 
 #[cfg(feature = "host")]
@@ -54,15 +53,6 @@ pub use signal::keep as keep_signals;
 /// directly (#1180): the bridge cost more than their work.
 pub use time::rfc3339_text;
 pub use unicode::display_invalid_index;
-
-/// Provider state belongs to one execution, not a process-global VM singleton.
-#[derive(Debug, Default)]
-pub struct Context {
-    /// Имена enum программы без модуля и их case (`debug.data_dump`).
-    pub enums: Vec<(String, Vec<String>)>,
-    /// Имена объектов программы и их полей по порядку (`debug/dumper`).
-    pub objects: Vec<(String, Vec<String>)>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -82,7 +72,6 @@ pub fn execute(
     native: Native,
     args: &[Value],
     arrays: &mut ArrayHeap,
-    context: &mut Context,
 ) -> Result<Value, Error> {
     if args.len() != native.parameters().len() {
         return Err(Error::InvalidState(
@@ -90,9 +79,9 @@ pub fn execute(
         ));
     }
     match provider(native) {
-        Some(Provider::Misc) => misc::execute(native, args, context),
+        Some(Provider::Misc) => misc::execute(native, args),
         Some(Provider::Json) => json::execute(native, args, arrays),
-        Some(Provider::Math) => math::execute(native, args, context),
+        Some(Provider::Math) => math::execute(native, args),
         #[cfg(feature = "host")]
         Some(Provider::Host) => host::execute(native, args),
         Some(Provider::Value) => value::execute(native, args),
@@ -200,7 +189,7 @@ fn route(native: Native) -> Option<Provider> {
     Some(match native.module() {
         #[cfg(feature = "crypto")]
         "runtime/crypto" => Provider::Misc,
-        "runtime/debug" | "runtime/diff" | "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
+        "runtime/diff" | "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
         "runtime/format" | "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,
@@ -245,16 +234,15 @@ mod tests {
     /// a twin provider; the routed ones still reach theirs.
     #[test]
     fn natives_without_a_provider_here_are_refused_explicitly() {
-        let mut context = Context::default();
         for native in [Native::Utf8Encode, Native::StdoutFlush, Native::SystemSystemPlatform] {
             let args = vec![Value::Str("x".into()); native.parameters().len()];
             assert_eq!(provider(native), None, "{}", native.symbol());
-            let refused = execute(native, &args, &mut ArrayHeap, &mut context).err();
+            let refused = execute(native, &args, &mut ArrayHeap).err();
             assert_eq!(refused, Some(not_provided(native)), "{}", native.symbol());
         }
         #[cfg(feature = "host")]
         {
-            let routed = execute(Native::SystemSystemCpuCount, &[], &mut ArrayHeap, &mut context);
+            let routed = execute(Native::SystemSystemCpuCount, &[], &mut ArrayHeap);
             assert!(matches!(routed, Ok(Value::Int(_))), "{routed:?}");
             assert_eq!(provider(Native::X509SystemCertificates), Some(Provider::X509));
         }
@@ -267,7 +255,6 @@ mod tests {
     #[cfg(not(feature = "host"))]
     #[test]
     fn a_build_without_the_host_refuses_its_natives_by_name() {
-        let mut context = Context::default();
         for native in [
             Native::SystemSystemCpuCount,
             Native::X509SystemCertificates,
@@ -276,7 +263,7 @@ mod tests {
         ] {
             assert!(!provides(native), "{}", native.symbol());
             let args = vec![Value::Str("x".into()); native.parameters().len()];
-            let refused = execute(native, &args, &mut ArrayHeap, &mut context).err();
+            let refused = execute(native, &args, &mut ArrayHeap).err();
             assert_eq!(refused, Some(not_provided(native)), "{}", native.symbol());
         }
         assert!(provides(Native::JsonJsonSplitState) && provides(Native::LayoutDedent));

@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
         let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 329),
-            ((AbiKind::Sync, Transport::Opaque), 9), ((AbiKind::Async, Transport::Data), 6),
+            ((AbiKind::Sync, Transport::Opaque), 7), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 43)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();

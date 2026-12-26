@@ -486,7 +486,7 @@ The first successful evaluation is remembered for that object; later calls reuse
 - It must be free of effects: no clock, file, network, process, randomness, `Cell`, async object, `await` or `spawn`. Calls through roles rely on their contracts.
 - Its value must not retain a resource. A closure or role value is allowed only when it cannot retain a resource in this program (issue #520).
 
-The remembered result does not participate in `==`, map keys or `Dumper`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
+The remembered result does not participate in `==`, map keys or `Dump`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
 
 `once let` supports the library style of binding input in a constructor
 and deferring expensive derived work until the first question.

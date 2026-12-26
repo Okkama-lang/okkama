@@ -15318,9 +15318,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.debug.dump"
+     ],
+     "mandatory_cases": [
+      "L09.debug.dump"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -15329,27 +15332,33 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.debug.dump"
+     ],
+     "mandatory_cases": [
+      "L09.debug.dump"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.debug.dump"
+     ],
+     "mandatory_cases": [
+      "L09.debug.dump"
+     ],
      "requirement": "required"
     }
    },
-   "contract": "STD.DEBUG.DUMPER",
+   "contract": "STD.DEBUG",
    "discrepancies": [],
    "family": "Standard library: debug",
    "scope": "stdlib",
    "spec_refs": [
-    "std/debug/dumper.ok"
+    "std/debug.ok"
    ],
    "status": "mandatory",
-   "title": "std debug/dumper public contract (Dumper)"
+   "title": "std debug public contract (Dump)"
   },
   {
    "aspects": {
@@ -34645,9 +34654,6 @@
    "STD.DB.POSTGRES [normal]",
    "STD.DB.POSTGRES [boundary]",
    "STD.DB.POSTGRES [invalid]",
-   "STD.DEBUG.DUMPER [normal]",
-   "STD.DEBUG.DUMPER [boundary]",
-   "STD.DEBUG.DUMPER [invalid]",
    "STD.DIFF [normal]",
    "STD.DIFF [boundary]",
    "STD.DIFF [invalid]",
@@ -35573,7 +35579,6 @@
    "STD.DB.INTERNAL.POSTGRES_WIRE",
    "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
-   "STD.DEBUG.DUMPER",
    "STD.DIFF",
    "STD.DIGEST.BLAKE2",
    "STD.DIGEST.BLOCKS",
@@ -35862,5 +35867,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f556b62dae513f4181341960b1f612c2cdc8ae3fdd2317412ee2fce82c6770a4"
+ "suite_tree_sha256": "637aa95be0bdf9bcabec594f9eff3b044f9faad70ed170558c3f294de18f9014"
 }

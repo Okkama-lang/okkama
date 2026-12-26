@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A value is shown by one walk of the runtime (#1717, 2026-12-26)
+
+- `Dump` asks for the whole text at once. The walk reads the core's words in place and no more of them than it shows; parts
+  of a value never travel to Okkama as `any`.
+- One rule of layout: what fits in 80 columns is on one line. `string()` and `line()` differ in nothing else.
+- `data_dump` stays the primitive of #965: literals of scalars, enums, arrays and maps; an object is refused and the message
+  names `Dump`. An enum with data is an enum: it is shown when what it carries can be.
+- Test reports keep their own form (`Point(x: 1)`, as the source writes it, #756).
+
 ## Database rows belong to who reads them (#1715, 2026-12-26)
 
 - `Query.rows()` is `async`: the statement runs at the call, and `DbRows` keeps its cursor in a field. An `Atomic` names and
@@ -4035,7 +4044,7 @@ implementation instruction of 2026-11-22:
 Keep data_dump primitive: no object dumper, reflection or user-defined actions.
 Use the existing NativeFailure contract (core.debug / unsupported_type, native
 symbol as operation); reuse data_kind/data_type metadata and point to
-`debug/dumper::Dumper`. Sparrow already retains NativeFailure.message in its
+`Dump` of `debug` (`debug/dumper::Dumper` then). Sparrow already retains NativeFailure.message in its
 report and uncaught metadata. Only the dump argument bridge gets category-only
 future/failure values and fieldless object metadata; other inspection behavior
 is unchanged. The current Bible example uses an enum and remains valid.

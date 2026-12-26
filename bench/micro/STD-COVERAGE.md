@@ -71,7 +71,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `db/pool` | db-pool-lease, db-pool-direct |
 | `db/postgres` | — |
 | `db/sqlite` | sqlite-memory-aggregate, db-query-forms, sqlite-transaction, sqlite-prepared-blob, sqlite-failures, sqlite-file-pool |
-| `debug/dumper` | dumper-shape, debug-dumper-work |
+| `debug` | dumper-shape, debug-dumper-work |
 | `diff` | diff-edits, diff-render-work |
 | `digest/blake2` | blake2b, digest-blake2b, digest-blake2s |
 | `digest/blocks` | digest-legacy-blocks |

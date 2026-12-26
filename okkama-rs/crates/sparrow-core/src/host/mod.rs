@@ -237,8 +237,6 @@ pub(crate) struct Heap {
     pub(crate) arguments: Vec<Vec<u8>>,
     /// Descriptor of the builtin NativeFailure object.
     native_failure: Option<u32>,
-    /// Provider state of the bridged origin natives (`native_origin`).
-    pub(crate) origin: okkama_runtime_core::native::Context,
     pub(crate) regex_room: native_regex::Room,
     /// #1324: the `bytes` the live extension states declared. Here, not in the core heap: the heap sits in the
     /// runtime's hot part, and only collections and state creation and release read this.
@@ -250,7 +248,6 @@ impl Heap {
         let mut heap = Self {
             rt: std::ptr::null_mut(),
             handles: Arena::default(),
-            origin: Default::default(),
             regex_room: Default::default(),
             json_nodes: Arena::default(),
             futures: Arena::default(),
@@ -664,6 +661,7 @@ enum Provider {
     Json,
     Cbor,
     Csv,
+    Debug,
     Regex,
     Idna,
     Net,
@@ -723,6 +721,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Cbor
     } else if native_csv::handles(native) {
         Provider::Csv
+    } else if native_debug::handles(native) {
+        Provider::Debug
     } else if native_regex::handles(native) {
         Provider::Regex
     } else if native_idna::handles(native) {
@@ -824,6 +824,7 @@ impl Heap {
             Some(Provider::Json) => return self.native_json(native, args),
             Some(Provider::Cbor) => return self.native_cbor(native, args),
             Some(Provider::Csv) => return self.native_csv(native, args),
+            Some(Provider::Debug) => return self.native_debug(native, args),
             Some(Provider::Regex) => return self.native_regex(native, args),
             Some(Provider::Idna) => return self.native_idna(native, args),
             Some(Provider::Net) => return self.native_net(native, args),

@@ -62,6 +62,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `db/sqlite.ok`, `db/postgres.ok`; inside, `db/internal/page.ok` (a batch of rows as flat columns), `sqlite.ok` (`SqliteSession`
   over the worker thread of `native_sqlite.rs`, whose first eight rows come with the cursor) and `postgres*.ok` (`PgSession`,
   the wire, the login). 24 natives of `runtime/db` and `runtime/database` are gone. Benchmarks `db-*`, `sqlite-*`.
+- `debug` (#1717): `std/debug.ok` `Dump` over `runtime/debug`; the text is written by `sparrow-core/src/dump.rs` (`Values`
+  says what a word is, `Writer` lays it out) in one walk over the heap, `host/native_debug.rs` is the provider. The origin's
+  `inspect.rs` and its `Context` are gone. The REPL shows results with it. Benchmarks `dumper-shape`, `debug-dumper-work`.
 - `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
   time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
   through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,

@@ -24,6 +24,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`debug`: `Dump` shows any value, on one line where it fits (#1717).**
+
+  ```okkama
+  import "debug" take Dump;
+
+  Dump(order).string();
+  // Order {
+  //     id: 7,
+  //     lines: @Line (2) [
+  //         [0] Line { sku: "A-1", count: 2 },
+  //         [1] Line { sku: "B-9", count: 1 }
+  //     ],
+  //     status: Status.sent("DHL", 3)
+  // }
+  Dump(order).line();                       // the same on one line, for a log
+  Dump(value: order, depth: 2, items: 10);  // bounds, 8 levels and 100 items unless given
+  ```
+
+  Enums with data, `Maybe` and ranges were `<native>` and are shown as they are written. An empty array or map has its
+  type (`@string (0) []`, was `@?`), a float always shows that it is one (`42.0`) with all its digits, and a field
+  that a constructor has not set yet is `<not bound>` instead of an error. An object of two fields takes 0.8 µs (was
+  5.5), the first ten of 20,000 numbers 1.4 µs (was 6 ms). Breaking: module `debug/dumper` is `debug`, `Dumper` is
+  `Dump`; `all()` is `string()`; `max_depth(n)` and `max_items(n)` are the arguments `depth` and `items`; `render`,
+  `array`, `map`, `object` and `more` were insides and are gone.
 - **`db`: one module, one error, a pool of any database, a transaction around a block (#1715).**
 
   ```okkama

@@ -1,11 +1,11 @@
 //! Small std natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/crypto` (digest, secure_equal), `runtime/debug`, `runtime/diff`,
+//! `runtime/crypto` (digest, secure_equal), `runtime/diff`,
 //! `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
 //! provider. `runtime/secret` is Sparrow's own provider.
 use super::support::{failure, float, int, int_value, items, string, text};
 #[cfg(feature = "crypto")]
 use super::support::{byte_array, bytes};
-use super::{Context, Error};
+use super::Error;
 use crate::lines::lcs;
 use crate::{Value, abi::Native};
 
@@ -27,91 +27,6 @@ fn digest_with(native: Native, algorithm: &str, data: &[u8]) -> Result<Vec<u8>, 
     let mut hasher = okkama_native::Hasher::new(algorithm, &[], 0).map_err(|_| unsupported())?;
     hasher.update(data);
     hasher.finish(0).map_err(|_| unsupported())
-}
-
-// ---- runtime/debug ----
-
-fn escaped(value: &str, quote: char) -> String {
-    let mut out = String::new();
-    out.push(quote);
-    for c in value.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            '\u{00}'..='\u{08}' | '\u{0b}' | '\u{0c}' | '\u{0e}'..='\u{1f}' | '\u{7f}' => {
-                out.push_str(&format!("\\x{{{:02X}}}", u32::from(c)));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
-pub(super) fn dump(native: Native, context: &Context, value: &Value) -> Result<String, Error> {
-    Ok(match value {
-        Value::Any(inner) => dump(native, context, inner)?,
-        Value::Int(value) => value.to_string(),
-        Value::Float(value) => {
-            let text = crate::float::format_g(*value, 15);
-            if text.contains(['.', 'e', 'E']) {
-                text
-            } else {
-                format!("{text}.0")
-            }
-        }
-        Value::Rat(value) => value.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Str(value) => escaped(value, '"'),
-        Value::Char(value) => escaped(&value.to_string(), '\''),
-        Value::Byte(value) => format!("byte({value})"),
-        Value::Enum { declaration, case } => {
-            let (name, cases) = context
-                .enums
-                .get(*declaration)
-                .ok_or_else(|| Error::InvalidState("enum names are missing".into()))?;
-            format!("{name}.{}", cases[*case])
-        }
-        Value::Array(array) => {
-            let parts = array
-                .items()
-                .iter()
-                .map(|item| dump(native, context, item))
-                .collect::<Result<Vec<_>, _>>()?;
-            format!("[{}]", parts.join(", "))
-        }
-        Value::Map(map) => {
-            let parts = map
-                .entries()
-                .iter()
-                .map(|(key, item)| {
-                    Ok(format!(
-                        "{}: {}",
-                        dump(native, context, &key.to_value())?,
-                        dump(native, context, item)?
-                    ))
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
-            format!("[{}]", parts.join(", "))
-        }
-        _ => return Err(failure(
-            "core.debug",
-            "unsupported_type",
-            native,
-            format!(
-                "data_dump does not support {} values ({}), including inside arrays or maps. \
-                 Use debug/dumper::Dumper for structured inspection.",
-                super::inspect::kind(value),
-                super::inspect::type_name(context, value),
-            ),
-        )),
-    })
 }
 
 // ---- runtime/diff (the LCS itself is `crate::lines`) ----
@@ -269,7 +184,7 @@ fn shorten_text(source: &str, width: i64, placeholder: &str) -> String {
     format!("{}{placeholder}", &text_value[..end])
 }
 
-pub fn execute(native: Native, args: &[Value], context: &Context) -> Result<Value, Error> {
+pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = operation(native);
     let module = native.module();
     match (module, name) {
@@ -302,8 +217,6 @@ pub fn execute(native: Native, args: &[Value], context: &Context) -> Result<Valu
             }
             Ok(Value::Bool(difference == 0))
         }
-        ("runtime/debug", "data_dump") => Ok(text(dump(native, context, &args[0])?)),
-        ("runtime/debug", name) => super::inspect::execute(name, native, &args[0], context),
         ("runtime/diff", "diff_script") => {
             let left = diff_lines(native, &args[0])?;
             let right = diff_lines(native, &args[1])?;
@@ -357,59 +270,6 @@ pub fn execute(native: Native, args: &[Value], context: &Context) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::{shorten_text, wrap_text};
-
-    #[test]
-    fn data_dump_supported_values_are_unchanged() {
-        use super::*;
-        use crate::{IntValue, heap::ArrayHeap, rat::Rat};
-        use std::rc::Rc;
-        let context = Context { enums: vec![("Color".into(), vec!["red".into()])], ..Context::default() };
-        let values = vec![
-            int_value(42), Value::Float(2.0),
-            Value::Rat(Rc::new(Rat::new(&IntValue::from_i64(1), &IntValue::from_i64(3)).unwrap())),
-            Value::Bool(true), Value::Byte(7), Value::Char('\n'), text("a\n\t\r\\\"\x01"),
-            Value::Enum { declaration: 0, case: 0 },
-            super::super::support::map([("x".into(), ArrayHeap.allocate(vec![int_value(1), int_value(2)]))]),
-        ];
-        assert_eq!(dump(Native::DebugDataDump, &context, &ArrayHeap.allocate(values)).unwrap(),
-            r#"[42, 2.0, 1/3, true, byte(7), '\n', "a\n\t\r\\\"\x{01}", Color.red, ["x": [1, 2]]]"#);
-    }
-
-    #[test]
-    fn data_dump_unsupported_values_name_kind_type_and_alternative() {
-        use super::*;
-        use crate::heap::{ArrayHeap, Closure, ObjectHeap, maps};
-        use std::rc::Rc;
-        let context = Context { objects: vec![("app::O".into(), vec!["private".into()])], ..Context::default() };
-        let object = ObjectHeap.allocate(0, vec![text("SECRET")]);
-        let values = [
-            (object.clone(), "object", "O"),
-            (Value::Fn(Rc::new(Closure { function: 0, captures: vec![], worker: None })), "action", "action"),
-            (Value::Future(crate::sched::resolved(Ok(int_value(1)))), "future", "future"),
-            (Value::Failure(crate::sched::cancelled_failure()), "failure", "failure"),
-            (Value::Handle(Rc::new(())), "native", "native"),
-            (Value::Undef, "native", "native"),
-            (Value::NativeFailure(Rc::new(crate::abi::NativeFailure {
-                domain: "example".into(), code: "example".into(), operation: "example".into(),
-                message: "SECRET".into(),
-            })), "object", "NativeFailure"),
-        ];
-        for (value, kind, ty) in values {
-            for input in [value.clone(), ArrayHeap.allocate(vec![value.clone()]),
-                super::super::support::map([("x".into(), value.clone())]), Value::Any(Rc::new(value))] {
-                let error = dump(Native::DebugDataDump, &context, &input).unwrap_err();
-                let Error::Failure(failure) = error else { panic!("expected NativeFailure, got {error:?}") };
-                assert_eq!(failure.domain, "core.debug");
-                assert_eq!(failure.code, "unsupported_type");
-                assert_eq!(failure.operation, Native::DebugDataDump.symbol());
-                assert!(failure.message.contains(&format!("does not support {kind} values ({ty})")), "{}", failure.message);
-                assert!(failure.message.contains("debug/dumper::Dumper"));
-                assert!(!failure.message.contains("SECRET"));
-            }
-        }
-        let map = maps::from_entries([(object, int_value(1))]).unwrap();
-        assert!(matches!(dump(Native::DebugDataDump, &context, &map), Err(Error::Failure(_))));
-    }
 
     #[test]
     fn layout_wrap_packs_whole_words_by_characters() {
