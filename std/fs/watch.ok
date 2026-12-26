@@ -1,56 +1,30 @@
 module fs/watch v1.0.0;
 
-import "fs/directory" take Directory;
-import "fs/entry" take FileEntry;
-import "fs/error" take FileError, FileFailure;
-import "fs/file" take File, FileMode;
+import "fs" take File, FileError, FileFailure, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/temp" take TemporaryDirectory;
 import "io/stream" take Closing;
 import "runtime/fs" take FileWatchState, path_encode, file_watch_create, file_watch_event,
     file_watch_closed, file_watch_close;
 
-// FileWatch observes an existing file or directory without exposing blocking
-// operating-system events through Cursor. A directory watch covers the
-// directory itself and its immediate children; it is deliberately not
-// recursive. Use one FileWatch per directory when a tree must be observed.
+// What changes in a file or a directory, as it happens.
 //
-// Wait for one change:
-//
-//     let watch = FileWatch(path: workspace.path());
-//     defer watch.close();
-//     let event is FileEvent = await watch.event();
-//     output.writeln(event::Change::kind.string(), ": ", event.path().string());
-//
-// Consume changes continuously:
-//
-//     let watch = FileWatch(path: configuration.parent());
+//     let watch = FileWatch("config");
 //     defer watch.close();
 //     loop {
-//         let event is FileEvent = await watch.event();
-//         if event.path() == configuration {
-//             reload(configuration);
-//         }
+//         let event = await watch.event();
+//         event.path();                                // which file
+//         event::Change::kind;                         // created, modified, removed or renamed
 //     }
 //
-// A rename carries the new path in path() and the old path in
-// previous_path():
-//
-//     let event is FileEvent = await watch.event();
-//     if event::Change::kind == FileEventKind.renamed {
-//         output.writeln(
-//             event.previous_path().string(),
-//             " -> ",
-//             event.path().string(),
-//         );
-//     }
-//
-// previous_path() is intentionally unavailable for created, modified and
-// removed events. Only one event() call may be pending on a watch. Providers
-// may coalesce repeated identical changes that happen faster than they can be
-// observed, but preserve the order of the events they do report.
+// The watch of a directory covers the directory and what is right in it, not deeper: a tree needs a watch for each
+// directory. One event() may wait at a time. The same change repeated quickly may come once; the order is kept.
 
 // What happened to a path.
+//
+// - `created`: It is new.
+// - `modified`: Its content or metadata changed.
+// - `removed`: It is gone.
+// - `renamed`: It has a new name; previous() has the old one.
 enum FileEventKind = (created, modified, removed, renamed);
 
 // One change seen by a FileWatch.
@@ -80,36 +54,47 @@ object FileEvent {
 
     // What happened to the path.
     cap Change {
+        // The kind of the change.
         kind is FileEventKind {
             change;
         }
     }
 
-    // The old path of a rename; MissingPreviousPath for other changes.
-    previous_path() is Path {
-        match previous {
-            case Maybe.some(path) {
-                path;
-            }
-            else {
-                throw MissingPreviousPath.path(origin.string());
-            }
-        }
+    // Where a renamed file was before; none for the other changes.
+    previous() is Maybe<Path> {
+        previous;
     }
 }
 
 // Watches a file, or a directory and its immediate children, for changes.
 object FileWatch does Closing {
     has state is FileWatchState;
+    has location is string;
 
-    // Starts watching an existing path.
+    // Starts watching what is at path.
     FileWatch(path is Path) {
+        location = path.string();
         state = try {
             file_watch_create(path_encode(path.string()));
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure: failure, path: path.string()).error();
+            throw FileFailure(failure, path.string()).error();
         };
+    }
+
+    // Starts watching what is at path.
+    FileWatch(path is string) {
+        location = path;
+        state = try {
+            file_watch_create(path_encode(path));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
+        };
+    }
+
+    destroy {
+        self.close();
     }
 
     // The next change, once it happens.
@@ -118,7 +103,7 @@ object FileWatch does Closing {
             await file_watch_event(state);
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, location).error();
         };
         let name is string = details["kind"];
         let kind is FileEventKind = match name {
@@ -136,6 +121,7 @@ object FileWatch does Closing {
             }
             else {
                 throw FileError.failed(
+                    location,
                     "invalid_data",
                     "runtime returned an unknown file-event kind"
                 );
@@ -155,12 +141,7 @@ object FileWatch does Closing {
 
     // Whether it is closed.
     closed() is bool {
-        try {
-            file_watch_closed(state);
-        }
-        catch failure is NativeFailure {
-            throw FileFailure(failure).error();
-        }
+        file_watch_closed(state);
     }
 
     // Stops watching.
@@ -169,55 +150,46 @@ object FileWatch does Closing {
             file_watch_close(state);
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, location).error();
         }
     }
 }
-
-// Only a rename has a previous path.
-enum MissingPreviousPath is Error = (path(path is string));
 
 test "an event carries its path and kind; only a rename has a previous path" {
     let created = FileEvent(path: Path("a.txt"), kind: FileEventKind.created);
     test.is(created.path(), Path("a.txt"));
     test.ok(created::Change::kind == FileEventKind.created);
-    test.ok(try {
-        created.previous_path();
-        false;
-    }
-    catch MissingPreviousPath.path(failed) {
-        failed == "a.txt";
-    });
+    test.is(created.previous(), Maybe<Path>.none);
     let renamed = FileEvent(
         path: Path("b.txt"),
         kind: FileEventKind.renamed,
         previous_path: Path("a.txt"),
     );
     test.ok(renamed::Change::kind == FileEventKind.renamed);
-    test.is(renamed.previous_path(), Path("a.txt"));
+    test.is(renamed.previous(), Maybe.some(Path("a.txt")));
     test.ok(renamed != FileEvent(path: Path("b.txt"), kind: FileEventKind.renamed));
 }
 
 async test "a directory watch reports its children created, modified, renamed and removed" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-watch-test-");
+    let scratch = TemporaryDirectory(prefix: "fs-watch-test-");
     let root = scratch.path();
-    let watch = FileWatch(path: root);
+    let watch = FileWatch(root);
     let notes = root.child("notes.txt");
-    File(path: notes, mode: FileMode.writing).text().write("one");
+    File(notes).write("one");
     let created is FileEvent = await watch.event();
     test.ok(created::Change::kind == FileEventKind.created);
     test.is(created.path(), notes);
-    File(path: notes, mode: FileMode.appending).text().write(", two");
+    File(notes).append(", two");
     let modified is FileEvent = await watch.event();
     test.ok(modified::Change::kind == FileEventKind.modified);
     test.is(modified.path(), notes);
     let kept = root.child("kept.txt");
-    FileEntry(path: notes).move(kept);
+    File(notes).move(kept);
     let renamed is FileEvent = await watch.event();
     test.ok(renamed::Change::kind == FileEventKind.renamed);
     test.is(renamed.path(), kept);
-    test.is(renamed.previous_path(), notes);
-    FileEntry(path: kept).remove();
+    test.is(renamed.previous(), Maybe.some(notes));
+    File(kept).remove();
     let removed is FileEvent = await watch.event();
     test.ok(removed::Change::kind == FileEventKind.removed);
     test.is(removed.path(), kept);
@@ -229,7 +201,7 @@ async test "a directory watch reports its children created, modified, renamed an
 }
 
 test "a missing path cannot be watched" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-watch-test-");
+    let scratch = TemporaryDirectory(prefix: "fs-watch-test-");
     let missing = scratch.path().child("absent");
     test.ok(try {
         FileWatch(path: missing);

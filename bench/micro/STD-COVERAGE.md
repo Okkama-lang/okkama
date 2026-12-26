@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-355 of 402 non-runtime module files have an explicitly declared measured action.
+347 of 394 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -86,17 +86,9 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/quoted_printable` | qp-encode, qp-decode |
 | `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, http1-reading-head, imap-reading-read, smtp-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, http1-body-bytes, http-proxy-tunnel-ready, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
-| `fs/directory` | fs-temporary-tree, fs-entries, fs-tree-links |
-| `fs/entry` | fs-temporary-tree, fs-entries |
-| `fs/error` | fs-root-stat |
-| `fs/file` | fs-temporary-tree, fs-file-bytes, fs-file-text, fs-temp-finish |
-| `fs/glob` | fs-temporary-tree |
-| `fs/link` | fs-temporary-tree, fs-tree-links |
-| `fs/lock` | fs-temporary-tree, fs-tree-links |
+| `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
 | `fs/path` | mime-extension, unix-address, fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
-| `fs/stat` | fs-temporary-tree, fs-stat-values, fs-root-stat, archive-metadata-work |
-| `fs/temp` | fs-temporary-tree, fs-temp-file, fs-temp-finish |
 | `fs/watch` | — |
 | `html/entities` | html-escape, html-unescape |
 | `html/events` | html-events, html-attribute |

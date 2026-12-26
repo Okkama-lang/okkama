@@ -6,4 +6,4 @@ tests anywhere:
   app/src/net/tcp-test.ok
   app/src/util-test.ok
 late logs: 1
-bad pattern: refused
+bad pattern: refused src/[a-

@@ -1,23 +1,19 @@
 module examples/fs/file/append v1.0.0;
 
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take File;
 import "io/stdout" take Stdout;
 
-// Append to a text file, then close it. FileMode.appending creates the file
-// when it is missing and always writes at its end.
+// append opens the file, writes at its end and closes it; the file is made
+// when it is missing.
 
 main() is int {
-    let path = Path("app.log");
+    let log = File("app.log");
     for ["started", "working", "stopped"] -> event {
-        let log = File(path: path, mode: FileMode.appending);
-        log.text().writeln(event);
-        log.close();
+        log.append(event, "\n");
     }
 
-    Stdout().write(File(path: path).text().content());
+    Stdout().write(log.text());
 
-    FileEntry(path: path).remove();
+    log.remove();
     0;
 }

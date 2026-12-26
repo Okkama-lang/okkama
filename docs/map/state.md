@@ -72,6 +72,11 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `encoding` (#1721): `std/encoding/*.ok` over `runtime/{hex,base64,base32,base85,quoted_printable,utf,single_byte,pem,binary,
   bytes}`; the codecs are `okkama-runtime-core/src/codec.rs`, the providers `sparrow-core/src/host/native_encoding.rs` and
   `native_binary.rs`, the hot ones in `sparrow-core/src/natives.rs`. Benchmarks `encoding-*`, `utf16-encode`, `binary-*`.
+- `fs` (#1725): `std/fs.ok` (`File`, `OpenFile`, `Directory`, `FileStat`, locks, temporary files, `FileError`) over `runtime/fs`:
+  `path_kind`, `path_facts` (nine integers, times in nanoseconds), `file_text`, `file_put`, `directory_kinds`;
+  `sparrow-core/src/host/native_file_state.rs` holds the open file and what waits to be written, `native_directory.rs` the
+  whole-file calls, `file_lock.rs` the locks (it counts the sharers of one process). Benchmarks `fs-*`; OCS `L10.fs.*`; a file
+  left open at the end: `okkama-cli/tests/fs_faults.rs`.
 - `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
   time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
   through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,

@@ -26,16 +26,10 @@ import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
 import "mail/message" take MailMessage, ParsedMail;
 import "error" take InvalidArgument, InvalidState;
 import "fs/path" take Path, PathStyle;
-import "fs/directory" take Directory, DirectoryEntry, DirectoryEntries;
-import "fs/lock" take FileLock, FileLockMode;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/error" take FileError;
-import "fs/temp" take TemporaryFile, TemporaryDirectory;
-import "fs/link" take HardLink;
+import "fs" take Directory, File, FileError, FileKind, FileLock, FileLockMode, FileMode, OpenFile,
+    TemporaryDirectory, TemporaryFile;
 import "random/source" take Randomizing, SecureRandom;
 import "encoding/hex" take HexEncoded;
-import "fs/stat" take FileKind;
 import "io/buffer" take ByteBuffer;
 
 // A system flag or a keyword.
@@ -635,8 +629,8 @@ object Maildir {
     // and answer the Maildir: Maildir(path).created().
     created() is Maildir {
         for [origin, origin.child("new"), origin.child("cur"), origin.child("tmp")] -> folder {
-            let place = Directory(path: folder);
-            if !place.existence() {
+            let place = Directory(folder);
+            if !place.exists() {
                 place.create();
             }
         }
@@ -658,7 +652,7 @@ object Maildir {
         let entries = MaildirEntries(origin: origin, maximum: bounds::Limits::messages).values();
         for entries -> entry {
             if entry.name().identifier() == identifier {
-                FileEntry(entry.path()).remove();
+                File(entry.path()).remove();
                 MaildirCommitRelease(access: access, identifier: identifier).close();
                 return;
             }
@@ -733,19 +727,19 @@ hidden object MaildirDelivery {
 // Persistent lock inode: every library reader/writer uses the same coordinate.
 // The path namespace is trusted; advisory locks do not constrain other clients.
 hidden object MaildirAccess {
-    has owner is File;
+    has owner is OpenFile;
     has guard is FileLock;
 
     MaildirAccess(path is Path, mode is FileLockMode) {
-        confirm Directory(path).existence()
+        confirm Directory(path).exists()
             else throw InvalidMailbox.located(0, "maildir root is not a directory");
         let coordinate = path.child(".okkama-maildir.lock");
         try {
-            confirm DirectoryEntry(coordinate).kind() == FileKind.file
+            confirm File(coordinate).kind() == FileKind.file
                 else throw InvalidMailbox.located(0, "maildir lock is not a regular file");
         }
         catch FileError.not_found(_) {}
-        let file = File(path: coordinate, mode: FileMode.reading_and_appending);
+        let file = File(coordinate).opened(FileMode.reading_and_appending);
         let lock = file.lock(mode) else throw InvalidState.because(
             "maildir is locked by another session"
         );
@@ -837,7 +831,7 @@ object ChangedMaildirFlags {
                 );
                 let destination = origin.path().child("cur").child(name.string());
                 if entry.path().string() != destination.string() {
-                    FileEntry(entry.path()).move(destination);
+                    File(entry.path()).move(destination);
                 }
                 MaildirCommitRelease(access: access, identifier: identifier).close();
                 return result;
@@ -902,7 +896,7 @@ hidden object MaildirPublication {
     }
 
     identifier() is string {
-        let source = FileEntry(temporary.path());
+        let source = File(temporary.path());
         for (0..32) -> attempt {
             let bytes = random.bytes(24);
             confirm bytes.size() == 24
@@ -913,8 +907,7 @@ hidden object MaildirPublication {
             };
             if !used {
                 let published = try {
-                    HardLink(source: source, destination: path.child("new").child(identifier))
-                        .create();
+                    source.link(path.child("new").child(identifier));
                     true;
                 }
                 catch FileError.already_exists(_) {
@@ -968,15 +961,15 @@ hidden object MaildirEntries {
     }
 
     values() is @MaildirEntry {
-        confirm Directory(origin).existence()
+        confirm Directory(origin).exists()
             else throw InvalidMailbox.located(0, "maildir root is not a directory");
         for ["new", "cur", "tmp"] -> child {
-            confirm Directory(origin.child(child)).existence()
+            confirm Directory(origin.child(child)).exists()
                 else throw InvalidMailbox.located(0, "maildir requires new/cur/tmp directories");
         }
         let entries is MimeItems<MaildirEntry> = MimeItems();
         for ["new", "cur"] -> child {
-            for DirectoryEntries(Directory(origin.child(child))) -> entry {
+            for Directory(origin.child(child)).entries() -> entry {
                 let path = entry.path();
                 let text = if path::Grammar::style == PathStyle.windows {
                     path.string().split("\\").last().split("/").last();
@@ -1022,11 +1015,10 @@ hidden object MaildirFileBytes {
     }
 
     bytes() is @byte {
-        let file = File(path: path);
+        let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
         defer buffer.closing().close();
-        let reader = file.binary();
         let bound = if maximum < aggregate {
             maximum;
         }
@@ -1041,7 +1033,7 @@ hidden object MaildirFileBytes {
             else {
                 65536;
             };
-            let bytes = reader.bytes(amount);
+            let bytes = file.bytes(amount);
             last if bytes.size() == 0;
             confirm bytes.size() <= maximum - buffer.content().size()
                 else throw MimeLimitFailure.kind("body_bytes");
@@ -1108,7 +1100,7 @@ test "maildir flag names use canonical order" {
 }
 
 test "a Maildir creates its folders, then keeps and lists messages" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "maildir-test-");
+    let scratch = TemporaryDirectory(prefix: "maildir-test-");
     let box = Maildir(scratch.path().child("inbox")).created();
     Maildir(scratch.path().child("inbox")).created();
     test.is(box.messages().size(), 0);

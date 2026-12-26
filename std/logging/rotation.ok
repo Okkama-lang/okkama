@@ -7,7 +7,7 @@ module logging/rotation v1.0.0;
 
 import "logging/file" take FileLogOptions, LogFileState, ClosedLogFile;
 import "fs/path" take Path, PathStyle;
-import "fs/error" take FileFailure;
+import "fs" take Directory, File, FileError, FileKind, PermissionMode, TemporaryDirectory;
 import "io/stream" take ByteSource, Writing, Closing;
 import "async/atomic" take Atomic;
 import "strings/parse" take Number, InvalidInteger;
@@ -18,11 +18,6 @@ import "time/clock" take Instant, Timing;
 import "time/duration" take Duration;
 import "time/zone" take TimeZone, FixedZone;
 import "time/rfc3339" take Rfc3339;
-import "runtime/fs";
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory, DirectoryEntries;
-import "fs/file" take File;
-import "fs/stat" take PermissionMode;
 import "testing/time" take ManualClock;
 import "encoding/utf" take Utf8Encoded;
 
@@ -118,46 +113,40 @@ hidden object LogArchiveCatalog {
         };
         let parts = lexical.split("/");
         let prefix = parts[parts.size() - 1] + ".archive.";
-        let names = try {
-            fs.directory_entries(fs.path_encode(path.parent().string()));
-        }
-        catch failure is NativeFailure {
-            throw FileFailure(failure).error();
-        };
         let empty is List<LogArchive> = EmptyList();
-        let entries is List<LogArchive> = names.reduce(empty) -> old, text {
-            if text.length() > prefix.length() && text.slice(0, prefix.length()) == prefix {
-                let tail = text.slice(prefix.length(), text.length());
-                let parts = tail.split(".");
-                let valid = try {
-                    let generation = Number(parts[0]).int();
-                    generation.sign() > 0 && generation.string() == parts[0] && parts.size() > 1;
-                }
-                catch e is InvalidInteger {
-                    false;
-                };
-                if valid {
-                    let entry = path.parent().child(text);
-                    let kind = try {
-                        fs.lstat(fs.path_encode(entry.string()))["kind"];
+        let entries is List<LogArchive> = Directory(path.parent())
+            .entries()
+            .reduce(empty) -> old, entry {
+                let text = entry.name();
+                if text.length() > prefix.length() && text.slice(0, prefix.length()) == prefix {
+                    let tail = text.slice(prefix.length(), text.length());
+                    let parts = tail.split(".");
+                    let valid = try {
+                        let generation = Number(parts[0]).int();
+                        generation.sign() > 0
+                            && generation.string() == parts[0]
+                            && parts.size() > 1;
                     }
-                    catch failure is NativeFailure {
-                        throw FileFailure(failure).error();
+                    catch e is InvalidInteger {
+                        false;
                     };
-                    confirm kind == 1
-                        else throw InvalidLogRotation.because(
-                            "archive namespace contains a non-regular file"
+                    if valid {
+                        confirm entry.kind() == FileKind.file
+                            else throw InvalidLogRotation.because(
+                                "archive namespace contains a non-regular file"
+                            );
+                        old.prefix(
+                            LogArchive(path: entry.path(), generation: Number(parts[0]).int())
                         );
-                    old.prefix(LogArchive(path: entry, generation: Number(parts[0]).int()));
+                    }
+                    else {
+                        old;
+                    }
                 }
                 else {
                     old;
                 }
-            }
-            else {
-                old;
-            }
-        };
+            };
         let snapshot is @LogArchive = entries.map() -> entry {
             entry;
         };
@@ -190,13 +179,7 @@ hidden object LogArchiveCatalog {
             0;
         };
         for (0..count) -> index {
-            let oldest = ordered.item(index);
-            try {
-                fs.unlink(fs.path_encode(oldest.path().string()));
-            }
-            catch failure is NativeFailure {
-                throw FileFailure(failure).error();
-            }
+            File(ordered.item(index).path()).remove();
         }
     }
 }
@@ -288,18 +271,12 @@ object RotatingLogFile does Writing, Closing {
 
     hidden size() is int {
         try {
-            let metadata = fs.lstat(fs.path_encode(path.string()));
-            confirm metadata["kind"] == 1
+            confirm File(path).kind() == FileKind.file
                 else throw InvalidLogRotation.because("active log must be a regular file");
-            (metadata["size"]);
+            File(path).size();
         }
-        catch failure is NativeFailure {
-            if failure.code() == "not_found" {
-                0;
-            }
-            else {
-                throw FileFailure(failure).error();
-            }
+        catch FileError.not_found(_) {
+            0;
         }
     }
 
@@ -321,16 +298,11 @@ object RotatingLogFile does Writing, Closing {
             path::Grammar::style
         );
         file.release();
-        try {
-            if backups == 0 {
-                fs.unlink(fs.path_encode(path.string()));
-            }
-            else {
-                fs.rename(fs.path_encode(path.string()), fs.path_encode(target.string()));
-            }
+        if backups == 0 {
+            File(path).remove();
         }
-        catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+        else {
+            File(path).move(destination: target, overwrite: true);
         }
         if backups > 0 {
             catalog.trim(catalog.records(), backups);
@@ -367,10 +339,7 @@ test "size and interval rotation decide and name the archive" {
 }
 
 test "a rotating file archives by generation and keeps the newest backups" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "logging-rotation-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "logging-rotation-test-");
     let path = scratch.path().child("app.log");
     let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
     let options = FileLogOptions(
@@ -389,20 +358,20 @@ test "a rotating file archives by generation and keeps the newest backups" {
         logs.write(Utf8Encoded(letter.repeat(8) + "\n").bytes());
     }
     logs.close();
-    let listed is @string = DirectoryEntries(origin: scratch).map() -> entry {
+    let listed is @string = scratch.entries().map() -> entry {
         entry.path().string();
     };
     test.is(
         listed,
         [path.string(), path.string() + ".archive.2.2", path.string() + ".archive.3.3"]
     );
-    test.is(File(path: path).text().content(), "gggggggg\n");
+    test.is(File(path).text(), "gggggggg\n");
     test.is(
-        File(path: Path(path.string() + ".archive.2.2")).text().content(),
+        File(Path(path.string() + ".archive.2.2")).text(),
         "cccccccc\ndddddddd\n"
     );
     test.is(
-        File(path: Path(path.string() + ".archive.3.3")).text().content(),
+        File(Path(path.string() + ".archive.3.3")).text(),
         "eeeeeeee\nffffffff\n"
     );
     test.throws(ClosedLogFile) {
@@ -421,10 +390,7 @@ test "a rotating file archives by generation and keeps the newest backups" {
 }
 
 test "an interval rotation names the archive by time" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "logging-rotation-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "logging-rotation-test-");
     let path = scratch.path().child("app.log");
     let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
     let utc = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()));
@@ -446,7 +412,7 @@ test "an interval rotation names the archive by time" {
     logs.write(Utf8Encoded("three\n").bytes());
     logs.close();
     let archive = Path(path.string() + ".archive.1.2023-11-14T22-14-20Z-1");
-    test.is(File(path: archive).text().content(), "one\ntwo\n");
-    test.is(File(path: path).text().content(), "three\n");
+    test.is(File(archive).text(), "one\ntwo\n");
+    test.is(File(path).text(), "three\n");
     scratch.close();
 }

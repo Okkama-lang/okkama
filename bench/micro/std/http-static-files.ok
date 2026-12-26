@@ -1,11 +1,7 @@
 // #244: http-static-files; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "fs/path" take Path;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take TemporaryDirectory;
 import "fs/root" take FileRoot;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
@@ -27,7 +23,7 @@ object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total =
 
 object Bench {
     has temporary is TemporaryDirectory;
-Bench() { let scratch=TemporaryDirectory(parent:Directory(Path(".")),prefix:"work244-"); self.temporary=scratch; let file=File(scratch.path().child("index.html"),FileMode.writing); file.text().write("fixture"); file.close(); }
+Bench() { let scratch=TemporaryDirectory(prefix: "work244-"); self.temporary=scratch; scratch.file("index.html").write("fixture"); }
 destroy { temporary.close(); }
     async run(n is int) is int {
         let sum = Sum(total: 0);

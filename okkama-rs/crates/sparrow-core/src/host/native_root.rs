@@ -12,7 +12,7 @@ use rustix::fs::{AtFlags, Mode, OFlags};
 use std::{
     fs::File,
     io::{Read, Write},
-    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, OpenOptionsExt},
     sync::{Arc, OnceLock},
 };
 #[derive(Debug)]
@@ -290,31 +290,9 @@ impl Heap {
                 }
                 Ok(self.root_new(file, opened)?)
             }
-            FsRootRootedEntryStat => {
-                let m = self.entry_metadata(n, a[0])?;
-                let kind = if m.is_file() {
-                    1
-                } else if m.is_dir() {
-                    2
-                } else {
-                    0
-                };
-                let pairs = [
-                    ("kind", kind),
-                    ("size", m.size() as i64),
-                    ("permissions", i64::from(m.mode() & 0o777)),
-                    ("accessed_sec", m.atime()),
-                    ("modified_sec", m.mtime()),
-                    ("changed_sec", m.ctime()),
-                    ("created_sec", -1),
-                    ("device", m.dev() as i64),
-                    ("inode", m.ino() as i64),
-                ];
-                let entries = pairs
-                    .into_iter()
-                    .map(|(k, v)| self.allocate_text(k.into()).map(|k| (k, Slot::small(v))))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(self.map_new(entries.into_iter())?)
+            FsRootRootedEntryFacts => {
+                let facts = crate::host::native_directory::facts(&self.entry_metadata(n, a[0])?);
+                Ok(self.allocate_array(facts.into_iter().map(Slot::small).collect())?)
             }
             FsRootRootedEntryRead => {
                 let (offset, limit) = self.rooted_coordinates(n, a)?;

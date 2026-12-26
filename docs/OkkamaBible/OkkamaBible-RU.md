@@ -6211,6 +6211,11 @@ main() is int {
         out.writeln("multiple of 3: " + n.string());
     }
 
+    // A guard picks the elements the body sees.
+    for 1..=20 -> n if n % 5 == 0 {
+        out.writeln("multiple of 5: " + n.string());
+    }
+
     out.writeln("first below 60: " + (book.first_below(60) else "nobody"));
     out.writeln("first below 50: " + (book.first_below(50) else "nobody"));
     0;
@@ -6228,6 +6233,10 @@ multiple of 3: 3
 multiple of 3: 6
 multiple of 3: 9
 multiple of 3: 12
+multiple of 5: 5
+multiple of 5: 10
+multiple of 5: 15
+multiple of 5: 20
 first below 60: Grace
 first below 50: nobody
 ```
@@ -8697,9 +8706,7 @@ module bible/config v1.0.0;
 // as FileError (std turned the host's NativeFailure into it), and the loader
 // answers in its own vocabulary, ConfigError.
 import "io/stdout" take Stdout;
-import "fs/path" take Path;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs" take File, FileError;
 
 enum ConfigError is Error = (missing(path is string), unreadable(path is string), syntax(line is int, text is string));
 
@@ -8729,7 +8736,7 @@ object SettingsFile {
     SettingsFile(:path);
     settings() is Settings {
         let text = try {
-            File(path: Path(path)).text().content();
+            File(path).text();
         }
         catch FileError.not_found(_) {
             throw ConfigError.missing(path);
@@ -8767,7 +8774,7 @@ line 2 is not key=value: verbose
 
 На границе происходят три вещи.
 
-1. `fs/file` уже поймал `NativeFailure` хоста и бросил его заново как случай
+1. `fs` уже поймал `NativeFailure` хоста и бросил его заново как случай
    `FileError`, здесь `FileError.not_found(path)`. Загрузчик никогда не
    касается кода хоста напрямую.
 2. Загрузчик переводит один раз, в одном месте. Отсутствующий файл
@@ -9297,7 +9304,8 @@ object Handle {
 - **Ветви — области.** Ветвь `if`, `match`, `try` или `catch` уничтожает то,
   чем владеет, когда заканчивается, включая последний `let`, в обратном
   порядке. Наружу переходит только значение ветви, которое программа
-  использует: `let log = if verbose { File(path: a); } else { File(path: b); };`
+  использует:
+  `let log = if verbose { File(a).opened(); } else { File(b).opened(); };`
   (#308; до 0.4.2 последний `let` ветви жил до конца внешней области).
 
 Одна программа проходит по правилам по порядку. Каждый `Tag` сообщает, когда
@@ -9943,20 +9951,18 @@ module bible/closing v1.0.0;
 // that calls it: release early when you can, and the scope still releases
 // whatever you forgot.
 import "io/stdout" take Stdout;
-import "fs/directory" take Directory;
+import "fs" take Directory, File, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/entry" take FileEntry;
-import "fs/temp" take TemporaryDirectory;
 
 object Workspace {
     Workspace();
     used(parent is Directory) is bool {
         let scratch = TemporaryDirectory(parent, "bible-");
         let where = scratch.path();
-        let before = FileEntry(where).existence();
+        let before = File(where).exists();
         scratch.close();
         scratch.close();
-        before && !FileEntry(where).existence() && scratch.closed();
+        before && !File(where).exists() && scratch.closed();
     }
     forgotten(parent is Directory) is Path {
         let scratch = TemporaryDirectory(parent, "bible-");
@@ -9966,10 +9972,10 @@ object Workspace {
 
 main() is int {
     let out = Stdout();
-    let parent = Directory(Path("."));
+    let parent = Directory(".");
     out.writeln("closed early, twice: " + Workspace().used(parent).string());
     let left = Workspace().forgotten(parent);
-    out.writeln("closed by destroy: " + (!FileEntry(left).existence()).string());
+    out.writeln("closed by destroy: " + (!File(left).exists()).string());
     0;
 }
 ```
@@ -12082,6 +12088,8 @@ main() is int {
     out.writeln(hello.greet("Ada"));
     out.writeln(hello.greet("Ada", "?"));
     out.writeln(hello.greet(mark: ".", name: "Alan"));
+    let name = "Grace";
+    out.writeln(hello.greet(:name, mark: "?"));
     out.writeln(hello.describe(7) + " / " + hello.describe("x") + " / " + hello.describe(1.5));
     out.writeln(hello.total().string() + " " + hello.total(1, 2, 3).string());
     out.writeln(hello.first_negative([3, -2, -5]).string());
@@ -12095,6 +12103,7 @@ main() is int {
 Hello, Ada!
 Hello, Ada?
 Hello, Alan.
+Hello, Grace?
 int 7 / string x / something else
 0 6
 -2
@@ -18506,7 +18515,7 @@ semantic error: "std" is reserved for standard library paths (std.io.stdout.Stdo
 `basket.Basket(…)`, `path.Path("/tmp")`. Отсюда три соглашения, и
 стандартная библиотека их соблюдает.
 - **Папки группируют по области, файлы называют вещь.** `io/stdout`,
-  `fs/path`, `fs/file`, `strings/parse`, `http/client`. Папки говорят, где
+  `fs/path`, `fs/watch`, `strings/parse`, `http/client`. Папки говорят, где
   искать, а имя файла — это существительное, которым читается пространство
   имён.
 - **Одно существительное на модуль.** Модуль, названный по тому, что в нём
@@ -22082,7 +22091,7 @@ Okkama, о перемежении и платят ту же цену — цве�
 
 ## 21.1 Одна дверь к хосту
 
-Программа на Okkama не может открыть файл сама. `io/stdout`, `fs/file`,
+Программа на Okkama не может открыть файл сама. `io/stdout`, `fs`,
 `net/tcp`, `time/clock` и остальная часть библиотеки, которая касается
 хоста, написаны на Okkama, и каждая из них через несколько вызовов
 заканчивается объявлением вроде этого из `runtime/time`:
@@ -22249,8 +22258,7 @@ write after close: already_closed
 module bible/directory v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/directory" take DirectoryLocating, Directory;
-import "fs/path" take Path;
+import "fs" take Directory, DirectoryLocating;
 
 // A report writer is given the directory it may write into; it has no way
 // to name any other.
@@ -22266,8 +22274,8 @@ object Reports {
 
 main() is int {
     let out = Stdout();
-    let nightly = Reports(home: Directory(path: Path("/srv/app/reports")));
-    let scratch = Reports(home: Directory(path: Path("/tmp/run-42")));
+    let nightly = Reports(home: Directory("/srv/app/reports"));
+    let scratch = Reports(home: Directory("/tmp/run-42"));
     out.writeln(nightly.location("sales"));
     out.writeln(scratch.location("sales"));
     0;
@@ -23007,7 +23015,7 @@ Framework, спроектированный как одно целое, и с т
 ## 22.2 Эталон: `json`
 
 Первыми как образцы для остальных были переписаны три модуля: `json`,
-`fs/file` и HTTP-клиент. К `json` эта глава будет возвращаться: он достаточно
+`fs` и HTTP-клиент. К `json` эта глава будет возвращаться: он достаточно
 мал, чтобы прочитать его целиком, и касается каждого принципа.
 
 ```typescript okkama
@@ -23167,9 +23175,9 @@ Number(Utf8Arguments(ProcessArguments()).item(0)).int()
   не лучше.
 - **Именованные аргументы и безопасные умолчания.** Конструкторы в std
   принимают именованные аргументы,
-  `File(path: Path("notes.txt"), mode: FileMode.appending)`, кроме
+  `TemporaryFile(directory: reports, prefix: ".report-")`, кроме
   конструктора одного значения, где имя ничего не добавляет:
-  `Path("notes.txt")`. У каждой части с разумным значением по умолчанию оно
+  `File("notes.txt")`. У каждой части с разумным значением по умолчанию оно
   есть, и умолчания — безопасные. `HttpClient()` работает как написан, ходит
   только на публичные адреса и не следует перенаправлениям; особый случай
   называет только то, чем отличается.
@@ -23183,16 +23191,16 @@ Number(Utf8Arguments(ProcessArguments()).item(0)).int()
   `for doc.names() -> name { … }`, и перестраивают через `map`.
 - **Одно имя — один смысл.** Действие никогда не возвращает итератор в
   одном модуле и массив под тем же именем в другом. Отвечающие действия —
-  существительные, `lines()`, `content()`; глаголы — команды, которые ничего
+  существительные, `lines()`, `text()`; глаголы — команды, которые ничего
   не отвечают, `write`, `close`. У объекта, вычисляющего одну вещь, нет
   `value()` или `result()`: его действие называет ответ,
   `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, или
   оно прилагательное, когда ответ «да или нет»,
   `FileEncoding(name).supported()`. К началу ревизии 406 действий отвечали
   под общим именем; их переименовали модуль за модулем.
-- **Без циклов зависимостей.** Ошибки предметной области живут в модуле
-  ниже всего, что их бросает, как `fs/error`, и понятие нижнего уровня
-  никогда не импортирует верхнее.
+- **Без циклов зависимостей.** Ошибки предметной области живут в модуле,
+  который их бросает, а если таких несколько — в том, что ниже их всех, и
+  понятие нижнего уровня никогда не импортирует верхнее.
 
 Каждое из этих правил в одиночку было бы делом вкуса. Вместе они делают
 библиотеку предсказуемой: читатель, знакомый с `json`, угадывает форму
@@ -23274,17 +23282,17 @@ Number(Utf8Arguments(ProcessArguments()).item(0)).int()
 именем, данный как `other`, — `InvalidStatus.named(code)`. Варианты несут
 то, что нужно вызывающему, чтобы действовать, — путь, указатель,
 отвергнутое значение, — и никогда не одно лишь сообщение, которое пришлось
-бы разбирать. Перечисление живёт в модуле ниже всего, что его бросает,
-`fs/error` ниже `fs/file` и `fs/directory`, поэтому бросок никогда не
-создаёт цикла импортов.
+бы разбирать. Перечисление живёт в модуле, который его бросает, а если
+таких несколько — в том, что ниже их всех: `fs/watch` и `fs/root` берут
+`FileError` из `fs`, поэтому бросок никогда не создаёт цикла импортов.
 
 **Нативы переводятся на границе.** Рантайм сообщает о неудачном вызове
 хоста как о `NativeFailure` с коротким кодом вроде `"not_found"` или
 `"would_block"`. Обёртки предметных областей ловят его и бросают ошибку своей
 области или, если код означает
-что-то обыденное, превращают его в обыденный ответ. `File.lock` делает и
+что-то обыденное, превращают его в обыденный ответ. `OpenFile.lock` делает и
 то и другое: `"would_block"`, мешающая чужая блокировка, становится
-`Maybe.none`; всё прочее проходит через `FileFailure` из `fs/error`,
+`Maybe.none`; всё прочее проходит через `FileFailure` из `fs`,
 который превращает его в `FileError`, называющую путь. Низкоуровневые запись
 и сброс стандартных потоков намеренно передают наружу `NativeFailure`
 домена `core.stdio`.
@@ -24701,9 +24709,7 @@ module tally/tool v1.0.0;
 // tally: counts lines and words in files or in the standard input and
 // lists the most frequent words. The tool decides; main only prints.
 import "io/stdin" take Stdin, Utf8Input, EndOfInput;
-import "fs/path" take Path;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs" take File, FileError;
 import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
 
@@ -24718,9 +24724,7 @@ object Disk does Sources {
     Disk();
 
     file(path is string) is @string {
-        let file = File(path: Path(path));
-        defer file.close();
-        file.text().lines();
+        File(path).lines();
     }
 
     input() is @string {
@@ -24835,8 +24839,8 @@ object Tool {
 В модуле пять частей, и каждая — паттерн из прежней главы.
 
 **`Sources`** — роль «откуда берётся текст» (глава 14). Настоящий запуск
-использует `Disk`: он читает файл через `fs/file` и закрывает его через
-`defer` (глава 11), а стандартный ввод читает через `Utf8Input`. Тест даёт
+использует `Disk`: он читает файл через `fs`, а стандартный ввод — через
+`Utf8Input`, который закрывает `defer` (глава 11). Тест даёт
 свою реализацию с заготовленными строками (раздел 23.6). Роль — единственное
 место, где утилита касается внешнего мира на входе. Всё, что после неё,
 работает с массивами строк.
@@ -24967,7 +24971,7 @@ exit 0
 
 **Отказ работы** — здесь файл, которого нет или который нельзя прочитать, —
 получает в ответ вариант `FileError`, называющий путь
-(`tally: FileError.not_found("nowhere")`), и код 1. `fs/file` уже
+(`tally: FileError.not_found("nowhere")`), и код 1. `fs` уже
 превратил ошибку хоста в вариант `FileError` (раздел 10.11), так что утилита
 никогда не видит кодов операционной системы и ведёт себя одинаково на любой
 платформе.
@@ -24994,7 +24998,7 @@ exit 0
 ```typescript okkama
 module bible/tally_tests v1.0.0;
 
-import "fs/error" take FileError;
+import "fs" take FileError;
 import "tally/tool" take Tool, Sources;
 
 // Prepared text instead of the disk and the terminal.
@@ -25337,10 +25341,7 @@ module bible/tidy v1.0.0;
 
 import "io/stdout" take Stdout;
 import "fs/path" take Path;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/directory" take Directory;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, FileMode, TemporaryDirectory;
 
 // What tidying one file would do: a value, decided before anything is written.
 object Change {
@@ -25364,9 +25365,7 @@ object Tidy {
 
     // The decision: trailing spaces removed from every line.
     planned(path is Path) is Change {
-        let file = File(path: path);
-        defer file.close();
-        let before = file.text().lines();
+        let before = File(path).lines();
         Change(path: path, before: before, after: before.map() -> line { line.trim_end(); });
     }
 
@@ -25374,23 +25373,19 @@ object Tidy {
     // in one step. A failure before the move leaves the original whole.
     applied(change is Change) is void {
         let sibling = Path(change.path().string() + ".tidy");
-        let file = File(path: sibling, mode: FileMode.writing);
-        for change.after() -> line { file.text().writeln(line); }
+        let file = File(sibling).opened(FileMode.writing);
+        for change.after() -> line { file.writeln(line); }
         file.close();
-        FileEntry(sibling).move(destination: change.path(), overwrite: true);
+        File(sibling).move(destination: change.path(), overwrite: true);
     }
 }
 
 main() is int {
     let out = Stdout();
-    let scratch = TemporaryDirectory(parent: Directory(Path(".")), prefix: "tidy-");
+    let scratch = TemporaryDirectory(prefix: "tidy-");
     defer scratch.close();
     let notes = scratch.path().child("notes.txt");
-    let seed = File(path: notes, mode: FileMode.writing);
-    seed.text().writeln("buy milk   ");
-    seed.text().writeln("call Ada");
-    seed.text().writeln("fix the gate  ");
-    seed.close();
+    File(notes).write("buy milk   \ncall Ada\nfix the gate  \n");
 
     let tidy = Tidy();
     let change = tidy.planned(notes);
@@ -25412,16 +25407,16 @@ after: 0 lines to change
   Ничего не пишется. `--dry-run` — это просто «напечатать план и
   остановиться», и в ядре он не стоит ни строки.
 - `Tidy.applied` пишет новый текст в соседний файл и затем переносит его
-  поверх оригинала через `FileEntry.move(destination:, overwrite: true)`,
+  поверх оригинала через `File.move(destination:, overwrite: true)`,
   который заменяет назначение одним шагом. Если запуск упадёт во время
   записи, оригинал не тронут, а остаётся только соседний файл. Утилита,
   которая не должна оставлять даже его, пишет через `TemporaryFile` в том
   же каталоге — он удаляет себя при закрытии.
-- Пример работает внутри `TemporaryDirectory`, созданного в текущем
-  каталоге, и `defer scratch.close()` удаляет его вместе со всем
+- Пример работает внутри `TemporaryDirectory`, созданного там, где
+  система держит временные файлы, и `defer scratch.close()` удаляет его вместе со всем
   содержимым, так что запуск ничего после себя не оставляет.
 
-`File(path: path).text().replace(text)` делает всё это одним вызовом: пишет
+`File(path).replace(text)` делает всё это одним вызовом: пишет
 временный файл рядом с оригиналом, синхронизирует его, переименовывает поверх
 оригинала и синхронизирует каталог, так что после сбоя или отключения питания
 файл содержит либо весь старый текст, либо весь новый (#122).
@@ -30056,18 +30051,9 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `fs/directory` | Directory is a narrow path command object. |
-| `fs/entry` | A path on disk, opened or not: whether something is there, what it is, and removing, moving or copying it. |
-| `fs/error` | Everything that goes wrong with a file, a directory or a path is a FileError; the cases about one path carry it. |
-| `fs/file` | A file is a resource: File opens it lazily, owns the handle and closes it once (close() is idempotent; destroy closes too). |
-| `fs/glob` | MatchingPaths snapshots every path below root that matches a relative glob pattern. |
-| `fs/link` | SymbolicLink is a path command object. |
-| `fs/lock` | Whole-file advisory locks. |
-| `fs/path` | Purely lexical paths for native and foreign path grammars. |
-| `fs/root` | Reads below one directory that cannot be led out of it: entries are reached by names, one at a time, and links are never followed. |
-| `fs/stat` | What the disk knows about an entry: its kind, size, permissions, times and identity. |
-| `fs/temp` | Temporary resources are created eagerly with unpredictable names inside an explicitly supplied directory. |
-| `fs/watch` | FileWatch observes an existing file or directory without exposing blocking operating-system events through Cursor. |
+| `fs/path` | A path as text: its names, its parent, its extension. |
+| `fs/root` | Reads below one directory that cannot be led out of it: names are followed one at a time, links never. |
+| `fs/watch` | What changes in a file or a directory, as it happens. |
 
 ### `html`
 
@@ -30577,6 +30563,7 @@ is a role`, раздел 4.7).
 | `diff` | What changed between two texts, line by line. |
 | `digest` | Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others. |
 | `error` | Common argument and state failures. |
+| `fs` | Files and directories by their path. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

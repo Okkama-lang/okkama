@@ -3,7 +3,7 @@ module os/account v1.0.0;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "collections/sequence" take Sequencing, EmptySequence;
 import "error" take OutOfRange;
-import "fs/directory" take Directory;
+import "fs" take Directory;
 import "fs/path" take Path;
 import "runtime/account" take account_current_user, account_user_named, account_group_named,
     account_group_users;
@@ -58,7 +58,7 @@ object User {
         let record is %string:string = self.record();
         confirm !record["home"].empty()
             else throw MissingUserHome.name(record["name"]);
-        Directory(path: Path(record["home"]));
+        Directory(Path(record["home"]));
     }
 
     hidden record() is %string:string {

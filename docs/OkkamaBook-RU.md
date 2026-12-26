@@ -5154,41 +5154,44 @@ null. Объекты обходятся по именам, `for doc.names() -> n
 исходник, вложения, работу фильтров и вывод. `examples/template/` рисует
 страницу и письмо.
 
-`fs/file` делает файл ресурсом, который читают через два симметричных
-представления; режим выбирает первое использованное. `File(path:
-Path("notes.txt"))` открывает на чтение; `for file.text() -> line` проходит
-строки пачками, `lines()` и `content()` отдают остаток сразу, а `writeln`,
-`write` и `rewrite` пишут. `file.binary()` даёт байты: `for`, `byte()`,
-`bytes(n)`, `bytes()`, `seek`, `truncate`. `replace(…)` у любого
-представления меняет файл целиком за один шаг: временный файл рядом
-синхронизируется и переименовывается поверх старого, так что читатель или
-сбой видят старый файл или новый, но не часть. `sync()` делает записанное
-долговечным, а `flush()` лишь отдаёт его системе.
-`file.lock(FileLockMode.exclusive)`
-— это `Maybe`: мешающая блокировка даёт `Maybe.none`, а `file.locked(mode)`
-говорит, кто держит файл. Любой отказ fs — один `FileError` из `fs/error`;
-`FileEntry` (путь на диске) живёт в `fs/entry`. `examples/fs/file/`
-показывает каждую задачу программой.
+`fs` читает и пишет файлы по их пути — строке или `Path`.
+`File("notes.txt").text()`, `lines()` и `bytes()` дают файл целиком; `write(…)`
+и `append(…)` принимают строки, байты или `ByteSource`, и каждый вызов открывает
+файл и закрывает его. `replace(…)` меняет файл целиком за один шаг: временный
+файл рядом синхронизируется и переименовывается поверх старого, так что читатель
+или сбой видят старый файл или новый, но не часть. Тот же объект отвечает на
+`exists()`, `size()`, `kind()` и `stat()` и выполняет `copy(to)`, `move(to)`,
+`link(to)`, `change_mode(…)` и `remove()`; `copy` и `move` ничего не заменяют без
+`overwrite: true`.
 
-Остальной `fs` называет путь и действует над ним. `Path` лексичен и
-не трогает диск: `Path("var").child("log")`, `parent()`, `absolute()`,
-а `Path("etc", "app", "config.toml")` соединяет части. Грамматика хоста
-входит в его значение (`path::Grammar::style`). Чужую называют явно:
-`Path("C:\\x", PathStyle.windows)`. Корень сам себе родитель, а пути,
-которые он делает, опрятны: `.` и повторные разделители уходят, `..`
-остаётся. `FileEntry(path:)` отвечает на `existence()`, `stat()`,
-`move(to)` и `remove()`. Stat показывает `stat::Shape::kind` и `::size`,
-а его `mode()` и `times()` отвечают объектами. `Directory(path:)`
-создаёт, удаляет и переносит один уровень. `DirectoryEntries(origin:)`
-обходит один уровень по имени, `Descendants(origin:)` обходит дерево в
-прямом порядке, а `DirectoryTree(origin:).remove()` удаляет его.
-Симлинк на каталог — лист: его перечисляют, но внутрь не заходят.
-`MatchingPaths(root:, pattern:)` ищет по шаблону (`*`, `?`, классы,
-`**`). `SymbolicLink(path:)` и `HardLink(source:, destination:)` — это
-команды. `TemporaryFile` и `TemporaryDirectory` удаляют себя при
-`close()`. `FileWatch(path:)` отвечает на `await watch.event()`
-`FileEvent`'ом, вид которого лежит в `event::Change::kind`.
-`examples/fs/directory/` показывает каждую задачу программой.
+Файл, который читают или пишут по частям, открывают: `File("big.txt").opened()`
+или `.opened(FileMode.appending)`. `for file -> line` проходит строки пачками;
+`line()`, `lines()`, `content()`, `byte()`, `bytes(n)` и `bytes()` читают текст и
+байты в любом порядке; `write`, `writeln` и `rewrite` пишут; `seek` и `truncate`
+перемещают и обрезают. Записанное уходит в систему с `flush()`, с `sync()`,
+который ещё и делает его долговечным, или с `close()`.
+`file.lock(FileLockMode.exclusive)` — это `Maybe`: мешающая блокировка даёт
+`Maybe.none`. Кодировку, отличную от UTF-8, дают при открытии:
+`opened(charset: Charset("latin1"))`.
+
+`Directory("src")` создаёт, удаляет и переносит каталог. `entries()` — то, что в
+нём лежит, по имени, у каждой записи есть `name()`, `path()` и `kind()`;
+`descendants()` обходит дерево, каталог раньше его содержимого;
+`matching("**/*.ok")` ищет пути по шаблону; `file(name)` и `directory(name)`
+называют то, что внутри; `remove(contents: true)` удаляет вместе со всем
+содержимым. `SymbolicLink` создаёт и читает ссылки; ссылку на каталог
+перечисляют, но внутрь не заходят. `TemporaryFile` и `TemporaryDirectory`
+удаляют себя при `close()`. Любой отказ — один `FileError`, и он называет путь.
+
+В `fs/path` лежит `Path`, который работает с путём как с текстом и не спрашивает
+диск: `Path("var").child("log")`, `parent()`, `name()`, `extension()`,
+`absolute()`, а `Path("etc", "app", "config.toml")` соединяет части. Грамматика
+хоста входит в его значение (`path::Grammar::style`); чужую называют явно:
+`Path("C:\\x", PathStyle.windows)`. Корень сам себе родитель, а пути, которые он
+делает, опрятны: `.` и повторные разделители уходят, `..` остаётся.
+`FileWatch(path)` из `fs/watch` отвечает на `await watch.event()` объектом
+`FileEvent`, вид которого лежит в `event::Change::kind`. `examples/fs/`
+показывает каждую задачу программой.
 
 `os` запускает программы и читает систему без shell. `Command(program:,
 environment:, directory:, arguments: = [])` держит явный контекст, а
@@ -6241,7 +6244,7 @@ main() is int { 0; }
 перегрузкам, вариантам enum и вычисляемым полям cap, без скрытого API и кода
 реализации. Вариант однострочного enum можно описать в комментарии enum
 элементом списка ``- `reading`: Opens an existing file for reading.``.
-Завершённая пилотная волна — `io/stdout`, `collections/sequence`, `fs/file`
+Завершённая пилотная волна — `io/stdout`, `collections/sequence`, `fs`
 и `json`; исходное покрытие и точные правила записаны в
 [отчёте Phase C](std-docs-phase-c-514.md).
 
@@ -6837,7 +6840,7 @@ enum или оба значения `bool`). Тот же анализ охран
 Энергичные `map`/`filter`/`reduce` и досрочно останавливающиеся
 `any`/`all`/`find` готовы (глава 13). Ленивые представления (`Mapped`,
 `Filtered` и другие из `collections/views`), построчный обход файлов и
-стандартного ввода (`FileText` и `Stdin` — источники `Batching<string>`) и
+стандартного ввода (`OpenFile` и `Stdin` — источники `Batching<string>`) и
 ограниченный параллельный map в процессах-воркерах (`ParallelMapped` из
 `parallel/map`) есть в стандартной библиотеке. Встроенные операции остаются
 энергичными, и скрытого мутабельного аккумулятора нет.

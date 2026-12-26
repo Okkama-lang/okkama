@@ -52,7 +52,7 @@ import "encoding/base64" take Base64Decoded;
 import "encoding/binary" take ByteSearch, ByteRange;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidState;
-import "fs/stat" take PermissionMode;
+import "fs" take PermissionMode;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take ByteSource, Closing, Reading, Writing;
 import "strings/parse" take Number;

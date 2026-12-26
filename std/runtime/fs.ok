@@ -56,10 +56,9 @@ native sync(handle is FileHandle) is bool;
 // Closes handle.
 native close(handle is FileHandle) is bool;
 
-// Lazy high-level file state. mode is FileMode's stable 0..4 ABI code. Text
-// or bytes are left open: the first text or byte operation picks them (#352),
-// and an operation of the other kind then fails with invalid_input. encoding is
-// one of the canonical portable names and applies when text is picked.
+// An open file for text and bytes in any order.
+// mode is FileMode's stable 0..4 ABI code; encoding is a name of Charset and
+// applies to text. Writes are kept back up to 64 KiB.
 native file_state_open(path is @byte, mode is int, encoding is string) is FileState;
 
 // The rest of state's file as text.
@@ -72,7 +71,7 @@ native file_state_read_line(state is FileState) is string;
 // line whole), the final unterminated line at the end, [] when none is left.
 native file_state_read_lines(state is FileState, limit is int) is @string;
 
-// At most limit bytes of state's file.
+// At most limit bytes of state's file, all that are left for 0.
 native file_state_read(state is FileState, limit is int) is @byte;
 
 // Writes value; how many bytes were written.
@@ -117,11 +116,26 @@ native file_lock_closed(state is FileLockState) is bool;
 // Releases the lock.
 native file_lock_close(state is FileLockState) is bool;
 
+// What is at path: 0 other, 1 file, 2 directory, 3 symbolic link, 4 block device, 5 character device, 6 fifo, 7 socket,
+// -1 nothing, also when a part of path is not a directory. A link is what it leads to when follow.
+native path_kind(path is string, follow is bool) is int;
+
+// The metadata of path: kind as path_kind says it, size, permission bits with the special ones, the times of access,
+// modification, change and creation in nanoseconds since 1970, device and inode. A creation time the file system did not
+// record is the least int of eight bytes.
+native path_facts(path is string, follow is bool) is @int;
+
+// The whole file at path as text; bytes that are not UTF-8 are invalid_data.
+native file_text(path is string) is string;
+
+// Writes bytes as the file at path, or after what is there when append, and closes it.
+native file_put(path is string, bytes is @byte, append is bool) is bool;
+
+// The names in the directory at path, each with its kind as path_kind says it; a link is a link.
+native directory_kinds(path is string) is %string:int;
+
 // The whole file at path.
 native file_content(path is @byte) is @byte;
-
-// The names in the directory at path, sorted.
-native directory_entries(path is @byte) is @string;
 
 // Removes the directory at path and everything in it, without following links.
 native directory_remove_tree(path is @byte) is bool;
@@ -173,13 +187,6 @@ native temporary_directory_closed(state is TemporaryDirectoryState) is bool;
 
 // Removes it and everything in it.
 native temporary_directory_close(state is TemporaryDirectoryState) is bool;
-
-// The facts of the file at path, following links: kind, size, mode, owner,
-// times.
-native stat(path is @byte) is %string:int;
-
-// The same without following a final link.
-native lstat(path is @byte) is %string:int;
 
 // Makes the directory path with mode.
 native mkdir(path is @byte, mode is int) is bool;

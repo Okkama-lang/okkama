@@ -2303,6 +2303,18 @@ def _w244_fs_entries(i):
     return 0 + 2 + 0 + 8 + 16 * len("data" + x)
 
 
+def _w244_fs_files(i):
+    """fs-files"""
+    x = str(i % 9 + 1)
+    lines = ["one", "two" + x, "three" + x]
+    text = "\n".join(lines)
+    bits = i % 8
+    owner = "".join(c if bits & (4 >> k) else "-" for k, c in enumerate("rwx"))
+    private = 1 if bits == 0 else 0
+    return (len(lines) + 10 * len(lines[1]) + 100 * len(text) + 10000 * 3 + 100000 * len(text[4:]) + 10000000 * len(text)
+            + 1000000000 + 2 * 9 + 3 * private + 5 * len(owner) + (11 if "w" in owner else 0))
+
+
 def _w244_fs_tree_links(i):
     """fs-tree-links"""
     x = str(i % 9 + 1)
@@ -2612,6 +2624,7 @@ WORK244 = {
     'logging-names-fields': _w244_logging_names_fields,
     'logging-lines': _w244_logging_lines,
     'logging-logger-rotation': _w244_logging_logger_rotation,
+    'fs-files': _w244_fs_files,
     'logging-files': _w244_logging_files,
     'logging-rotating-file': _w244_logging_rotating_file,
     'os-environment-read': _w244_os_environment_read,

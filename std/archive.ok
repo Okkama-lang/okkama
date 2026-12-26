@@ -31,7 +31,7 @@ import "async/atomic" take Atomic;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
-import "fs/stat" take PermissionMode;
+import "fs" take PermissionMode;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 

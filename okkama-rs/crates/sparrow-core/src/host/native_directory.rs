@@ -9,13 +9,72 @@ use okkama_runtime_abi::Native;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::{fs, path::Path};
-fn names(path: &Path) -> std::io::Result<Vec<String>> {
+/// What an entry is, as `runtime/fs` numbers it.
+#[cfg(unix)]
+fn kind(kind: fs::FileType) -> i64 {
+    use std::os::unix::fs::FileTypeExt;
+    if kind.is_file() {
+        1
+    } else if kind.is_dir() {
+        2
+    } else if kind.is_symlink() {
+        3
+    } else if kind.is_block_device() {
+        4
+    } else if kind.is_char_device() {
+        5
+    } else if kind.is_fifo() {
+        6
+    } else if kind.is_socket() {
+        7
+    } else {
+        0
+    }
+}
+#[cfg(not(unix))]
+fn kind(kind: fs::FileType) -> i64 {
+    if kind.is_file() { 1 } else if kind.is_dir() { 2 } else if kind.is_symlink() { 3 } else { 0 }
+}
+fn metadata(path: &Path, follow: bool) -> std::io::Result<fs::Metadata> {
+    if follow { fs::metadata(path) } else { fs::symlink_metadata(path) }
+}
+/// The names of a directory with their kinds, sorted. The kind comes with the name where the file system has it.
+fn kinds(path: &Path) -> std::io::Result<Vec<(String, i64)>> {
     let mut out = fs::read_dir(path)?
-        .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-        .collect::<Result<Vec<_>, _>>()?;
-    out.sort();
+        .map(|entry| {
+            let entry = entry?;
+            // An entry that went away meanwhile is `other`.
+            let kind = entry.file_type().map_or(0, kind);
+            Ok((entry.file_name().to_string_lossy().into_owned(), kind))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
+    out.sort_unstable();
     Ok(out)
 }
+/// Kind, size, permission bits, the four times in nanoseconds, device and inode; [`NO_TIME`] where the file system has
+/// no creation time.
+#[cfg(unix)]
+pub(crate) fn facts(meta: &fs::Metadata) -> [i64; 9] {
+    let time = |seconds: i64, nanoseconds: i64| seconds.saturating_mul(1_000_000_000).saturating_add(nanoseconds);
+    let created = meta.created().ok().and_then(|at| match at.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos()).ok(),
+        Err(before) => i64::try_from(before.duration().as_nanos()).ok().map(|n| -n),
+    });
+    [
+        kind(meta.file_type()),
+        meta.size() as i64,
+        i64::from(meta.mode() & 0o7777),
+        time(meta.atime(), meta.atime_nsec()),
+        time(meta.mtime(), meta.mtime_nsec()),
+        time(meta.ctime(), meta.ctime_nsec()),
+        created.unwrap_or(NO_TIME),
+        meta.dev() as i64,
+        meta.ino() as i64,
+    ]
+}
+#[cfg(unix)]
+const NO_TIME: i64 = i64::MIN;
+
 pub(crate) fn handles(n: Native) -> bool {
     use Native::*;
     matches!(
@@ -32,12 +91,14 @@ pub(crate) fn handles(n: Native) -> bool {
             | FsSymlink
             | FsReadlink
             | FsChmod
-            | FsStat
-            | FsLstat
-            | FsDirectoryEntries
             | FsDirectoryRemoveTree
             | FsFileContent
             | FsDirectorySync
+            | FsPathKind
+            | FsPathFacts
+            | FsFileText
+            | FsFilePut
+            | FsDirectoryKinds
     )
 }
 /// fsync of the directory at `path`, so that a name made or replaced in it
@@ -62,6 +123,57 @@ fn sync_directory(path: &Path) -> std::io::Result<()> {
     }
 }
 impl Heap {
+    /// The natives that take a path as text (#1725).
+    fn path_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
+        use Native::*;
+        let text = self.text(a[0])?;
+        if text.is_empty() || text.contains('\0') {
+            return Err(fail(n, "invalid_input", "Invalid filesystem path"));
+        }
+        let path = Path::new(text);
+        let path = if path.is_absolute() { path.to_path_buf() } else { okkama_runtime_core::host::cwd().join(path) };
+        match n {
+            FsPathKind => match metadata(&path, a[1].bits != 0) {
+                Ok(meta) => Ok(Slot::small(kind(meta.file_type()))),
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+                    Ok(Slot::small(-1))
+                }
+                Err(e) => Err(host(n, e)),
+            },
+            #[cfg(unix)]
+            FsPathFacts => {
+                let facts = facts(&metadata(&path, a[1].bits != 0).map_err(|e| host(n, e))?);
+                Ok(self.allocate_array(facts.into_iter().map(Slot::small).collect())?)
+            }
+            FsFileText => {
+                let bytes = fs::read(path).map_err(|e| host(n, e))?;
+                let text = String::from_utf8(bytes).map_err(|_| fail(n, "invalid_data", "The file is not UTF-8"))?;
+                Ok(self.allocate_text(text)?)
+            }
+            FsFilePut => {
+                let append = a[2].bits != 0;
+                let bytes = self.byte_slice(a[1])?;
+                let mut file = fs::OpenOptions::new()
+                    .create(true)
+                    .write(!append)
+                    .truncate(!append)
+                    .append(append)
+                    .open(path)
+                    .map_err(|e| host(n, e))?;
+                crate::host::native_fs::write_all_or_fault(&mut file, &bytes).map_err(|e| host(n, e))?;
+                Ok(Slot::boolean(true))
+            }
+            FsDirectoryKinds => {
+                let kinds = kinds(&path).map_err(|e| host(n, e))?;
+                let entries = kinds
+                    .into_iter()
+                    .map(|(name, kind)| Ok((self.allocate_text(name)?, Slot::small(kind))))
+                    .collect::<Result<Vec<_>, Error>>()?;
+                Ok(self.map_new(entries.into_iter())?)
+            }
+            _ => Err(fail(n, "unsupported", "POSIX metadata unavailable")),
+        }
+    }
     pub(crate) fn directory_execute(
         &mut self,
         n: Native,
@@ -72,6 +184,9 @@ impl Heap {
         if n == FsCwd {
             let path = self.working_directory()?;
             return Ok(self.native_byte_array(path.to_string_lossy().as_bytes().to_vec())?);
+        }
+        if matches!(n, FsPathKind | FsPathFacts | FsFileText | FsFilePut | FsDirectoryKinds) {
+            return self.path_execute(n, a);
         }
         let path = self.fs_path(n, a[0])?;
         match n {
@@ -156,56 +271,6 @@ impl Heap {
             FsDirectorySync => sync_directory(&path).map_err(|e| host(n, e))?,
             FsFileContent => {
                 return Ok(self.native_byte_array(fs::read(path).map_err(|e| host(n, e))?)?);
-            }
-            FsDirectoryEntries => {
-                let names = names(&path).map_err(|e| host(n, e))?;
-                let values = names
-                    .into_iter()
-                    .map(|s| self.allocate_text(s))
-                    .collect::<Result<Vec<_>, _>>()?;
-                return Ok(self.allocate_array(values)?);
-            }
-            FsStat | FsLstat => {
-                let meta = if n == FsStat {
-                    fs::metadata(path)
-                } else {
-                    fs::symlink_metadata(path)
-                }
-                .map_err(|e| host(n, e))?;
-                #[cfg(unix)]
-                {
-                    let kind = match meta.mode() & 0o170000 {
-                        0o100000 => 1,
-                        0o040000 => 2,
-                        0o120000 => 3,
-                        0o060000 => 4,
-                        0o020000 => 5,
-                        0o010000 => 6,
-                        0o140000 => 7,
-                        _ => 0,
-                    };
-                    let pairs = [
-                        ("kind", kind),
-                        ("size", meta.size() as i64),
-                        ("permissions", i64::from(meta.mode() & 0o777)),
-                        ("accessed_sec", meta.atime()),
-                        ("modified_sec", meta.mtime()),
-                        ("changed_sec", meta.ctime()),
-                        ("created_sec", -1),
-                        ("device", meta.dev() as i64),
-                        ("inode", meta.ino() as i64),
-                    ];
-                    let entries = pairs
-                        .into_iter()
-                        .map(|(k, v)| self.allocate_text(k.into()).map(|k| (k, Slot::small(v))))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    return Ok(self.map_new(entries.into_iter())?);
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = meta;
-                    return Err(fail(n, "unsupported", "POSIX metadata unavailable"));
-                }
             }
             _ => return Err(Error("unsupported directory native".into()).into()),
         }

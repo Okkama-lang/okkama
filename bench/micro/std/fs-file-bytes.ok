@@ -3,9 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "os/environment" take Environment;
-import "fs/temp" take TemporaryDirectory;
-import "fs/file" take File, FileMode, SeekOrigin;
-import "fs/entry" take FileEntry;
+import "fs" take File, FileMode, SeekOrigin, TemporaryDirectory;
 
 // A binary file written, flushed and synced; reopened, seeked, read by byte and bytes, truncated.
 object Bench {
@@ -21,21 +19,19 @@ object Bench {
         let root = scratch.path();
         let path = root.child("b.bin");
         let data is @byte = (0..(i % 50 + 10)).map() -> k { byte((k + i) % 256); };
-        let file = File(path: path, mode: FileMode.writing);
-        let out = file.binary();
+        let out = File(path).opened(FileMode.writing);
         out.write(data);
         out.flush();
         out.sync();
-        file.close();
-        let again = File(path: path, mode: FileMode.reading_and_writing);
-        let bytes = again.binary();
+        out.close();
+        let bytes = File(path).opened(FileMode.reading_and_writing);
         bytes.seek(3, SeekOrigin.start);
         let third = bytes.byte();
         let at = bytes.offset();
         let rest = bytes.bytes(5);
         bytes.truncate(8);
-        again.close();
-        let size = FileEntry(path).stat()::Shape::size;
+        bytes.close();
+        let size = File(path).size();
         scratch.close();
         let total = third.int() + 1000 * at + 10000 * rest[4].int() + 10000000 * size;
         self.run(i + 1, n, acc + total % 7);

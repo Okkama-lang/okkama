@@ -261,6 +261,22 @@
       }
     },
     {
+      "id": "STD.FS",
+      "title": "std fs public contract (Directory, DirectoryEntry, DirectoryLocating, File, FileError, FileFailure, FileKind, FileLock, FileLockMode, FileMode, FileStat, OpenFile, PermissionMode, Permissions, SeekOrigin, SymbolicLink, TemporaryDirectory, TemporaryFile)",
+      "family": "Standard library: fs",
+      "spec_refs": [
+        "std/fs.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.JSON",
       "title": "std json public contract (Json, JsonError, JsonField, JsonItems, JsonKind, JsonKindName, JsonLines, JsonLocation, JsonMaybeReader, JsonPointerToken, JsonPresenceReader, ParsedJson)",
       "family": "Standard library: json",
@@ -1397,120 +1413,8 @@
       }
     },
     {
-      "id": "STD.FS.DIRECTORY",
-      "title": "std fs/directory public contract (Descendants, Directory, DirectoryEntries, DirectoryEntry, DirectoryLocating, DirectoryTree)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/directory.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.ENTRY",
-      "title": "std fs/entry public contract (FileEntry)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/entry.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.ERROR",
-      "title": "std fs/error public contract (FileError, FileFailure)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/error.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.FILE",
-      "title": "std fs/file public contract (File, FileBytes, FileMode, FileText, SeekOrigin)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/file.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.GLOB",
-      "title": "std fs/glob public contract (InvalidGlobPattern, MatchingPaths)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/glob.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.LINK",
-      "title": "std fs/link public contract (HardLink, SymbolicLink)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/link.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.LOCK",
-      "title": "std fs/lock public contract (FileLock, FileLockMode)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/lock.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.FS.PATH",
-      "title": "std fs/path public contract (InvalidPath, NativePathStyle, Path, PathStyle)",
+      "title": "std fs/path public contract (Path, PathStyle)",
       "family": "Standard library: fs",
       "spec_refs": [
         "std/fs/path.ok"
@@ -1541,40 +1445,8 @@
       }
     },
     {
-      "id": "STD.FS.STAT",
-      "title": "std fs/stat public contract (FileIdentity, FileKind, FileStat, FileStatFromMap, FileTimes, InvalidPermissionMode, MissingCreationTime, PermissionMode, Permissions)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/stat.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.FS.TEMP",
-      "title": "std fs/temp public contract (TemporaryDirectory, TemporaryFile, TemporaryFilePreservation)",
-      "family": "Standard library: fs",
-      "spec_refs": [
-        "std/fs/temp.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.FS.WATCH",
-      "title": "std fs/watch public contract (FileEvent, FileEventKind, FileWatch, MissingPreviousPath)",
+      "title": "std fs/watch public contract (FileEvent, FileEventKind, FileWatch)",
       "family": "Standard library: fs",
       "spec_refs": [
         "std/fs/watch.ok"

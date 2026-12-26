@@ -3,8 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "os/environment" take Environment;
-import "fs/temp" take TemporaryDirectory;
-import "fs/file" take File, FileMode;
+import "fs" take File, FileMode, TemporaryDirectory;
 
 // A text file written line by line, flushed and synced; read as a line, the remaining lines, all its content and one batch; rewritten.
 object Bench {
@@ -19,21 +18,20 @@ object Bench {
         let scratch = TemporaryDirectory(parent: parent.temporary(), prefix: "okkama-fs-");
         let root = scratch.path();
         let path = root.child("t.txt");
-        let file = File(path: path, mode: FileMode.writing);
-        let text = file.text();
+        let text = File(path).opened(FileMode.writing);
         text.writeln("alpha", x);
         text.writeln("beta", "-", x, x);
         text.writeln("gamma");
         text.flush();
         text.sync();
-        file.close();
-        let reading = File(path: path).text();
+        text.close();
+        let reading = File(path).opened();
         let first = reading.line();
         let rest = reading.lines();
-        let content = File(path: path).text().content();
-        let batch = File(path: path).text().batch();
-        File(path: path, mode: FileMode.reading_and_writing).text().rewrite("z", x);
-        let after = File(path: path).text().content();
+        let content = File(path).text();
+        let batch = File(path).opened().batch();
+        File(path).opened(FileMode.reading_and_writing).rewrite("z", x);
+        let after = File(path).text();
         scratch.close();
         let total = first.length() + 10 * rest.size() + 100 * content.length() + 1000 * batch.size() + 10000 * after.length();
         self.run(i + 1, n, acc + total % 7);

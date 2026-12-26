@@ -1,9 +1,6 @@
 module examples/fs/file/lock v1.0.0;
 
-import "fs/file" take File, FileMode;
-import "fs/lock" take FileLockMode;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take File, FileLockMode, FileMode;
 import "strings/parse" take Number;
 import "io/stdout" take Stdout;
 
@@ -13,20 +10,18 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let path = Path("counter.txt");
-    let sample = File(path: path, mode: FileMode.writing);
-    sample.text().write("41");
-    sample.close();
+    let counter = File("counter.txt");
+    counter.write("41");
 
     // Read, change and write back under an exclusive lock.
-    let file = File(path: path, mode: FileMode.reading_and_writing);
+    let file = counter.opened(FileMode.reading_and_writing);
     let lock = file.lock(FileLockMode.exclusive) else panic "the counter is busy";
-    let count = Number(origin: file.text().content()).int();
-    file.text().rewrite((count + 1).string());
+    let count = Number(origin: file.content()).int();
+    file.rewrite((count + 1).string());
     out.writeln("locked exclusively: ", file.locked(FileLockMode.exclusive));
 
     // Another taker finds it busy and goes its own way.
-    let other = File(path: path);
+    let other = counter.opened();
     match other.lock(FileLockMode.shared) {
         case Maybe.some(shared) {
             out.writeln("unexpected: the file was free");
@@ -39,8 +34,8 @@ main() is int {
 
     lock.close();
     file.close();
-    out.writeln("count " + File(path: path).text().content());
+    out.writeln("count " + counter.text());
 
-    FileEntry(path: path).remove();
+    counter.remove();
     0;
 }

@@ -3,15 +3,9 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "os/environment" take Environment;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take Directory, File, FileKind, FileLockMode, SymbolicLink, TemporaryDirectory;
 import "async/atomic" take Atomic;
 import "collections/iteration" take Cursor;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/directory" take Directory, DirectoryEntry, Descendants, DirectoryTree;
-import "fs/link" take HardLink, SymbolicLink;
-import "fs/lock" take FileLockMode;
-import "fs/stat" take FileKind;
 
 hidden object Walk<T> {
     has cursor is Cursor<T>;
@@ -41,25 +35,25 @@ object Bench {
         let scratch = TemporaryDirectory(parent: parent.temporary(), prefix: "okkama-fs-");
         let root = scratch.path();
         let top = root.child("t");
-        Directory(path: top.child("u")).create(parents: true);
+        Directory(top.child("u")).create(parents: true);
         let f = top.child("u").child("f.txt");
-        File(path: f, mode: FileMode.writing).text().write("abc" + x);
-        HardLink(source: FileEntry(path: f), destination: top.child("h.txt")).create();
-        SymbolicLink(path: top.child("s")).create(target: f);
-        let target = SymbolicLink(path: top.child("s")).target().name().length();
-        let count = Walk(Descendants(Directory(path: top)).cursor()).count();
-        let entry = DirectoryEntry(path: top.child("h.txt"));
+        File(f).write("abc" + x);
+        File(f).link(top.child("h.txt"));
+        SymbolicLink(top.child("s")).create(target: f);
+        let target = SymbolicLink(top.child("s")).target().name().length();
+        let count = Walk(Directory(top).descendants().cursor()).count();
+        let entry = File(top.child("h.txt"));
         let regular = if entry.kind() == FileKind.file { 1; } else { 0; };
         let size = entry.stat()::Shape::size;
-        let file = File(path: f, mode: FileMode.reading);
+        let file = File(f).opened();
         let closed = match file.lock(FileLockMode.shared) {
             case Maybe.some(lock) { let before = if lock.closed() { 1; } else { 0; }; lock.close(); before + (if lock.closed() { 2; } else { 0; }); }
             else { 100; }
         };
         file.close();
-        SymbolicLink(path: top.child("s")).remove();
-        DirectoryTree(Directory(path: top)).remove();
-        let total = target + 10 * count + 100 * regular + 1000 * size + 100000 * closed + (if Directory(path: top).existence() { 1000000; } else { 0; });
+        SymbolicLink(top.child("s")).remove();
+        Directory(top).remove(contents: true);
+        let total = target + 10 * count + 100 * regular + 1000 * size + 100000 * closed + (if Directory(top).exists() { 1000000; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

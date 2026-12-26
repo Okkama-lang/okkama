@@ -26,7 +26,7 @@ object Waiter {
     }
 
     async watches(directory is string) is int {
-        let watch = FileWatch(path: Path(directory));
+        let watch = FileWatch(Path(directory));
         await watch.event();
         Stdout().writeln("watcher saw a change");
         1;

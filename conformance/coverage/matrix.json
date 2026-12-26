@@ -16031,286 +16031,84 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L10.fs.directory-entries-sorted"
-     ],
-     "mandatory_cases": [
-      "L10.fs.directory-entries-sorted"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L10.fs.directory-entries-sorted"
-     ],
-     "mandatory_cases": [
-      "L10.fs.directory-entries-sorted"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.DIRECTORY",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/directory.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/directory public contract (Descendants, Directory, DirectoryEntries, DirectoryEntry, DirectoryLocating, DirectoryTree)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L10.fs.temporary-directory-cleanup"
-     ],
-     "mandatory_cases": [
-      "L10.fs.temporary-directory-cleanup"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L10.fs.temporary-directory-cleanup"
-     ],
-     "mandatory_cases": [
-      "L10.fs.temporary-directory-cleanup"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.ENTRY",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/entry.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/entry public contract (FileEntry)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L10.fs.missing-file-message"
-     ],
-     "mandatory_cases": [
-      "L10.fs.missing-file-message"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L10.fs.missing-file"
-     ],
-     "mandatory_cases": [
-      "L10.fs.missing-file"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.ERROR",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/error.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/error public contract (FileError, FileFailure)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
+      "L10.fs.directory-entries-sorted",
       "L10.fs.line-reading",
       "L10.fs.missing-file-message",
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file",
+      "L10.fs.refusals",
+      "L10.fs.temporary-directory-cleanup",
+      "L10.fs.temporary-paths-are-tidy",
       "L10.fs.text-lines-in-batches"
      ],
      "mandatory_cases": [
+      "L10.fs.directory-entries-sorted",
       "L10.fs.line-reading",
       "L10.fs.missing-file-message",
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file",
+      "L10.fs.refusals",
+      "L10.fs.temporary-directory-cleanup",
+      "L10.fs.temporary-paths-are-tidy",
       "L10.fs.text-lines-in-batches"
      ],
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file"
+     ],
+     "mandatory_cases": [
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file"
+     ],
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
      "cases": [
       "L10.fs.missing-file",
-      "L10.fs.missing-file-message"
+      "L10.fs.missing-file-message",
+      "L10.fs.refusals"
      ],
      "mandatory_cases": [
       "L10.fs.missing-file",
-      "L10.fs.missing-file-message"
+      "L10.fs.missing-file-message",
+      "L10.fs.refusals"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L10.fs.directory-entries-sorted",
+      "L10.fs.missing-file",
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file",
+      "L10.fs.temporary-directory-cleanup",
+      "L10.fs.temporary-paths-are-tidy",
       "L10.fs.write-then-read"
      ],
      "mandatory_cases": [
+      "L10.fs.directory-entries-sorted",
+      "L10.fs.missing-file",
+      "L10.fs.names-kinds-and-links",
+      "L10.fs.one-open-file",
+      "L10.fs.temporary-directory-cleanup",
+      "L10.fs.temporary-paths-are-tidy",
       "L10.fs.write-then-read"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.FS.FILE",
+   "contract": "STD.FS",
    "discrepancies": [],
    "family": "Standard library: fs",
    "scope": "stdlib",
    "spec_refs": [
-    "std/fs/file.ok"
+    "std/fs.ok"
    ],
    "status": "mandatory",
-   "title": "std fs/file public contract (File, FileBytes, FileMode, FileText, SeekOrigin)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.GLOB",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/glob.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/glob public contract (InvalidGlobPattern, MatchingPaths)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.LINK",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/link.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/link public contract (HardLink, SymbolicLink)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.LOCK",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/lock.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/lock public contract (FileLock, FileLockMode)"
+   "title": "std fs public contract (Directory, DirectoryEntry, DirectoryLocating, File, FileError, FileFailure, FileKind, FileLock, FileLockMode, FileMode, FileStat, OpenFile, PermissionMode, Permissions, SeekOrigin, SymbolicLink, TemporaryDirectory, TemporaryFile)"
   },
   {
    "aspects": {
@@ -16354,7 +16152,7 @@
     "std/fs/path.ok"
    ],
    "status": "mandatory",
-   "title": "std fs/path public contract (InvalidPath, NativePathStyle, Path, PathStyle)"
+   "title": "std fs/path public contract (Path, PathStyle)"
   },
   {
    "aspects": {
@@ -16418,88 +16216,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.FS.STAT",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/stat.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/stat public contract (FileIdentity, FileKind, FileStat, FileStatFromMap, FileTimes, InvalidPermissionMode, MissingCreationTime, PermissionMode, Permissions)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L10.fs.temporary-directory-cleanup",
-      "L10.fs.temporary-paths-are-tidy"
-     ],
-     "mandatory_cases": [
-      "L10.fs.temporary-directory-cleanup",
-      "L10.fs.temporary-paths-are-tidy"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L10.fs.temporary-directory-cleanup",
-      "L10.fs.temporary-paths-are-tidy"
-     ],
-     "mandatory_cases": [
-      "L10.fs.temporary-directory-cleanup",
-      "L10.fs.temporary-paths-are-tidy"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.FS.TEMP",
-   "discrepancies": [],
-   "family": "Standard library: fs",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/fs/temp.ok"
-   ],
-   "status": "mandatory",
-   "title": "std fs/temp public contract (TemporaryDirectory, TemporaryFile, TemporaryFilePreservation)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.FS.WATCH",
    "discrepancies": [],
    "family": "Standard library: fs",
@@ -16508,7 +16224,7 @@
     "std/fs/watch.ok"
    ],
    "status": "mandatory",
-   "title": "std fs/watch public contract (FileEvent, FileEventKind, FileWatch, MissingPreviousPath)"
+   "title": "std fs/watch public contract (FileEvent, FileEventKind, FileWatch)"
   },
   {
    "aspects": {
@@ -34540,26 +34256,10 @@
    "STD.ERROR [normal]",
    "STD.ERROR [boundary]",
    "STD.ERROR [invalid]",
-   "STD.FS.DIRECTORY [invalid]",
-   "STD.FS.ENTRY [invalid]",
-   "STD.FS.ERROR [invalid]",
-   "STD.FS.GLOB [normal]",
-   "STD.FS.GLOB [boundary]",
-   "STD.FS.GLOB [invalid]",
-   "STD.FS.LINK [normal]",
-   "STD.FS.LINK [boundary]",
-   "STD.FS.LINK [invalid]",
-   "STD.FS.LOCK [normal]",
-   "STD.FS.LOCK [boundary]",
-   "STD.FS.LOCK [invalid]",
    "STD.FS.PATH [invalid]",
    "STD.FS.ROOT [normal]",
    "STD.FS.ROOT [boundary]",
    "STD.FS.ROOT [invalid]",
-   "STD.FS.STAT [normal]",
-   "STD.FS.STAT [boundary]",
-   "STD.FS.STAT [invalid]",
-   "STD.FS.TEMP [invalid]",
    "STD.FS.WATCH [normal]",
    "STD.FS.WATCH [boundary]",
    "STD.FS.WATCH [invalid]",
@@ -35424,11 +35124,7 @@
    "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
    "STD.ERROR",
-   "STD.FS.GLOB",
-   "STD.FS.LINK",
-   "STD.FS.LOCK",
    "STD.FS.ROOT",
-   "STD.FS.STAT",
    "STD.FS.WATCH",
    "STD.HTML.EVENTS",
    "STD.HTTP.AUTH",
@@ -35699,5 +35395,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "da485d83f1dc84b8838ac931098e83fabebfb4cc69130558d07eb86108c1d581"
+ "suite_tree_sha256": "fbc930aef09fabd080997adfc473ecdf7ca4d63bf66c07a39589eeb634d127b1"
 }

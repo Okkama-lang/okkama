@@ -2,7 +2,7 @@ module examples/mail/compose v1.0.0;
 
 import "mail/message" take MailMessage, ParsedMail;
 import "mail/mailbox" take Maildir;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take TemporaryDirectory;
 import "random/source" take PcgRandom;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;

@@ -24,8 +24,7 @@ import "collections/ordering" take Sorted, SortedBy;
 import "compare" take Comparing, Order;
 import "async/atomic" take Atomic;
 import "io/stream" take Closing;
-import "fs/file" take File;
-import "fs/entry" take FileEntry;
+import "fs" take File;
 import "io/buffer" take ByteBuffer;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take AsciiEncoded, AsciiDecoded;
@@ -597,46 +596,44 @@ enum CookieJarClosed is Error = (closed);
 // cleanup on failure. Atomic visibility does not promise power-loss durability.
 object SavedCookieJar {
     has origin is MemoryCookieJar;
-    has destination is FileEntry;
+    has destination is File;
 
     // Saves origin to destination.
-    SavedCookieJar(origin is MemoryCookieJar, destination is FileEntry) {
+    SavedCookieJar(origin is MemoryCookieJar, destination is File) {
         self.origin = origin;
         self.destination = destination;
     }
 
     // Replaces the file atomically and durably (File.replace), then gives it;
     // a new file is owner-only.
-    file() is FileEntry {
-        File(path: destination.path()).binary().replace(
-            AsciiEncoded(origin.persisted_text()).bytes()
-        );
+    file() is File {
+        destination.replace(AsciiEncoded(origin.persisted_text()).bytes());
         destination;
     }
 }
 
 // A jar read from a file saved by SavedCookieJar.
 object LoadedCookieJar {
-    has origin is FileEntry;
+    has origin is File;
     has clock is Timing;
 
     // Reads a jar saved in origin.
-    LoadedCookieJar(origin is FileEntry, clock is Timing) {
+    LoadedCookieJar(origin is File, clock is Timing) {
         self.origin = origin;
         self.clock = clock;
     }
 
     // The jar; InvalidCookieStore for a file that is not one.
     jar() is MemoryCookieJar {
-        confirm origin.stat()::Shape::size <= 67108864
+        confirm origin.size() <= 67108864
             else throw InvalidCookieStore.because("file byte limit exceeded");
-        let file = File(path: origin.path());
+        let file = origin.opened();
         defer file.close();
         let output = ByteBuffer();
         defer output.closing().close();
         let writing = output.writing();
         loop {
-            let chunk = file.binary().bytes(65536);
+            let chunk = file.bytes(65536);
             if chunk.size() == 0 {
                 last;
             }

@@ -10,9 +10,8 @@ module mime/types v1.0.0;
 // mime.types files on top of a fallback.
 
 import "mime/media_type" take MediaType, MimeItems, MimePosition, InvalidMediaType;
-import "fs/path" take Path, PathStyle, NativePathStyle;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs/path" take Path, PathStyle;
+import "fs" take File, FileError;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "encoding/error" take EncodingError;
@@ -159,7 +158,7 @@ object SystemMediaTypes does MediaIdentifying {
 
     // /etc/mime.types on POSIX hosts (none elsewhere), then fallback.
     SystemMediaTypes(fallback is MediaIdentifying) {
-        let files is @Path = if NativePathStyle().style() == PathStyle.posix {
+        let files is @Path = if Path("/")::Grammar::style == PathStyle.posix {
             [Path("/etc/mime.types")];
         }
         else {
@@ -458,11 +457,10 @@ hidden object OptionalMediaFile {
     }
 
     bytes() is @byte {
-        let file = File(path: path);
+        let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
         defer buffer.closing().close();
-        let reader = file.binary();
         try {
             loop {
                 let remaining = maximum - buffer.content().size();
@@ -472,7 +470,7 @@ hidden object OptionalMediaFile {
                 else {
                     65536;
                 };
-                let bytes = reader.bytes(amount);
+                let bytes = file.bytes(amount);
                 last if bytes.size() == 0;
                 confirm bytes.size() <= remaining else throw MediaTypeLimitExceeded.kind("bytes");
                 buffer.writing().write(bytes);

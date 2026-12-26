@@ -222,7 +222,7 @@ semantic error: "std" is reserved for standard library paths (std.io.stdout.Stdo
 `basket.Basket(…)`, `path.Path("/tmp")`. Отсюда три соглашения, и
 стандартная библиотека их соблюдает.
 - **Папки группируют по области, файлы называют вещь.** `io/stdout`,
-  `fs/path`, `fs/file`, `strings/parse`, `http/client`. Папки говорят, где
+  `fs/path`, `fs/watch`, `strings/parse`, `http/client`. Папки говорят, где
   искать, а имя файла — это существительное, которым читается пространство
   имён.
 - **Одно существительное на модуль.** Модуль, названный по тому, что в нём

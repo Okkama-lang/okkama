@@ -2,7 +2,7 @@ module http/static v1.0.0;
 
 // Files from a directory, with validators, ranges and precompressed variants.
 //
-//     let files = StaticFiles(root: FileRoot(Directory(Path("public"))), media: StandardMediaTypes(), policy: StaticPolicy());
+//     let files = StaticFiles(root: FileRoot("public"), media: StandardMediaTypes(), policy: StaticPolicy());
 //     Route(method: Method.get, pattern: RoutePattern("/assets/*file"),
 //         handling: StaticFiles(root: root, media: types, policy: StaticPolicy(), parameter: "file"));
 //
@@ -14,8 +14,7 @@ module http/static v1.0.0;
 
 import "http/method" take MethodName, Method;
 import "fs/root" take FileRoot, RootedEntry;
-import "fs/stat" take FileStat, FileKind;
-import "fs/error" take FileError;
+import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
 import "fs/path" take Path;
 import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
@@ -53,9 +52,6 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
 import "digest" take Digesting, Sha256;
 
 // Policy is immutable; the supplied root is borrowed. Every selected response
@@ -394,11 +390,10 @@ object StaticFiles does Handling {
                 headers: Headers(Header(name: HeaderName("Vary"), value: "Accept-Encoding"))
             );
         }
-        catch FileError.not_found(
+        catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(
+            _,
             _
-        ), FileError.invalid_operation(_), FileError.permission_denied(_), FileError.invalid_text(
-            _
-        ) {
+        ), FileError.permission_denied(_), FileError.invalid_text(_) {
             Response(status: Status.not_found);
         };
         let headers = ReplacedHeader(
@@ -510,7 +505,7 @@ object StaticFiles does Handling {
         else {
             StaticValidator(facts: facts, coding: owned.coding()).tag();
         };
-        let modified = facts.times().modification();
+        let modified = facts.modified();
         let date = HttpDate(if modified.order(now) == Order.greater {
             now;
         }
@@ -691,7 +686,7 @@ object StaticFiles does Handling {
             let candidates is @RootedEntry = try {
                 [root.entry(parts)];
             }
-            catch FileError.not_found(_), FileError.invalid_operation(_) {
+            catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(_, _) {
                 [];
             };
             if candidates.size() == 1 {
@@ -742,15 +737,16 @@ object StaticFiles does Handling {
             let candidates is @RootedEntry = try {
                 [root.entry(parts)];
             }
-            catch FileError.not_found(_), FileError.invalid_operation(_) {
+            catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(_, _) {
                 [];
             };
             if candidates.size() == 1 {
                 let candidate = candidates[0];
                 let metadata = candidate.stat();
                 if metadata::Shape::kind == FileKind.file
-                    && metadata.times().modification().order(facts.times().modification()) ==
-                    Order.equal {
+                    && metadata.modified().unix_duration()::Span::seconds.int() ==
+                    facts.modified().unix_duration()::Span::seconds.int() {
+                    // To the second: a compressor may not keep more of the time.
                     return [StaticRepresentation(entry: candidate, coding: coding)];
                 }
                 candidate.close();
@@ -936,10 +932,10 @@ hidden object StaticValidator {
     has tag is EntityTag;
 
     StaticValidator(facts is FileStat, coding is string) {
-        let value = facts.identity()::Identity::device.string() + "-" +
-            facts.identity().inode().string() + "-" + facts::Shape::size.string() + "-" +
-            facts.times().modification().unix_duration()::Span::seconds.int().string() + "-" +
-            facts.times().change().unix_duration()::Span::seconds.int().string() + "-" + coding;
+        let value = facts::Identity::device.string() + "-" +
+            facts::Identity::inode.string() + "-" + facts::Shape::size.string() + "-" +
+            facts.modified().unix_duration().nanoseconds().string() + "-" +
+            facts.changed().unix_duration().nanoseconds().string() + "-" + coding;
         tag = EntityTag(value: value, weak: true);
     }
 
@@ -1352,19 +1348,12 @@ hidden object StaticText {
 }
 
 async test "files are served below a route parameter with a cache rule and content tags" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "http-static-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "http-static-test-");
     let base = scratch.path();
-    Directory(path: base.child("css")).create();
-    let style = File(path: base.child("css").child("site.css"), mode: FileMode.writing);
-    style.text().write("body{}");
-    style.close();
-    let index = File(path: base.child("index.html"), mode: FileMode.writing);
-    index.text().write("<h1>hi</h1>");
-    index.close();
-    let root = FileRoot(directory: Directory(path: base));
+    Directory(base.child("css")).create();
+    File(base.child("css").child("site.css")).write("body{}");
+    File(base.child("index.html")).write("<h1>hi</h1>");
+    let root = FileRoot(Directory(base));
     let policy = StaticPolicy(
         indexes: ["index.html"],
         listing: false,
@@ -1420,15 +1409,10 @@ async test "files are served below a route parameter with a cache rule and conte
 // #1460: the answers are dated on the clock the files were given: Date is its
 // now, and a file changed after that now is Last-Modified now.
 test "static files date their answers on the clock they are given" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "http-static-clock-"
-    );
+    let scratch = TemporaryDirectory(prefix: "http-static-clock-");
     let base = scratch.path();
-    let page = File(path: base.child("page.txt"), mode: FileMode.writing);
-    page.text().write("text");
-    page.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("page.txt")).write("text");
+    let root = FileRoot(Directory(base));
     let then = Instant(Duration(seconds: 1000000000.rat()));
     let files = StaticFiles(
         root: root,

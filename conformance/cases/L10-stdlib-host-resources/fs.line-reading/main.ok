@@ -1,26 +1,21 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/error" take FileError;
-import "fs/path" take Path;
-import "fs/directory" take Directory, DirectoryEntries;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, FileMode;
 import "io/stdin" take EndOfInput;
 
 main() is int {
     let out = Stdout();
     {
-        let w = File(path: Path("lines.txt"), mode: FileMode.writing);
+        let w = File("lines.txt").opened(FileMode.writing);
         defer w.close();
-        w.text().write("a\r\nb\n\nlast");
+        w.write("a\r\nb\n\nlast");
     }
-    let r = File(path: Path("lines.txt"));
+    let r = File("lines.txt").opened();
     defer r.close();
     loop {
         let line = try {
-            "[" + r.text().line() + "]";
+            "[" + r.line() + "]";
         } catch e is EndOfInput {
             "EOF";
         };

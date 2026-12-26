@@ -122,7 +122,6 @@ natives! {
     FsFileLockClosed = 183, "runtime/fs@1::file_lock_closed/1", "(runtime.fs::FileLockState) -> bool";
     FsFileLockClose = 184, "runtime/fs@1::file_lock_close/1", "(runtime.fs::FileLockState) -> bool";
     FsFileContent = 185, "runtime/fs@1::file_content/1", "(@byte) -> @byte";
-    FsDirectoryEntries = 186, "runtime/fs@1::directory_entries/1", "(@byte) -> @string";
     FsDirectoryRemoveTree = 187, "runtime/fs@1::directory_remove_tree/1", "(@byte) -> bool";
     FsMatchingPaths = 188, "runtime/fs@1::matching_paths/2", "(@byte, string) -> @string";
     FsFileWatchCreate = 189, "runtime/fs@1::file_watch_create/1", "(@byte) -> runtime.fs::FileWatchState";
@@ -137,8 +136,6 @@ natives! {
     FsTemporaryDirectoryPath = 198, "runtime/fs@1::temporary_directory_path/1", "(runtime.fs::TemporaryDirectoryState) -> @byte";
     FsTemporaryDirectoryClosed = 199, "runtime/fs@1::temporary_directory_closed/1", "(runtime.fs::TemporaryDirectoryState) -> bool";
     FsTemporaryDirectoryClose = 200, "runtime/fs@1::temporary_directory_close/1", "(runtime.fs::TemporaryDirectoryState) -> bool";
-    FsStat = 201, "runtime/fs@1::stat/1", "(@byte) -> %string:int";
-    FsLstat = 202, "runtime/fs@1::lstat/1", "(@byte) -> %string:int";
     FsMkdir = 203, "runtime/fs@1::mkdir/2", "(@byte, int) -> bool";
     FsRmdir = 204, "runtime/fs@1::rmdir/1", "(@byte) -> bool";
     FsUnlink = 205, "runtime/fs@1::unlink/1", "(@byte) -> bool";
@@ -152,7 +149,6 @@ natives! {
     FsRootFileRootEntry = 219, "runtime/fs_root@1::file_root_entry/2", "(runtime.fs_root::FileRootState, @string) -> runtime.fs_root::RootedEntryState";
     FsRootFileRootClosed = 220, "runtime/fs_root@1::file_root_closed/1", "(runtime.fs_root::FileRootState) -> bool";
     FsRootFileRootClose = 221, "runtime/fs_root@1::file_root_close/1", "(runtime.fs_root::FileRootState) -> bool";
-    FsRootRootedEntryStat = 222, "runtime/fs_root@1::rooted_entry_stat/1", "(runtime.fs_root::RootedEntryState) -> %string:int";
     FsRootRootedEntryRead = 223, "runtime/fs_root@1::rooted_entry_read/3", "(runtime.fs_root::RootedEntryState, int, int) -> @byte";
     FsRootRootedEntryNames = 224, "runtime/fs_root@1::rooted_entry_names/2", "(runtime.fs_root::RootedEntryState, int) -> @string";
     FsRootRootedEntryClosed = 225, "runtime/fs_root@1::rooted_entry_closed/1", "(runtime.fs_root::RootedEntryState) -> bool";
@@ -604,5 +600,11 @@ natives! {
     UtfUtf32Encoded = 801, "runtime/utf@1::utf32_encoded/2", "(string, bool) -> @byte";
     UtfUtf32Text = 802, "runtime/utf@1::utf32_text/2", "(@byte, bool) -> string";
     UtfUtf32Prefix = 803, "runtime/utf@1::utf32_prefix/2", "(@byte, bool) -> int";
+    FsPathKind = 804, "runtime/fs@1::path_kind/2", "(string, bool) -> int";
+    FsPathFacts = 805, "runtime/fs@1::path_facts/2", "(string, bool) -> @int";
+    FsFileText = 806, "runtime/fs@1::file_text/1", "(string) -> string";
+    FsFilePut = 807, "runtime/fs@1::file_put/3", "(string, @byte, bool) -> bool";
+    FsDirectoryKinds = 808, "runtime/fs@1::directory_kinds/1", "(string) -> %string:int";
+    FsRootRootedEntryFacts = 809, "runtime/fs_root@1::rooted_entry_facts/1", "(runtime.fs_root::RootedEntryState) -> @int";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

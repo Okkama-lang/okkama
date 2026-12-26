@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L10.fs.one-open-file",
+  "title": "One open file is read and written as text and as bytes, at one place",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L10",
+  "contracts": [
+    {
+      "contract": "STD.FS",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "filesystem"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - the offset counts what waits to be written\nok 2 - nothing is lost to a second reader after a flush\nok 3 - the whole text\nok 4 - lines without their ends\nok 5 - a line\nok 6 - the offset is after the line\nok 7 - a byte goes on from there\nok 8 - reading goes on after what was written\nok 9 - bytes to the end\nok 10 - no bytes at the end\nok 11 - cut\nok 12 - appended\nok 13 - replaced\nok 14 - a charset decides the bytes\nok 15 - and reads them back\nchecks: 15, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/fs.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1725)",
+    "expected_basis": "POSIX open, read, write and lseek share one offset; what was written is seen by a later read of the same file."
+  },
+  "status": "mandatory"
+}

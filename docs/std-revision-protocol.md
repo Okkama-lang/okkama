@@ -73,8 +73,8 @@ contradicts an earlier decision or where two forms are equally good.
 | `diff` | 1 | 697 | #1719 | done 2026-12-26 |
 | `digest` | 9 | 1856 | #1720 | done 2026-12-26 |
 | `encoding` | 10 | 1855 | #1721 | done 2026-12-26 |
-| `error` | 1 | 20 |  |  |
-| `fs` | 12 | 4233 |  |  |
+| `error` | 1 | 20 | — | read 2026-12-26, left as it is |
+| `fs` | 12 | 4233 | #1725 | done 2026-12-26 |
 | `html` | 2 | 3622 |  |  |
 | `http` | 105 | 52784 |  |  |
 | `i18n` | 4 | 3621 |  |  |

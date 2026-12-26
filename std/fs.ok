@@ -1,0 +1,2594 @@
+module fs v1.0.0;
+
+// Files and directories by their path.
+//
+//     let notes = File("notes.txt");
+//     notes.write("hello\n");
+//     notes.append("again\n");
+//     notes.text();                                    // "hello\nagain\n"; also lines() and bytes()
+//     if notes.exists() { notes.copy("notes.bak"); }   // move, remove, link, size, stat
+//
+//     let source = Directory("src");
+//     source.create(parents: true);
+//     for source.entries() -> entry { entry.name(); entry.kind(); }
+//     source.matching("**/*.ok");                      // @Path
+//     source.file("main.ok").text();
+//     source.remove(contents: true);
+//
+// A path is a string or a Path (fs/path). File and Directory only name a place: each action opens what it needs and closes
+// it again.
+//
+// A file read or written in pieces is opened:
+//
+//     let log = File("app.log").opened(FileMode.appending);
+//     defer log.close();
+//     log.writeln("started");
+//
+//     let input = File("big.txt").opened();
+//     defer input.close();
+//     for input -> line { … }
+//
+// replace() puts a whole new content in place in one step and makes it durable: whoever reads sees the old file or the new
+// one, never a part.
+//
+// Everything that goes wrong is a FileError and names the path:
+//
+//     let text = try { File("notes.txt").text(); } catch FileError.not_found(path) { ""; };
+
+import "collections/iteration" take Batching, Cursor, Iterating, IterationEnded;
+import "collections/list" take EmptyList, List;
+import "encoding/charset" take Charset;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
+import "fs/path" take Path;
+import "io/stream" take ByteSource, Closing, InvalidReadLimit, Reading, ReadingText, Writing,
+    WritingText;
+import "io/stdin" take EndOfInput;
+import "runtime/environment" take environment_snapshot;
+import "runtime/fs" take FileLockState, FileState, TemporaryDirectoryState, chmod, copy_file,
+    directory_kinds, directory_remove_tree, directory_sync, file_content, file_lock_close,
+    file_lock_closed, file_put, file_state_close, file_state_closed, file_state_flush,
+    file_state_lock, file_state_locked, file_state_open, file_state_position, file_state_read,
+    file_state_read_line, file_state_read_lines, file_state_read_text, file_state_rewrite_text,
+    file_state_seek, file_state_sync, file_state_truncate, file_state_write, file_state_write_text,
+    file_text, link, matching_paths, mkdir, mkdir_all, path_decode, path_encode, path_facts,
+    path_kind, readlink, rename, rename_noreplace, rmdir, symlink, temporary_directory_close,
+    temporary_directory_closed, temporary_directory_create, temporary_directory_path,
+    temporary_file_create, temporary_file_path, temporary_file_preserve, temporary_file_replace,
+    unlink;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+
+// How a file is opened: reading (the default), writing, appending, or both ways.
+//
+// - `reading`: An existing file, for reading.
+// - `writing`: Emptied first, or made when it is not there.
+// - `appending`: Every write goes to the end; made when it is not there.
+// - `reading_and_writing`: An existing file, not emptied.
+// - `reading_and_appending`: Read anywhere, written at the end; made when it is not there.
+enum FileMode = (reading, writing, appending, reading_and_writing, reading_and_appending);
+
+// Where a seek counts from.
+//
+// - `start`: The beginning of the file.
+// - `current`: Where the next read or write would be.
+// - `end`: The end of the file.
+enum SeekOrigin = (start, current, end);
+
+// What is at a path.
+//
+// - `other`: Something the system has no name for.
+// - `file`: A regular file.
+// - `directory`: A directory.
+// - `symbolic_link`: A symbolic link.
+// - `block_device`: A device read in blocks, as a disk.
+// - `character_device`: A device read as a stream, as a terminal.
+// - `fifo`: A named pipe.
+// - `socket`: A Unix socket.
+enum FileKind = (
+    other,
+    file,
+    directory,
+    symbolic_link,
+    block_device,
+    character_device,
+    fifo,
+    socket
+);
+
+// How a file is locked.
+//
+// - `shared`: Lives with other shared locks: for reading.
+// - `exclusive`: Lives with no other lock: for writing.
+enum FileLockMode = (shared, exclusive);
+
+// Everything that goes wrong with files and directories.
+enum FileError is Error = (
+    // Nothing is at path, or a directory on the way is missing.
+    not_found(path is string),
+    // Something is at path already.
+    already_exists(path is string),
+    // The system does not let this program do it.
+    permission_denied(path is string),
+    // The directory at path has something in it.
+    not_empty(path is string),
+    // path, or a part of it before the last, is not a directory.
+    not_directory(path is string),
+    // path is a directory where a file is needed.
+    is_directory(path is string),
+    // path is not a symbolic link.
+    not_symbolic_link(path is string),
+    // The bytes at path are not text in the charset, or the text has a character that the charset lacks.
+    invalid_text(path is string),
+    // The pattern is not a glob: message says why.
+    invalid_pattern(pattern is string, message is string),
+    // The file is closed, or its mode does not allow the action.
+    refused(path is string, reason is string),
+    // Anything else the system says; code is one word for it.
+    failed(path is string, code is string, message is string)
+);
+
+// A file by its path. Nothing is opened until an action asks for it, and it is closed when the action ends.
+object File does ByteSource {
+    has location is Path;
+
+    // The file at path, which may not be there yet.
+    File(path is string) {
+        location = Path(path);
+    }
+
+    // The file at path, which may not be there yet.
+    File(path is Path) {
+        location = path;
+    }
+
+    // Its path.
+    path() is Path {
+        location;
+    }
+
+    // The whole file as text, which must be UTF-8. Another charset: Charset("latin1").decoded(file.bytes()).
+    text() is string {
+        try {
+            file_text(location.string());
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Its lines, without the LF and one CR before it; a last line without LF is a line.
+    lines() is @string {
+        let input = self.opened();
+        defer input.close();
+        input.lines();
+    }
+
+    // The whole file.
+    bytes() is @byte {
+        try {
+            file_content(path_encode(location.string()));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Makes the strings, one after another, the content of the file, as UTF-8. The file is made when it is not there; its
+    // directory must be.
+    write(values is ...string) is void {
+        let text is @string = values...;
+        self.put(Utf8Encoded(text.join("")).bytes(), false);
+    }
+
+    // Makes bytes the content of the file.
+    write(bytes is @byte) is void {
+        self.put(bytes, false);
+    }
+
+    // Makes the bytes of source the content of the file.
+    write(source is ByteSource) is void {
+        self.put(source.bytes(), false);
+    }
+
+    // Adds the strings after what is in the file, as UTF-8; the file is made when it is not there.
+    append(values is ...string) is void {
+        let text is @string = values...;
+        self.put(Utf8Encoded(text.join("")).bytes(), true);
+    }
+
+    // Adds bytes after what is in the file.
+    append(bytes is @byte) is void {
+        self.put(bytes, true);
+    }
+
+    // Adds the bytes of source after what is in the file.
+    append(source is ByteSource) is void {
+        self.put(source.bytes(), true);
+    }
+
+    // Puts the strings in place of the whole file in one step and makes them durable; see TemporaryFile.replace.
+    replace(values is ...string) is void {
+        let text is @string = values...;
+        self.replace(Utf8Encoded(text.join("")).bytes());
+    }
+
+    // Puts the bytes of source in place of the whole file; see TemporaryFile.replace.
+    replace(source is ByteSource) is void {
+        self.replace(source.bytes());
+    }
+
+    // Puts bytes in place of the whole file in one step and makes them durable; see TemporaryFile.replace.
+    replace(bytes is @byte) is void {
+        let temporary = TemporaryFile(
+            directory: Directory(location.parent()),
+            prefix: "." + location.name() + "."
+        );
+        defer temporary.close();
+        temporary.write(bytes);
+        temporary.replace(location);
+    }
+
+    // The file opened, to read or write it in pieces; close it. Text is in charset.
+    opened(mode is FileMode = FileMode.reading, charset is Charset = Charset("UTF-8")) is OpenFile {
+        let state = try {
+            file_state_open(
+                path_encode(location.string()),
+                match mode {
+                    case FileMode.reading {
+                        0;
+                    }
+                    case FileMode.writing {
+                        1;
+                    }
+                    case FileMode.appending {
+                        2;
+                    }
+                    case FileMode.reading_and_writing {
+                        3;
+                    }
+                    case FileMode.reading_and_appending {
+                        4;
+                    }
+                },
+                charset.name()
+            );
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        };
+        OpenFile(state, location.string());
+    }
+
+    // Whether anything is at the path; a symbolic link that leads nowhere is something.
+    exists() is bool {
+        PathKind(location.string(), false).code() >= 0;
+    }
+
+    // How many bytes it holds.
+    size() is int {
+        self.stat()::Shape::size;
+    }
+
+    // What is at the path; a symbolic link is one, whatever it leads to.
+    kind() is FileKind {
+        let code = PathKind(location.string(), false).code();
+        confirm code >= 0 else throw FileError.not_found(location.string());
+        KindCode(code).kind();
+    }
+
+    // Its metadata; a symbolic link is followed.
+    stat() is FileStat {
+        PathFacts(location.string(), true).stat();
+    }
+
+    // Sets its permission bits.
+    change_mode(mode is PermissionMode) is void {
+        try {
+            chmod(path_encode(location.string()), mode.bits());
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Removes the file; a symbolic link goes and what it leads to stays. A directory is refused.
+    remove() is void {
+        try {
+            unlink(path_encode(location.string()));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Copies it with its permission bits. A file at destination is FileError.already_exists, or replaced when overwrite;
+    // a copy that fails leaves the old one whole.
+    copy(destination is string, overwrite is bool = false) is void {
+        self.copy(Path(destination), overwrite);
+    }
+
+    // The same, to a Path.
+    copy(destination is Path, overwrite is bool = false) is void {
+        try {
+            copy_file(
+                path_encode(location.string()),
+                path_encode(destination.string()),
+                overwrite
+            );
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string(), destination.string()).error();
+        }
+    }
+
+    // Gives it another path on the same file system, in one step. Something at destination is FileError.already_exists,
+    // or replaced when overwrite.
+    move(destination is string, overwrite is bool = false) is void {
+        self.move(Path(destination), overwrite);
+    }
+
+    // The same, to a Path.
+    move(destination is Path, overwrite is bool = false) is void {
+        PathMove(location, destination).run(overwrite);
+    }
+
+    // Makes destination a second name of the same file, a hard link. Something at destination is
+    // FileError.already_exists. SymbolicLink makes a link by the path.
+    link(destination is string) is void {
+        self.link(Path(destination));
+    }
+
+    // The same, to a Path.
+    link(destination is Path) is void {
+        let kind = PathKind(location.string(), false).code();
+        if kind == 2 {
+            throw FileError.is_directory(location.string());
+        }
+        if kind == 3 {
+            throw FileError.refused(location.string(), "a symbolic link has no hard link");
+        }
+        try {
+            link(path_encode(location.string()), path_encode(destination.string()));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string(), destination.string()).error();
+        }
+    }
+
+    hidden put(bytes is @byte, append is bool) is void {
+        try {
+            file_put(location.string(), bytes, append);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+}
+
+// An open file, from File.opened(): text and bytes, read and written where it stands, in any order.
+//
+// `for file -> line` walks the lines that are left. What is written is kept back, up to 64 KiB, until flush(), sync(), a
+// read, a seek, a released lock or close().
+object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string>, Closing {
+    has state is FileState;
+    has location is string;
+
+    // Made by File.opened().
+    OpenFile(state is FileState, location is string) {
+        self.state = state;
+        self.location = location;
+    }
+
+    destroy {
+        self.close();
+    }
+
+    // The next line without its LF and one CR before it; EndOfInput at the end.
+    line() is string {
+        try {
+            file_state_read_line(state);
+        }
+        catch failure is NativeFailure {
+            if failure.code() == "end_of_input" {
+                throw EndOfInput.reached;
+            }
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // The lines that are left.
+    lines() is @string {
+        self.map() -> line {
+            line;
+        };
+    }
+
+    // The next lines, about 64 KiB of them; [] at the end.
+    batch() is @string {
+        try {
+            file_state_read_lines(state, 65536);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // The text that is left.
+    content() is string {
+        try {
+            file_state_read_text(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // The next byte; EndOfInput at the end.
+    byte() is byte {
+        let one = self.bytes(1);
+        confirm one.size() == 1 else throw EndOfInput.reached;
+        one[0];
+    }
+
+    // The bytes that are left.
+    bytes() is @byte {
+        try {
+            file_state_read(state, 0);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // At most limit bytes; [] at the end.
+    bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        try {
+            file_state_read(state, limit);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Writes the text.
+    write(text is string) is void {
+        self.put([text], false);
+    }
+
+    // Writes the strings one after another.
+    write(values is ...string) is void {
+        let text is @string = values...;
+        self.put(text, false);
+    }
+
+    // Writes the strings and then one LF.
+    writeln(values is ...string) is void {
+        let text is @string = values...;
+        self.put(text, true);
+    }
+
+    // Writes the bytes.
+    write(bytes is @byte) is void {
+        try {
+            file_state_write(state, bytes);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Writes the bytes of source.
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    // Hands what was written to the system, where other programs see it; sync() makes it durable.
+    flush() is void {
+        try {
+            file_state_flush(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Makes what was written durable: it survives a crash once this returns, as far as the system and the disk keep that
+    // promise.
+    sync() is void {
+        try {
+            file_state_sync(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // How many bytes from the start the next read or write is.
+    offset() is int {
+        try {
+            file_state_position(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Goes offset bytes from the start, or from where origin says; a place before the start is refused.
+    seek(offset is int, origin is SeekOrigin = SeekOrigin.start) is void {
+        try {
+            file_state_seek(
+                state,
+                offset,
+                match origin {
+                    case SeekOrigin.start {
+                        0;
+                    }
+                    case SeekOrigin.current {
+                        1;
+                    }
+                    case SeekOrigin.end {
+                        2;
+                    }
+                }
+            );
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Cuts the file to size bytes, or fills it up to them with zeros.
+    truncate(size is int) is void {
+        try {
+            file_state_truncate(state, size);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Empties the file and writes the strings from its start.
+    rewrite(values is ...string) is void {
+        let text is @string = values...;
+        try {
+            file_state_rewrite_text(state, text);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // A lock on the whole file, or none when another lock is in the way; it never waits. Locks keep out those who lock
+    // too, and nobody else.
+    //
+    //     let lock = file.lock(FileLockMode.exclusive) else throw Busy.now;
+    //     defer lock.close();
+    lock(mode is FileLockMode) is Maybe<FileLock> {
+        try {
+            Maybe.some(FileLock(file_state_lock(state, LockCode(mode).code(), 1), self));
+        }
+        catch failure is NativeFailure {
+            if failure.code() == "would_block" {
+                return Maybe<FileLock>.none;
+            }
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Whether anyone, this program too, holds the file locked in mode now.
+    locked(mode is FileLockMode) is bool {
+        try {
+            file_state_locked(state, LockCode(mode).code());
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    // Whether it is closed.
+    closed() is bool {
+        file_state_closed(state);
+    }
+
+    // Writes what was kept back and closes the file; closing again does nothing.
+    close() is void {
+        try {
+            file_state_close(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+
+    hidden put(text is @string, newline is bool) is void {
+        try {
+            file_state_write_text(state, text, newline);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
+    }
+}
+
+hidden object LockCode {
+    has mode is FileLockMode;
+
+    LockCode(mode is FileLockMode) {
+        self.mode = mode;
+    }
+
+    code() is int {
+        if mode == FileLockMode.shared {
+            0;
+        }
+        else {
+            1;
+        }
+    }
+}
+
+// A lock on a whole file, from OpenFile.lock(mode). Closing it or the file lets it go; it keeps the file open.
+object FileLock does Closing {
+    has state is FileLockState;
+    has owner is Closing;
+
+    // Made by OpenFile.lock().
+    FileLock(state is FileLockState, owner is Closing) {
+        self.state = state;
+        self.owner = owner;
+    }
+
+    destroy {
+        self.close();
+    }
+
+    // Whether it is let go.
+    closed() is bool {
+        file_lock_closed(state);
+    }
+
+    // Lets it go; what was written under it is in the file by then. Again does nothing.
+    close() is void {
+        try {
+            file_lock_close(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure).error();
+        }
+    }
+}
+
+// What the file system knows of a path.
+object FileStat {
+    has facts is @int;
+
+    // Made by File.stat() and DirectoryEntry.stat() from what the runtime gives.
+    FileStat(facts is @int) {
+        self.facts = facts;
+    }
+
+    // What it is, and how many bytes it holds.
+    cap Shape {
+        // What it is.
+        kind is FileKind {
+            KindCode(facts[0]).kind();
+        }
+
+        // How many bytes it holds.
+        size is int {
+            facts[1];
+        }
+    }
+
+    // The number of its device, and its own number there.
+    cap Identity {
+        // The number of its device.
+        device is int {
+            facts[7];
+        }
+
+        // Its number on the device.
+        inode is int {
+            facts[8];
+        }
+    }
+
+    // Who may do what with it.
+    mode() is PermissionMode {
+        PermissionMode(facts[2]);
+    }
+
+    // When it was last read, as far as the file system keeps that.
+    accessed() is Instant {
+        Nanoseconds(facts[3]).instant();
+    }
+
+    // When its content last changed.
+    modified() is Instant {
+        Nanoseconds(facts[4]).instant();
+    }
+
+    // When its content or its metadata last changed.
+    changed() is Instant {
+        Nanoseconds(facts[5]).instant();
+    }
+
+    // When it was made, where the file system keeps that.
+    created() is Maybe<Instant> {
+        if facts[6] == -9223372036854775808 {
+            Maybe<Instant>.none;
+        }
+        else {
+            Maybe.some(Nanoseconds(facts[6]).instant());
+        }
+    }
+
+    // Whether both are one file, as two links to it are.
+    same(other is FileStat) is bool {
+        facts[7] == other::Identity::device && facts[8] == other::Identity::inode;
+    }
+}
+
+hidden object Nanoseconds {
+    has count is int;
+
+    Nanoseconds(count is int) {
+        self.count = count;
+    }
+
+    instant() is Instant {
+        Instant(Duration(count.rat() / 1000000000.rat()));
+    }
+}
+
+hidden object KindCode {
+    has code is int;
+
+    KindCode(code is int) {
+        self.code = code;
+    }
+
+    kind() is FileKind {
+        match code {
+            case 1 {
+                FileKind.file;
+            }
+            case 2 {
+                FileKind.directory;
+            }
+            case 3 {
+                FileKind.symbolic_link;
+            }
+            case 4 {
+                FileKind.block_device;
+            }
+            case 5 {
+                FileKind.character_device;
+            }
+            case 6 {
+                FileKind.fifo;
+            }
+            case 7 {
+                FileKind.socket;
+            }
+            else {
+                FileKind.other;
+            }
+        }
+    }
+}
+
+// What the owner, the group or the others may do.
+object Permissions {
+    has bits is int;
+
+    // The permissions given.
+    Permissions(readable is bool, writable is bool, executable is bool) {
+        bits = (if readable {
+            4;
+        }
+        else {
+            0;
+        }) + (if writable {
+            2;
+        }
+        else {
+            0;
+        }) + (if executable {
+            1;
+        }
+        else {
+            0;
+        });
+    }
+
+    // What is allowed.
+    cap Access {
+        // Reading, or listing a directory.
+        readable is bool {
+            (bits & 4) != 0;
+        }
+
+        // Writing, or changing what is in a directory.
+        writable is bool {
+            (bits & 2) != 0;
+        }
+
+        // Running, or going through a directory.
+        executable is bool {
+            (bits & 1) != 0;
+        }
+    }
+
+    // The three as one digit of chmod, 0 to 7.
+    bits() is int {
+        bits;
+    }
+
+    // As ls shows them: "rw-".
+    string() is string {
+        (if (bits & 4) != 0 {
+            "r";
+        }
+        else {
+            "-";
+        }) + (if (bits & 2) != 0 {
+            "w";
+        }
+        else {
+            "-";
+        }) + (if (bits & 1) != 0 {
+            "x";
+        }
+        else {
+            "-";
+        });
+    }
+}
+
+// The permission bits of a file.
+//
+//     File("run.sh").change_mode(PermissionMode(493));
+//     File("run.sh").stat().mode().string();           // "rwxr-xr-x"
+object PermissionMode {
+    has bits is int;
+
+    // The bits as chmod takes them, 0 to 4095 (7777 in octal); others are InvalidArgument.
+    PermissionMode(bits is int) {
+        confirm bits >= 0 && bits <= 4095
+            else throw InvalidArgument.because(
+                "permission bits are 0 to 4095 (7777 in octal), not " + bits.string()
+            );
+        self.bits = bits;
+    }
+
+    // The bits of what each may do.
+    PermissionMode(owner is Permissions, group is Permissions, others is Permissions) {
+        bits = owner.bits() * 64 + group.bits() * 8 + others.bits();
+    }
+
+    // The bits as chmod takes them: 420 is 644 in octal.
+    bits() is int {
+        bits;
+    }
+
+    // What the owner may do.
+    owner() is Permissions {
+        self.digit(6);
+    }
+
+    // What the group may do.
+    group() is Permissions {
+        self.digit(3);
+    }
+
+    // What everyone else may do.
+    others() is Permissions {
+        self.digit(0);
+    }
+
+    // The setuid, setgid and sticky bits, 0 to 7.
+    special() is int {
+        bits >> 9;
+    }
+
+    // As ls shows them, without the special bits: "rw-r--r--".
+    string() is string {
+        self.owner().string() + self.group().string() + self.others().string();
+    }
+
+    hidden digit(shift is int) is Permissions {
+        let digit = (bits >> shift) & 7;
+        Permissions(
+            readable: (digit & 4) != 0,
+            writable: (digit & 2) != 0,
+            executable: (digit & 1) != 0
+        );
+    }
+}
+
+// Something that knows where a directory is: Directory, TemporaryDirectory, WorkingDirectory of os/directory.
+role DirectoryLocating {
+    // The path of the directory.
+    path() is Path;
+}
+
+// A directory by its path. Nothing happens on the disk until an action asks for it.
+object Directory does DirectoryLocating {
+    has location is Path;
+
+    // The directory at path, which may not be there yet.
+    Directory(path is string) {
+        location = Path(path);
+    }
+
+    // The directory at path, which may not be there yet.
+    Directory(path is Path) {
+        location = path;
+    }
+
+    // Its path.
+    path() is Path {
+        location;
+    }
+
+    // The file name in it; name may go deeper: "docs/guide.md".
+    file(name is string) is File {
+        File(location.child(name));
+    }
+
+    // The directory name in it.
+    directory(name is string) is Directory {
+        Directory(location.child(name));
+    }
+
+    // Whether a directory is at the path, or a symbolic link that leads to one.
+    exists() is bool {
+        PathKind(location.string(), true).code() == 2;
+    }
+
+    // Makes it, with the permissions rwxr-xr-x less the umask. Something at the path is FileError.already_exists. With
+    // parents, the missing directories on the way are made too, and one that is there already is fine.
+    create(parents is bool = false) is void {
+        try {
+            if parents {
+                mkdir_all(path_encode(location.string()), 493);
+            }
+            else {
+                mkdir(path_encode(location.string()), 493);
+            }
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Removes it when it is empty, FileError.not_empty otherwise. With contents, everything in it goes too; symbolic links
+    // go, what they lead to stays.
+    remove(contents is bool = false) is void {
+        try {
+            if contents {
+                directory_remove_tree(path_encode(location.string()));
+            }
+            else {
+                rmdir(path_encode(location.string()));
+            }
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Gives it another path on the same file system, in one step. Something at destination is FileError.already_exists;
+    // when overwrite, an empty directory there is replaced.
+    move(destination is string, overwrite is bool = false) is void {
+        self.move(Path(destination), overwrite);
+    }
+
+    // The same, to a Path.
+    move(destination is Path, overwrite is bool = false) is void {
+        PathMove(location, destination).run(overwrite);
+    }
+
+    // What is in it now, by name.
+    entries() is @DirectoryEntry {
+        let kinds = try {
+            directory_kinds(location.string());
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        };
+        kinds.keys().map() -> name {
+            DirectoryEntry(location, name, KindCode(kinds[name]).kind());
+        };
+    }
+
+    // Everything below it: a directory comes before what is in it, names in order. Each directory is read when the walk
+    // enters it; symbolic links are not followed.
+    //
+    //     for Directory("src").descendants() -> entry { … }
+    descendants() is Iterating<DirectoryEntry> {
+        Descendants(self);
+    }
+
+    // The paths below it that match a glob, sorted: `*` and `?` within a name, classes like `[a-z]` and `[!0]`, `**` as a
+    // whole part for any depth. The parts are separated by / everywhere. Letter case matters, names with a leading dot
+    // match too, symbolic links are found and not followed.
+    //
+    //     Directory(".").matching("**/*-test.ok");
+    matching(pattern is string) is @Path {
+        let found is @string = try {
+            matching_paths(path_encode(location.string()), pattern);
+        }
+        catch failure is NativeFailure {
+            if failure.code() == "invalid_input" {
+                throw FileError.invalid_pattern(pattern, failure.message());
+            }
+            throw FileFailure(failure, location.string()).error();
+        };
+        found.map() -> path {
+            Path(path);
+        };
+    }
+}
+
+// One name found in a directory.
+object DirectoryEntry {
+    has above is Path;
+    has name is string;
+    has kind is FileKind;
+
+    // Made by Directory.entries(): name in the directory above.
+    DirectoryEntry(above is Path, name is string, kind is FileKind) {
+        self.above = above;
+        self.name = name;
+        self.kind = kind;
+    }
+
+    // Its name in the directory.
+    name() is string {
+        name;
+    }
+
+    // Its whole path, which begins with that of the directory.
+    path() is Path {
+        above.child(name);
+    }
+
+    // What it was when the directory was read; a symbolic link is one, whatever it leads to.
+    kind() is FileKind {
+        kind;
+    }
+
+    // Its metadata now, of the link itself for a symbolic link.
+    stat() is FileStat {
+        PathFacts(self.path().string(), false).stat();
+    }
+
+    // It as a file.
+    file() is File {
+        File(self.path());
+    }
+
+    // It as a directory.
+    directory() is Directory {
+        Directory(self.path());
+    }
+}
+
+hidden object Descendants does Iterating<DirectoryEntry> {
+    has origin is Directory;
+
+    Descendants(origin is Directory) {
+        self.origin = origin;
+    }
+
+    cursor() is Cursor<DirectoryEntry> {
+        let above is List<DescendantPlace> = EmptyList();
+        DescendantCursor(DescendantPlace(origin.entries(), 0), above);
+    }
+}
+
+// A place in one directory of a walk.
+hidden object DescendantPlace {
+    has entries is @DirectoryEntry;
+    has position is int;
+
+    DescendantPlace(entries is @DirectoryEntry, position is int) {
+        self.entries = entries;
+        self.position = position;
+    }
+
+    available() is bool {
+        position < entries.size();
+    }
+
+    entry() is DirectoryEntry {
+        entries[position];
+    }
+
+    next() is DescendantPlace {
+        DescendantPlace(entries, position + 1);
+    }
+}
+
+// The walk: where it is in the directory it is in, and where it goes on in those above.
+hidden object DescendantCursor does Cursor<DirectoryEntry> {
+    has here is DescendantPlace;
+    has above is List<DescendantPlace>;
+
+    DescendantCursor(here is DescendantPlace, above is List<DescendantPlace>) {
+        self.here = here;
+        self.above = above;
+    }
+
+    available() is bool {
+        here.available();
+    }
+
+    item() is DirectoryEntry {
+        confirm here.available() else throw IterationEnded.ended;
+        here.entry();
+    }
+
+    successor() is Cursor<DirectoryEntry> {
+        let entry = self.item();
+        let after = here.next();
+        // A place with nothing left is not kept, so the walk always stands on an entry until its end.
+        let left = if after.available() {
+            above.prefix(after);
+        }
+        else {
+            above;
+        };
+        if entry.kind() == FileKind.directory {
+            let inside = entry.directory().entries();
+            if inside.size() > 0 {
+                return DescendantCursor(DescendantPlace(inside, 0), left);
+            }
+        }
+        if left.size() == 0 {
+            DescendantCursor(after, left);
+        }
+        else {
+            DescendantCursor(left.first(), left.tail());
+        }
+    }
+}
+
+// A symbolic link: a file of its own that leads to a path.
+//
+//     let current = SymbolicLink("releases/current");
+//     current.create("v3.2.0");
+//     current.target();                                // Path("v3.2.0")
+object SymbolicLink {
+    has location is Path;
+
+    // The link at path, which may not be there yet.
+    SymbolicLink(path is string) {
+        location = Path(path);
+    }
+
+    // The link at path, which may not be there yet.
+    SymbolicLink(path is Path) {
+        location = path;
+    }
+
+    // Where the link is.
+    path() is Path {
+        location;
+    }
+
+    // Whether a symbolic link is there, wherever it leads.
+    exists() is bool {
+        PathKind(location.string(), false).code() == 3;
+    }
+
+    // Where it leads, just as it was made: a relative target counts from the directory of the link.
+    target() is Path {
+        self.confirmed();
+        try {
+            Path(path_decode(readlink(path_encode(location.string()))));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Makes the link; nothing need be at target. Something at the path is FileError.already_exists.
+    create(target is string) is void {
+        self.create(Path(target));
+    }
+
+    // The same, to a Path.
+    create(target is Path) is void {
+        try {
+            symlink(path_encode(target.string()), path_encode(location.string()));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location.string()).error();
+        }
+    }
+
+    // Removes the link and not what it leads to; anything but a link is refused.
+    remove() is void {
+        self.confirmed();
+        File(location).remove();
+    }
+
+    hidden confirmed() is void {
+        let kind = PathKind(location.string(), false).code();
+        if kind < 0 {
+            throw FileError.not_found(location.string());
+        }
+        if kind != 3 {
+            throw FileError.not_symbolic_link(location.string());
+        }
+    }
+}
+
+// A file with a name nobody can guess, which its owner alone may read; closing it removes it, unless preserve() or
+// replace() gave it a name to stay under.
+//
+//     let report = TemporaryFile(directory: Directory("reports"), prefix: ".report-");
+//     defer report.close();
+//     report.writeln("total ", total.string());
+//     report.replace("reports/today.txt");
+object TemporaryFile does Reading, Writing, WritingText, Closing {
+    has state is FileState;
+    has file is OpenFile;
+
+    // Makes it now in directory, the system's one for temporary files unless given. prefix begins its name.
+    TemporaryFile(
+        directory is DirectoryLocating = SystemTemporaryDirectory(),
+        prefix is string = "okkama-"
+    ) {
+        let place = directory.path().string();
+        let made = try {
+            temporary_file_create(path_encode(place), prefix);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, place).error();
+        };
+        state = made;
+        file = OpenFile(made, path_decode(temporary_file_path(made)));
+    }
+
+    // Where it is; after preserve() or replace(), where it stays.
+    path() is Path {
+        Path(path_decode(temporary_file_path(state)));
+    }
+
+    // How many bytes it holds.
+    size() is int {
+        if !file.closed() {
+            file.flush();
+        }
+        File(self.path()).size();
+    }
+
+    // At most limit bytes from where the last read or write ended; [] at the end.
+    bytes(limit is int) is @byte {
+        file.bytes(limit);
+    }
+
+    // Writes the bytes.
+    write(bytes is @byte) is void {
+        file.write(bytes);
+    }
+
+    // Writes the bytes of source.
+    write(source is ByteSource) is void {
+        file.write(source);
+    }
+
+    // Writes the strings one after another, as UTF-8.
+    write(values is ...string) is void {
+        file.write(values...);
+    }
+
+    // Writes the strings and then one LF.
+    writeln(values is ...string) is void {
+        file.writeln(values...);
+    }
+
+    // Goes offset bytes from the start, or from where origin says.
+    seek(offset is int, origin is SeekOrigin = SeekOrigin.start) is void {
+        file.seek(offset, origin);
+    }
+
+    // Hands what was written to the system: needed before another program reads it by its path.
+    flush() is void {
+        file.flush();
+    }
+
+    // Makes what was written durable.
+    sync() is void {
+        file.sync();
+    }
+
+    // Whether it is closed.
+    closed() is bool {
+        file.closed();
+    }
+
+    // Closes it, and removes it unless it has a name to stay under.
+    close() is void {
+        file.close();
+    }
+
+    // Closes it and keeps it at destination, where nothing may be yet. Between file systems it is copied.
+    preserve(destination is string) is void {
+        self.preserve(Path(destination));
+    }
+
+    // The same, to a Path.
+    preserve(destination is Path) is void {
+        try {
+            temporary_file_preserve(state, path_encode(destination.string()));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, destination.string()).error();
+        }
+    }
+
+    // Closes it and puts it at destination in place of what is there, in one step, durably: the file is synchronized, then
+    // renamed, then its directory is synchronized. It is never copied, so both must be on one file system: make it in the
+    // directory of destination.
+    //
+    // It takes the permission bits of the file it replaces. Other hard links to that file keep the old content, and a
+    // symbolic link at destination is itself replaced. A failure closes the temporary file and leaves destination as it
+    // was, except FileError.failed(path, "not_durable", …): the new content is in place and may not survive a crash.
+    replace(destination is string) is void {
+        self.replace(Path(destination));
+    }
+
+    // The same, to a Path.
+    replace(destination is Path) is void {
+        let target = destination.string();
+        try {
+            if path_kind(target, true) >= 0 {
+                chmod(temporary_file_path(state), path_facts(target, true)[2]);
+            }
+            file_state_sync(state);
+            temporary_file_replace(state, path_encode(target));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, target).error();
+        }
+        try {
+            directory_sync(path_encode(destination.parent().string()));
+        }
+        catch failure is NativeFailure {
+            throw FileError.failed(
+                target,
+                "not_durable",
+                "the file is replaced, but its directory was not synchronized: " + failure.message()
+            );
+        }
+    }
+}
+
+// A directory with a name nobody can guess; closing it removes it with everything in it.
+//
+//     let scratch = TemporaryDirectory();
+//     defer scratch.close();
+//     scratch.file("notes.txt").write("hello");
+object TemporaryDirectory does DirectoryLocating, Closing {
+    has state is TemporaryDirectoryState;
+
+    // Makes it now in parent, the system's directory for temporary files unless given. prefix begins its name.
+    TemporaryDirectory(
+        parent is DirectoryLocating = SystemTemporaryDirectory(),
+        prefix is string = "okkama-"
+    ) {
+        let place = parent.path().string();
+        state = try {
+            temporary_directory_create(path_encode(place), prefix);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, place).error();
+        };
+    }
+
+    destroy {
+        self.close();
+    }
+
+    // Its path.
+    path() is Path {
+        Path(path_decode(temporary_directory_path(state)));
+    }
+
+    // The file name in it.
+    file(name is string) is File {
+        File(self.path().child(name));
+    }
+
+    // The directory name in it.
+    directory(name is string) is Directory {
+        Directory(self.path().child(name));
+    }
+
+    // What is in it now, by name.
+    entries() is @DirectoryEntry {
+        Directory(self.path()).entries();
+    }
+
+    // Whether it is closed.
+    closed() is bool {
+        temporary_directory_closed(state);
+    }
+
+    // Removes it with everything in it; symbolic links go, what they lead to stays.
+    close() is void {
+        try {
+            temporary_directory_close(state);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, self.path().string()).error();
+        }
+    }
+}
+
+// TMPDIR, TMP or TEMP of the environment, /tmp without them.
+hidden object SystemTemporaryDirectory does DirectoryLocating {
+    SystemTemporaryDirectory();
+
+    path() is Path {
+        let environment = environment_snapshot();
+        Path(
+            environment["TMPDIR"] else (environment["TMP"] else (environment["TEMP"] else "/tmp"))
+        );
+    }
+}
+
+hidden object PathKind {
+    has path is string;
+    has follow is bool;
+
+    PathKind(path is string, follow is bool) {
+        self.path = path;
+        self.follow = follow;
+    }
+
+    // The code KindCode reads, -1 where nothing is.
+    code() is int {
+        try {
+            path_kind(path, follow);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
+        }
+    }
+}
+
+hidden object PathFacts {
+    has path is string;
+    has follow is bool;
+
+    PathFacts(path is string, follow is bool) {
+        self.path = path;
+        self.follow = follow;
+    }
+
+    stat() is FileStat {
+        try {
+            FileStat(path_facts(path, follow));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
+        }
+    }
+}
+
+hidden object PathMove {
+    has origin, destination is Path;
+
+    PathMove(origin is Path, destination is Path) {
+        self.origin = origin;
+        self.destination = destination;
+    }
+
+    run(overwrite is bool) is void {
+        try {
+            if overwrite {
+                rename(path_encode(origin.string()), path_encode(destination.string()));
+            }
+            else {
+                rename_noreplace(path_encode(origin.string()), path_encode(destination.string()));
+            }
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, origin.string(), destination.string()).error();
+        }
+    }
+}
+
+// The FileError that a failed call of runtime/fs means; for the modules of std over that boundary.
+object FileFailure {
+    has failure is NativeFailure;
+    has path is string;
+
+    // A call on path.
+    FileFailure(failure is NativeFailure, path is string) {
+        self.failure = failure;
+        self.path = path;
+    }
+
+    // A call from path to destination; what is in the way is at destination.
+    FileFailure(failure is NativeFailure, path is string, destination is string) {
+        self.failure = failure;
+        self.path = if failure.code() == "already_exists" || failure.code() == "not_empty" {
+            destination;
+        }
+        else {
+            path;
+        };
+    }
+
+    // A call on something that has no path to name.
+    FileFailure(failure is NativeFailure) {
+        self.failure = failure;
+        path = "";
+    }
+
+    // The error.
+    error() is FileError {
+        match failure.code() {
+            case "not_found" {
+                FileError.not_found(path);
+            }
+            case "already_exists" {
+                FileError.already_exists(path);
+            }
+            case "permission_denied" {
+                FileError.permission_denied(path);
+            }
+            case "not_empty" {
+                FileError.not_empty(path);
+            }
+            case "not_directory" {
+                FileError.not_directory(path);
+            }
+            case "is_directory" {
+                FileError.is_directory(path);
+            }
+            case "invalid_data" {
+                FileError.invalid_text(path);
+            }
+            case "invalid_input", "already_closed" {
+                FileError.refused(path, failure.message());
+            }
+            else {
+                FileError.failed(path, failure.code(), failure.message());
+            }
+        }
+    }
+}
+
+test "a file whole: text, lines and bytes; written, added to, empty, large" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("notes.txt");
+    test.ok(!file.exists());
+    file.write("first\n", "second\r\n");
+    file.append("\n", "last");
+    test.is(file.text(), "first\nsecond\r\n\nlast");
+    test.is(file.lines(), ["first", "second", "", "last"]);
+    test.is(file.size(), 19);
+    test.ok(file.exists());
+    file.write();
+    test.is(file.text(), "");
+    test.is(file.lines(), []);
+    test.is(file.bytes(), []);
+    let zeros = @byte(0, 255, 0, 10, 0);
+    file.write(zeros);
+    file.append(@byte(7));
+    test.is(file.bytes(), @byte(0, 255, 0, 10, 0, 7));
+    let twin = scratch.file("twin.bin");
+    twin.write(file);
+    test.is(twin.bytes(), file.bytes());
+    let large = "abcdefg\n".repeat(131072);
+    file.write(large);
+    test.is(file.text(), large);
+    test.is(file.bytes().size(), 1048576);
+    test.is(file.lines().size(), 131072);
+    file.write("héllo");
+    test.is(file.bytes().size(), 6);
+}
+
+test "an open file reads and writes text and bytes in any order" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("mixed.bin");
+    let out is OpenFile = file.opened(FileMode.writing);
+    out.writeln("size ", "3");
+    out.write(@byte(0, 255, 1));
+    out.write("tail");
+    out.writeln();
+    out.write(Utf8Encoded("é"));
+    test.is(out.offset(), 17);
+    out.close();
+    out.close();
+    test.ok(out.closed());
+    let input = file.opened();
+    defer input.close();
+    test.is(input.line(), "size 3");
+    test.is(input.offset(), 7);
+    test.is(input.bytes(3), @byte(0, 255, 1));
+    test.is(input.line(), "tail");
+    test.is(input.content(), "é");
+    test.is(input.bytes(9), []);
+    test.is(input.content(), "");
+    test.is(input.batch(), []);
+    test.throws(EndOfInput) {
+        input.line();
+    };
+    test.throws(InvalidReadLimit) {
+        input.bytes(0);
+    };
+    input.seek(-2, SeekOrigin.end);
+    test.is(input.content(), "é");
+    input.seek(7);
+    input.seek(1, SeekOrigin.current);
+    test.is(input.offset(), 8);
+    test.is(input.byte().int(), 255);
+    test.is(input.bytes(), @byte(1, 116, 97, 105, 108, 10, 195, 169));
+    test.is(input.bytes(), []);
+    test.throws(EndOfInput) {
+        input.byte();
+    };
+}
+
+test "a for over an open file walks the lines that are left" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("lines.txt");
+    file.write("line\n".repeat(30000), "end");
+    let input = file.opened();
+    defer input.close();
+    test.is(input.line(), "line");
+    let seen is @string = input.map() -> line {
+        line;
+    };
+    test.is(seen.size(), 30000);
+    test.is(seen[29999], "end");
+    input.seek(0);
+    test.is(input.lines().size(), 30001);
+}
+
+test "what is written waits until flush, a read or the close; both ways through one open file" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("both.txt");
+    let out = file.opened(FileMode.writing);
+    out.write("kept");
+    test.is(file.text(), "");
+    out.flush();
+    test.is(file.text(), "kept");
+    out.write("!");
+    out.sync();
+    test.is(file.text(), "kept!");
+    out.write("x".repeat(100000));
+    out.close();
+    test.is(file.size(), 100005);
+    let both = file.opened(FileMode.reading_and_writing);
+    defer both.close();
+    test.is(both.bytes(4), Utf8Encoded("kept").bytes());
+    both.write("?");
+    test.is(both.offset(), 5);
+    both.seek(0);
+    test.is(both.bytes(6), Utf8Encoded("kept?x").bytes());
+    both.truncate(5);
+    test.is(file.text(), "kept?");
+    both.rewrite("new", " text");
+    both.seek(0);
+    test.is(both.content(), "new text");
+    let more = file.opened(FileMode.reading_and_appending);
+    defer more.close();
+    more.write("!");
+    more.seek(0);
+    test.is(more.content(), "new text!");
+}
+
+test "an open file has a charset; what does not fit it is FileError.invalid_text" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("wide.txt");
+    let encodings is %string:@byte = [
+        "UTF-8": @byte(104, 195, 169, 10),
+        "UTF-16LE": @byte(104, 0, 233, 0, 10, 0),
+        "UTF-16BE": @byte(0, 104, 0, 233, 0, 10),
+        "UTF-32LE": @byte(104, 0, 0, 0, 233, 0, 0, 0, 10, 0, 0, 0),
+        "UTF-32BE": @byte(0, 0, 0, 104, 0, 0, 0, 233, 0, 0, 0, 10),
+        "latin1": @byte(104, 233, 10)
+    ];
+    for encodings.keys() -> name {
+        let out = file.opened(FileMode.writing, Charset(name));
+        out.writeln("hé");
+        out.close();
+        test.is(file.bytes(), encodings[name]);
+        let input = file.opened(charset: Charset(name));
+        test.is(input.line(), "hé");
+        input.close();
+        test.is(Charset(name).decoded(file.bytes()), "hé\n");
+    }
+    let path = file.path().string();
+    let ascii = file.opened(FileMode.writing, Charset("ascii"));
+    test.is(
+        try {
+            ascii.write("é");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.invalid_text(path)
+    );
+    ascii.close();
+    file.write(@byte(104, 255, 105));
+    test.is(
+        try {
+            file.text();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.invalid_text(path)
+    );
+    test.is(
+        try {
+            file.lines();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.invalid_text(path)
+    );
+}
+
+test "errors name the path and tell a missing file from a directory in the way" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let missing = scratch.file("missing.txt");
+    let path = missing.path().string();
+    test.is(
+        try {
+            missing.text();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    test.is(
+        try {
+            missing.opened();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    test.is(
+        try {
+            missing.size();
+            missing.kind();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    test.is(
+        try {
+            missing.remove();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    let folder = scratch.directory("folder");
+    folder.create();
+    let inside = folder.path().string();
+    test.is(
+        try {
+            File(inside).text();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.is_directory(inside)
+    );
+    test.is(
+        try {
+            File(inside).write("x");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.is_directory(inside)
+    );
+    let plain = scratch.file("plain.txt");
+    plain.write("x");
+    let below = File(plain.path().child("below"));
+    test.ok(!below.exists());
+    test.is(
+        try {
+            below.text();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_directory(below.path().string())
+    );
+    let reading = plain.opened();
+    test.ok(try {
+        reading.write("y");
+        reading.flush();
+        false;
+    }
+    catch FileError.refused(_, _) {
+        true;
+    });
+    test.ok(try {
+        reading.sync();
+        false;
+    }
+    catch FileError.refused(_, _) {
+        true;
+    });
+    reading.close();
+    test.ok(try {
+        reading.content();
+        false;
+    }
+    catch FileError.refused(_, _) {
+        true;
+    });
+    let writing = plain.opened(FileMode.appending);
+    test.ok(try {
+        writing.content();
+        false;
+    }
+    catch FileError.refused(_, _) {
+        true;
+    });
+    writing.close();
+}
+
+test "a lock keeps others out until it is let go, and never waits" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("locked.txt");
+    file.write();
+    let one = file.opened(FileMode.reading_and_writing);
+    let two = file.opened(FileMode.reading_and_writing);
+    test.ok(!one.locked(FileLockMode.shared) && !one.locked(FileLockMode.exclusive));
+    let lock is FileLock = one.lock(FileLockMode.exclusive) else panic "a free file locks";
+    test.ok(one.locked(FileLockMode.exclusive) && !one.locked(FileLockMode.shared));
+    test.ok(match two.lock(FileLockMode.shared) {
+        case Maybe.none {
+            true;
+        }
+        else {
+            false;
+        }
+    });
+    one.write("under the lock");
+    lock.close();
+    lock.close();
+    test.ok(lock.closed());
+    test.is(file.text(), "under the lock");
+    let shared = two.lock(FileLockMode.shared) else panic "a released file locks";
+    test.ok(two.locked(FileLockMode.shared));
+    let also = one.lock(FileLockMode.shared) else panic "shared locks live together";
+    also.close();
+    shared.close();
+    one.close();
+    two.close();
+}
+
+test "copy, move and link; what is at the destination stays unless overwrite" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let one = scratch.file("one.txt");
+    let two = scratch.file("two.txt");
+    one.write("1");
+    one.change_mode(PermissionMode(448));
+    one.copy(two.path());
+    test.is(two.text(), "1");
+    test.is(two.stat().mode().string(), "rwx------");
+    two.write("2");
+    test.is(
+        try {
+            one.copy(two.path());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(two.path().string())
+    );
+    test.is(
+        try {
+            one.move(two.path());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(two.path().string())
+    );
+    test.is(
+        try {
+            one.link(two.path());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(two.path().string())
+    );
+    one.copy(destination: two.path().string(), overwrite: true);
+    test.is(two.text(), "1");
+    one.write("3");
+    one.move(destination: two.path(), overwrite: true);
+    test.ok(!one.exists());
+    test.is(two.text(), "3");
+    two.link(one.path());
+    test.ok(one.stat().same(two.stat()));
+    one.append("4");
+    test.is(two.text(), "34");
+    one.remove();
+    test.is(two.text(), "34");
+    scratch.directory("folder").create();
+    test.ok(try {
+        scratch.file("folder").link(one.path());
+        false;
+    }
+    catch FileError.is_directory(_) {
+        true;
+    });
+    test.throws(FileError) {
+        scratch.file("folder").remove();
+    };
+}
+
+test "replace: a new file and an old one, whole or not at all" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("config.txt");
+    file.replace("new ", "config");
+    test.is(file.text(), "new config");
+    test.is(file.stat().mode().string(), "rw-------");
+    file.change_mode(PermissionMode(416));
+    let reader = file.opened();
+    file.replace(@byte(0, 1, 0));
+    test.is(reader.content(), "new config");
+    reader.close();
+    test.is(file.bytes(), @byte(0, 1, 0));
+    test.is(file.stat().mode().string(), "rw-r-----");
+    file.replace();
+    test.is(file.text(), "");
+    let large = "0123456789abcdef".repeat(65536);
+    file.replace(large);
+    test.is(file.text(), large);
+    let link = SymbolicLink(scratch.path().child("link.txt"));
+    link.create("config.txt");
+    File(link.path()).replace("replaced");
+    test.ok(!link.exists());
+    test.is(File(link.path()).text(), "replaced");
+    test.is(file.text(), large);
+    let folder = scratch.directory("folder");
+    folder.create();
+    test.is(
+        try {
+            File(folder.path()).replace("x");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.is_directory(folder.path().string())
+    );
+    test.is(
+        try {
+            scratch.file("missing/file.txt").replace("x");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(scratch.path().child("missing").string())
+    );
+    test.is(
+        scratch.entries().map() -> entry {
+            entry.name();
+        },
+        ["config.txt", "folder", "link.txt"]
+    );
+}
+
+test "a directory that refuses new files refuses replace and keeps the old file, unless run as root" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let locked = scratch.directory("locked");
+    locked.create();
+    let file = locked.file("data.txt");
+    file.write("old");
+    File(locked.path()).change_mode(PermissionMode(320));
+    let expected = try {
+        file.replace("new");
+        "new";
+    }
+    catch FileError.permission_denied(failed) {
+        test.is(failed, locked.path().string());
+        "old";
+    };
+    File(locked.path()).change_mode(PermissionMode(448));
+    test.is(file.text(), expected);
+    test.is(locked.entries().size(), 1);
+}
+
+test "a directory that cannot be synchronized: the content is in place and the failure says so, unless run as root" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let unreadable = scratch.directory("unreadable");
+    unreadable.create();
+    let file = unreadable.file("data.txt");
+    file.write("old");
+    File(unreadable.path()).change_mode(PermissionMode(192));
+    try {
+        file.replace("new");
+    }
+    catch FileError.failed(path, code, _) {
+        test.is(path, file.path().string());
+        test.is(code, "not_durable");
+    }
+    File(unreadable.path()).change_mode(PermissionMode(448));
+    test.is(file.text(), "new");
+    test.is(unreadable.entries().size(), 1);
+}
+
+test "what stat tells: kind, size, times, permissions and which file it is" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("facts.txt");
+    file.write("12345");
+    file.change_mode(PermissionMode(
+        owner: Permissions(readable: true, writable: true, executable: false),
+        group: Permissions(readable: true, writable: false, executable: true),
+        others: Permissions(readable: false, writable: false, executable: false)
+    ));
+    let stat is FileStat = file.stat();
+    test.is(stat::Shape::kind, FileKind.file);
+    test.is(stat::Shape::size, 5);
+    test.is(stat.mode().bits(), 424);
+    test.is(stat.mode().string(), "rw-r-x---");
+    test.is(stat.mode().special(), 0);
+    let owner is Permissions = stat.mode().owner();
+    test.ok(owner::Access::readable && owner::Access::writable && !owner::Access::executable);
+    test.is(stat.mode().group().bits(), 5);
+    test.is(stat.mode().others().string(), "---");
+    test.ok(stat.same(file.stat()));
+    test.ok(!stat.same(File(scratch.path()).stat()));
+    test.is(File(scratch.path()).stat()::Shape::kind, FileKind.directory);
+    test.ok(
+        stat::Identity::inode > 0
+            && stat::Identity::device == File(scratch.path()).stat()::Identity::device
+    );
+    test.throws(InvalidArgument) {
+        PermissionMode(4096);
+    };
+    test.throws(InvalidArgument) {
+        PermissionMode(-1);
+    };
+}
+
+test "a file's times: whole nanoseconds, the creation where the file system keeps it" {
+    let facts = [1, 5, 420, 1500000001, 2000000000, 3000000000, -9223372036854775808, 5, 77];
+    let stat = FileStat(facts);
+    test.is(stat.accessed(), Instant(Duration(1500000001.rat() / 1000000000.rat())));
+    test.ok(stat.accessed() < stat.modified() && stat.modified() < stat.changed());
+    test.ok(match stat.created() {
+        case Maybe.none {
+            true;
+        }
+        else {
+            false;
+        }
+    });
+    let made = FileStat([99, 0, 0, 0, 0, 0, 4000000000, 5, 78]);
+    test.is(made.created() else panic "it is there", Instant(Duration(4.rat())));
+    test.is(made::Shape::kind, FileKind.other);
+    test.ok(!made.same(stat));
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let file = scratch.file("now.txt");
+    file.write("x");
+    let old = file.stat().modified();
+    file.append("y");
+    test.ok(file.stat().modified() >= old);
+}
+
+test "a directory is made, found, moved and removed one level at a time" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let first = scratch.directory("first");
+    test.ok(!first.exists());
+    first.create();
+    test.ok(first.exists());
+    test.is(
+        try {
+            first.create();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(first.path().string())
+    );
+    let second = scratch.directory("second");
+    first.move(second.path());
+    test.ok(!first.exists() && second.exists());
+    second.directory("inner").create();
+    test.is(
+        try {
+            second.remove();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_empty(second.path().string())
+    );
+    first.create();
+    test.is(
+        try {
+            first.move(second.path());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(second.path().string())
+    );
+    test.is(
+        try {
+            first.move(destination: second.path().string(), overwrite: true);
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_empty(second.path().string())
+    );
+    second.remove(contents: true);
+    test.is(
+        try {
+            second.remove();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(second.path().string())
+    );
+    test.is(
+        try {
+            second.remove(contents: true);
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(second.path().string())
+    );
+    let deep = scratch.directory("a/b/c");
+    test.is(
+        try {
+            deep.create();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(deep.path().string())
+    );
+    deep.create(parents: true);
+    deep.create(parents: true);
+    test.ok(deep.exists());
+    scratch.file("plain").write("x");
+    test.ok(!scratch.directory("plain").exists());
+    test.ok(try {
+        scratch.directory("plain/below").create(parents: true);
+        false;
+    }
+    catch FileError.not_directory(_) {
+        true;
+    });
+    test.ok(try {
+        scratch.directory("plain").entries();
+        false;
+    }
+    catch FileError.not_directory(_) {
+        true;
+    });
+}
+
+test "entries come by name with their kinds; descendants come a directory before what is in it" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    for ["b", "a/x/deep", "a/y", "c"] -> name {
+        scratch.directory(name).create(parents: true);
+    }
+    scratch.file("a/notes.txt").write("12");
+    SymbolicLink(scratch.path().child("link")).create("a");
+    let entries is @DirectoryEntry = scratch.entries();
+    test.is(
+        entries.map() -> entry {
+            entry.name();
+        },
+        ["a", "b", "c", "link"]
+    );
+    test.is(
+        entries.map() -> entry {
+            entry.kind();
+        },
+        [FileKind.directory, FileKind.directory, FileKind.directory, FileKind.symbolic_link]
+    );
+    test.is(entries[3].stat()::Shape::kind, FileKind.symbolic_link);
+    let notes = entries[0].directory().entries()[0];
+    test.is(notes.path(), scratch.path().child("a/notes.txt"));
+    test.is(notes.file().text(), "12");
+    test.is(notes.stat()::Shape::size, 2);
+    let root = Directory(scratch.path());
+    let below = root.path().string().length() + 1;
+    let walked is @string = root.descendants().map() -> entry {
+        entry.path().string().slice(below, entry.path().string().length());
+    };
+    test.is(walked, ["a", "a/notes.txt", "a/x", "a/x/deep", "a/y", "b", "c", "link"]);
+    test.is(scratch.directory("b").entries(), []);
+    let nothing is @string = scratch.directory("b").descendants().map() -> entry {
+        entry.name();
+    };
+    test.is(nothing, []);
+    test.ok(try {
+        scratch.directory("missing").entries();
+        false;
+    }
+    catch FileError.not_found(_) {
+        true;
+    });
+    test.ok(try {
+        scratch.directory("missing").descendants().cursor();
+        false;
+    }
+    catch FileError.not_found(_) {
+        true;
+    });
+}
+
+test "a link to a directory leads into it and is removed without it" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    scratch.directory("target/kept").create(parents: true);
+    let tree = scratch.directory("tree");
+    tree.create();
+    SymbolicLink(tree.path().child("link")).create(scratch.path().child("target"));
+    test.ok(tree.directory("link").exists());
+    test.is(tree.directory("link").entries().size(), 1);
+    tree.remove(contents: true);
+    test.ok(!tree.exists());
+    test.ok(scratch.directory("target/kept").exists());
+}
+
+test "a pattern matches inside a name and ** across directories; a bad one and a missing root are refused" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let root = Directory(scratch.path());
+    root.directory("src/net").create(parents: true);
+    root.directory("logs").create();
+    for [
+        "src/main.ok",
+        "src/util.ok",
+        "src/util-test.ok",
+        "src/net/tcp.ok",
+        "src/net/tcp-test.ok",
+        "src/.hidden.ok",
+        "README.md",
+        "logs/2025-01-a.log",
+        "logs/2025-10-b.log",
+        "logs/2027-02-c.log"
+    ] -> name {
+        root.file(name).write();
+    }
+    let found = (pattern is string) is @string {
+        root.matching(pattern).map() -> path {
+            path.string().slice(root.path().string().length() + 1, path.string().length());
+        };
+    };
+    test.is(
+        found("src/*.ok"),
+        ["src/.hidden.ok", "src/main.ok", "src/util-test.ok", "src/util.ok"]
+    );
+    test.is(found("**/*-test.ok"), ["src/net/tcp-test.ok", "src/util-test.ok"]);
+    test.is(found("src/**").size(), 8);
+    test.is(found("src/**")[0], "src");
+    test.is(found("src/????.ok"), ["src/main.ok", "src/util.ok"]);
+    test.is(found("logs/202[4-6]-[!0]?-*.log"), ["logs/2025-10-b.log"]);
+    test.is(found("logs/202[4-6]-*.log"), ["logs/2025-01-a.log", "logs/2025-10-b.log"]);
+    test.is(found("readme.md"), []);
+    test.is(found("README.md"), ["README.md"]);
+    test.is(found("src/n*/tcp.ok"), ["src/net/tcp.ok"]);
+    let refused = try {
+        root.matching("src/[a-");
+        "";
+    }
+    catch FileError.invalid_pattern(pattern, _) {
+        pattern;
+    };
+    test.is(refused, "src/[a-");
+    test.is(
+        try {
+            root.directory("absent").matching("*");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(root.path().child("absent").string())
+    );
+    test.is(
+        try {
+            root.directory("README.md").matching("*");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_directory(root.path().child("README.md").string())
+    );
+}
+
+test "a symbolic link keeps its target as given, is there when it leads nowhere, and nothing else is one" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let current = SymbolicLink(scratch.path().child("current"));
+    let path = current.path().string();
+    test.ok(!current.exists());
+    current.create("v3.2.0");
+    test.ok(current.exists());
+    test.is(current.target(), Path("v3.2.0"));
+    test.ok(File(path).exists());
+    test.is(File(path).kind(), FileKind.symbolic_link);
+    test.ok(!Directory(path).exists());
+    test.is(
+        try {
+            File(path).stat();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    test.is(
+        try {
+            current.create("v4");
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(path)
+    );
+    test.is(
+        try {
+            File(path).link(scratch.path().child("hard"));
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.refused(path, "a symbolic link has no hard link")
+    );
+    current.remove();
+    test.is(
+        try {
+            current.target();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(path)
+    );
+    let notes = scratch.file("notes.txt");
+    notes.write("kept");
+    let wrong = SymbolicLink(notes.path().string());
+    test.ok(!wrong.exists());
+    test.is(
+        try {
+            wrong.remove();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_symbolic_link(notes.path().string())
+    );
+    test.is(
+        try {
+            wrong.target();
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_symbolic_link(notes.path().string())
+    );
+    test.is(notes.text(), "kept");
+}
+
+test "a temporary file is gone after close, or stays under the name it was given" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let output = scratch.file("report.bin");
+    let temporary = TemporaryFile(directory: scratch, prefix: "upload-");
+    let path = temporary.path();
+    test.is(path.parent(), scratch.path());
+    test.ok(path.name().starts_with("upload-"));
+    temporary.write("héllo", " ");
+    temporary.writeln("world");
+    temporary.write(@byte(33));
+    temporary.write(Utf8Encoded("?"));
+    test.is(temporary.size(), 15);
+    temporary.flush();
+    test.is(File(path).size(), 15);
+    temporary.seek(0);
+    test.is(temporary.bytes(1), @byte(104));
+    test.ok(!temporary.closed());
+    temporary.close();
+    temporary.close();
+    test.ok(temporary.closed());
+    test.ok(!File(path).exists());
+    let first = TemporaryFile(directory: scratch);
+    test.ok(first.path() != path);
+    first.write("one");
+    first.preserve(output.path());
+    test.is(first.path(), output.path());
+    test.ok(first.closed());
+    test.is(output.text(), "one");
+    let second = TemporaryFile(directory: scratch);
+    test.is(
+        try {
+            second.preserve(output.path().string());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.already_exists(output.path().string())
+    );
+    second.close();
+    test.is(output.text(), "one");
+    test.is(scratch.entries().size(), 1);
+}
+
+test "a replacing file takes the place of the old one with its permission bits; the last one wins" {
+    let scratch = TemporaryDirectory(prefix: "fs-test-");
+    defer scratch.close();
+    let output = scratch.file("state");
+    output.write("old");
+    output.change_mode(PermissionMode(416));
+    let first = TemporaryFile(directory: scratch, prefix: ".state-");
+    let second = TemporaryFile(directory: scratch, prefix: ".state-");
+    first.write("first");
+    second.write("second");
+    first.sync();
+    test.is(output.text(), "old");
+    second.replace(output.path());
+    test.is(output.text(), "second");
+    first.replace(output.path().string());
+    test.ok(first.closed());
+    test.is(first.path(), output.path());
+    first.close();
+    test.is(output.text(), "first");
+    test.is(output.stat().mode().bits(), 416);
+    test.is(scratch.entries().size(), 1);
+    let folder = scratch.directory("folder");
+    folder.create();
+    folder.file("kept").write("x");
+    let third = TemporaryFile(directory: scratch);
+    test.is(
+        try {
+            third.replace(folder.path());
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.is_directory(folder.path().string())
+    );
+    third.close();
+    let fourth = TemporaryFile(directory: scratch);
+    test.is(
+        try {
+            fourth.replace(scratch.path().child("missing/file"));
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(scratch.path().child("missing/file").string())
+    );
+    fourth.close();
+    test.ok(try {
+        fourth.replace(scratch.path().child("late"));
+        false;
+    }
+    catch FileError.refused(_, _) {
+        true;
+    });
+    test.is(folder.entries().size(), 1);
+    test.is(scratch.entries().size(), 2);
+}
+
+test "a temporary directory goes with everything in it; links go and what they lead to stays" {
+    let outside = TemporaryDirectory();
+    defer outside.close();
+    let located is DirectoryLocating = outside;
+    test.is(located.path(), Directory(outside.path()).path());
+    test.ok(outside.path().name().starts_with("okkama-"));
+    outside.directory("kept").create();
+    let scratch = TemporaryDirectory(parent: outside, prefix: "tree-");
+    let root = Directory(scratch.path());
+    test.is(root.path().parent(), outside.path());
+    scratch.directory("a/b").create(parents: true);
+    scratch.file("a/b/data").write("x");
+    SymbolicLink(root.path().child("link")).create(outside.path().child("kept"));
+    test.ok(!scratch.closed());
+    scratch.close();
+    scratch.close();
+    test.ok(scratch.closed());
+    test.ok(!root.exists());
+    test.ok(outside.directory("kept").exists());
+    test.is(
+        try {
+            TemporaryFile(directory: root);
+            FileError.failed("", "", "nothing went wrong");
+        }
+        catch failure is FileError {
+            failure;
+        },
+        FileError.not_found(root.path().string())
+    );
+}
+
+test "a failed call of the runtime becomes the FileError it means" {
+    let failure = try {
+        path_facts("/definitely/not/here/okkama", true);
+        panic "the path must not exist";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    test.is(FileFailure(failure, "x/y").error(), FileError.not_found("x/y"));
+    test.is(FileFailure(failure, "x", "y").error(), FileError.not_found("x"));
+    test.is(FileFailure(failure).error(), FileError.not_found(""));
+}

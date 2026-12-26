@@ -30,8 +30,7 @@ import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "url/form" take ParsedForm;
 import "url/query" take QueryParameters, QueryLimitExceeded;
-import "fs/temp" take TemporaryFile;
-import "fs/directory" take DirectoryLocating;
+import "fs" take DirectoryLocating, TemporaryFile;
 
 // How much a form may hold.
 object FormLimits {

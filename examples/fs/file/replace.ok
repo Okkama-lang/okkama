@@ -1,8 +1,6 @@
 module examples/fs/file/replace v1.0.0;
 
-import "fs/file" take File;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take File;
 import "io/stdout" take Stdout;
 
 // Replace a whole file in one step: a reader, or a crash at any point, finds
@@ -10,11 +8,11 @@ import "io/stdout" take Stdout;
 // disk when replace returns. A file that was not there is created.
 
 main() is int {
-    let path = Path("settings.json");
-    File(path: path).text().replace("{\"theme\": \"light\"}\n");
-    File(path: path).text().replace("{\"theme\": \"dark\"}\n");
-    Stdout().write(File(path: path).text().content());
+    let settings = File("settings.json");
+    settings.replace("{\"theme\": \"light\"}\n");
+    settings.replace("{\"theme\": \"dark\"}\n");
+    Stdout().write(settings.text());
 
-    FileEntry(path: path).remove();
+    settings.remove();
     0;
 }

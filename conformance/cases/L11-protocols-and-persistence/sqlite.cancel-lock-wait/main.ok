@@ -8,7 +8,7 @@ import "io/stdout" take Stdout;
 import "db/sqlite" take SqliteDatabase, SqliteConnection, SqliteOptions,
     SqliteTransactionMode;
 import "db" take DbError, TransactionOptions;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take TemporaryDirectory;
 import "time/duration" take Duration;
 import "time/clock" take SystemClock;
 

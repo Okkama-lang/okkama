@@ -624,7 +624,7 @@ loader's own terms. The caller should see only the loader's terms.
 
 Three things happen at the boundary.
 
-1. `fs/file` already caught the host's `NativeFailure` and rethrew it as a
+1. `fs` already caught the host's `NativeFailure` and rethrew it as a
    case of `FileError`, here `FileError.not_found(path)`. The loader never
    touches a host code directly.
 2. The loader translates once, in one place. A missing file becomes

@@ -10,7 +10,6 @@ import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteConnection;
 import "db" take DbInteger;
 import "fs/path" take Path;
 import "fs/root" take FileRoot;
-import "fs/directory" take Directory;
 import "os/environment" take Environment;
 import "template2" take Template2;
 import "feedback" take Feedback;
@@ -80,7 +79,7 @@ async main() is int {
         Post(path: "/feedback", endpoint: site.send),
         Get(path: "/feedback/thanks/:id", endpoint: site.thanks),
         // CSS, scripts and pictures: assets/<name> at /assets/<name>.
-        Files(path: "/assets", root: FileRoot(directory: Directory(path: Path("assets"))), cache: "max-age=3600"),
+        Files(path: "/assets", root: FileRoot("assets"), cache: "max-age=3600"),
     );
     await WebApplication(routes).listen(address: host, port: port);
     0;

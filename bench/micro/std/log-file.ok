@@ -3,9 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "logging/file" take LogFile, FileLogOptions;
-import "fs/temp" take TemporaryDirectory;
-import "fs/entry" take FileEntry;
-import "fs/stat" take PermissionMode;
+import "fs" take File, PermissionMode, TemporaryDirectory;
 import "os/environment" take Environment;
 import "encoding/utf" take Utf8Encoded;
 
@@ -23,7 +21,7 @@ object Bench {
         log.write(Utf8Encoded("second\n").bytes());
         log.flush();
         log.close();
-        let size = FileEntry(path).stat()::Shape::size;
+        let size = File(path).stat()::Shape::size;
         scratch.close();
         self.run(i + 1, n, acc + size % 7);
     }

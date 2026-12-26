@@ -1,17 +1,12 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/error" take FileError;
-import "fs/path" take Path;
-import "fs/directory" take Directory, DirectoryEntries;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, FileError;
 
 main() is int {
     let out = Stdout();
     let r = try {
-        let bytes = File(path: Path("does-not-exist.txt")).binary().bytes();
+        let bytes = File("does-not-exist.txt").bytes();
         "read";
     } catch FileError.not_found(path) {
         "failure not_found " + path;

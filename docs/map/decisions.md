@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A file is one object, named by its path (#1725, 2026-12-26)
+
+- `File` and `Directory` of `fs` only name a place; every action opens what it needs and closes it. What stays open is an
+  `OpenFile`, and only it has to be closed. No separate object for an entry, a view as text or a view as bytes.
+- A path is a string or a `Path` everywhere in std where a path is asked for.
+- Every failure is a `FileError` with the path. `FileFailure` makes it from a native failure; a module of std that calls the
+  file natives uses it, never a message of its own.
+- `File.exists()` asks what is at the path itself, so a link to nothing exists. `Directory.exists()` follows a link, because a
+  link to a directory serves as one.
+- `fs/path`, `fs/root` and `fs/watch` stay modules: a path needs no disk, the other two are for few programs.
+
 ## A codec reads once, and all of them refuse with one error (#1721, 2026-12-26)
 
 - `EncodingError` of `encoding/error` is the error of every codec, with the name of the encoding and the offset. A module over

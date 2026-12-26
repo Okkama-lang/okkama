@@ -1,25 +1,24 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take File, FileMode;
 
 main() is int {
     let out = Stdout();
     {
-        let w = File(path: Path("lines.txt"), mode: FileMode.writing);
+        let w = File("lines.txt").opened(FileMode.writing);
         defer w.close();
-        w.text().write("a\r\nb\n\nlast");
+        w.write("a\r\nb\n\nlast");
     }
-    let file = File(path: Path("lines.txt"));
+    let file = File("lines.txt").opened();
     defer file.close();
-    for file.text() -> line {
+    for file -> line {
         out.writeln("[" + line + "]");
     }
-    out.writeln(File(path: Path("lines.txt")).text().lines().size().string() + " lines");
-    let rest = File(path: Path("lines.txt"));
-    rest.text().line();
-    out.writeln("[" + rest.text().lines()[0] + "]");
+    out.writeln(File("lines.txt").lines().size().string() + " lines");
+    let rest = File("lines.txt").opened();
+    rest.line();
+    out.writeln("[" + rest.lines()[0] + "]");
     rest.close();
     0;
 }

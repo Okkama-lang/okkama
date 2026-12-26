@@ -199,7 +199,7 @@ identities, not names.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:
-  `let log = if verbose { File(path: a); } else { File(path: b); };`
+  `let log = if verbose { File(a).opened(); } else { File(b).opened(); };`
   (#308; before 0.4.2 the last `let` of a branch lived until the enclosing
   scope ended).
 

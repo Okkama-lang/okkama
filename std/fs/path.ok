@@ -1,28 +1,30 @@
 module fs/path v1.0.0;
 
 import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
 import "runtime/fs" take path_join, path_parent, path_child, path_absolute, path_parts;
 import "runtime/system" take system_platform;
 
-// Purely lexical paths for native and foreign path grammars.
+// A path as text: its names, its parent, its extension. The disk is never asked.
 //
-// Path(text) interprets text using the current platform. Pass PathStyle only
-// when working with a path belonging to another platform:
+//     let log = Path("var/log").child("app.log");      // var/log/app.log
+//     log.name();                                      // "app.log"; also stem(), extension(), parent(), parts()
+//     Path("etc", "okkama", "config.toml");            // joined, whatever the separator here is
+//     Path("/srv/app/logs").relative_to(Path("/srv")); // app/logs
+//     Path("a/./b/../c").normalized();                 // a/c
 //
-//     let native = Path("var").child("log").child("app.log");
-//     let foreign = Path("C:\\Users\\alice", PathStyle.windows);
+// File and Directory of fs take a path as a string too, so a Path is needed only to work one out.
 //
-// Path(parts...) is the portable application-facing join. It asks the runtime
-// for the current platform and never makes callers choose a separator:
+// A path is in the grammar of the platform the program runs on; one from another platform names its own:
+// Path("C:\\Users\\alice", PathStyle.windows).
 //
-//     let config = Path("etc", "okkama", "config.toml");
-//
-// A later absolute part replaces everything accumulated before it. Joining,
-// parent lookup and absolute detection never consult the filesystem and never
-// resolve symlinks or `..`. The paths they make are tidied: a `.` segment and a
-// repeated separator go away, so Path("a/./b").child("c") is `a/b/c`.
+// A later absolute part of a join replaces what came before it. Links and `..` are left as they are; a `.` and a repeated
+// separator go away: Path("a/./b").child("c") is a/b/c. A wrong part is InvalidArgument.
 
 // Which platform's grammar a path follows: separators, roots, drive letters.
+//
+// - `posix`: Names separated by `/`, one root.
+// - `windows`: Names separated by `\` or `/`, drives and shares.
 enum PathStyle = (posix, windows);
 
 // A path as names, worked out by the text alone: the disk is never asked.
@@ -32,7 +34,7 @@ object Path does Comparing<Path> {
 
     // A path in this platform's grammar: `Path("var/log/app.log")`.
     Path(origin is string) {
-        confirm !origin.empty() else throw InvalidPath.because("path cannot be empty");
+        confirm !origin.empty() else throw InvalidArgument.because("path cannot be empty");
         self.origin = origin;
         // The host's grammar is part of the path's value, so `==` sees it.
         path_style = if system_platform() == "windows" {
@@ -46,7 +48,7 @@ object Path does Comparing<Path> {
     // A path in another platform's grammar: `Path("C:\\Users",
     // PathStyle.windows)`.
     Path(origin is string, style is PathStyle) {
-        confirm !origin.empty() else throw InvalidPath.because("path cannot be empty");
+        confirm !origin.empty() else throw InvalidArgument.because("path cannot be empty");
         self.origin = origin;
         path_style = style;
     }
@@ -56,10 +58,10 @@ object Path does Comparing<Path> {
     Path(parts is ...string) {
         let values is @string = parts...;
         confirm values.size() > 0
-            else throw InvalidPath.because("path join requires at least one part");
+            else throw InvalidArgument.because("path join requires at least one part");
         for values -> part {
             confirm !part.empty()
-                else throw InvalidPath.because("path join rejects empty parts");
+                else throw InvalidArgument.because("path join rejects empty parts");
         }
         let style is PathStyle = if system_platform() == "windows" {
             PathStyle.windows;
@@ -86,7 +88,7 @@ object Path does Comparing<Path> {
 
     // This path with one more name: `Path("var").child("log")`.
     child(part is string) is Path {
-        confirm !part.empty() else throw InvalidPath.because("path part cannot be empty");
+        confirm !part.empty() else throw InvalidArgument.because("path part cannot be empty");
         Path(
             path_child(
                 origin,
@@ -169,7 +171,7 @@ object Path does Comparing<Path> {
     // it. A leading dot ("html" or ".html") is optional.
     extension_replaced(extension is string) is Path {
         confirm !extension.contains("/") && !extension.contains("\\")
-            else throw InvalidPath.because("an extension cannot hold a separator");
+            else throw InvalidArgument.because("an extension cannot hold a separator");
         let bare = if extension.starts_with(".") {
             extension.slice(1, extension.length());
         }
@@ -178,7 +180,7 @@ object Path does Comparing<Path> {
         };
         let found = self.anchored();
         confirm found.size() > 1 && self.name() != ""
-            else throw InvalidPath.because("a root has no name to change");
+            else throw InvalidArgument.because("a root has no name to change");
         let name = if bare == "" {
             self.stem();
         }
@@ -197,14 +199,15 @@ object Path does Comparing<Path> {
     // refused. Names compare exactly.
     relative_to(base is Path) is Path {
         confirm base::Grammar::style == path_style
-            else throw InvalidPath.because("paths of different styles have no relative path");
+            else throw InvalidArgument.because("paths of different styles have no relative path");
         let mine = self.anchored();
         let theirs = path_parts(base.string(), PathStyleCode(origin: path_style).code());
         let shared = theirs.size() <= mine.size()
             && (0..theirs.size()).reduce(true) -> same, index {
                 same && mine[index] == theirs[index];
             };
-        confirm shared else throw InvalidPath.because(origin + " is not under " + base.string());
+        confirm shared
+            else throw InvalidArgument.because(origin + " is not under " + base.string());
         let rest = mine.drop(theirs.size());
         if rest.size() == 0 {
             Path(".", path_style);
@@ -272,24 +275,9 @@ object Path does Comparing<Path> {
 
     // The lexical grammar, without probing the host filesystem.
     cap Grammar {
+        // The platform whose grammar it follows.
         style is PathStyle {
             path_style;
-        }
-    }
-}
-
-// The path grammar of the platform the program runs on.
-object NativePathStyle {
-    // Asks the runtime once.
-    NativePathStyle();
-
-    // PathStyle.windows on Windows, PathStyle.posix elsewhere.
-    style() is PathStyle {
-        if system_platform() == "windows" {
-            PathStyle.windows;
-        }
-        else {
-            PathStyle.posix;
         }
     }
 }
@@ -308,9 +296,6 @@ hidden object PathStyleCode {
         }
     }
 }
-
-// An empty path, or an empty part in a join or a child.
-enum InvalidPath is Error = (because(message is string));
 
 test "joining, parents and absolute paths follow the grammar, not the host" {
     let posix = PathStyle.posix;
@@ -350,7 +335,7 @@ test "an absolute part replaces what came before it" {
     let posix = PathStyle.posix;
     test.is(Path("a", posix).child("/b").string(), "/b");
     test.is(Path("a", PathStyle.windows).child("C:\\b").string(), "C:\\b");
-    if NativePathStyle().style() == posix {
+    if Path("a")::Grammar::style == posix {
         test.is(Path("a", "b", "c").string(), "a/b/c");
         test.is(Path("a", "/b", "c").string(), "/b/c");
     }
@@ -361,7 +346,7 @@ test "the grammar is part of the value; order compares only the text" {
     let posix = PathStyle.posix;
     let windows = PathStyle.windows;
     test.ok(Path("a", posix) != Path("a", windows));
-    test.ok(Path("a") == Path("a", NativePathStyle().style()));
+    test.ok(Path("a") == Path("a", Path("b")::Grammar::style));
     test.ok(Path("a", posix)::Grammar::style == posix);
     test.ok(Path("x", windows)::Grammar::style == windows);
     test.ok(Path("a", posix).order(Path("b", posix)) == Order.less);
@@ -371,16 +356,16 @@ test "the grammar is part of the value; order compares only the text" {
 }
 
 test "empty paths and parts are refused" {
-    test.throws(InvalidPath) {
+    test.throws(InvalidArgument) {
         Path("");
     };
-    test.throws(InvalidPath) {
+    test.throws(InvalidArgument) {
         Path("", PathStyle.posix);
     };
-    test.throws(InvalidPath) {
+    test.throws(InvalidArgument) {
         Path("a", "");
     };
-    test.throws(InvalidPath) {
+    test.throws(InvalidArgument) {
         Path("a").child("");
     };
 }
@@ -427,28 +412,28 @@ test "names, extensions, relative and normalized paths come from the text alone"
             Path("/etc", PathStyle.posix).relative_to(Path("/srv", PathStyle.posix));
             false;
         }
-        catch InvalidPath.because(_reason) {
+        catch InvalidArgument.because(_reason) {
             true;
         },
         try {
             Path("srv", PathStyle.posix).relative_to(Path("/srv", PathStyle.posix));
             false;
         }
-        catch InvalidPath.because(_reason) {
+        catch InvalidArgument.because(_reason) {
             true;
         },
         try {
             Path("/", PathStyle.posix).extension_replaced("txt");
             false;
         }
-        catch InvalidPath.because(_reason) {
+        catch InvalidArgument.because(_reason) {
             true;
         },
         try {
             page.extension_replaced("a/b");
             false;
         }
-        catch InvalidPath.because(_reason) {
+        catch InvalidArgument.because(_reason) {
             true;
         }
     ];

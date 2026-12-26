@@ -24,6 +24,43 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`fs` is one module: a file and a directory are named by a string, and each does everything that can be done to it
+  (#1725).**
+
+  ```okkama
+  import "fs" take File, Directory, FileMode;
+
+  File("notes.txt").text();                        // opened, read and closed; also lines() and bytes()
+  File("notes.txt").write("hello");                // also append(…); replace(…) in one step, durable
+  File("notes.txt").copy("notes.bak");             // move, remove, link, exists, size, kind, stat, change_mode
+
+  let log = File("app.log").opened(FileMode.appending);
+  defer log.close();
+  log.writeln("started");                          // text and bytes in any order, buffered until flush() or close()
+
+  let source = Directory("src");
+  source.directory("css").create(parents: true);
+  for source.entries() -> entry { entry.name(); entry.kind(); }
+  source.matching("**/*.ok");                      // descendants(), file("a.ok"), move, remove(contents: true)
+  ```
+
+  A small file is read in 11.8 µs (was 13.6), a megabyte of bytes in 58 µs (was 2.4 ms), 10,000 lines are written in 1.4 ms (was
+  19.7), a tree of 1020 entries is walked in 0.85 ms (was 4.6). Breaking:
+  - `fs/file`, `fs/directory`, `fs/entry`, `fs/error`, `fs/stat`, `fs/temp`, `fs/link`, `fs/lock` and `fs/glob` are `fs`;
+    `fs/path`, `fs/root` and `fs/watch` stay;
+  - `File(path: Path("a"), mode: m).text()` and `.binary()` are `File("a").opened(m)`, one `OpenFile` for text and bytes; a
+    file is opened with a `Charset`, not with the name of an encoding;
+  - `FileEntry` is `File` (`existence()` is `exists()`), `HardLink(a, b).create()` is `File(a).link(b)`;
+  - `DirectoryEntries(origin: d)`, `Descendants(origin: d)` and `MatchingPaths(root: d, pattern: p)` are `d.entries()`,
+    `d.descendants()` and `d.matching(p)`; `DirectoryTree(d).remove()` is `d.remove(contents: true)`;
+  - `stat().times().modification()` is `stat().modified()`, also `accessed()`, `changed()` and `created()`, a `Maybe`, all to
+    the nanosecond; `stat().identity().same(…)` is `stat().same(…)`;
+  - `TemporaryDirectory.file(name)` is a `File`; a temporary file in it is `TemporaryFile(directory: scratch)`;
+  - `FileError.invalid_operation(message)` and `failed(code, message)` are `refused(path, reason)` and
+    `failed(path, code, message)`; new are `not_directory`, `is_directory`, `permission_denied` and `invalid_pattern`, which
+    was `InvalidGlobPattern`; `InvalidPath` and `InvalidPermissionMode` are `InvalidArgument`;
+  - `event.previous_path()` of `fs/watch` is `previous()`, a `Maybe`; `NativePathStyle().style()` is
+    `path::Grammar::style`.
 - **`encoding`: one error, usual defaults, a charset by its name, and faster codecs (#1721).**
 
   ```okkama

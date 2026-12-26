@@ -1,43 +1,49 @@
 module fs/root v1.0.0;
 
-// Reads below one directory that cannot be led out of it: entries are reached
-// by names, one at a time, and links are never followed.
+// Reads below one directory that cannot be led out of it: names are followed one at a time, links never.
 //
-//     let root = FileRoot(directory: Directory(path: Path("public")));
+//     let root = FileRoot("public");
 //     defer root.close();
 //     let page = root.entry(["docs", "index.html"]);
 //     defer page.close();
 //     let head = page.bytes_at(0, 4096);
 //     let names = root.entry(["docs"]).names(100);
 //
-// Each name must be a plain name, without `/` or `..`, so a request for
-// `../secret` is refused rather than resolved. An entry must be a regular file
-// or a directory. Entries keep their own descriptors and stay usable after the
-// root is closed. http/static serves files this way.
+// Each name is a plain one, without `/` and not `..`: a request for `../secret` is refused, not resolved. An entry is a
+// regular file or a directory. It keeps its own hold and stays usable after the root is closed. http/static serves files
+// this way.
 
-import "fs/directory" take DirectoryLocating, Directory;
-import "fs/path" take Path;
-import "fs/stat" take FileStat, FileStatFromMap;
-import "fs/error" take FileError, FileFailure;
+import "encoding/utf" take Utf8Decoded;
+import "fs" take DirectoryLocating, FileError, FileFailure, FileStat, TemporaryDirectory;
+import "io/stream" take Closing, InvalidReadLimit;
 import "runtime/fs" take path_encode;
 import "runtime/fs_root" as rooted;
-import "io/stream" take Closing, InvalidReadLimit;
-import "fs/temp" take TemporaryDirectory;
-import "fs/file" take File, FileMode;
-import "encoding/utf" take Utf8Decoded;
 
-// Eager explicit root acquisition. Children own independent descriptors and
-// remain valid after root close; coordinates never become joined ambient paths.
+// A directory held open to read below it.
 object FileRoot does Closing {
     has state is rooted.FileRootState;
+    has location is string;
 
-    // Opens directory now; FileError when it cannot.
-    FileRoot(directory is DirectoryLocating) {
+    // Opens the directory at path now.
+    FileRoot(path is string) {
+        location = path;
         state = try {
-            rooted.file_root_open(path_encode(directory.path().string()));
+            rooted.file_root_open(path_encode(path));
         }
-        catch e is NativeFailure {
-            throw FileFailure(failure: e, path: directory.path().string()).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
+        };
+    }
+
+    // Opens directory now.
+    FileRoot(directory is DirectoryLocating) {
+        let path = directory.path().string();
+        location = path;
+        state = try {
+            rooted.file_root_open(path_encode(path));
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
         };
     }
 
@@ -47,10 +53,10 @@ object FileRoot does Closing {
         let state = try {
             rooted.file_root_entry(self.state, segments);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, self.located(segments)).error();
         };
-        RootedEntry(state);
+        RootedEntry(state, self.located(segments));
     }
 
     // Whether the root is closed.
@@ -63,34 +69,40 @@ object FileRoot does Closing {
         try {
             rooted.file_root_close(state);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
         }
     }
 
     destroy {
         self.close();
     }
+
+    // For the errors only: nothing is opened by it.
+    hidden located(segments is @string) is string {
+        ([location] + segments).join("/");
+    }
 }
 
 // A file or directory opened below a FileRoot.
 object RootedEntry does Closing {
     has state is rooted.RootedEntryState;
+    has location is string;
 
-    // Made by FileRoot.entry(); not constructed directly.
-    RootedEntry(state is rooted.RootedEntryState) {
+    // Made by FileRoot.entry().
+    RootedEntry(state is rooted.RootedEntryState, location is string) {
         self.state = state;
+        self.location = location;
     }
 
     // Its metadata.
     stat() is FileStat {
-        let metadata = try {
-            rooted.rooted_entry_stat(state);
+        try {
+            FileStat(rooted.rooted_entry_facts(state));
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
-        };
-        FileStatFromMap(origin: metadata).stat();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
+        }
     }
 
     // At most limit bytes (1 to 1048576) from offset of a regular file; [] past
@@ -100,8 +112,8 @@ object RootedEntry does Closing {
         try {
             rooted.rooted_entry_read(state, offset, limit);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
         }
     }
 
@@ -113,8 +125,8 @@ object RootedEntry does Closing {
         try {
             await rooted.rooted_entry_piece(state, offset, limit);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
         }
     }
 
@@ -123,8 +135,8 @@ object RootedEntry does Closing {
         try {
             rooted.rooted_entry_names(state, maximum);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
         }
     }
 
@@ -138,8 +150,8 @@ object RootedEntry does Closing {
         try {
             rooted.rooted_entry_close(state);
         }
-        catch e is NativeFailure {
-            throw FileFailure(e).error();
+        catch failure is NativeFailure {
+            throw FileFailure(failure, location).error();
         }
     }
 
@@ -150,10 +162,10 @@ object RootedEntry does Closing {
 
 test "explicit root close is idempotent and child descriptor is independent" {
     let roots is @FileRoot = try {
-        [FileRoot(directory: Directory(path: Path(".")))];
+        [FileRoot(".")];
     }
-    catch FileError.failed(code, message) {
-        confirm code == "unsupported" else throw FileError.failed(code, message);
+    catch FileError.failed(path, code, message) {
+        confirm code == "unsupported" else throw FileError.failed(path, code, message);
         [];
     };
     if roots.size() == 1 {
@@ -171,11 +183,9 @@ test "explicit root close is idempotent and child descriptor is independent" {
 }
 
 async test "a rooted piece is read off the program's thread" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-root-test-");
-    let written = File(path: scratch.path().child("notes.txt"), mode: FileMode.writing);
-    written.text().write("hello, pieces");
-    written.close();
-    let root = FileRoot(directory: Directory(path: scratch.path()));
+    let scratch = TemporaryDirectory(prefix: "fs-root-test-");
+    scratch.file("notes.txt").write("hello, pieces");
+    let root = FileRoot(scratch);
     let entry = root.entry(["notes.txt"]);
     test.is(Utf8Decoded(await entry.piece(offset: 0, limit: 5)).string(), "hello");
     test.is(Utf8Decoded(await entry.piece(offset: 7, limit: 100)).string(), "pieces");
@@ -220,11 +230,9 @@ async test "a rooted piece is read off the program's thread" {
 }
 
 test "a rooted entry reports its stat and reads bytes at an offset" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-root-test-");
-    let written = File(path: scratch.path().child("a.txt"), mode: FileMode.writing);
-    written.text().write("0123456789");
-    written.close();
-    let root = FileRoot(directory: Directory(path: scratch.path()));
+    let scratch = TemporaryDirectory(prefix: "fs-root-test-");
+    scratch.file("a.txt").write("0123456789");
+    let root = FileRoot(scratch);
     let entry is RootedEntry = root.entry(["a.txt"]);
     test.is(entry.stat()::Shape::size, 10);
     test.is(Utf8Decoded(entry.bytes_at(2, 3)).string(), "234");

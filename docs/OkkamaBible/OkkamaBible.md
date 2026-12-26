@@ -6145,6 +6145,11 @@ main() is int {
         out.writeln("multiple of 3: " + n.string());
     }
 
+    // A guard picks the elements the body sees.
+    for 1..=20 -> n if n % 5 == 0 {
+        out.writeln("multiple of 5: " + n.string());
+    }
+
     out.writeln("first below 60: " + (book.first_below(60) else "nobody"));
     out.writeln("first below 50: " + (book.first_below(50) else "nobody"));
     0;
@@ -6162,6 +6167,10 @@ multiple of 3: 3
 multiple of 3: 6
 multiple of 3: 9
 multiple of 3: 12
+multiple of 5: 5
+multiple of 5: 10
+multiple of 5: 15
+multiple of 5: 20
 first below 60: Grace
 first below 50: nobody
 ```
@@ -8615,9 +8624,7 @@ module bible/config v1.0.0;
 // as FileError (std turned the host's NativeFailure into it), and the loader
 // answers in its own vocabulary, ConfigError.
 import "io/stdout" take Stdout;
-import "fs/path" take Path;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs" take File, FileError;
 
 enum ConfigError is Error = (missing(path is string), unreadable(path is string), syntax(line is int, text is string));
 
@@ -8647,7 +8654,7 @@ object SettingsFile {
     SettingsFile(:path);
     settings() is Settings {
         let text = try {
-            File(path: Path(path)).text().content();
+            File(path).text();
         }
         catch FileError.not_found(_) {
             throw ConfigError.missing(path);
@@ -8685,7 +8692,7 @@ line 2 is not key=value: verbose
 
 Three things happen at the boundary.
 
-1. `fs/file` already caught the host's `NativeFailure` and rethrew it as a
+1. `fs` already caught the host's `NativeFailure` and rethrew it as a
    case of `FileError`, here `FileError.not_found(path)`. The loader never
    touches a host code directly.
 2. The loader translates once, in one place. A missing file becomes
@@ -9200,7 +9207,7 @@ identities, not names.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:
-  `let log = if verbose { File(path: a); } else { File(path: b); };`
+  `let log = if verbose { File(a).opened(); } else { File(b).opened(); };`
   (#308; before 0.4.2 the last `let` of a branch lived until the enclosing
   scope ended).
 
@@ -9836,20 +9843,18 @@ module bible/closing v1.0.0;
 // that calls it: release early when you can, and the scope still releases
 // whatever you forgot.
 import "io/stdout" take Stdout;
-import "fs/directory" take Directory;
+import "fs" take Directory, File, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/entry" take FileEntry;
-import "fs/temp" take TemporaryDirectory;
 
 object Workspace {
     Workspace();
     used(parent is Directory) is bool {
         let scratch = TemporaryDirectory(parent, "bible-");
         let where = scratch.path();
-        let before = FileEntry(where).existence();
+        let before = File(where).exists();
         scratch.close();
         scratch.close();
-        before && !FileEntry(where).existence() && scratch.closed();
+        before && !File(where).exists() && scratch.closed();
     }
     forgotten(parent is Directory) is Path {
         let scratch = TemporaryDirectory(parent, "bible-");
@@ -9859,10 +9864,10 @@ object Workspace {
 
 main() is int {
     let out = Stdout();
-    let parent = Directory(Path("."));
+    let parent = Directory(".");
     out.writeln("closed early, twice: " + Workspace().used(parent).string());
     let left = Workspace().forgotten(parent);
-    out.writeln("closed by destroy: " + (!FileEntry(left).existence()).string());
+    out.writeln("closed by destroy: " + (!File(left).exists()).string());
     0;
 }
 ```
@@ -11967,6 +11972,8 @@ main() is int {
     out.writeln(hello.greet("Ada"));
     out.writeln(hello.greet("Ada", "?"));
     out.writeln(hello.greet(mark: ".", name: "Alan"));
+    let name = "Grace";
+    out.writeln(hello.greet(:name, mark: "?"));
     out.writeln(hello.describe(7) + " / " + hello.describe("x") + " / " + hello.describe(1.5));
     out.writeln(hello.total().string() + " " + hello.total(1, 2, 3).string());
     out.writeln(hello.first_negative([3, -2, -5]).string());
@@ -11980,6 +11987,7 @@ Output:
 Hello, Ada!
 Hello, Ada?
 Hello, Alan.
+Hello, Grace?
 int 7 / string x / something else
 0 6
 -2
@@ -18340,7 +18348,7 @@ path, a module's file name is read at every use: `stdout.Stdout()`,
 `basket.Basket(…)`, `path.Path("/tmp")`. Three conventions follow from that,
 and the standard library keeps them.
 - **Paths group by area, files name the thing.** `io/stdout`, `fs/path`,
-  `fs/file`, `strings/parse`, `http/client`. The directories say where to look,
+  `fs/watch`, `strings/parse`, `http/client`. The directories say where to look,
   and the file name is the noun a namespace reads as.
 - **One noun per module.** A module named after what it holds reads well as a
   namespace (`path.Path`, `json.Json`). A module named `utils` or `helpers`
@@ -21879,7 +21887,7 @@ how work moves into another process, and what an embedder can deny.
 
 ## 21.1 One door to the host
 
-An Okkama program cannot open a file by itself. `io/stdout`, `fs/file`,
+An Okkama program cannot open a file by itself. `io/stdout`, `fs`,
 `net/tcp`, `time/clock` and the rest of the library that touches the host
 are written in Okkama, and each of them ends, a few calls down, in a
 declaration such as this one from `runtime/time`:
@@ -22041,8 +22049,7 @@ object that names what it may use:
 module bible/directory v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/directory" take DirectoryLocating, Directory;
-import "fs/path" take Path;
+import "fs" take Directory, DirectoryLocating;
 
 // A report writer is given the directory it may write into; it has no way
 // to name any other.
@@ -22058,8 +22065,8 @@ object Reports {
 
 main() is int {
     let out = Stdout();
-    let nightly = Reports(home: Directory(path: Path("/srv/app/reports")));
-    let scratch = Reports(home: Directory(path: Path("/tmp/run-42")));
+    let nightly = Reports(home: Directory("/srv/app/reports"));
+    let scratch = Reports(home: Directory("/tmp/run-42"));
     out.writeln(nightly.location("sales"));
     out.writeln(scratch.location("sales"));
     0;
@@ -22793,7 +22800,7 @@ into many small dialects unless something holds it together.
 ## 22.2 The reference: `json`
 
 Three modules were rewritten first, as exemplars for the rest: `json`,
-`fs/file` and the HTTP client. `json` is the one this chapter returns to,
+`fs` and the HTTP client. `json` is the one this chapter returns to,
 because it is small enough to read in full and touches every principle.
 
 ```typescript okkama
@@ -22946,9 +22953,9 @@ Several rules keep the surface flat.
   defaults replaces a family of overloads. The rule has a limit: an object
   with twenty-five actions is no improvement.
 - **Named arguments and safe defaults.** Constructors in std take named
-  arguments, `File(path: Path("notes.txt"), mode: FileMode.appending)`,
+  arguments, `TemporaryFile(directory: reports, prefix: ".report-")`,
   except a constructor of a single value, where a name adds nothing:
-  `Path("notes.txt")`. Every part with a sensible default has one, and the
+  `File("notes.txt")`. Every part with a sensible default has one, and the
   defaults are the safe ones. `HttpClient()` works as written, reaches only
   public endpoints and follows no redirects; a special case names only what
   differs.
@@ -22961,16 +22968,16 @@ Several rules keep the surface flat.
   `for doc.names() -> name { … }`, and rebuilt with `map`.
 - **One name, one meaning.** An action never returns an iterator in one
   module and an array under the same name in another. Actions that answer
-  are nouns, `lines()`, `content()`; verbs are commands that answer
+  are nouns, `lines()`, `text()`; verbs are commands that answer
   nothing, `write`, `close`. An object that computes one thing has no
   `value()` or `result()`: its action names the answer,
   `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, or is
   an adjective when the answer is yes or no, `FileEncoding(name).supported()`.
   When the review started, 406 actions answered under a generic name; they
   were renamed module by module.
-- **No dependency cycles.** A domain's errors live in a module below
-  everything that throws them, such as `fs/error`, and a lower concept never
-  imports a higher one.
+- **No dependency cycles.** A domain's errors live in the module that
+  throws them, or, when several do, in one below them all, and a lower concept
+  never imports a higher one.
 
 Each of these rules alone would be a matter of taste. Together they make
 the library predictable: a reader who has met `json` can guess the shape of
@@ -23049,17 +23056,17 @@ throws. The second voice gets the same care as the first.
 `JsonError.wrong_kind(pointer, …)`, a status number with a registered name
 given as `other` is `InvalidStatus.named(code)`. The cases carry what the
 caller needs to act — the path, the pointer, the refused value — and never
-only a message to be parsed. The enum lives in a module below everything
-that throws it, `fs/error` below `fs/file` and `fs/directory`, so throwing
-it never creates an import cycle.
+only a message to be parsed. The enum lives in the module that throws it,
+or, when several modules do, in one below them all: `fs/watch` and `fs/root`
+take `FileError` from `fs`, so throwing it never creates an import cycle.
 
 **Natives are translated at the border.** The runtime reports a failed
 host call as a `NativeFailure` with a short code such as `"not_found"` or
 `"would_block"`. Domain wrappers catch it and throw their own domain's error,
 or, when the code
-means something ordinary, turn it into an ordinary answer. `File.lock`
+means something ordinary, turn it into an ordinary answer. `OpenFile.lock`
 does both: `"would_block"`, another lock in the way, becomes `Maybe.none`;
-anything else goes through `FileFailure`, in `fs/error`, which turns it into
+anything else goes through `FileFailure`, in `fs`, which turns it into
 the `FileError` that names the path. Low-level standard-stream writes and
 flushes deliberately expose `NativeFailure` of `core.stdio` instead.
 
@@ -24464,9 +24471,7 @@ module tally/tool v1.0.0;
 // tally: counts lines and words in files or in the standard input and
 // lists the most frequent words. The tool decides; main only prints.
 import "io/stdin" take Stdin, Utf8Input, EndOfInput;
-import "fs/path" take Path;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs" take File, FileError;
 import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
 
@@ -24481,9 +24486,7 @@ object Disk does Sources {
     Disk();
 
     file(path is string) is @string {
-        let file = File(path: Path(path));
-        defer file.close();
-        file.text().lines();
+        File(path).lines();
     }
 
     input() is @string {
@@ -24598,8 +24601,8 @@ object Tool {
 The module has five parts, and each is a pattern from an earlier chapter.
 
 **`Sources`** is the role for "where text comes from" (Chapter 14). A real
-run uses `Disk`, which reads a file through `fs/file` and closes it with
-`defer` (Chapter 11), and reads the standard input through `Utf8Input`. A
+run uses `Disk`, which reads a file through `fs` and the standard input
+through `Utf8Input`, closed with `defer` (Chapter 11). A
 test gives its own implementation with prepared lines (Section 23.6). The
 role is the only place where the tool touches the outside world on the way
 in. Everything after it works on arrays of strings.
@@ -24729,7 +24732,7 @@ never changes what is accepted: `-top` is still refused.
 **A failure of the work**, here a file that does not exist or cannot be
 read, is answered with the `FileError` case, which names the path
 (`tally: FileError.not_found("nowhere")`), and exit status 1.
-`fs/file` has already turned the host's error into a case of `FileError`
+`fs` has already turned the host's error into a case of `FileError`
 (Section 10.11), so the tool never sees an operating-system code and behaves
 the same on every platform.
 
@@ -24755,7 +24758,7 @@ are a role, and its output is a value. A test gives all three:
 ```typescript okkama
 module bible/tally_tests v1.0.0;
 
-import "fs/error" take FileError;
+import "fs" take FileError;
 import "tally/tool" take Tool, Sources;
 
 // Prepared text instead of the disk and the terminal.
@@ -25093,10 +25096,7 @@ module bible/tidy v1.0.0;
 
 import "io/stdout" take Stdout;
 import "fs/path" take Path;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/directory" take Directory;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, FileMode, TemporaryDirectory;
 
 // What tidying one file would do: a value, decided before anything is written.
 object Change {
@@ -25120,9 +25120,7 @@ object Tidy {
 
     // The decision: trailing spaces removed from every line.
     planned(path is Path) is Change {
-        let file = File(path: path);
-        defer file.close();
-        let before = file.text().lines();
+        let before = File(path).lines();
         Change(path: path, before: before, after: before.map() -> line { line.trim_end(); });
     }
 
@@ -25130,23 +25128,19 @@ object Tidy {
     // in one step. A failure before the move leaves the original whole.
     applied(change is Change) is void {
         let sibling = Path(change.path().string() + ".tidy");
-        let file = File(path: sibling, mode: FileMode.writing);
-        for change.after() -> line { file.text().writeln(line); }
+        let file = File(sibling).opened(FileMode.writing);
+        for change.after() -> line { file.writeln(line); }
         file.close();
-        FileEntry(sibling).move(destination: change.path(), overwrite: true);
+        File(sibling).move(destination: change.path(), overwrite: true);
     }
 }
 
 main() is int {
     let out = Stdout();
-    let scratch = TemporaryDirectory(parent: Directory(Path(".")), prefix: "tidy-");
+    let scratch = TemporaryDirectory(prefix: "tidy-");
     defer scratch.close();
     let notes = scratch.path().child("notes.txt");
-    let seed = File(path: notes, mode: FileMode.writing);
-    seed.text().writeln("buy milk   ");
-    seed.text().writeln("call Ada");
-    seed.text().writeln("fix the gate  ");
-    seed.close();
+    File(notes).write("buy milk   \ncall Ada\nfix the gate  \n");
 
     let tidy = Tidy();
     let change = tidy.planned(notes);
@@ -25168,16 +25162,16 @@ after: 0 lines to change
   before and after. Nothing is written. `--dry-run` is simply "print the
   plan and stop", and costs no extra code in the core.
 - `Tidy.applied` writes the new text to a sibling file and then moves it over
-  the original with `FileEntry.move(destination:, overwrite: true)`, which
+  the original with `File.move(destination:, overwrite: true)`, which
   replaces the destination in one step. If the run fails while writing, the
   original is untouched and only the sibling is left behind. A tool that
   must never leave even that writes through `TemporaryFile` in the same
   directory, which removes itself on close.
-- The example works inside a `TemporaryDirectory` made in the current
-  directory, and `defer scratch.close()` removes it with everything in it, so
+- The example works inside a `TemporaryDirectory` made where the
+  system keeps temporary files, and `defer scratch.close()` removes it with everything in it, so
   the run leaves nothing behind.
 
-`File(path: path).text().replace(text)` does all of this in one call: it
+`File(path).replace(text)` does all of this in one call: it
 writes a temporary file beside the original, synchronizes it, renames it
 over the original and synchronizes the directory, so after a crash or a
 power cut the file is the whole old text or the whole new one (#122).
@@ -29783,18 +29777,9 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `fs/directory` | Directory is a narrow path command object. |
-| `fs/entry` | A path on disk, opened or not: whether something is there, what it is, and removing, moving or copying it. |
-| `fs/error` | Everything that goes wrong with a file, a directory or a path is a FileError; the cases about one path carry it. |
-| `fs/file` | A file is a resource: File opens it lazily, owns the handle and closes it once (close() is idempotent; destroy closes too). |
-| `fs/glob` | MatchingPaths snapshots every path below root that matches a relative glob pattern. |
-| `fs/link` | SymbolicLink is a path command object. |
-| `fs/lock` | Whole-file advisory locks. |
-| `fs/path` | Purely lexical paths for native and foreign path grammars. |
-| `fs/root` | Reads below one directory that cannot be led out of it: entries are reached by names, one at a time, and links are never followed. |
-| `fs/stat` | What the disk knows about an entry: its kind, size, permissions, times and identity. |
-| `fs/temp` | Temporary resources are created eagerly with unpredictable names inside an explicitly supplied directory. |
-| `fs/watch` | FileWatch observes an existing file or directory without exposing blocking operating-system events through Cursor. |
+| `fs/path` | A path as text: its names, its parent, its extension. |
+| `fs/root` | Reads below one directory that cannot be led out of it: names are followed one at a time, links never. |
+| `fs/watch` | What changes in a file or a directory, as it happens. |
 
 ### `html`
 
@@ -30304,6 +30289,7 @@ documented.
 | `diff` | What changed between two texts, line by line. |
 | `digest` | Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others. |
 | `error` | Common argument and state failures. |
+| `fs` | Files and directories by their path. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

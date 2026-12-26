@@ -23,10 +23,7 @@ import "net/ip" take IpAddress;
 import "web/request" take WebRequest, WebLinks, RouteParameter, WebRoute;
 import "http/static" take StaticFiles, StaticPolicy, FileTags;
 import "fs/root" take FileRoot;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take Directory, File, TemporaryDirectory;
 import "mime/types" take StandardMediaTypes;
 import "random/source" take SecureRandom;
 import "time/clock" take Timing, SystemClock;
@@ -1918,12 +1915,10 @@ async test "a WebSocket route gives its template to the arounds before the upgra
 }
 
 async test "files are served below a path, passing the arounds" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "web-files-test-");
+    let scratch = TemporaryDirectory(prefix: "web-files-test-");
     let base = scratch.path();
-    let note = File(path: base.child("note.txt"), mode: FileMode.writing);
-    note.text().write("tea");
-    note.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("note.txt")).write("tea");
+    let root = FileRoot(Directory(base));
     let empty is @string = [];
     let trace = Atomic(empty);
     defer trace.close();

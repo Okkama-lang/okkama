@@ -15,7 +15,7 @@ import "cbor" take Cbor, CborEntry, ParsedCbor, CborError, CborKind;
 import "os/command" take Commanding, InheritedCommand;
 import "os/process" take Process, ProcessFailure, ExitKind;
 import "fs/path" take Path;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take TemporaryDirectory;
 import "testing/time" take ManualClock;
 
 // Code in any language, called from Okkama through a helper process (#1081):

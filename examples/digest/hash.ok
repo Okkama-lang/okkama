@@ -22,7 +22,7 @@ main() is int {
     let streamed = Sha256().state("hello ").state("world");
     out.writeln("streamed matches: ", streamed.hex() == Sha256(text).hex());
 
-    // A file or a stream is read to its end: file.binary() in place of the buffer.
+    // A file or a stream is read to its end: File(path).opened() in place of the buffer.
     let source = ByteBuffer(text).reading();
     out.writeln("read matches: ", ReadDigest(source, Sha256()).hex() == Sha256(text).hex());
 

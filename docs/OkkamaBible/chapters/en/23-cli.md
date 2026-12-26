@@ -121,8 +121,8 @@ apart.
 The module has five parts, and each is a pattern from an earlier chapter.
 
 **`Sources`** is the role for "where text comes from" (Chapter 14). A real
-run uses `Disk`, which reads a file through `fs/file` and closes it with
-`defer` (Chapter 11), and reads the standard input through `Utf8Input`. A
+run uses `Disk`, which reads a file through `fs` and the standard input
+through `Utf8Input`, closed with `defer` (Chapter 11). A
 test gives its own implementation with prepared lines (Section 23.6). The
 role is the only place where the tool touches the outside world on the way
 in. Everything after it works on arrays of strings.
@@ -213,7 +213,7 @@ never changes what is accepted: `-top` is still refused.
 **A failure of the work**, here a file that does not exist or cannot be
 read, is answered with the `FileError` case, which names the path
 (`tally: FileError.not_found("nowhere")`), and exit status 1.
-`fs/file` has already turned the host's error into a case of `FileError`
+`fs` has already turned the host's error into a case of `FileError`
 (Section 10.11), so the tool never sees an operating-system code and behaves
 the same on every platform.
 
@@ -342,16 +342,16 @@ writing it is a separate step:
   before and after. Nothing is written. `--dry-run` is simply "print the
   plan and stop", and costs no extra code in the core.
 - `Tidy.applied` writes the new text to a sibling file and then moves it over
-  the original with `FileEntry.move(destination:, overwrite: true)`, which
+  the original with `File.move(destination:, overwrite: true)`, which
   replaces the destination in one step. If the run fails while writing, the
   original is untouched and only the sibling is left behind. A tool that
   must never leave even that writes through `TemporaryFile` in the same
   directory, which removes itself on close.
-- The example works inside a `TemporaryDirectory` made in the current
-  directory, and `defer scratch.close()` removes it with everything in it, so
+- The example works inside a `TemporaryDirectory` made where the
+  system keeps temporary files, and `defer scratch.close()` removes it with everything in it, so
   the run leaves nothing behind.
 
-`File(path: path).text().replace(text)` does all of this in one call: it
+`File(path).replace(text)` does all of this in one call: it
 writes a temporary file beside the original, synchronizes it, renames it
 over the original and synchronizes the directory, so after a crash or a
 power cut the file is the whole old text or the whole new one (#122).

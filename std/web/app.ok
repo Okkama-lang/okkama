@@ -10,10 +10,7 @@ import "url/value" take ParsedUrl;
 import "time/clock" take Timing, SystemClock, Instant;
 import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around, Files;
 import "fs/root" take FileRoot;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take Directory, File, TemporaryDirectory;
 import "web/around" take Compression;
 import "web/internal/request_log" take RequestLog, LoggedExchange;
 import "web/testing" take WebTestClient;
@@ -932,15 +929,10 @@ async test "a web application times requests on the clock it is given" {
 
 // #1460: Files dates its answers on the clock it is given.
 async test "files routes date their answers on the clock they are given" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "web-files-clock-"
-    );
+    let scratch = TemporaryDirectory(prefix: "web-files-clock-");
     let base = scratch.path();
-    let page = File(path: base.child("site.css"), mode: FileMode.writing);
-    page.text().write("body{}");
-    page.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("site.css")).write("body{}");
+    let root = FileRoot(Directory(base));
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 1000000000.rat())));
     defer clock.close();
     let client = WebTestClient(

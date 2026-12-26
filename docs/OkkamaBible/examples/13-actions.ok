@@ -35,6 +35,8 @@ main() is int {
     out.writeln(hello.greet("Ada"));
     out.writeln(hello.greet("Ada", "?"));
     out.writeln(hello.greet(mark: ".", name: "Alan"));
+    let name = "Grace";
+    out.writeln(hello.greet(:name, mark: "?"));
     out.writeln(hello.describe(7) + " / " + hello.describe("x") + " / " + hello.describe(1.5));
     out.writeln(hello.total().string() + " " + hello.total(1, 2, 3).string());
     out.writeln(hello.first_negative([3, -2, -5]).string());

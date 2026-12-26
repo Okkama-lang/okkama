@@ -1,0 +1,46 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/charset" take Charset;
+import "fs" take File, FileMode, SeekOrigin;
+
+main() is int {
+    let c = Checks();
+    let file = File("notes.txt");
+    let out = file.opened(FileMode.writing);
+    out.writeln("one ", "two");
+    out.write(@byte(195, 169, 10));
+    out.write("tail");
+    c = c.same_int("the offset counts what waits to be written", out.offset(), 15);
+    c = c.same_int("nothing is lost to a second reader after a flush", (() is int { out.flush(); file.size(); })(), 15);
+    out.close();
+    c = c.same_text("the whole text", file.text(), "one two\né\ntail");
+    c = c.same_int("lines without their ends", file.lines().size(), 3);
+
+    let both = file.opened(FileMode.reading_and_writing);
+    c = c.same_text("a line", both.line(), "one two");
+    c = c.same_int("the offset is after the line", both.offset(), 8);
+    c = c.same_int("a byte goes on from there", both.byte().int(), 195);
+    both.seek(0);
+    both.write("ONE");
+    c = c.same_text("reading goes on after what was written", both.line(), " two");
+    both.seek(-4, SeekOrigin.end);
+    c = c.same_int("bytes to the end", both.bytes().size(), 4);
+    c = c.same_int("no bytes at the end", both.bytes(10).size(), 0);
+    both.truncate(3);
+    both.close();
+    c = c.same_text("cut", file.text(), "ONE");
+
+    file.append("!", "!");
+    c = c.same_text("appended", file.text(), "ONE!!");
+    file.replace("new");
+    c = c.same_text("replaced", file.text(), "new");
+
+    let latin = File("latin.txt");
+    let writer = latin.opened(FileMode.writing, Charset("ISO-8859-1"));
+    writer.write("é");
+    writer.close();
+    c = c.same_int("a charset decides the bytes", latin.bytes()[0].int(), 233);
+    c = c.same_text("and reads them back", latin.opened(FileMode.reading, Charset("ISO-8859-1")).content(), "é");
+    c.done();
+}

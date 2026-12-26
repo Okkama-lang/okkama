@@ -4,8 +4,7 @@ import "template" take TextTemplate, HtmlTemplate;
 import "io/stdout" take Stdout;
 import "io/stream" take WritingText;
 import "strings/buffer" take TextBuffer;
-import "fs/file" take File;
-import "fs/path" take Path;
+import "fs" take File;
 
 // Flat string bindings, explicit includes, and the same filter syntax in text
 // and HTML. HTML tags escape by default; raw tags are chosen explicitly.
@@ -43,7 +42,7 @@ main() is int {
 test "letter and page match the published example output" {
     let output = TextBuffer();
     ExamplePages().write(output);
-    let expected = File(path: Path("examples/template/pages.expected"));
+    let expected = File("examples/template/pages.expected").opened();
     defer expected.close();
-    test.is(output.string(), expected.text().content());
+    test.is(output.string(), expected.content());
 }

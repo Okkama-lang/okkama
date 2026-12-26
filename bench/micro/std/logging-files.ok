@@ -11,9 +11,7 @@ import "time/duration" take Duration;
 import "json" take JsonField, Json;
 import "logging/file" take LogFileState, FileLogOptions;
 import "logging/rotation" take RotatingLogFile, IntervalRotating;
-import "fs/temp" take TemporaryDirectory;
-import "fs/entry" take FileEntry;
-import "fs/stat" take PermissionMode;
+import "fs" take File, PermissionMode, TemporaryDirectory;
 import "os/environment" take Environment;
 import "encoding/utf" take Utf8Encoded;
 import "time/zone" take FixedZone;
@@ -48,7 +46,7 @@ object Bench {
         state.write(Utf8Encoded("two\n").bytes());
         state.release();
         state.close();
-        let total = FileEntry(scratch.path().child("a.log")).stat()::Shape::size;
+        let total = File(scratch.path().child("a.log")).stat()::Shape::size;
         scratch.close();
         self.run(i + 1, n, acc + total % 7);
     }

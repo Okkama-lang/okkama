@@ -3,18 +3,14 @@ module logging/file v1.0.0;
 // Log files: appended to, flushed or synced as told, reopened after outside
 // rotation.
 //
-//     let file = LogFile(path: Path("app.log"), options: FileLogOptions(permissions: PermissionMode(0o640), flush_each: true, sync_each: false));
+//     let file = LogFile(path: Path("app.log"), options: FileLogOptions(permissions: PermissionMode(416), flush_each: true, sync_each: false));
 //     Logger(name: "shop", destination: TextStreamLogs(file));
 
 import "fs/path" take Path;
-import "fs/stat" take PermissionMode, Permissions;
-import "fs/error" take FileFailure;
+import "fs" take File, FileFailure, PermissionMode, TemporaryDirectory;
 import "io/stream" take ByteSource, Writing, Closing, IncompleteWrite;
 import "async/atomic" take Atomic;
 import "runtime/fs";
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File;
 import "encoding/utf" take Utf8Encoded;
 
 // How a log file is written.
@@ -44,33 +40,6 @@ object FileLogOptions {
         sync_each is bool {
             syncing;
         }
-    }
-}
-
-hidden object LogPermissionBits {
-    has origin is Permissions;
-
-    LogPermissionBits(origin is Permissions) {
-        self.origin = origin;
-    }
-
-    bits() is int {
-        (if origin::Access::readable {
-            4;
-        }
-        else {
-            0;
-        }) + (if origin::Access::writable {
-            2;
-        }
-        else {
-            0;
-        }) + (if origin::Access::executable {
-            1;
-        }
-        else {
-            0;
-        });
     }
 }
 
@@ -112,7 +81,7 @@ object LogFileState does Writing, Closing {
             }
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, path.string()).error();
         }
     }
 
@@ -124,7 +93,7 @@ object LogFileState does Writing, Closing {
                 fs.flush(handles.value()[0]);
             }
             catch failure is NativeFailure {
-                throw FileFailure(failure).error();
+                throw FileFailure(failure, path.string()).error();
             }
         }
     }
@@ -140,7 +109,7 @@ object LogFileState does Writing, Closing {
                 fs.close(previous[0]);
             }
             catch failure is NativeFailure {
-                throw FileFailure(failure).error();
+                throw FileFailure(failure, path.string()).error();
             }
         }
     }
@@ -155,7 +124,7 @@ object LogFileState does Writing, Closing {
                 fs.close(previous[0]);
             }
             catch failure is NativeFailure {
-                throw FileFailure(failure).error();
+                throw FileFailure(failure, path.string()).error();
             }
         }
     }
@@ -187,16 +156,11 @@ object LogFileState does Writing, Closing {
 
     hidden open() is fs.FileHandle {
         confirm !self.closed() else throw ClosedLogFile.closed;
-        let mode = options.permissions();
-        let bits = LogPermissionBits(mode.owner()).bits() * 64 +
-            LogPermissionBits(mode.group()).bits() * 8 + LogPermissionBits(
-                mode.others()
-            ).bits() + mode.special() * 512;
         try {
-            fs.open(fs.path_encode(path.string()), 22, bits);
+            fs.open(fs.path_encode(path.string()), 22, options.permissions().bits());
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, path.string()).error();
         }
     }
 }
@@ -249,10 +213,7 @@ object LogFile does Writing, Closing {
 enum ClosedLogFile is Error = (closed);
 
 test "a log file appends, reopens and refuses writes once closed" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "logging-file-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "logging-file-test-");
     let path = scratch.path().child("app.log");
     let options = FileLogOptions(
         permissions: PermissionMode(416),
@@ -287,6 +248,6 @@ test "a log file appends, reopens and refuses writes once closed" {
     );
     again.write(Utf8Encoded("three\n").bytes());
     again.close();
-    test.is(File(path: path).text().content(), "one\ntwo\nthree\n");
+    test.is(File(path).text(), "one\ntwo\nthree\n");
     scratch.close();
 }

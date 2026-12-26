@@ -1,8 +1,6 @@
 module examples/fs/temp/scratch v1.0.0;
 
-import "fs/directory" take Directory, DirectoryEntries;
-import "fs/entry" take FileEntry;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take Directory, File, TemporaryDirectory, TemporaryFile;
 import "io/stdout" take Stdout;
 
 // Scratch space with unpredictable names: a temporary directory removes its
@@ -12,29 +10,23 @@ import "io/stdout" take Stdout;
 main() is int {
     let out = Stdout();
     let scratch = TemporaryDirectory(prefix: "build-");
-    let root = scratch.path();
-    out.writeln("named build-: ", root.name().starts_with("build-"));
+    out.writeln("named build-: ", scratch.path().name().starts_with("build-"));
+    scratch.file("notes.txt").write("anything");
 
-    let upload = scratch.file(prefix: "upload-");
-    upload.write([byte(1), byte(2), byte(3)]);
-    upload.flush();
-    out.writeln("inside: ", upload.path().parent() == root);
+    let upload = TemporaryFile(directory: scratch, prefix: "upload-");
+    upload.write(@byte(1, 2, 3));
+    out.writeln("inside: ", upload.path().parent() == scratch.path());
     out.writeln("bytes: ", upload.size());
+    upload.preserve(scratch.path().child("report.bin"));
+    out.writeln("kept: " + scratch.entries().map() -> entry { entry.name(); }.join(", "));
 
-    let report = root.child("report.bin");
-    upload.preserve(report);
-    upload.close();
-    let names is @string = DirectoryEntries(origin: scratch).map() -> entry {
-        entry.path().name();
-    };
-    out.writeln("kept: " + names[0]);
-
-    let throwaway = scratch.file(prefix: "tmp-");
+    let throwaway = TemporaryFile();
     let gone = throwaway.path();
     throwaway.close();
-    out.writeln("deleted: ", !FileEntry(path: gone).existence());
+    out.writeln("deleted: ", !File(gone).exists());
 
+    let root = scratch.path();
     scratch.close();
-    out.writeln("tree removed: ", !Directory(path: root).existence());
+    out.writeln("tree removed: ", !Directory(root).exists());
     0;
 }

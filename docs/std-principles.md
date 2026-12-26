@@ -108,9 +108,9 @@ actions should still be the questions callers actually ask
   constructor with defaults beats a family of overloads. Not at any price: an
   object with twenty-five actions is no better.
 - **Constructors take named arguments** in std, in code and in docs:
-  `File(path: Path("notes.txt"), mode: FileMode.appending)`. Positional
+  `TemporaryFile(directory: reports, prefix: ".report-")`. Positional
   arguments are for actions, and for a constructor of one value, where a
-  name adds nothing: `Path("notes.txt")`.
+  name adds nothing: `File("notes.txt")`.
 - **Defaults make the common case empty.** Every part with a sensible
   default has one, so the plain construction works out of the box and a
   special case names only what differs: `HttpClient()`,
@@ -154,9 +154,9 @@ actions should still be the questions callers actually ask
   `Atomic`). The review renames the rest module by module: 406 at 0.5.4
   start (`okkama-docs/std-review/inventory.py`, "answers").
 - **No dependency cycles, and no workarounds for them.** A domain's errors
-  live in a module below everything that throws them (`fs/error`); a lower
-  concept never imports a higher one (`fs/entry` and `fs/lock` sit below
-  `fs/file`).
+  live in the module that throws them, or in one below them all when several
+  do (`fs/watch` and `fs/root` take `FileError` from `fs`); a lower concept
+  never imports a higher one.
 
 ## 3. Readable
 
@@ -193,7 +193,7 @@ As in Chapter 21 of the Bible:
 - **Typed failures.** One error enum per domain (`enum X is Error = (…)`)
   with cases that say what went wrong; `NativeFailure` is wrapped into the
   domain's error at the module boundary; no stringly-typed errors. The
-  enum lives in a module below everything that throws it (`fs/error`), and
+  enum lives in the module that throws it, or below them all when several do, and
   its cases carry what the caller needs to act: the path, the pointer
   (`JsonError.missing(pointer)`), the refused value
   (`InvalidStatus.named(code)`).

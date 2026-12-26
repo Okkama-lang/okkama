@@ -4,14 +4,12 @@ import "conformance/check" take Checks;
 import "db" take DbError, DbInteger, DbNull, DbText, Execution;
 import "db/pool" take DbPool, PoolOptions;
 import "db/sqlite" take SqliteDatabase;
-import "fs/directory" take Directory;
-import "fs/path" take Path;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take Directory, TemporaryDirectory;
 import "time/duration" take Duration;
 
 async main() is int {
     let c = Checks();
-    let scratch = TemporaryDirectory(Directory(Path(".")), "db-api-");
+    let scratch = TemporaryDirectory(Directory("."), "db-api-");
     defer scratch.close();
     let pool = DbPool(
         origin: SqliteDatabase(scratch.path().child("test.sqlite")),

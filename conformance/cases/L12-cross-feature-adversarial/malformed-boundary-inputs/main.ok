@@ -1,8 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take File, FileMode;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Decoded;
 import "json" take ParsedJson, JsonError;
@@ -11,11 +10,11 @@ import "io/decorators" take ByteSnapshot;
 main() is int {
     let out = Stdout();
     {
-        let f = File(path: Path("blob.bin"), mode: FileMode.writing);
+        let f = File("blob.bin").opened(FileMode.writing);
         defer f.close();
-        f.binary().write(ByteSnapshot([byte(104), byte(105), byte(255), byte(10)]));
+        f.write(ByteSnapshot([byte(104), byte(105), byte(255), byte(10)]));
     }
-    let raw = File(path: Path("blob.bin")).binary().bytes();
+    let raw = File("blob.bin").bytes();
     out.writeln(raw.size().string());
     let decoded = try { Utf8Decoded(origin: raw).string(); } catch EncodingError.malformed(_, offset) { "invalid utf-8 at " + offset.string(); };
     out.writeln(decoded);

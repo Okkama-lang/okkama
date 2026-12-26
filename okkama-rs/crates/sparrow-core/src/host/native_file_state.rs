@@ -16,6 +16,9 @@ use std::{
     path::{Path, PathBuf},
     rc::{Rc, Weak},
 };
+/// Writes are handed to the host in pieces of this many bytes, or by a flush, a sync, a read, a seek, a released lock or
+/// the close.
+const WRITE_BUFFER: usize = 1 << 16;
 #[derive(Debug)]
 pub(crate) struct FileState {
     pub(crate) path: PathBuf,
@@ -25,13 +28,14 @@ pub(crate) struct FileState {
     pub(crate) delete_on_close: Option<PathBuf>,
     flags: i64,
     encoding: String,
-    binary: bool,
-    /// `file_state_open`: the first text or byte operation picks `binary`.
-    undecided: bool,
     channel: Option<RawFile>,
+    /// Bytes read and not given out yet, from `start` on.
     buffer: Vec<u8>,
     start: usize,
     eof: bool,
+    /// Bytes written and not handed to the host yet (#1725). Never together with read bytes: either side settles the
+    /// other first.
+    written: Vec<u8>,
     pub(crate) closed: bool,
     lock: Option<Rc<FileLock>>,
 }
@@ -52,17 +56,29 @@ impl FileState {
         }
         Ok(())
     }
-    /// Picks the mode of an undecided state; then fails an operation of the other kind.
-    fn settle_mode(&mut self, n: Native, text: bool) -> Result<(), ProviderError> {
-        if self.undecided {
-            self.binary = !text;
-            self.undecided = false;
+    /// Hands the written bytes to the host. They are gone from the buffer whatever happens, so one failure is told
+    /// once and not again by the close.
+    pub(crate) fn settle(&mut self, n: Native) -> Result<(), ProviderError> {
+        if self.written.is_empty() {
+            return Ok(());
         }
-        if text == self.binary {
-            let message = if text { "The file is open as bytes" } else { "The file is open as text" };
-            return Err(fail(n, "invalid_input", message));
+        let bytes = std::mem::take(&mut self.written);
+        let append = self.flags & 16 != 0;
+        let Some(channel) = self.channel.as_mut() else {
+            return Err(fail(n, "already_closed", "File is closed"));
+        };
+        let file = channel.open(n)?;
+        if append {
+            file.seek(SeekFrom::End(0)).map_err(|e| host(n, e))?;
         }
-        Ok(())
+        // A short write goes on with the rest, so the caller sees either every byte written or the host's own
+        // failure (#122).
+        crate::host::native_fs::write_all_or_fault(file, &bytes).map_err(|e| host(n, e))
+    }
+    /// Puts `bytes` after what was written; a large piece goes to the host at once.
+    fn put(&mut self, n: Native, bytes: &[u8]) -> Result<(), ProviderError> {
+        self.written.extend_from_slice(bytes);
+        if self.written.len() >= WRITE_BUFFER { self.settle(n) } else { Ok(()) }
     }
     pub(crate) fn temporary(path: PathBuf, shown: String, channel: RawFile) -> Self {
         Self {
@@ -71,18 +87,18 @@ impl FileState {
             shown,
             temporary: true,
             flags: 3,
-            encoding: String::new(),
-            binary: true,
-            undecided: false,
+            encoding: "UTF-8".into(),
             channel: Some(channel),
             buffer: vec![],
             start: 0,
             eof: false,
+            written: vec![],
             closed: false,
             lock: None,
         }
     }
     pub(crate) fn seal(&mut self, n: Native) -> Result<(), ProviderError> {
+        self.settle(n)?;
         if let Some(mut channel) = self.channel.take() {
             channel.close(n)?;
         }
@@ -110,13 +126,11 @@ impl FileState {
         &mut self,
         n: Native,
         cwd: &Path,
-        text: bool,
         write: bool,
     ) -> Result<(), ProviderError> {
         if self.closed {
             return Err(fail(n, "already_closed", "File is closed"));
         }
-        self.settle_mode(n, text)?;
         if self.flags & if write { 2 } else { 1 } == 0 {
             return Err(fail(
                 n,
@@ -125,6 +139,9 @@ impl FileState {
             ));
         }
         self.opened(n, cwd)?;
+        if !write {
+            self.settle(n)?;
+        }
         if write && self.buffer.len() > self.start {
             let back = (self.buffer.len() - self.start) as i64;
             self.opened(n, cwd)?
@@ -165,10 +182,20 @@ impl FileState {
         if self.flags & 2 == 0 {
             return Err(fail(n, "invalid_input", "File is not writable"));
         }
+        self.opened(n, cwd)?;
+        self.settle(n)?;
         let file = self.opened(n, cwd)?.open(n)?;
         crate::host::native_fs::injected_fault("file_sync").and_then(|()| file.sync_all()).map_err(|e| host(n, e))
     }
+    /// Closes the file whatever the last write does; its failure is the answer. The bytes of a temporary file that goes
+    /// with the close are not written.
     pub(crate) fn close(&mut self, n: Native) -> Result<(), ProviderError> {
+        let settled = if self.delete_on_close.is_some() {
+            self.written.clear();
+            Ok(())
+        } else {
+            self.settle(n)
+        };
         if let Some(mut channel) = self.channel.take() {
             channel.close(n)?;
         }
@@ -178,7 +205,8 @@ impl FileState {
         self.buffer.clear();
         self.start = 0;
         self.closed = true;
-        self.cleanup(n)
+        self.cleanup(n)?;
+        settled
     }
 }
 impl Drop for FileState {
@@ -188,18 +216,18 @@ impl Drop for FileState {
 }
 fn encoding(s: &str) -> Option<(usize, bool)> {
     Some(match s {
-        "utf-8" => (1, false),
-        "utf-16-le" => (2, false),
-        "utf-16-be" => (2, true),
-        "utf-32-le" => (4, false),
-        "utf-32-be" => (4, true),
-        "ascii" | "latin-1" => (0, false),
+        "UTF-8" => (1, false),
+        "UTF-16LE" => (2, false),
+        "UTF-16BE" => (2, true),
+        "UTF-32LE" => (4, false),
+        "UTF-32BE" => (4, true),
+        "US-ASCII" | "ISO-8859-1" => (0, false),
         _ => return None,
     })
 }
 fn decode(n: Native, bytes: &[u8], name: &str) -> Result<String, ProviderError> {
     match encoding(name).expect("validated encoding") {
-        (0, _) if name == "ascii" && !bytes.is_ascii() => Err(fail(n, "invalid_data", "Invalid ASCII text")),
+        (0, _) if name == "US-ASCII" && !bytes.is_ascii() => Err(fail(n, "invalid_data", "Invalid ASCII text")),
         (0, _) => Ok(codec::latin1_text(bytes)),
         (width, big) => {
             codec::utf_text(bytes, width, big).ok_or_else(|| fail(n, "invalid_data", "Invalid encoded text"))
@@ -208,9 +236,19 @@ fn decode(n: Native, bytes: &[u8], name: &str) -> Result<String, ProviderError> 
 }
 fn encode(n: Native, text: &str, name: &str) -> Result<Vec<u8>, ProviderError> {
     match encoding(name).expect("validated encoding") {
-        (0, _) => codec::narrow_bytes(text, if name == "ascii" { 0x7f } else { 0xff })
+        (0, _) => codec::narrow_bytes(text, if name == "US-ASCII" { 0x7f } else { 0xff })
             .ok_or_else(|| fail(n, "invalid_data", "Text cannot be encoded")),
         (width, big) => Ok(codec::utf_bytes(text, width, big)),
+    }
+}
+/// An LF in the encoding.
+fn line_end(name: &str) -> &'static [u8] {
+    match name {
+        "UTF-16LE" => b"\n\0",
+        "UTF-16BE" => b"\0\n",
+        "UTF-32LE" => b"\n\0\0\0",
+        "UTF-32BE" => b"\0\0\0\n",
+        _ => b"\n",
     }
 }
 pub(crate) fn handles(n: Native) -> bool {
@@ -268,27 +306,26 @@ impl Heap {
                 Some(4) => 1 | 2 | 4 | 16,
                 _ => return Err(fail(n, "invalid_input", "Invalid file mode")),
             };
-            // Text or bytes: the first operation decides (#352).
             let name = self.text(a[2])?.to_owned();
             if encoding(&name).is_none() {
                 return Err(fail(n, "unsupported", "Unsupported encoding"));
             }
-            let state = FileState {
+            let mut state = FileState {
                 shown: String::new(),
                 temporary: false,
                 delete_on_close: None,
                 path: PathBuf::from(String::from_utf8_lossy(&bytes).as_ref()),
                 flags,
                 encoding: name,
-                binary: false,
-                undecided: true,
                 channel: None,
                 buffer: vec![],
                 start: 0,
                 eof: false,
+                written: vec![],
                 closed: false,
                 lock: None,
             };
+            state.opened(n, &self.working_directory()?)?;
             return Ok(Slot {
                 tag: HANDLE,
                 bits: self
@@ -312,6 +349,8 @@ impl Heap {
             }
             if let Some(owner) = lock.owner.upgrade() {
                 let mut state = owner.borrow_mut();
+                // Whoever takes the lock next sees what was written under this one.
+                state.settle(n)?;
                 #[cfg(unix)]
                 if let Some(channel) = &mut state.channel
                     && let Some(oslock) = channel.lock.take() {
@@ -336,15 +375,35 @@ impl Heap {
         if state.closed {
             return Err(fail(n, "already_closed", "File is closed"));
         }
-        let cwd = self.working_directory()?;
+        // Only a file not opened yet asks where the program is.
+        let cwd = if state.channel.is_none() { self.working_directory()? } else { PathBuf::new() };
         match n {
             FsFileStateRead => {
                 let limit = self.bigint(a[1])?.into_owned();
-                if limit <= 0.into() {
-                    return Err(fail(n, "invalid_input", "Read limit must be positive"));
+                if limit < 0.into() {
+                    return Err(fail(n, "invalid_input", "Read limit must not be negative"));
                 }
-                state.prepare(n, &cwd, false, false)?;
-                let mut bytes = vec![0; limit.to_i64().unwrap_or(i64::MAX).min(1 << 26) as usize];
+                state.prepare(n, &cwd, false)?;
+                // 0 is everything that is left.
+                if limit == 0.into() {
+                    let mut bytes = state.buffer[state.start..].to_vec();
+                    state.start = state.buffer.len();
+                    state
+                        .opened(n, &cwd)?
+                        .open(n)?
+                        .read_to_end(&mut bytes)
+                        .map_err(|e| host(n, e))?;
+                    return Ok(self.native_byte_array(bytes)?);
+                }
+                let limit = limit.to_i64().unwrap_or(i64::MAX).min(1 << 26) as usize;
+                // What a line read left over goes first.
+                if state.start < state.buffer.len() {
+                    let end = state.buffer.len().min(state.start.saturating_add(limit));
+                    let bytes = state.buffer[state.start..end].to_vec();
+                    state.start = end;
+                    return Ok(self.native_byte_array(bytes)?);
+                }
+                let mut bytes = vec![0; limit];
                 let size = state
                     .opened(n, &cwd)?
                     .open(n)?
@@ -354,8 +413,8 @@ impl Heap {
                 Ok(self.native_byte_array(bytes)?)
             }
             FsFileStateReadText | FsFileStateReadLine => {
-                state.prepare(n, &cwd, true, false)?;
-                let needle = encode(n, "\n", &state.encoding)?;
+                state.prepare(n, &cwd, false)?;
+                let needle = line_end(&state.encoding);
                 let unit = needle.len();
                 // Pending bytes already searched for the line end; a fill keeps
                 // the pending bytes where they are (it drains only before them).
@@ -363,7 +422,7 @@ impl Heap {
                 loop {
                     if n == FsFileStateReadLine {
                         let pending = &state.buffer[state.start..];
-                        if let Some(offset) = first_unit(pending, &mut searched, &needle) {
+                        if let Some(offset) = first_unit(pending, &mut searched, needle) {
                             let text = decode(n, &pending[..offset], &state.encoding);
                             state.start += offset + unit;
                             let text = text?;
@@ -385,18 +444,18 @@ impl Heap {
                 }
             }
             FsFileStateReadLines => {
-                state.prepare(n, &cwd, true, false)?;
+                state.prepare(n, &cwd, false)?;
                 let target = self.int64(a[1])?.map_or(1 << 26, |v| v.clamp(1, 1 << 26)) as usize;
-                let needle = encode(n, "\n", &state.encoding)?;
+                let needle = line_end(&state.encoding);
                 while state.buffer.len() - state.start < target && !state.eof {
                     state.fill(n, &cwd)?;
                 }
                 // The batch ends after its last whole line; a longer line is read whole.
                 let mut searched = 0;
-                let mut end = last_unit_end(&state.buffer[state.start..], &mut searched, &needle);
+                let mut end = last_unit_end(&state.buffer[state.start..], &mut searched, needle);
                 while end.is_none() && !state.eof {
                     state.fill(n, &cwd)?;
-                    end = last_unit_end(&state.buffer[state.start..], &mut searched, &needle);
+                    end = last_unit_end(&state.buffer[state.start..], &mut searched, needle);
                 }
                 let end = end.unwrap_or(state.buffer.len() - state.start);
                 if end == 0 {
@@ -414,7 +473,7 @@ impl Heap {
             }
             FsFileStateWrite | FsFileStateWriteText => {
                 let textual = n == FsFileStateWriteText;
-                state.prepare(n, &cwd, textual, true)?;
+                state.prepare(n, &cwd, true)?;
                 let bytes = if textual {
                     let mut text = String::new();
                     for v in self.elements(a[1])? {
@@ -430,18 +489,11 @@ impl Heap {
                 if bytes.is_empty() {
                     return Ok(Slot::small(0));
                 }
-                let append = state.flags & 16 != 0;
-                let file = state.opened(n, &cwd)?.open(n)?;
-                if append {
-                    file.seek(SeekFrom::End(0)).map_err(|e| host(n, e))?;
-                }
-                // A short write goes on with the rest, so the caller sees either
-                // every byte written or the host's own failure (#122).
-                crate::host::native_fs::write_all_or_fault(file, &bytes).map_err(|e| host(n, e))?;
+                state.put(n, &bytes)?;
                 Ok(Slot::small(bytes.len() as i64))
             }
             FsFileStateRewriteText => {
-                state.prepare(n, &cwd, true, true)?;
+                state.prepare(n, &cwd, true)?;
                 let mut text = String::new();
                 for v in self.elements(a[1])? {
                     text.push_str(self.text(v)?);
@@ -450,6 +502,7 @@ impl Heap {
                 state.buffer.clear();
                 state.start = 0;
                 state.eof = false;
+                state.written.clear();
                 let file = state.opened(n, &cwd)?.open(n)?;
                 file.set_len(0).map_err(|e| host(n, e))?;
                 file.seek(SeekFrom::Start(0)).map_err(|e| host(n, e))?;
@@ -473,13 +526,13 @@ impl Heap {
                     Err(fail(n, "unsupported", "Record locks unavailable"))
                 }
             }
-            // Writes go straight to the host, so a flush only checks the mode;
             // sync is the durable one: fsync, F_FULLFSYNC on macOS (#122).
             FsFileStateFlush => {
                 if state.flags & 2 == 0 {
                     return Err(fail(n, "invalid_input", "File is not writable"));
                 }
                 state.opened(n, &cwd)?;
+                state.settle(n)?;
                 Ok(yes)
             }
             FsFileStateSync => {
@@ -487,14 +540,25 @@ impl Heap {
                 Ok(yes)
             }
             FsFileStatePosition | FsFileStateSeek | FsFileStateTruncate => {
-                state.settle_mode(n, false)?;
+                if n == FsFileStateTruncate && state.flags & 2 == 0 {
+                    return Err(fail(n, "invalid_input", "File is not writable"));
+                }
+                state.opened(n, &cwd)?;
+                state.settle(n)?;
+                // The position of the program is behind the host's by what was read ahead.
+                let ahead = (state.buffer.len() - state.start) as u64;
                 if n == FsFileStateTruncate {
-                    if state.flags & 2 == 0 {
-                        return Err(fail(n, "invalid_input", "File is not writable"));
-                    }
                     let size = self.bigint(a[1])?.into_owned();
                     if size.sign() == num_bigint::Sign::Minus {
                         return Err(fail(n, "invalid_input", "Negative truncate size"));
+                    }
+                    // What was read ahead may be cut off: the host's position goes back to the program's.
+                    if ahead > 0 {
+                        let file = state.opened(n, &cwd)?.open(n)?;
+                        file.seek(SeekFrom::Current(-(ahead as i64))).map_err(|e| host(n, e))?;
+                        state.buffer.clear();
+                        state.start = 0;
+                        state.eof = false;
                     }
                     state
                         .opened(n, &cwd)?
@@ -504,13 +568,8 @@ impl Heap {
                     return Ok(yes);
                 }
                 if n == FsFileStatePosition {
-                    return Ok(Slot::small(
-                        state
-                            .opened(n, &cwd)?
-                            .open(n)?
-                            .stream_position()
-                            .map_err(|e| host(n, e))? as i64,
-                    ));
+                    let position = state.opened(n, &cwd)?.open(n)?.stream_position().map_err(|e| host(n, e))?;
+                    return Ok(Slot::small(position.saturating_sub(ahead) as i64));
                 }
                 let offset = self.bigint(a[1])?.into_owned();
                 let origin = self
@@ -520,7 +579,7 @@ impl Heap {
                 let file = state.opened(n, &cwd)?.open(n)?;
                 let base = match origin {
                     0 => 0,
-                    1 => file.stream_position().map_err(|e| host(n, e))?,
+                    1 => file.stream_position().map_err(|e| host(n, e))?.saturating_sub(ahead),
                     _ => file.metadata().map_err(|e| host(n, e))?.len(),
                 };
                 let target = (num_bigint::BigInt::from(base) + offset)
@@ -596,7 +655,11 @@ impl Heap {
 fn first_unit(pending: &[u8], searched: &mut usize, needle: &[u8]) -> Option<usize> {
     let unit = needle.len();
     let from = *searched;
-    let found = pending[from..].chunks_exact(unit).position(|v| v == needle).map(|i| from + i * unit);
+    let found = if unit == 1 {
+        memchr::memchr(needle[0], &pending[from..]).map(|i| from + i)
+    } else {
+        pending[from..].chunks_exact(unit).position(|v| v == needle).map(|i| from + i * unit)
+    };
     if found.is_none() {
         *searched = pending.len() - pending.len() % unit;
     }
@@ -609,7 +672,11 @@ fn first_unit(pending: &[u8], searched: &mut usize, needle: &[u8]) -> Option<usi
 fn last_unit_end(pending: &[u8], searched: &mut usize, needle: &[u8]) -> Option<usize> {
     let unit = needle.len();
     let from = *searched;
-    let found = pending[from..].chunks_exact(unit).rposition(|v| v == needle).map(|i| from + (i + 1) * unit);
+    let found = if unit == 1 {
+        memchr::memrchr(needle[0], &pending[from..]).map(|i| from + i + 1)
+    } else {
+        pending[from..].chunks_exact(unit).rposition(|v| v == needle).map(|i| from + (i + 1) * unit)
+    };
     if found.is_none() {
         *searched = pending.len() - pending.len() % unit;
     }

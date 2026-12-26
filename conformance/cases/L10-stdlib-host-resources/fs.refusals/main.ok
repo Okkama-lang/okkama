@@ -1,0 +1,40 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "error" take InvalidArgument;
+import "fs" take Directory, File, FileError, PermissionMode, SymbolicLink;
+
+main() is int {
+    let c = Checks();
+    // What a refused call says: the case, the path or the number of the reason.
+    let told = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch FileError.not_found(path) { "not_found " + path; }
+        catch FileError.already_exists(path) { "already_exists " + path; }
+        catch FileError.not_empty(path) { "not_empty " + path; }
+        catch FileError.not_directory(path) { "not_directory " + path; }
+        catch FileError.is_directory(path) { "is_directory " + path; }
+        catch FileError.not_symbolic_link(path) { "not_symbolic_link " + path; }
+        catch FileError.invalid_text(path) { "invalid_text " + path; }
+        catch FileError.invalid_pattern(pattern, message) { "invalid_pattern " + pattern; };
+    };
+    Directory("full").create();
+    File("full/a").write("a");
+    File("plain").write("p");
+    File("wrong").write(@byte(255));
+    c = c.same_text("nothing there", told(() is void { let probe = File("none").stat(); }), "not_found none");
+    c = c.same_text("a parent that is missing", told(() is void { Directory("x/y").create(); }), "not_found x/y");
+    c = c.same_text("made twice", told(() is void { Directory("full").create(); }), "already_exists full");
+    c = c.same_text("not empty", told(() is void { Directory("full").remove(); }), "not_empty full");
+    c = c.same_text("a file is not a directory", told(() is void { let probe = Directory("plain").entries(); }), "not_directory plain");
+    c = c.same_text("a directory is not a file", told(() is void { let probe = File("full").text(); }), "is_directory full");
+    c = c.same_text("not a link", told(() is void { let probe = SymbolicLink("plain").target(); }), "not_symbolic_link plain");
+    c = c.same_text("bytes that are no text", told(() is void { let probe = File("wrong").text(); }), "invalid_text wrong");
+    c = c.same_text("a pattern that is none", told(() is void { let probe = Directory(".").matching("[a"); }), "invalid_pattern [a");
+    c = c.same_text("a copy over a file", told(() is void { File("full/a").copy("plain"); }), "already_exists plain");
+    c = c.same_text("which stays as it was", File("plain").text(), "p");
+    File("full/a").copy(destination: "plain", overwrite: true);
+    c = c.same_text("unless asked", File("plain").text(), "a");
+    c = c.ok("a mode that is none", try { let probe = PermissionMode(4096); false; } catch InvalidArgument.because(reason) { true; });
+    c.done();
+}

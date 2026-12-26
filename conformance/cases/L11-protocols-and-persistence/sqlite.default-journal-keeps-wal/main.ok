@@ -6,9 +6,8 @@ module app v1.0.0;
 
 import "io/stdout" take Stdout;
 import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteJournal;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/file" take File;
 
 // The journal in the file header: bytes 18 and 19 are 2 in WAL mode, 1 with a
 // rollback journal (sqlite.org/fileformat.html).
@@ -20,9 +19,9 @@ object Header {
     }
 
     journal() is string {
-        let file = File(path: path);
+        let file = File(path).opened();
         defer file.close();
-        let header = file.binary().bytes(20);
+        let header = file.bytes(20);
         if header[18].int() == 2 && header[19].int() == 2 {
             "wal";
         }

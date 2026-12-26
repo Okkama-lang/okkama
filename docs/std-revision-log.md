@@ -8,6 +8,97 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `fs`: #1725. Done 2026-12-26
+
+**What was wrong.** To read a text took two imports and three objects, `File(path: Path("a")).text().content()`, and the file
+stayed open until the collector found it. One path had four objects: `File` read it, `FileEntry` moved it, `Directory` made it,
+`DirectoryTree` removed it. `text()` and `binary()` of an open file excluded each other, so a text header with bytes after it
+could not be read. Times were cut to seconds, permissions could not be set. Half of the failures were
+`invalid_operation("Cannot stat path")`, without the path. Every line written was a call of the system, every entry asked the
+disk for its kind again.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `fs/file`, `fs/directory`, `fs/entry`, `fs/error`, `fs/stat`, `fs/temp`, `fs/link`, `fs/lock`, `fs/glob` | `fs` |
+| a path is a `Path` | a string or a `Path` |
+| `File(path, mode, encoding)` with `text()` and `binary()`: `FileText`, `FileBytes` | `File(path).opened(mode, charset)`: `OpenFile`, text and bytes in any order; `mode` is reading, `charset` a `Charset("UTF-8")` unless given |
+| `File(path).text().content()`, `.lines()`, `File(path).binary().bytes()` | `File(path).text()`, `.lines()`, `.bytes()`: opened and closed inside |
+| | `File(path).write(…)`, `append(…)` with text, bytes or a `ByteSource`; `replace(…)` as before |
+| `FileBytes.seek(offset, from)` | `OpenFile.seek(offset, origin)`, from the start unless given |
+| `FileEntry(path)` with `existence()`, `stat()`, `copy`, `move`, `remove` | `File(path)` with `exists()`, … and `size()`, `kind()` |
+| `HardLink(…).create()` | `File(path).link(destination)` |
+| | `File(path).change_mode(PermissionMode(420))` |
+| `Directory.existence()` | `exists()` |
+| `DirectoryEntries(origin)`, `Descendants(origin)`, `MatchingPaths(root, pattern)` | `Directory.entries()`, an array by name; `descendants()`; `matching(pattern)`, an array |
+| `DirectoryTree(directory).remove()` | `Directory.remove(contents: true)` |
+| | `Directory.file(name)`, `directory(name)`; `DirectoryEntry.name()`, `file()`, `directory()` |
+| `SymbolicLink.existence()` | `exists()` |
+| `stat().times()`: `FileTimes.access()`, `modification()`, `change()`, `creation()` | `stat().accessed()`, `modified()`, `changed()`, `created()`, which is a `Maybe<Instant>` |
+| `stat().identity()`: `FileIdentity.same(…)`, `inode()` | `stat().same(…)`, `stat()::Identity::inode`, `device` |
+| | `PermissionMode.string()`, `Permissions.string()`: `rw-r--r--` |
+| `FileStatFromMap` | gone; `FileStat(facts)` for `fs/root` |
+| `TemporaryDirectory.file(prefix)`, a `TemporaryFile` | `TemporaryFile(directory: scratch, prefix)`; `file(name)` is a `File`, `directory(name)` a `Directory` |
+| `TemporaryFilePreservation` | gone: `TemporaryFile.preserve(destination)` |
+| `FileError.invalid_operation(message)`, `failed(code, message)` | `refused(path, reason)`, `failed(path, code, message)` |
+| `InvalidGlobPattern.detailed(pattern, message)` | `FileError.invalid_pattern(pattern, message)` |
+| | `FileError.permission_denied`, `not_directory`, `is_directory` |
+| `InvalidPath`, `InvalidPermissionMode` | `InvalidArgument` |
+| `MissingCreationTime`, `MissingPreviousPath` | a `Maybe` |
+| `NativePathStyle().style()` | `path::Grammar::style` |
+| `FileRoot(directory)`, `FileWatch(path)` | the same, and a string |
+| `FileEvent.previous_path()` | `previous()`, a `Maybe<Path>` |
+
+**Behaves differently.** An open file keeps what is written until `flush()`, `sync()`, `seek()`, a read, `close()` or the end of
+the program. `exists()` of a link to nothing is true for a `File`; for a `Directory` a link to a directory counts. Two shared
+locks of one program live together. A pattern starts at a linked directory too. A failed `replace` of a temporary file closes it.
+The default place for temporary files is `TMPDIR`, `TMP` or `TEMP`, then `/tmp`. The ETag of `http/static` is made of
+nanoseconds.
+
+**Speed**, release build, µs; the best of three runs, the three programs in turn.
+
+| | Before | After | Python |
+|---|---|---|---|
+| 1 MB as text / as bytes | 570 / 2423 | 105 / 58 | 126 / 43 |
+| 1 MB: `for` over the lines / `lines()` | 1390 / 1434 | 1370 / 1422 | 1360 / 921 |
+| 23,000 × `line()` | 6857 | 3219 | 1928 |
+| 10,000 × `writeln` | 19,710 | 1397 | 511 |
+| a small file, read / written | 13.6 / 37.7 | 11.8 / 33.7 | 16.3 / 42.2 |
+| exists / does not / `stat` | 2.2 / 1.7 / 2.5 | 1.4 / 1.4 / 1.4 | 1.6 / 1.6 / 1.5 |
+| a directory of 50, listed | 63 | 40 | 38 |
+| a tree of 1020, walked | 4592 | 850 | 856 |
+| a glob over the tree, 1000 found | 5614 | 2334 | 2141 |
+| a small file copied over another | 179 | 178 | 103 |
+
+A copy over a file goes through a temporary name and a rename, so that nobody sees a half of it; Python's does not.
+
+**Decided.**
+- `File` names a place and is never open. What must be closed is an `OpenFile`, and only that.
+- `entries()` and `matching()` are arrays, because the runtime has them whole; `descendants()` goes lazily.
+- One module: a program that touches files needs nearly all of it. A program that only asks whether a file exists starts in 13.7 ms (was 10.1), one that reads a file in the same 13.7 ms (was 16.3).
+- A file that does not follow the rules of text is `invalid_text(path)`; the offset is not given, because the file is read whole
+  by the runtime.
+- `size`, `kind`, `device` and `inode` of a `FileStat` are caps, the parts that need work are actions.
+
+**In the runtime.** `runtime/fs`: new `path_kind`, `path_facts`, `file_text`, `file_put`, `directory_kinds`; gone `stat`, `lstat`,
+`directory_entries`. `runtime/fs_root`: `rooted_entry_facts` for `rooted_entry_stat`. The open file and its buffer are
+`native_file_state.rs`; the charsets go by the names of `Charset`.
+
+**Tests.** Inline in `fs` and the three others; OCS `L10.fs.one-open-file`, `names-kinds-and-links`, `refusals`; a file left open
+at the end in `okkama-cli/tests/fs_faults.rs`. Benchmarks: `fs-*`, new `fs-files`.
+
+**Left for later.** The loop that reads a whole file up to a limit stands in `http/cookie_jar`, `mime/types`, `mail/mailbox` and
+`mail/mbox_store`: look at it with those modules. `logging/file` works with the natives of `runtime/fs` itself. `ReadingText` of
+`io/stream` calls the whole text `content()`, `File` calls it `text()`. `Path.normalized()` is slower than Python's.
+
+**Defects of the released version**, for 0.12.4: #1722, #1723, #1724, #1726, #1727, #1728, #1729.
+
+## `error`: read 2026-12-26, left as it is
+
+Four errors of one case each, `InvalidArgument`, `InvalidState`, `OutOfRange`, `UnsupportedOperation`, with a reason. Every module
+of the revision uses them so.
+
 ## `encoding`: #1721. Done 2026-12-26
 
 **What was wrong.** Thirteen error enums with one payload, so that a chain of two codecs took two catches. Base64 without `=`

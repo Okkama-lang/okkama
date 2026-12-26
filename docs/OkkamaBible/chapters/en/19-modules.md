@@ -223,7 +223,7 @@ path, a module's file name is read at every use: `stdout.Stdout()`,
 `basket.Basket(…)`, `path.Path("/tmp")`. Three conventions follow from that,
 and the standard library keeps them.
 - **Paths group by area, files name the thing.** `io/stdout`, `fs/path`,
-  `fs/file`, `strings/parse`, `http/client`. The directories say where to look,
+  `fs/watch`, `strings/parse`, `http/client`. The directories say where to look,
   and the file name is the noun a namespace reads as.
 - **One noun per module.** A module named after what it holds reads well as a
   namespace (`path.Path`, `json.Json`). A module named `utils` or `helpers`

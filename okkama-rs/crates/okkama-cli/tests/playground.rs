@@ -61,7 +61,7 @@ fn sample() -> Vec<Case> {
     assert!(bible.len() >= 60, "the Bible's rejected examples: {}", bible.len());
     cases.extend(bible.into_iter().map(|file| Case { file: relative(&file), import_dirs: Vec::new() }));
     // template imports "template/filter" from the std root.
-    for module in ["io/stdout", "json", "fs/file", "collections/sequence", "compare", "template"] {
+    for module in ["io/stdout", "json", "fs", "collections/sequence", "compare", "template"] {
         cases.push(Case { file: PathBuf::from(format!("std/{module}.ok")), import_dirs: Vec::new() });
     }
     let synthetic = relative(&synthetic());

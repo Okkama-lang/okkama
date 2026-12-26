@@ -34,7 +34,7 @@
   "spec_refs": [
     "std/encoding/utf.ok",
     "std/json.ok",
-    "std/fs/file.ok"
+    "std/fs.ok"
   ],
   "budget": {
     "timeout_s": 30

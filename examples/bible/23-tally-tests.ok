@@ -1,6 +1,6 @@
 module bible/tally_tests v1.0.0;
 
-import "fs/error" take FileError;
+import "fs" take FileError;
 import "tally/tool" take Tool, Sources;
 
 // Prepared text instead of the disk and the terminal.

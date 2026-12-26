@@ -40,7 +40,7 @@ into many small dialects unless something holds it together.
 ## 22.2 The reference: `json`
 
 Three modules were rewritten first, as exemplars for the rest: `json`,
-`fs/file` and the HTTP client. `json` is the one this chapter returns to,
+`fs` and the HTTP client. `json` is the one this chapter returns to,
 because it is small enough to read in full and touches every principle.
 
 {{example:22-json}}
@@ -142,9 +142,9 @@ Several rules keep the surface flat.
   defaults replaces a family of overloads. The rule has a limit: an object
   with twenty-five actions is no improvement.
 - **Named arguments and safe defaults.** Constructors in std take named
-  arguments, `File(path: Path("notes.txt"), mode: FileMode.appending)`,
+  arguments, `TemporaryFile(directory: reports, prefix: ".report-")`,
   except a constructor of a single value, where a name adds nothing:
-  `Path("notes.txt")`. Every part with a sensible default has one, and the
+  `File("notes.txt")`. Every part with a sensible default has one, and the
   defaults are the safe ones. `HttpClient()` works as written, reaches only
   public endpoints and follows no redirects; a special case names only what
   differs.
@@ -157,16 +157,16 @@ Several rules keep the surface flat.
   `for doc.names() -> name { … }`, and rebuilt with `map`.
 - **One name, one meaning.** An action never returns an iterator in one
   module and an array under the same name in another. Actions that answer
-  are nouns, `lines()`, `content()`; verbs are commands that answer
+  are nouns, `lines()`, `text()`; verbs are commands that answer
   nothing, `write`, `close`. An object that computes one thing has no
   `value()` or `result()`: its action names the answer,
   `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, or is
   an adjective when the answer is yes or no, `FileEncoding(name).supported()`.
   When the review started, 406 actions answered under a generic name; they
   were renamed module by module.
-- **No dependency cycles.** A domain's errors live in a module below
-  everything that throws them, such as `fs/error`, and a lower concept never
-  imports a higher one.
+- **No dependency cycles.** A domain's errors live in the module that
+  throws them, or, when several do, in one below them all, and a lower concept
+  never imports a higher one.
 
 Each of these rules alone would be a matter of taste. Together they make
 the library predictable: a reader who has met `json` can guess the shape of
@@ -245,17 +245,17 @@ throws. The second voice gets the same care as the first.
 `JsonError.wrong_kind(pointer, …)`, a status number with a registered name
 given as `other` is `InvalidStatus.named(code)`. The cases carry what the
 caller needs to act — the path, the pointer, the refused value — and never
-only a message to be parsed. The enum lives in a module below everything
-that throws it, `fs/error` below `fs/file` and `fs/directory`, so throwing
-it never creates an import cycle.
+only a message to be parsed. The enum lives in the module that throws it,
+or, when several modules do, in one below them all: `fs/watch` and `fs/root`
+take `FileError` from `fs`, so throwing it never creates an import cycle.
 
 **Natives are translated at the border.** The runtime reports a failed
 host call as a `NativeFailure` with a short code such as `"not_found"` or
 `"would_block"`. Domain wrappers catch it and throw their own domain's error,
 or, when the code
-means something ordinary, turn it into an ordinary answer. `File.lock`
+means something ordinary, turn it into an ordinary answer. `OpenFile.lock`
 does both: `"would_block"`, another lock in the way, becomes `Maybe.none`;
-anything else goes through `FileFailure`, in `fs/error`, which turns it into
+anything else goes through `FileFailure`, in `fs`, which turns it into
 the `FileError` that names the path. Low-level standard-stream writes and
 flushes deliberately expose `NativeFailure` of `core.stdio` instead.
 

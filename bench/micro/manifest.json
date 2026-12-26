@@ -5779,42 +5779,33 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/directory",
-      "fs/entry",
-      "fs/file",
-      "fs/glob",
-      "fs/link",
-      "fs/lock",
+      "fs",
       "fs/root",
-      "fs/stat",
-      "fs/temp",
       "os/environment"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/directory:DirectoryEntries.cursor",
-      "fs/directory:DirectoryEntries.new",
-      "fs/entry:FileEntry.new",
-      "fs/entry:FileEntry.stat",
-      "fs/file:File.close",
-      "fs/file:File.lock",
-      "fs/file:File.new",
-      "fs/file:File.text",
-      "fs/file:FileText.write",
-      "fs/glob:MatchingPaths.cursor",
-      "fs/glob:MatchingPaths.new",
-      "fs/link:SymbolicLink.create",
-      "fs/link:SymbolicLink.existence",
-      "fs/link:SymbolicLink.new",
-      "fs/lock:FileLock.close",
       "fs/root:FileRoot.close",
       "fs/root:FileRoot.entry",
       "fs/root:FileRoot.new",
       "fs/root:RootedEntry.bytes_at",
       "fs/root:RootedEntry.close",
-      "fs/temp:TemporaryDirectory.close",
-      "fs/temp:TemporaryDirectory.new",
-      "fs/temp:TemporaryDirectory.path",
+      "fs:Directory.matching",
+      "fs:Directory.new",
+      "fs:File.new",
+      "fs:File.opened",
+      "fs:File.stat",
+      "fs:FileLock.close",
+      "fs:OpenFile.close",
+      "fs:OpenFile.lock",
+      "fs:OpenFile.write",
+      "fs:SymbolicLink.create",
+      "fs:SymbolicLink.exists",
+      "fs:SymbolicLink.new",
+      "fs:TemporaryDirectory.close",
+      "fs:TemporaryDirectory.entries",
+      "fs:TemporaryDirectory.new",
+      "fs:TemporaryDirectory.path",
       "os/environment:Environment.temporary"
     ]
   },
@@ -10125,7 +10116,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/path:NativePathStyle.style",
       "fs/path:Path.absolute",
       "fs/path:Path.child",
       "fs/path:Path.extension_replaced",
@@ -10141,18 +10131,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/stat"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/stat:FileTimes.access",
-      "fs/stat:FileTimes.change",
-      "fs/stat:FileTimes.creation",
-      "fs/stat:FileTimes.modification",
-      "fs/stat:PermissionMode.group",
-      "fs/stat:PermissionMode.new",
-      "fs/stat:PermissionMode.others",
-      "fs/stat:PermissionMode.owner"
+      "fs:FileStat.accessed",
+      "fs:FileStat.changed",
+      "fs:FileStat.created",
+      "fs:FileStat.modified",
+      "fs:PermissionMode.group",
+      "fs:PermissionMode.new",
+      "fs:PermissionMode.others",
+      "fs:PermissionMode.owner"
     ]
   },
   "fs-file-bytes": {
@@ -10161,18 +10151,19 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/file"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/file:FileBytes.byte",
-      "fs/file:FileBytes.bytes",
-      "fs/file:FileBytes.flush",
-      "fs/file:FileBytes.offset",
-      "fs/file:FileBytes.seek",
-      "fs/file:FileBytes.sync",
-      "fs/file:FileBytes.truncate",
-      "fs/file:FileBytes.write"
+      "fs:File.size",
+      "fs:OpenFile.byte",
+      "fs:OpenFile.bytes",
+      "fs:OpenFile.flush",
+      "fs:OpenFile.offset",
+      "fs:OpenFile.seek",
+      "fs:OpenFile.sync",
+      "fs:OpenFile.truncate",
+      "fs:OpenFile.write"
     ]
   },
   "fs-file-text": {
@@ -10181,18 +10172,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/file"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/file:FileText.batch",
-      "fs/file:FileText.content",
-      "fs/file:FileText.flush",
-      "fs/file:FileText.line",
-      "fs/file:FileText.lines",
-      "fs/file:FileText.rewrite",
-      "fs/file:FileText.sync",
-      "fs/file:FileText.writeln"
+      "fs:File.text",
+      "fs:OpenFile.batch",
+      "fs:OpenFile.flush",
+      "fs:OpenFile.line",
+      "fs:OpenFile.lines",
+      "fs:OpenFile.rewrite",
+      "fs:OpenFile.sync",
+      "fs:OpenFile.writeln"
     ]
   },
   "fs-entries": {
@@ -10201,19 +10192,49 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/directory",
-      "fs/entry"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/directory:Directory.create",
-      "fs/directory:Directory.existence",
-      "fs/directory:Directory.move",
-      "fs/directory:Directory.remove",
-      "fs/entry:FileEntry.copy",
-      "fs/entry:FileEntry.existence",
-      "fs/entry:FileEntry.move",
-      "fs/entry:FileEntry.remove"
+      "fs:Directory.create",
+      "fs:Directory.exists",
+      "fs:Directory.move",
+      "fs:Directory.remove",
+      "fs:File.copy",
+      "fs:File.exists",
+      "fs:File.move",
+      "fs:File.remove",
+      "fs:File.text",
+      "fs:File.write"
+    ]
+  },
+  "fs-files": {
+    "path": "std/fs-files.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "fs"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "fs:Directory.directory",
+      "fs:Directory.entries",
+      "fs:Directory.file",
+      "fs:DirectoryEntry.stat",
+      "fs:File.append",
+      "fs:File.bytes",
+      "fs:File.change_mode",
+      "fs:File.lines",
+      "fs:File.opened",
+      "fs:FileStat.mode",
+      "fs:FileStat.same",
+      "fs:OpenFile.content",
+      "fs:PermissionMode.string",
+      "fs:Permissions.new",
+      "fs:Permissions.string",
+      "fs:TemporaryDirectory.directory",
+      "fs:TemporaryDirectory.file"
     ]
   },
   "fs-tree-links": {
@@ -10222,20 +10243,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/directory",
-      "fs/link",
-      "fs/lock"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/directory:Descendants.cursor",
-      "fs/directory:DirectoryEntry.kind",
-      "fs/directory:DirectoryEntry.stat",
-      "fs/directory:DirectoryTree.remove",
-      "fs/link:HardLink.create",
-      "fs/link:SymbolicLink.remove",
-      "fs/link:SymbolicLink.target",
-      "fs/lock:FileLock.closed"
+      "fs:Directory.descendants",
+      "fs:Directory.remove",
+      "fs:File.kind",
+      "fs:File.link",
+      "fs:File.stat",
+      "fs:FileLock.closed",
+      "fs:SymbolicLink.remove",
+      "fs:SymbolicLink.target"
     ]
   },
   "fs-temp-file": {
@@ -10244,18 +10263,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/temp"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/temp:TemporaryFile.bytes",
-      "fs/temp:TemporaryFile.flush",
-      "fs/temp:TemporaryFile.new",
-      "fs/temp:TemporaryFile.path",
-      "fs/temp:TemporaryFile.size",
-      "fs/temp:TemporaryFile.sync",
-      "fs/temp:TemporaryFile.write",
-      "fs/temp:TemporaryFile.writeln"
+      "fs:TemporaryFile.bytes",
+      "fs:TemporaryFile.flush",
+      "fs:TemporaryFile.new",
+      "fs:TemporaryFile.path",
+      "fs:TemporaryFile.size",
+      "fs:TemporaryFile.sync",
+      "fs:TemporaryFile.write",
+      "fs:TemporaryFile.writeln"
     ]
   },
   "fs-temp-finish": {
@@ -10264,19 +10283,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/file",
-      "fs/temp"
+      "fs"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/file:File.locked",
-      "fs/file:FileBytes.replace",
-      "fs/file:FileText.replace",
-      "fs/temp:TemporaryDirectory.closed",
-      "fs/temp:TemporaryFile.close",
-      "fs/temp:TemporaryFile.closed",
-      "fs/temp:TemporaryFile.preserve",
-      "fs/temp:TemporaryFile.replace"
+      "fs:File.replace",
+      "fs:OpenFile.locked",
+      "fs:TemporaryDirectory.closed",
+      "fs:TemporaryFile.close",
+      "fs:TemporaryFile.closed",
+      "fs:TemporaryFile.preserve",
+      "fs:TemporaryFile.replace"
     ]
   },
   "fs-root-stat": {
@@ -10285,17 +10302,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/error",
-      "fs/root",
-      "fs/stat"
+      "fs",
+      "fs/root"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "fs/error:FileFailure.error",
       "fs/root:RootedEntry.names",
       "fs/root:RootedEntry.piece",
       "fs/root:RootedEntry.stat",
-      "fs/stat:FileStatFromMap.stat"
+      "fs:FileFailure.error",
+      "fs:FileFailure.new"
     ]
   },
   "mime-part-build": {
@@ -11276,7 +11292,7 @@
     "allocation_sensitive": true,
     "targets": [
       "archive",
-      "fs/stat"
+      "fs"
     ],
     "actions": [
       "archive:ArchiveDevice.new",

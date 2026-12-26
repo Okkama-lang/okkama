@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 import "db" take DbInteger;
 import "db/pool" take DbPool, PoolOptions;
 import "db/sqlite" take SqliteDatabase, SqliteJournal, SqliteOptions;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take TemporaryDirectory;
 import "os/environment" take Environment;
 
 // A file database: written through a pool, copied by a backup, the copy read only.

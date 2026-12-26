@@ -1,0 +1,39 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "fs" take Directory, File, FileKind, PermissionMode, SymbolicLink;
+
+main() is int {
+    let c = Checks();
+    let site = Directory("site");
+    site.directory("css/deep").create(parents: true);
+    site.file("index.html").write("<p>");
+    site.file("css/a.css").write("a");
+    site.file("css/deep/b.css").write("bb");
+    let names = (items is @string) is string { items.join(","); };
+    c = c.same_text("entries by name", names(site.entries().map() -> entry { entry.name(); }), "css,index.html");
+    c = c.same_text("a pattern in one directory", names(site.matching("css/*.css").map() -> path { path.name(); }), "a.css");
+    c = c.same_text("a pattern at any depth", names(site.matching("**/*.css").map() -> path { path.name(); }), "a.css,b.css");
+
+    SymbolicLink("broken").create(target: "nowhere");
+    c = c.ok("a link to nothing is there", File("broken").exists());
+    c = c.ok("and is a link", File("broken").kind() == FileKind.symbolic_link);
+    c = c.same_text("its target", SymbolicLink("broken").target().string(), "nowhere");
+    SymbolicLink("alias").create(target: "site");
+    c = c.ok("a link to a directory serves as one", Directory("alias").exists());
+    c = c.same_text("a pattern starts at a linked directory", names(Directory("alias").matching("*.html").map() -> path { path.name(); }), "index.html");
+
+    let index = site.file("index.html");
+    index.link("copy.html");
+    c = c.ok("a hard link is the same file", File("copy.html").stat().same(index.stat()));
+    index.change_mode(PermissionMode(416));
+    c = c.same_text("a mode in words", index.stat().mode().string(), "rw-r-----");
+    c = c.same_int("a mode as bits", index.stat().mode().bits(), 416);
+    c = c.same_int("a size", index.stat()::Shape::size, 3);
+
+    site.move("www");
+    c = c.ok("moved away", !site.exists());
+    Directory("www").remove(contents: true);
+    c = c.ok("removed with what was in it", !Directory("www").exists());
+    c.done();
+}

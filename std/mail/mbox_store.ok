@@ -17,12 +17,8 @@ import "mail/mbox" take MboxRecord, MboxArchive, ParsedMbox, MboxLimits, MboxLim
 import "mail/mailbox" take StoredMail, MailFlag, MailFlags, MissingStoredMail, InvalidMailbox;
 import "collections/sequence" take Sequencing;
 import "fs/path" take Path;
-import "fs/file" take File, FileMode;
-import "fs/error" take FileError;
-import "fs/directory" take Directory, DirectoryEntry;
-import "fs/stat" take FileKind;
-import "fs/lock" take FileLock, FileLockMode;
-import "fs/temp" take TemporaryFile;
+import "fs" take Directory, File, FileError, FileKind, FileLock, FileLockMode, FileMode, OpenFile,
+    TemporaryFile;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take Closing;
 import "random/source" take SecureRandom;
@@ -219,17 +215,17 @@ enum MboxConflict is Error = (conflict);
 enum CommittedMboxFailure is Error = (detailed(code is string, reason is string));
 
 hidden object MboxLease does Closing {
-    has owner is File;
+    has owner is OpenFile;
     has guard is FileLock;
 
     MboxLease(path is Path) {
         let coordinate = Path(path.string() + ".okkama-mbox.lock", path::Grammar::style);
         try {
-            confirm DirectoryEntry(coordinate).kind() == FileKind.file
+            confirm File(coordinate).kind() == FileKind.file
                 else throw InvalidMailbox.located(0, "mbox lock is not a regular file");
         }
         catch FileError.not_found(_) {}
-        let file = File(path: coordinate, mode: FileMode.reading_and_appending);
+        let file = File(coordinate).opened(FileMode.reading_and_appending);
         let lock = file.lock(FileLockMode.exclusive) else throw InvalidState.because(
             "mbox is locked by another session"
         );
@@ -274,13 +270,12 @@ hidden object MboxFileBytes {
     }
 
     bytes() is @byte {
-        confirm DirectoryEntry(path).kind() == FileKind.file
+        confirm File(path).kind() == FileKind.file
             else throw InvalidMailbox.located(0, "mbox is not a regular file");
-        let file = File(path: path);
+        let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
         defer buffer.closing().close();
-        let reader = file.binary();
         loop {
             let remaining = maximum - buffer.content().size();
             let amount = if remaining < 65536 {
@@ -289,7 +284,7 @@ hidden object MboxFileBytes {
             else {
                 65536;
             };
-            let bytes = reader.bytes(amount);
+            let bytes = file.bytes(amount);
             last if bytes.size() == 0;
             confirm bytes.size() <= remaining else throw MboxLimitExceeded.kind("wire_bytes");
             buffer.writing().write(bytes);

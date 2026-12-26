@@ -67,6 +67,10 @@
     "Common argument and state failures."
    ],
    [
+    "fs",
+    "Files and directories by their path."
+   ],
+   [
     "json",
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
    ],
@@ -339,52 +343,16 @@
   ],
   "fs": [
    [
-    "fs/directory",
-    "Directory is a narrow path command object."
-   ],
-   [
-    "fs/entry",
-    "A path on disk, opened or not: whether something is there, what it is, and removing, moving or copying it."
-   ],
-   [
-    "fs/error",
-    "Everything that goes wrong with a file, a directory or a path is a FileError; the cases about one path carry it."
-   ],
-   [
-    "fs/file",
-    "A file is a resource: File opens it lazily, owns the handle and closes it once (close() is idempotent; destroy closes too)."
-   ],
-   [
-    "fs/glob",
-    "MatchingPaths snapshots every path below root that matches a relative glob pattern."
-   ],
-   [
-    "fs/link",
-    "SymbolicLink is a path command object."
-   ],
-   [
-    "fs/lock",
-    "Whole-file advisory locks."
-   ],
-   [
     "fs/path",
-    "Purely lexical paths for native and foreign path grammars."
+    "A path as text: its names, its parent, its extension."
    ],
    [
     "fs/root",
-    "Reads below one directory that cannot be led out of it: entries are reached by names, one at a time, and links are never followed."
-   ],
-   [
-    "fs/stat",
-    "What the disk knows about an entry: its kind, size, permissions, times and identity."
-   ],
-   [
-    "fs/temp",
-    "Temporary resources are created eagerly with unpredictable names inside an explicitly supplied directory."
+    "Reads below one directory that cannot be led out of it: names are followed one at a time, links never."
    ],
    [
     "fs/watch",
-    "FileWatch observes an existing file or directory without exposing blocking operating-system events through Cursor."
+    "What changes in a file or a directory, as it happens."
    ]
   ],
   "html": [

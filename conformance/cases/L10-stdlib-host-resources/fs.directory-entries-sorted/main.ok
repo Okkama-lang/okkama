@@ -1,23 +1,16 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/error" take FileError;
-import "fs/path" take Path;
-import "fs/directory" take Directory, DirectoryEntries;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take Directory;
 
 main() is int {
     let out = Stdout();
-    let dir = Directory(path: Path("tree"));
+    let dir = Directory("tree");
     dir.create();
     for ["b.txt", "a.txt", "c.txt"] -> name {
-        let f = File(path: Path("tree").child(name), mode: FileMode.writing);
-        f.text().write(name);
-        f.close();
+        dir.file(name).write(name);
     }
-    for DirectoryEntries(origin: dir) -> entry {
+    for dir.entries() -> entry {
         out.writeln(entry.path().string());
     }
     0;

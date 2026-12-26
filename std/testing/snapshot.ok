@@ -2,13 +2,13 @@ module testing/snapshot v1.0.0;
 
 // Snapshot tests: output compared with a file kept next to the tests.
 //
-//     Snapshot(origin: TextSnapshot(rendered), file: SnapshotFile(root: Directory(Path("snapshots")), name: "page.txt"), limit: 65536).check();
+//     Snapshot(origin: TextSnapshot(rendered), file: SnapshotFile(root: Directory("snapshots"), name: "page.txt"), limit: 65536).check();
 //     SnapshotUpdate(origin: TextSnapshot(rendered), file: file, limit: 65536).update();   // when the change is wanted
 //
 // A missing snapshot fails the test; it is written only by SnapshotUpdate.
 
 import "io/stream" take ByteSource;
-import "fs/directory" take DirectoryLocating;
+import "fs" take DirectoryLocating;
 import "fs/path" take Path;
 import "runtime/fs" take path_encode;
 import "runtime/snapshot" as backend;

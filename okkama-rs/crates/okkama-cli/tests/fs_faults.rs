@@ -49,3 +49,21 @@ fn a_failed_directory_sync_after_the_rename_is_not_durable_with_the_new_content(
 fn without_faults_the_replace_goes_through() {
     assert_eq!(replace_with(""), "replaced\ncontent: new\nentries: 1\n");
 }
+
+/// A file still open when the program ends holds what was written to it.
+#[test]
+fn a_file_left_open_at_the_end_is_written() {
+    let scratch = std::env::temp_dir().join(format!("okkama-fs-exit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::write(
+        scratch.join("main.ok"),
+        "module app v1.0.0;\n\nimport \"fs\" take File, FileMode;\n\nmain() is int {\n    let out = File(\"left.txt\").opened(FileMode.writing);\n    out.write(\"waits\");\n    0;\n}\n",
+    )
+    .unwrap();
+    let output = tree::okkama().current_dir(&scratch).args(["run", "main.ok"]).output().expect("run okkama");
+    let left = std::fs::read_to_string(scratch.join("left.txt"));
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(left.unwrap(), "waits");
+}

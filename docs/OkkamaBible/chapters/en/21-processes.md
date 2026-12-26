@@ -12,7 +12,7 @@ how work moves into another process, and what an embedder can deny.
 
 ## 21.1 One door to the host
 
-An Okkama program cannot open a file by itself. `io/stdout`, `fs/file`,
+An Okkama program cannot open a file by itself. `io/stdout`, `fs`,
 `net/tcp`, `time/clock` and the rest of the library that touches the host
 are written in Okkama, and each of them ends, a few calls down, in a
 declaration such as this one from `runtime/time`:

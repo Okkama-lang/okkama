@@ -36,7 +36,7 @@ import "strings/buffer" take TextBuffer;
 import "cell" take Cell;
 import "async/atomic" take Atomic;
 import "cli/arguments" take ProcessArguments;
-import "fs/file" take File;
+import "fs" take File;
 import "fs/path" take Path;
 import "io/stdout" take Stderr;
 import "os/environment" take Environment;
@@ -1812,7 +1812,7 @@ main() is int {
     let parameter_lists is Cell<%string:string> = Cell([:]);
     for (0..inputs.size()) -> i {
         try {
-            let source = File(path: Path(root, inputs[i])).text().content();
+            let source = File(Path(root, inputs[i])).text();
             parameter_lists.replace(
                 parameter_lists.value() + [
                     names[i]: GeneratedTemplate(
@@ -1832,7 +1832,7 @@ main() is int {
     for (0..inputs.size()) -> i {
         let input = inputs[i];
         try {
-            let source = File(path: Path(root, input)).text().content();
+            let source = File(Path(root, input)).text();
             let template = GeneratedTemplate(
                 source: source,
                 file: input,
@@ -1841,7 +1841,7 @@ main() is int {
                 parameter_lists: parameter_lists.value()
             );
             templates.replace(templates.value() + [template]);
-            File(path: Path(root, args[2 + i * 2])).text().replace(template.string());
+            File(Path(root, args[2 + i * 2])).replace(template.string());
         }
         catch GenerationError.at(line, column, message) {
             Stderr().writeln(input, ":", line.string(), ":", column.string(), ": ", message);
@@ -1849,7 +1849,7 @@ main() is int {
         }
     }
     try {
-        File(path: Path(root, "target/generated/template2.ok")).text().replace(
+        File(Path(root, "target/generated/template2.ok")).replace(
             TemplateRegistry(templates: templates.value(), :names, :modules).string()
         );
     }

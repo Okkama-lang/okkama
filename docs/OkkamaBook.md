@@ -4958,40 +4958,43 @@ rules about where a value may go and no implicit checks. `TemplateFailure`
 carries the template position; `TemplateLimits` bounds source, includes, filter
 work and output. `examples/template/` renders a page and a mail.
 
-`fs/file` makes a file a resource read through two symmetric views; the first
-one used picks the mode. `File(path: Path("notes.txt"))` opens for reading;
-`for file.text() -> line` walks the lines in batches, `lines()` and
-`content()` give the rest at once, and `writeln`, `write` and `rewrite`
-write. `file.binary()` gives bytes: `for`, `byte()`, `bytes(n)`, `bytes()`,
-`seek`, `truncate`. `replace(…)` on either view swaps the whole file in one
-step: a temporary file beside it is synchronized and renamed over it, so a
-reader or a crash finds the old file or the new one, never a part. `sync()`
-makes written data durable; `flush()` only hands it to the system.
-`file.lock(FileLockMode.exclusive)` is a `Maybe` — a lock
-in the way is `Maybe.none` — and `file.locked(mode)` tells what holds the
-file. Every fs failure is one `FileError` from `fs/error`; `FileEntry` (a
-path on disk) lives in `fs/entry`. `examples/fs/file/` shows each task as a
-program.
+`fs` reads and writes files by their path, a string or a `Path`.
+`File("notes.txt").text()`, `lines()` and `bytes()` give a whole file;
+`write(…)` and `append(…)` take strings, bytes or a `ByteSource`, and each call
+opens the file and closes it. `replace(…)` swaps the whole file in one step: a
+temporary file beside it is synchronized and renamed over it, so a reader or a
+crash finds the old file or the new one, never a part. The same object answers
+`exists()`, `size()`, `kind()` and `stat()`, and does `copy(to)`, `move(to)`,
+`link(to)`, `change_mode(…)` and `remove()`; `copy` and `move` replace nothing
+unless `overwrite: true`.
 
-The rest of `fs` names a path and acts on it. `Path` is lexical and never
-touches the disk: `Path("var").child("log")`, `parent()`, `absolute()`, and
-`Path("etc", "app", "config.toml")` to join parts. The host's grammar is
-part of its value (`path::Grammar::style`). A foreign one is named
-explicitly, as in `Path("C:\\x", PathStyle.windows)`. A root is its own
-parent, and the paths it makes are tidy: `.` and repeated separators go
-away, and `..` stays. `FileEntry(path:)` answers `existence()`, `stat()`,
-`move(to)` and `remove()`. A stat shows `stat::Shape::kind` and `::size`,
-and its `mode()` and `times()` answer objects. `Directory(path:)` creates,
-removes and moves one level. `DirectoryEntries(origin:)` walks one level
-sorted by name, `Descendants(origin:)` walks a tree in preorder, and
-`DirectoryTree(origin:).remove()` deletes one. A directory symlink is a
-leaf: it is listed but never entered. `MatchingPaths(root:, pattern:)`
-globs (`*`, `?`, classes, `**`). `SymbolicLink(path:)` and
-`HardLink(source:, destination:)` are commands. `TemporaryFile` and
-`TemporaryDirectory` delete themselves on `close()`. `FileWatch(path:)`
-answers `await watch.event()` with a `FileEvent`, whose kind is in
-`event::Change::kind`. `examples/fs/directory/` shows each task as a
-program.
+A file read or written in pieces is opened: `File("big.txt").opened()` or
+`.opened(FileMode.appending)`. `for file -> line` walks the lines in batches;
+`line()`, `lines()`, `content()`, `byte()`, `bytes(n)` and `bytes()` read text
+and bytes in any order; `write`, `writeln` and `rewrite` write; `seek` and
+`truncate` move and cut. What is written goes out with `flush()`, `sync()`,
+which also makes it durable, or `close()`. `file.lock(FileLockMode.exclusive)`
+is a `Maybe`: a lock in the way is `Maybe.none`. A charset other than UTF-8 is
+given to `opened`: `opened(charset: Charset("latin1"))`.
+
+`Directory("src")` creates, removes and moves a directory. `entries()` is what
+is in it, sorted by name, each entry with its `name()`, `path()` and `kind()`;
+`descendants()` walks the tree, a directory before what is in it;
+`matching("**/*.ok")` finds paths by a glob; `file(name)` and `directory(name)`
+name what is inside; `remove(contents: true)` takes everything with it.
+`SymbolicLink` makes and reads links; one to a directory is listed and not
+entered. `TemporaryFile` and `TemporaryDirectory` delete themselves on
+`close()`. Every failure is one `FileError` and names the path.
+
+`fs/path` holds `Path`, which works a path out as text and never asks the disk:
+`Path("var").child("log")`, `parent()`, `name()`, `extension()`, `absolute()`,
+and `Path("etc", "app", "config.toml")` to join parts. The host's grammar is
+part of its value (`path::Grammar::style`); a foreign one is named, as in
+`Path("C:\\x", PathStyle.windows)`. A root is its own parent, and the paths it
+makes are tidy: `.` and repeated separators go away, and `..` stays.
+`FileWatch(path)` of `fs/watch` answers `await watch.event()` with a
+`FileEvent`, whose kind is in `event::Change::kind`. `examples/fs/` shows each
+task as a program.
 
 `os` runs programs and reads the system without a shell. `Command(program:,
 environment:, directory:, arguments: = [])` keeps an explicit context, while
@@ -6034,7 +6037,7 @@ Coverage counts actual declarations, overloads, enum cases and computed cap
 fields, excluding hidden API and implementation code. An inline enum case
 can be documented in its enum comment with a list entry such as
 ``- `reading`: Opens an existing file for reading.``. The completed pilot wave
-is `io/stdout`, `collections/sequence`, `fs/file` and `json`; see the
+is `io/stdout`, `collections/sequence`, `fs` and `json`; see the
 [Phase C record](std-docs-phase-c-514.md) for the baseline and policy details.
 
 ## Chapter 29. What Okkama Deliberately Leaves Out
@@ -6603,7 +6606,7 @@ bounded at 64 KiB per stream. See `okkama --help` and Chapter 23.
 The eager `map`/`filter`/`reduce` operations and the early-stopping
 `any`/`all`/`find` are complete (Chapter 13). Lazy views (`Mapped`,
 `Filtered` and others from `collections/views`), line iteration over files
-and standard input (`FileText` and `Stdin` are `Batching<string>` sources) and
+and standard input (`OpenFile` and `Stdin` are `Batching<string>` sources) and
 bounded parallel mapping in worker processes (`ParallelMapped` from
 `parallel/map`) are in the standard library. The built-in operations stay
 eager, and there is no hidden mutable accumulator.

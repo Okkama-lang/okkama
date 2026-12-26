@@ -3,7 +3,7 @@ module os/environment v1.0.0;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "collections/sequence" take Sequencing, EmptySequence;
 import "error" take OutOfRange;
-import "fs/directory" take Directory;
+import "fs" take Directory;
 import "fs/path" take Path;
 import "runtime/environment" take environment_snapshot, environment_normalize, environment_add,
     environment_diff, environment_name, environment_home, environment_path_separator;
@@ -141,7 +141,7 @@ object Environment {
     // The directory for temporary files: TMPDIR, then TMP and TEMP, else /tmp.
     temporary() is Directory {
         let found = origin["TMPDIR"] else (origin["TMP"] else (origin["TEMP"] else "/tmp"));
-        Directory(path: Path(found));
+        Directory(Path(found));
     }
 
     // The home directory named by this snapshot (HOME, or USERPROFILE on
@@ -158,7 +158,7 @@ object Environment {
                 throw InvalidEnvironmentVariable.because(failure.message());
             }
         };
-        Directory(path: Path(path));
+        Directory(Path(path));
     }
 
     // This environment with name set to value.

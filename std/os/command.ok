@@ -1,6 +1,6 @@
 module os/command v1.0.0;
 
-import "fs/directory" take DirectoryLocating;
+import "fs" take DirectoryLocating;
 import "fs/path" take Path;
 import "os/directory" take WorkingDirectory;
 import "os/environment" take Environment;

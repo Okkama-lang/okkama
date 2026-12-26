@@ -10,8 +10,7 @@ module net/unix v1.0.0;
 //     address.string(); // "run/service.sock"
 
 import "fs/path" take Path;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
+import "fs" take TemporaryDirectory;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, InvalidReadLimit;
 import "net/stream" take ConnectionEndpoints;
@@ -464,7 +463,7 @@ async test "a connected pair carries bytes both ways and closes once" {
 }
 
 async test "a listener on a path accepts the connection a client makes" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "net-unix-test-");
+    let scratch = TemporaryDirectory(prefix: "net-unix-test-");
     let address = UnixAddress(scratch.path().child("s.sock"));
     test.is(address.string(), address.path().string());
     let listening is UnixListening = UnixListening(local: address, backlog: 4);

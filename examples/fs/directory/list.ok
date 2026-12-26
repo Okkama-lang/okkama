@@ -1,9 +1,6 @@
 module examples/fs/directory/list v1.0.0;
 
-import "fs/directory" take Directory, DirectoryEntries, DirectoryTree;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
-import "fs/stat" take FileKind;
+import "fs" take Directory, FileKind;
 import "io/stdout" take Stdout;
 
 // List one directory: its entries come sorted by name, each with its kind;
@@ -12,24 +9,21 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let root = Path("project");
-    Directory(path: root).create();
-    Directory(path: root.child("src")).create();
+    let project = Directory("project");
+    project.directory("src").create(parents: true);
     for ["README.md", "build.ok"] -> name {
-        let file = File(path: root.child(name), mode: FileMode.writing);
-        file.text().write("contents of " + name);
-        file.close();
+        project.file(name).write("contents of " + name);
     }
 
-    for DirectoryEntries(origin: Directory(path: root)) -> entry {
+    for project.entries() -> entry {
         if entry.kind() == FileKind.directory {
             out.writeln("dir  ", entry.path());
         }
         else {
-            out.writeln("file ", entry.path(), ", ", entry.stat()::Shape::size, " bytes");
+            out.writeln("file ", entry.path(), ", ", entry.file().size(), " bytes");
         }
     }
 
-    DirectoryTree(origin: Directory(path: root)).remove();
+    project.remove(contents: true);
     0;
 }

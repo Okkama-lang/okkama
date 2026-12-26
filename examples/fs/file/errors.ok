@@ -1,47 +1,41 @@
 module examples/fs/file/errors v1.0.0;
 
-import "fs/file" take File, FileMode;
-import "fs/error" take FileError;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take Directory, File, FileError;
 import "io/stdout" take Stdout;
 
-// Everything that goes wrong is a FileError; catch the cases you handle.
+// Everything that goes wrong is a FileError and names the path; catch the
+// cases you handle.
 
 main() is int {
     let out = Stdout();
 
     let text = try {
-        File(path: Path("missing.txt")).text().content();
+        File("missing.txt").text();
     }
     catch FileError.not_found(path) {
         "(no " + path + ")";
     };
     out.writeln(text);
 
-    let odd = try {
-        File(path: Path("missing.txt"), encoding: "klingon");
-        "opened";
+    Directory("folder").create();
+    let folder = try {
+        File("folder").text();
     }
-    catch FileError.unsupported_encoding(name) {
-        "no encoding " + name;
+    catch FileError.is_directory(path) {
+        path + " is a directory";
     };
-    out.writeln(odd);
+    out.writeln(folder);
 
-    // The first view picks the mode; the other view is then refused.
-    let path = Path("mixed.txt");
-    let file = File(path: path, mode: FileMode.writing);
-    file.text().write("text");
-    let refused = try {
-        file.binary() <- [byte(0)];
-        "written";
+    let picture = File("folder/picture.png");
+    picture.write(@byte(137, 80, 78, 71));
+    let read = try {
+        picture.text();
     }
-    catch FileError.invalid_operation(message) {
-        message;
+    catch FileError.invalid_text(path) {
+        path + " is not text";
     };
-    out.writeln(refused);
-    file.close();
+    out.writeln(read);
 
-    FileEntry(path: path).remove();
+    Directory("folder").remove(contents: true);
     0;
 }

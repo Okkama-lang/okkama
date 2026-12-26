@@ -139,10 +139,8 @@ import "db" take Committed, DbBoolean, DbBytes, DbConnecting, DbConnection, DbDe
 import "db/internal/sqlite" take SqliteReply, SqliteSession, SqliteWorkerFailure;
 import "db/pool" take DbPool, PoolOptions;
 import "error" take InvalidArgument;
-import "fs/directory" take Directory;
-import "fs/file" take File;
+import "fs" take File, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/temp" take TemporaryDirectory;
 import "io/stream" take Closing;
 import "math/decimal" take Decimal;
 import "runtime/database" as sqlite;
@@ -958,7 +956,7 @@ async test "a transaction keeps its work or drops it" {
 }
 
 async test "scripts, BLOBs in pieces and a backup" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "db-sqlite-test-");
+    let scratch = TemporaryDirectory(prefix: "db-sqlite-test-");
     defer scratch.close();
     let db = await SqliteMemory().connection();
     defer await db.settled();
@@ -1111,10 +1109,7 @@ hidden object SqliteLockScratch {
     has directory is TemporaryDirectory;
 
     SqliteLockScratch() {
-        directory = TemporaryDirectory(
-            parent: Directory(path: Path(".")),
-            prefix: "db-sqlite-test-"
-        );
+        directory = TemporaryDirectory(prefix: "db-sqlite-test-");
     }
 
     database(
@@ -1166,9 +1161,9 @@ hidden object SqliteLockScratch {
     // The journal in the file header: bytes 18 and 19 are 2 in WAL mode, 1
     // with a rollback journal.
     journal() is string {
-        let file = File(path: directory.path().child("locks.db"));
+        let file = File(directory.path().child("locks.db")).opened();
         defer file.close();
-        let header = file.binary().bytes(20);
+        let header = file.bytes(20);
         if header[18].int() == 2 && header[19].int() == 2 {
             "wal";
         }

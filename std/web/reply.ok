@@ -26,10 +26,7 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take Directory, File, TemporaryDirectory;
 import "template2/html" take Html, HtmlRendering;
 import "template" take HtmlTemplate;
 import "io/stream" take WritingText;
@@ -490,12 +487,10 @@ async test "an events reply streams its channel as text/event-stream" {
 }
 
 test "a file reply answers with the file and keeps the given fields" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "web-file-reply-");
+    let scratch = TemporaryDirectory(prefix: "web-file-reply-");
     let base = scratch.path();
-    let report = File(path: base.child("q3.txt"), mode: FileMode.writing);
-    report.text().write("profit");
-    report.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("q3.txt")).write("profit");
+    let root = FileRoot(Directory(base));
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
         local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
         remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
@@ -535,12 +530,10 @@ test "a file reply answers with the file and keeps the given fields" {
 
 // #1460: a file reply is dated on the clock it is given.
 test "a file reply dates its answer on the clock it is given" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "web-file-clock-");
+    let scratch = TemporaryDirectory(prefix: "web-file-clock-");
     let base = scratch.path();
-    let report = File(path: base.child("q4.txt"), mode: FileMode.writing);
-    report.text().write("loss");
-    report.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("q4.txt")).write("loss");
+    let root = FileRoot(Directory(base));
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
         local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
         remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
