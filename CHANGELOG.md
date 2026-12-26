@@ -856,6 +856,36 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A quota of one CPU on a machine with several is treated the same way (#1706): a program that sends SQLite one query
   after another takes about a fifth less time than without spins, and a busy server answers as many requests.
 
+## [0.12.5] — 2026-12-27
+
+A fix release of the stable line. A program that compiled with 0.12.4 compiles with 0.12.5 and needs no change. The fixes are
+mostly for HTTP clients: the cache no longer hangs or refuses requests, the jar keeps the cookies that servers set, and digest
+authentication goes on for as long as the program does. A `defer` no longer destroys the value an action returns.
+
+### Fixed
+
+- `HtmlEvents` reads a page whose tags have no `>` in time proportional to its length. The end of each tag was looked for up
+  to the end of the page: 12 KB of `<a ` took 74 ms and take 0.6 ms (#1738).
+- `Compression` of `web/around` sends the reply without compression when `Accept-Encoding` cannot be read, such as
+  `gzip;q=high`. The client got 500 instead of the page (#1740).
+- `DigestExchanging` keeps working with a server that gives a new nonce to every request, as nginx does. After 128 of them
+  every further request failed with `InvalidAuthentication`: "digest nonce history limit" (#1743).
+- `DigestExchanging` takes an `Authentication-Info` without `rspauth`, such as `nextnonce="…"`. It was an
+  `InvalidAuthentication`, though the field is allowed and the answer was fine (#1744).
+- A client's jar keeps the cookies that servers set in practice: with a space, a comma, a quote, a backslash or a character
+  beyond ASCII in the value, and with brackets in the name, as `user[id]=7`. It dropped them without a word, and a login did
+  not last (#1746). What a program writes with `SetCookie` keeps the strict grammar of a server.
+- A cookie of a request and a member of a list field keep the last byte of a word that ends in `х`, `Р` or `à`:
+  `RequestCookies(request).text("city")` gave 11 bytes of the 12 of `Астрах`, and decoding them failed (#1748).
+- A `defer` no longer destroys the value that its action returns. It happened when the value came from a call, was returned
+  without a name, had a `destroy`, and the deferred call read it from an `Atomic` (#1752).
+- A client with a cache (`http/cache`, `Caching`) does not wait for a program to read the body of another response. Asking for
+  one URL twice before reading the first body hung for ever. Requests for a URL whose answer must not be stored no longer go
+  one after another: twenty at once to a server that takes 0.1 s took 2 s, now 0.2 s (#1749).
+- The same client takes any number of requests at once. The 257th URL failed with `CacheAdmissionExceeded` (#1750).
+- The same client does not fail a GET with `InvalidCacheRevalidation`: a 304 without an ETag refreshes the stored response, a
+  304 about another one makes the client ask again, and a POST to another URL meanwhile changes nothing (#1751).
+
 ## [0.12.4] — 2026-12-26
 
 A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the
@@ -12536,7 +12566,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...HEAD
+[0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...v0.12.2
