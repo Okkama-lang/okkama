@@ -363,9 +363,12 @@ object FileBytes does Reading, Writing, ByteSource, Batching<byte> {
 
     // The remaining bytes.
     bytes() is @byte {
-        self.map() -> b {
-            b;
-        };
+        try {
+            file_state_read(state, 0);
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure: failure, path: location).error();
+        }
     }
 
     // The next batch of bytes; [] at the end.
@@ -960,5 +963,47 @@ test "text() and binary() views of one file, and the lock a file hands out" {
     bytes <- [byte(7), byte(8)];
     writer.close();
     test.is(File(path: raw).binary().bytes(), [byte(7), byte(8)]);
+    scratch.close();
+}
+
+test "the rest of a large file comes at once, from where the reader stands" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-file-test-");
+    let path = scratch.path().child("large.bin");
+    let writer = File(path: path, mode: FileMode.writing);
+    let data is @byte = (0..200000).map() -> index {
+        byte(index % 251);
+    };
+    writer.binary().write(data);
+    writer.close();
+    let reader = File(path: path);
+    test.ok(reader.binary().bytes() == data);
+    test.is(reader.binary().bytes().size(), 0);
+    reader.binary().seek(199998, SeekOrigin.start);
+    test.is(reader.binary().bytes(), [byte(199998 % 251), byte(199999 % 251)]);
+    reader.close();
+    scratch.close();
+}
+
+test "shared locks of one program live together, an exclusive one with none" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-file-test-");
+    let path = scratch.path().child("locked.txt");
+    File(path: path, mode: FileMode.writing).text().write("");
+    let first = File(path: path, mode: FileMode.reading_and_writing);
+    let second = File(path: path, mode: FileMode.reading_and_writing);
+    let third = File(path: path, mode: FileMode.reading_and_writing);
+    let one = first.lock(FileLockMode.shared) else panic "nobody holds it";
+    let two = second.lock(FileLockMode.shared) else panic "the lock is shared";
+    test.ok(third.lock(FileLockMode.exclusive) == Maybe.none);
+    one.close();
+    test.ok(third.locked(FileLockMode.shared));
+    test.ok(third.lock(FileLockMode.exclusive) == Maybe.none);
+    two.close();
+    test.ok(!third.locked(FileLockMode.shared));
+    let alone = third.lock(FileLockMode.exclusive) else panic "nobody holds it";
+    test.ok(second.lock(FileLockMode.shared) == Maybe.none);
+    alone.close();
+    first.close();
+    second.close();
+    third.close();
     scratch.close();
 }

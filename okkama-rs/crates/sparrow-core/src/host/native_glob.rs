@@ -135,7 +135,8 @@ impl Heap {
             .split('/')
             .map(|s| glob_segment(n, s))
             .collect::<Result<Vec<_>, _>>()?;
-        let metadata = std::fs::symlink_metadata(&root).map_err(|e| host(n, e))?;
+        // A link to a directory is a root like any other (#1728); links below it are not followed.
+        let metadata = std::fs::metadata(&root).map_err(|e| host(n, e))?;
         if !metadata.is_dir() {
             return Err(fail(n, "invalid_input", "Glob root must be a directory"));
         }

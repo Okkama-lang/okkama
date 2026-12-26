@@ -155,6 +155,29 @@ test "a symbolic link stores its target as given; a broken one still exists" {
     scratch.close();
 }
 
+test "a link to nothing is an entry that is there; below a file there is nothing" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-link-test-");
+    let root = scratch.path();
+    SymbolicLink(path: root.child("lost")).create(Path("gone"));
+    test.ok(FileEntry(path: root.child("lost")).existence());
+    test.ok(!FileEntry(path: root.child("gone")).existence());
+    let file = File(path: root.child("notes.txt"), mode: FileMode.writing);
+    file.text().write("x");
+    file.close();
+    let below = root.child("notes.txt").child("x");
+    test.ok(!FileEntry(path: below).existence());
+    test.ok(!Directory(path: below).existence());
+    test.ok(!SymbolicLink(path: below).existence());
+    test.ok(try {
+        FileEntry(path: below).stat();
+        false;
+    }
+    catch FileError.not_found(failed) {
+        failed == below.string();
+    });
+    scratch.close();
+}
+
 // #1508: FileEntry.stat() reads through a link; SymbolicLink reads the link itself.
 test "a file entry's stat follows a symbolic link; a broken one is not found" {
     let scratch = TemporaryDirectory(

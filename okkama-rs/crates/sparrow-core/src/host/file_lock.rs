@@ -20,13 +20,13 @@ use std::{
     os::{fd::AsRawFd, unix::fs::MetadataExt},
     sync::{Mutex, OnceLock},
 };
-/// The locks of this process, and whether each is shared.
-static LOCKS: OnceLock<Mutex<HashMap<(u64, u64), bool>>> = OnceLock::new();
+/// The locks of this process: how many descriptions share the lock of a file, 0 for an exclusive one.
+static LOCKS: OnceLock<Mutex<HashMap<(u64, u64), usize>>> = OnceLock::new();
 #[derive(Debug)]
 pub(crate) struct Lock {
     key: (u64, u64),
 }
-fn table() -> &'static Mutex<HashMap<(u64, u64), bool>> {
+fn table() -> &'static Mutex<HashMap<(u64, u64), usize>> {
     LOCKS.get_or_init(Mutex::default)
 }
 /// Take (`F_RDLCK`, `F_WRLCK`) or drop (`F_UNLCK`) the lock of `file`'s open
@@ -81,6 +81,9 @@ impl Lock {
         // A failed reservation leaves the lock already in the table as it was:
         // `held` reads its kind from there (#1010).
         match table().lock().unwrap_or_else(|e| e.into_inner()).entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut held) if shared && *held.get() > 0 => {
+                *held.get_mut() += 1;
+            }
             std::collections::hash_map::Entry::Occupied(_) => {
                 return Err(fail(
                     n,
@@ -89,7 +92,7 @@ impl Lock {
                 ));
             }
             std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(shared);
+                slot.insert(usize::from(shared));
             }
         }
         let lock = Self { key };
@@ -118,7 +121,7 @@ impl Lock {
         let meta = file.metadata().map_err(|e| host(n, e))?;
         let key = (meta.dev(), meta.ino());
         if let Some(own) = table().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-            return Ok(*own == shared);
+            return Ok((*own > 0) == shared);
         }
         let mut record = libc::flock {
             l_start: 0,
@@ -143,10 +146,13 @@ impl Lock {
 }
 impl Drop for Lock {
     fn drop(&mut self) {
-        table()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.key);
+        let mut locks = table().lock().unwrap_or_else(|e| e.into_inner());
+        match locks.get_mut(&self.key) {
+            Some(sharing) if *sharing > 1 => *sharing -= 1,
+            _ => {
+                locks.remove(&self.key);
+            }
+        }
     }
 }
 #[cfg(test)]

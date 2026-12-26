@@ -4,6 +4,7 @@ import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "fs/directory" take Directory, DirectoryLocating;
 import "fs/error" take FileError, FileFailure;
 import "fs/file" take File, FileMode;
+import "fs/link" take SymbolicLink;
 import "fs/path" take Path;
 import "fs/temp" take TemporaryDirectory;
 import "runtime/fs" take path_encode, matching_paths;
@@ -155,5 +156,19 @@ test "a bad pattern and a missing root are refused" {
     catch FileError.invalid_operation(message) {
         message == "glob root must be an existing directory";
     });
+    scratch.close();
+}
+
+test "a link to a directory is a root like any other" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-glob-test-");
+    let root = scratch.path();
+    Directory(path: root.child("site")).create();
+    File(path: root.child("site").child("a.css"), mode: FileMode.writing).text().write("");
+    SymbolicLink(path: root.child("current")).create(Path("site"));
+    let found = MatchingPaths(root: Directory(path: root.child("current")), pattern: "*.css")
+        .map() -> path {
+            path.name();
+        };
+    test.is(found, ["a.css"]);
     scratch.close();
 }
