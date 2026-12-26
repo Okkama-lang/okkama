@@ -534,6 +534,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama agents idioms` prints the 18 accepted idioms, offline (#1730): a short definition of each with when it applies,
+  the question to ask and its limit; `idioms OI-013` the accepted text with an example, a counterexample and exceptions;
+  `--checklist` one question per idiom; each also as JSON with the revision of the catalogue. The entry page, the help,
+  `AGENTS.md` and `CLAUDE.md` send an agent there before it proposes a design or a verdict. `okkama agents init --check`
+  now also tells a file that an earlier build of the same version wrote.
+- `okkama agents design` is Application Design v0.6 (#1732): five questions to the object model, relations between
+  constructor arguments, what each side of a contract may claim, grounds for a stronger result. Every section names its
+  idioms.
+- `okkama agents layout` is Project Layout v0.4 (#1733): what each boundary costs, one owner for paired operations,
+  agreements that imports do not show, the price of making a name public.
 - `blade new` makes a project with a first test: `src/main.ok` has an object, `main` and a `test` block, so `blade test`
   passes at once and shows where tests go. It used to end in "Test run requires at least one test", exit status 4
   (#1683).
