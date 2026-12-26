@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `HtmlEvents` reads a page whose tags have no `>` in time proportional to its length. The end of each tag was looked for up
+  to the end of the page: 12 KB of `<a ` took 74 ms and take 0.6 ms (#1738).
+
 ## [0.12.4] — 2026-12-26
 
 A fix release of the stable line. A program that compiled with 0.12.3 compiles with 0.12.4 and needs no change. Most of the
