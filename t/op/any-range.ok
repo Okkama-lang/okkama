@@ -28,7 +28,7 @@ main() is int {
     let t = Tap(15);
     let shown = (items is @any) is string {
         items.map() -> item {
-            Dump(item).line().replace("\"", "'");
+            Dump(item).line().split(" (")[0].replace("\"", "'");
         }.join(" ");
     };
 
