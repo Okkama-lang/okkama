@@ -15,7 +15,8 @@ An explicit request to evaluate or compare designs has a method of its own, `okk
 numerical report.
 
 A lookup or a mechanical edit needs none of this; if it grows into a decision, start at step 1. An output your tool
-clipped was not read: get the rest first. If a guide is missing, say so and do not guess it from its title.
+clipped was not read. The long guides come in steps that fit: `okkama agents language --index` lists them, and each step
+ends with the command of the next one. Run one command per tool call. If a guide is missing, say so and do not guess it from its title.
 
 After a change of the toolchain, run `okkama agents init --check` in a project that has a written AGENTS.md. It reports a
 file that is outdated, one written by an earlier build of the same version too. Save lines of your own, then replace it
@@ -79,7 +80,7 @@ run requires at least one test`).
 Runs `main`. Its `int` result in 0..255 becomes the exit status; an uncaught failure is reported on stderr with
 the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
 
-## Blade projects
+## 6. Blade projects
 
 `blade new NAME` makes `blade.toml` and `src/main.ok` with a first test. `blade.toml` names the entry (`[build] entry`, one file or
 the list of the files of the entry module), or several programs as `[apps.…]`. `blade --help` shows every key. The
@@ -101,7 +102,7 @@ files.
 A file in a subdirectory imports another directory from the project root, the directory of `blade.toml`:
 `import "src/stock/count" take Count;` (`okkama agents language`, section 2).
 
-## All the tests of a project
+## 7. All the tests of a project
 
 `blade test` does not run the tests of imported modules, so a project needs one command that does. Put this script
 into the repository (as `test.sh`), run it from the project root, and use it in CI:
@@ -129,7 +130,7 @@ With `[apps.…]` use `blade test --all` and leave out each entry file. `blade t
 no test, so keep one there. After moving code or tests, compare the `=== RUN` names before and after: a test that
 silently stopped running looks like a passing one.
 
-## Looking things up
+## 8. Looking things up
 
 - `okkama man` — every std module with its one-line summary; `okkama agents std` is the public ones as Markdown.
 - `okkama man MODULE` — a module's page; `okkama man MODULE NAME` — one declaration; `NAME.ACTION` — one action.
@@ -143,11 +144,11 @@ silently stopped running looks like a passing one.
   — the version alone.
 - `okkama help COMMAND` — a command's options; `okkama repl` — try an expression or a declaration live (`:help` inside).
 
-## When something fails
+## 9. When something fails
 
 - **A compile error you do not understand:** read the declaration involved with `okkama man`, and the rule with
-  `okkama agents language` (search its text for the words of the message); Okkama is not Java, Rust or Python, and
-  guessing from them misleads.
+  the section of `okkama agents language --index` it belongs to; Okkama is not Java, Rust or Python, and guessing from
+  them misleads.
 - **`Import "…" not found`:** the path is looked up from the importing file's directory, then from the directory of
   `blade.toml`.
 - **A runtime failure:** the first line is the failure itself, then the source line and the actions on the stack.

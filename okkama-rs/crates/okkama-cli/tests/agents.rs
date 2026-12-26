@@ -285,7 +285,7 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     ] {
         assert!(written.contains(route), "{route}: {written}");
     }
-    assert!(written.lines().count() <= 45, "AGENTS.md stays short: {written}");
+    assert!(written.lines().count() <= 60 && written.len() <= 4800, "AGENTS.md stays short: {written}");
     assert!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap().contains("Read AGENTS.md first"));
     // An existing file is kept, unless --force.
     std::fs::write(dir.join("AGENTS.md"), "# mine\n").unwrap();
@@ -398,9 +398,12 @@ fn an_idiom_page_has_its_guidance_and_the_accepted_text() {
         for part in ["## Worked example", "## Counterexample", "## Justified exception", "## Related", "## Accepted text"] {
             assert_eq!(page.matches(&format!("\n{part}\n")).count(), 1, "{id}: {part}");
         }
-        // The page says from which line the accepted text can be read when a tool clips it.
-        let hint = page.split_once(&format!("`okkama agents idioms {id} | sed -n '")).expect("a hint").1;
-        let start: usize = hint.split_once(",$p'").unwrap().0.parse().unwrap();
+        // The page says where the accepted text starts, and which command prints it alone when a tool clips the page.
+        assert!(page.contains(&format!("`okkama agents idioms {id} --accepted`")), "{id}");
+        let (_, alone, _) = agents(&["idioms", id, "--accepted"]);
+        assert!(alone.starts_with(&format!("# {id} · ")) && alone.trim_end().ends_with(accepted.trim_end()), "{id}: {alone}");
+        assert!(alone.contains(IDIOM_REVISION) && alone.len() <= 24 * 1024, "{id}: {} bytes", alone.len());
+        let start: usize = page.split_once("The accepted text starts at line ").expect("a line").1.split(' ').next().unwrap().parse().unwrap();
         assert_eq!(page.lines().nth(start - 1), accepted.lines().next(), "{id}: line {start}");
         assert!(page.contains(&format!("line {start} of {};", page.lines().count())), "{id}");
         // What it refers to exists.
@@ -484,6 +487,8 @@ fn a_wrong_idiom_request_says_what_to_run() {
         (&["idioms", "OI-001", "--checklist"], "drop the ID or --checklist"),
         (&["idioms", "OI-001", "OI-002"], "one section"),
         (&["idioms", "--claude"], "go with `okkama agents init`"),
+        (&["idioms", "--accepted"], "--accepted goes with one idiom"),
+        (&["design", "AD-01", "--accepted"], "--accepted goes with one idiom"),
     ] {
         let (code, out, err) = agents(args);
         assert_eq!(code, Some(2), "{args:?}: {err}");
@@ -771,4 +776,259 @@ fn the_entry_points_offer_the_evaluation_for_an_explicit_request_only() {
         assert!(text.contains("explicit request"), "{name}: {text}");
         assert!(name == "AGENTS.md" || text.contains("no numerical report"), "{name}: {text}");
     }
+}
+
+/// #1736: the guides that come in steps, with their source.
+const LONG: [(&str, &str); 6] = [
+    ("language", include_str!("../../../../docs/agents/language.md")),
+    ("style", include_str!("../../../../docs/agents/style.md")),
+    ("workflow", include_str!("../../../../docs/agents/workflow.md")),
+    ("design", include_str!("../../../../docs/agents/design.md")),
+    ("layout", include_str!("../../../../docs/agents/layout.md")),
+    ("evaluate", include_str!("../../../../docs/agents/evaluate.md")),
+];
+
+/// The arguments after `okkama agents` in a command an index or a page names.
+fn arguments(command: &str) -> Vec<&str> {
+    command.strip_prefix("okkama agents ").unwrap_or_else(|| panic!("not a command: {command}")).split(' ').collect()
+}
+
+/// The text of a page of a guide without its header and its navigation.
+fn page_text<'a>(page: &'a str, source: &str) -> &'a str {
+    let mut text = page.rsplit_once("\n\n---\n\n").expect("a footer").0;
+    let title = source.lines().next().unwrap();
+    // Section 0 begins with the title itself, then prose; any other page has a heading under its header.
+    if let Some(rest) = text.strip_prefix(title).map(str::trim_start)
+        && let Some(at) = rest.find('#').filter(|_| rest.starts_with(['#', 'P', 'T']) && !source.starts_with(text))
+    {
+        text = &rest[at..];
+    }
+    text
+}
+
+#[test]
+fn the_steps_of_a_guide_are_the_whole_guide_in_order_and_each_fits() {
+    const LIMIT: u64 = 24 * 1024;
+    for (name, source) in LONG {
+        let index = json(&[name, "--index"]);
+        assert_eq!((index["view"].as_str(), index["limit"].as_u64(), index["bytes"].as_u64()), (Some("index"), Some(LIMIT), Some(source.len() as u64)));
+        let steps = index["steps"].as_array().unwrap();
+        let mut whole = String::new();
+        for (at, step) in steps.iter().enumerate() {
+            let args = arguments(step["command"].as_str().unwrap());
+            let (code, page, err) = agents(&args);
+            assert_eq!(code, Some(0), "{args:?}: {err}");
+            assert!(page.len() as u64 <= LIMIT, "{args:?} prints {} bytes", page.len());
+            assert_eq!(step["bytes"].as_u64(), Some(page.len() as u64), "{args:?}");
+            assert!(agents(&[&args[..], &["--format", "json"]].concat()).1.len() < 30_000, "{args:?} in JSON");
+            // Each step names the next one, and a code block is never cut.
+            let footer = page.trim_end().lines().last().unwrap();
+            match steps.get(at + 1) {
+                Some(next) => assert!(footer.contains(&format!("Next: `{}`", next["command"].as_str().unwrap())), "{footer}"),
+                None if steps.len() > 1 => assert!(footer.contains("the end of the guide"), "{footer}"),
+                None => {}
+            }
+            let text = page_text(&page, source);
+            assert_eq!(text.lines().filter(|line| line.starts_with("```")).count() % 2, 0, "{args:?}");
+            if !whole.is_empty() {
+                whole.push_str("\n\n");
+            }
+            whole.push_str(text);
+        }
+        assert_eq!(whole, source.trim_end(), "{name}: the steps lose or change nothing");
+        // Only the workflow is short enough for one step.
+        assert_eq!(steps.len() == 1, name == "workflow", "{name}");
+    }
+}
+
+#[test]
+fn the_index_lists_every_heading_with_the_size_of_what_its_command_prints() {
+    for (name, source) in LONG {
+        let (code, text, err) = agents(&[name, "--index"]);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(text.len() < 12 * 1024, "{name}: the index is short");
+        let index = json(&[name, "--index"]);
+        assert_eq!(index["markdown"], text.as_str());
+        let parts = index["parts"].as_array().unwrap();
+        // The headings of the source, those in code blocks left out.
+        let mut code = false;
+        let headings: Vec<&str> = source
+            .lines()
+            .filter(|line| {
+                code ^= line.starts_with("```");
+                !code && (line.starts_with("## ") || line.starts_with("### "))
+            })
+            .collect();
+        assert_eq!(parts.len(), headings.len() + 1, "{name}");
+        for (part, heading) in parts[1..].iter().zip(&headings) {
+            let (selector, bare) = (part["selector"].as_str().unwrap(), part["heading"].as_str().unwrap());
+            assert!(heading.ends_with(bare), "{name}: {heading} is {part}");
+            // A number the guide prints is the selector.
+            let printed = heading.trim_start_matches(['#', ' ']).trim_end_matches(bare).trim_end().trim_end_matches('.');
+            assert!(printed.is_empty() || printed == selector, "{name}: {heading} is {selector}");
+            assert!(text.contains(&format!("| {selector} | {bare} | {} | `{}`", part["bytes"], part["command"].as_str().unwrap())), "{part}");
+        }
+        for part in parts {
+            let command = part["command"].as_str().unwrap();
+            let (code, page, err) = agents(&arguments(command));
+            assert_eq!(code, Some(0), "{command}: {err}");
+            assert_eq!(part["bytes"].as_u64(), Some(page.len() as u64), "{command}");
+            // The number works too where a name or an ID is the usual command, and prints the same text.
+            let selector = part["selector"].as_str().unwrap();
+            let (code, by_number, err) = agents(&[name, selector]);
+            assert_eq!(code, Some(0), "{name} {selector}: {err}");
+            let text = page_text(&by_number, source);
+            assert!(source.contains(text) && page.contains(text), "{name} {selector}");
+        }
+    }
+}
+
+#[test]
+fn a_section_of_a_guide_prints_by_its_number() {
+    let language = LONG[0].1;
+    let (_, declarations, _) = agents(&["language", "3"]);
+    // The whole chapter stays available, and says how to read it in pieces.
+    assert!(declarations.contains("## 3. Declarations\n") && declarations.contains("### 3.13 Caps"), "{declarations}");
+    let start: String = declarations.chars().take(400).collect();
+    assert!(start.contains("in steps: `okkama agents language 3-3."), "{start}");
+    let (_, roles, _) = agents(&["language", "3.5"]);
+    assert!(roles.starts_with("# Okkama for agents: the language\n\nPart of section 3, Declarations.\n\n### 3.5 Roles\n"), "{roles}");
+    assert!(!roles.contains("### 3.6") && roles.contains("Next: `okkama agents language 3.6`"), "{roles}");
+    let (_, tasks, _) = agents(&["language", "3.10"]);
+    assert!(tasks.contains("### 3.10 Async") && !tasks.contains("### 3.1 ") && !tasks.contains("### 3.11"), "{tasks}");
+    let (_, last, _) = agents(&["language", "9"]);
+    assert!(last.contains("All sections: `okkama agents language --index`") && !last.contains("Next:"), "{last}");
+    let (_, start, _) = agents(&["language", "0"]);
+    assert!(language.starts_with(page_text(&start, language)), "the introduction is whole: {start}");
+    // A section and a checklist with the same number are different things.
+    let (_, section, _) = agents(&["design", "2"]);
+    assert!(section.contains("## 2. Divide") && section.contains("### Checklist AD-02 "), "{section}");
+    let view = json(&["style", "1.2"]);
+    assert_eq!((view["view"].as_str(), view["selector"].as_str(), view["next"].as_str()), (Some("section"), Some("1.2"), Some("okkama agents style 1.3")));
+    assert_eq!(view["markdown"], agents(&["style", "1.2"]).1.as_str());
+    // std goes by its groups.
+    let index = json(&["std", "--index"]);
+    let (_, map, _) = agents(&["std"]);
+    let groups: Vec<&str> = map.lines().filter_map(|line| line.strip_prefix("## ")).collect();
+    let parts = index["parts"].as_array().unwrap();
+    assert_eq!(parts[1..].iter().map(|part| part["heading"].as_str().unwrap()).collect::<Vec<_>>(), groups);
+    // Every run reads all of std: several at a time.
+    let group = |part: &serde_json::Value| {
+        let (code, page, err) = agents(&arguments(part["command"].as_str().unwrap()));
+        assert_eq!(code, Some(0), "{err}");
+        assert_eq!(part["bytes"].as_u64(), Some(page.len() as u64));
+        page.lines().filter(|line| line.starts_with("- `")).count()
+    };
+    let modules: usize = std::thread::scope(|scope| {
+        let workers = parts[1..].chunks(parts.len().div_ceil(6)).map(|some| scope.spawn(move || some.iter().map(group).sum::<usize>()));
+        workers.collect::<Vec<_>>().into_iter().map(|worker| worker.join().unwrap()).sum()
+    });
+    assert_eq!(modules, map.lines().filter(|line| line.starts_with("- `")).count());
+}
+
+#[test]
+fn a_wrong_section_number_names_the_index() {
+    for (args, message) in [
+        (&["language", "3.99"][..], "section 3 has parts up to 3.13; `okkama agents language --index` lists them"),
+        (&["language", "12"], "no section `12` in `okkama agents language`: `okkama agents language --index`"),
+        (&["language", "1.1"], "section 1 has no parts"),
+        (&["language", "roles"], "`okkama agents language --index` lists them"),
+        (&["style", "5-2"], "`okkama agents style --index` lists them"),
+        (&["style", "1.2-1.99"], "`okkama agents style --index` lists them"),
+        (&["design", "10"], "`okkama agents design --index` lists them"),
+        (&["evaluate", "9"], "`okkama agents evaluate --index` lists them"),
+        (&["std", "json"], "`okkama man json` prints a module's page"),
+        (&["language", "3", "4"], "at most one number"),
+        (&["idioms", "--index"], "run `okkama agents idioms`"),
+        (&["language", "3", "--index"], "run `okkama agents language --index`"),
+        (&["design", "--index", "--checklist"], "run `okkama agents design --index`"),
+        (&["--index"], "--index goes with one of the guides"),
+        (&["init", "--index"], "--index goes with one of the guides"),
+        (&["design", "AD-99"], "`okkama agents design --index` lists the sections"),
+    ] {
+        let (code, out, err) = agents(args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+}
+
+/// #1736: a reader whose tool shows 30 000 bytes of an output, who starts at `okkama --help` and runs only commands it
+/// was shown, gets every required guide whole, without a filter.
+#[test]
+fn a_reader_with_a_clipping_tool_reaches_every_guide() {
+    const SHOWN: usize = 30_000;
+    let clipped = |mut text: String| {
+        let mut end = text.len().min(SHOWN);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text
+    };
+    // The start of a full guide, printed by someone who did not look at the index, already names the way out.
+    for (name, source) in LONG.into_iter().filter(|(name, _)| *name != "workflow") {
+        let start = &source[..source.char_indices().nth(1000).unwrap().0];
+        let kilobytes = format!("**This guide is {} KB,", (source.len() + 500) / 1000);
+        assert!(start.contains(&kilobytes), "{name} is {} bytes: {start}", source.len());
+        let first = json(&[name, "--index"])["steps"][0]["command"].as_str().unwrap().to_string();
+        assert!(start.contains(&format!("`{first}`")) && start.contains(&format!("`okkama agents {name} --index`")), "{name}: {start}");
+    }
+    let (_, map, _) = agents(&["std"]);
+    assert!(map[..600].contains("okkama man -k QUERY") && map[..600].contains("okkama agents std --index"), "{map}");
+    let help = clipped(String::from_utf8_lossy(&tree::okkama().arg("--help").output().unwrap().stdout).into_owned());
+    assert!(help.contains("okkama agents"));
+    // Follow every command seen, `okkama agents …` with a number, a range, an ID or a flag.
+    let mut waiting = vec![String::from("okkama agents")];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut whole = std::collections::BTreeSet::new();
+    while let Some(command) = waiting.pop() {
+        if !seen.insert(command.clone()) {
+            continue;
+        }
+        let args: Vec<&str> = command.split(' ').skip(2).collect();
+        let (code, page, _) = agents(&args);
+        if code != Some(0) {
+            continue;
+        }
+        if page.len() <= SHOWN {
+            whole.insert(command.clone());
+        }
+        let page = clipped(page);
+        // Only the entry page and the navigation lead on here: the prose of the guides names many commands.
+        let shown: Vec<&str> = if args.is_empty() { page.lines().collect() } else { page.lines().rev().take(1).collect() };
+        for line in shown {
+            for at in line.match_indices("okkama agents ").map(|(at, _)| at) {
+                let words: Vec<&str> = line[at..].split(['`', ' ', ')', ':']).take(4).collect();
+                let last = words.get(3).copied().unwrap_or_default();
+                let takes = last.starts_with("--index") || last.starts_with(|c: char| c.is_ascii_digit());
+                waiting.push(words[..if takes { 4 } else { 3 }].join(" "));
+            }
+        }
+    }
+    for name in ["language", "style", "design", "layout", "evaluate"] {
+        for step in json(&[name, "--index"])["steps"].as_array().unwrap() {
+            assert!(whole.contains(step["command"].as_str().unwrap()), "{step} was not reached: {whole:?}");
+        }
+    }
+    for command in ["okkama agents workflow", "okkama agents idioms", "okkama agents std --index"] {
+        assert!(whole.contains(command), "{command}: {whole:?}");
+    }
+}
+
+#[test]
+fn the_json_of_the_entry_page_lists_the_steps() {
+    let entry = json(&[]);
+    for (name, source) in LONG {
+        let index = json(&[name, "--index"]);
+        let reading = &entry["reading"][name];
+        assert_eq!((&reading["bytes"], &reading["steps"]), (&index["bytes"], &index["steps"]), "{name}");
+        let full = json(&[name]);
+        assert_eq!((full["markdown"].as_str(), full["bytes"].as_u64()), (Some(source), Some(source.len() as u64)), "{name}");
+        assert_eq!(full["index"], format!("okkama agents {name} --index"));
+        // The way to the pieces stands before the text, where a clipped output still has it.
+        let raw = agents(&[name, "--format", "json"]).1;
+        assert!(raw.find("--index").unwrap() < raw.find("\"markdown\"").unwrap(), "{name}");
+    }
+    assert_eq!(entry["reading"]["std"]["index"], "okkama agents std --index");
 }

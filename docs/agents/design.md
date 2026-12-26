@@ -1,5 +1,11 @@
 # Okkama application design (v0.6)
 
+**This guide is 40 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents design 0-5`, each step ends with the command of the next one.
+`okkama agents design --index` lists the steps and every section with its size;
+`okkama agents design 3` prints one section alone.
+
 Apply this guide when you design, change or review an application in Okkama. The
 task itself is given separately. Derive the architecture from the required
 behaviour and the contracts in force. Decide by yourself which objects there

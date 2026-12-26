@@ -1,5 +1,11 @@
 # Okkama style guide (draft 1)
 
+**This guide is 87 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents style 0-2`, each step ends with the command of the next one.
+`okkama agents style --index` lists the steps and every section with its size;
+`okkama agents style 1.2` prints one section alone.
+
 How Okkama code is written: what is allowed, what is not, and why. Draft 1
 (ticket #1189), revised for 0.13 against the accepted idioms of the
 [Okkama idiom catalogue](https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/README.md).

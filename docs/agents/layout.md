@@ -1,5 +1,11 @@
 # Okkama project layout (v0.4)
 
+**This guide is 34 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents layout 0-6`, each step ends with the command of the next one.
+`okkama agents layout --index` lists the steps and every section with its size;
+`okkama agents layout 2` prints one section alone.
+
 Apply this guide when you create, change or review projects in Okkama. The task
 itself is given separately. Derive which files, directories and modules there
 are from the behaviour of the program, its dependencies and the conditions of

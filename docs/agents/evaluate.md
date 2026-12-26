@@ -1,5 +1,11 @@
 # Okkama design evaluation (v0.2)
 
+**This guide is 77 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents evaluate 0-2`, each step ends with the command of the next one.
+`okkama agents evaluate --index` lists the steps and every section with its size;
+`okkama agents evaluate 4` prints one section alone.
+
 A method for an independent evaluation of object design in Okkama. Use it when
 the task explicitly asks to evaluate a design or to compare designs. Ordinary
 coding and refactoring need no numerical report: for those,
@@ -63,8 +69,9 @@ for the organiser of a comparison.
 | 7. Report template | `okkama agents evaluate report` |
 | 8. Checklist before delivery | `okkama agents evaluate --checklist` |
 
-If your output is truncated, read the guide section by section, and sections 3
-and 4 card by card. Every command also takes `--format json`.
+`okkama agents evaluate --index` lists these with their sizes and the steps that
+read the whole guide in order; `okkama agents evaluate 4` and the name `design`
+print the same section. Every command also takes `--format json`.
 
 An ID means two different things in two commands: `okkama agents idioms OI-NNN`
 prints the definition of an idiom, `okkama agents evaluate OI-NNN` prints how to

@@ -1,14 +1,17 @@
 //! `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 //! itself teaches an agent the language: an entry page, the language reference (#1188), the style guide (#1189), the
 //! workflow and the std map, the application design and project layout guides with their checklists (#1680), the
-//! accepted idioms (#1730, `agents/idioms.rs`), the design evaluation guide (#1734, `agents/evaluate.rs`), plus
-//! `okkama agents init`, which writes a project's AGENTS.md. The texts live in `docs/agents/` and are built into the
-//! binary, so they always describe this very toolchain. Checklists are read out of the guides' Markdown.
+//! accepted idioms (#1730, `agents/idioms.rs`), the design evaluation guide (#1734, `agents/evaluate.rs`), the index
+//! and the sections of every long guide (#1736, `agents/reading.rs`), plus `okkama agents init`, which writes a
+//! project's AGENTS.md. The texts live in `docs/agents/` and are built into the binary, so they always describe this
+//! very toolchain. Checklists are read out of the guides' Markdown.
 
 mod evaluate;
 mod idioms;
+mod reading;
 
 use crate::Outcome;
+use reading::{Guide, kilobytes};
 use std::path::{Path, PathBuf};
 
 const LANGUAGE: &str = include_str!("../../../../docs/agents/language.md");
@@ -20,6 +23,9 @@ const LAYOUT: &str = include_str!("../../../../docs/agents/layout.md");
 /// The guides that have checklists: the section name, its text and the prefix of its checklist IDs.
 const GUIDES: [(&str, &str, &str); 2] = [("design", DESIGN, "AD-"), ("layout", LAYOUT, "PL-")];
 
+/// The guides that have an index and numbered sections (std: named groups).
+const GUIDE_NAMES: [&str; 7] = ["language", "style", "workflow", "std", "design", "layout", "evaluate"];
+
 const SECTIONS: &str = "language, style, workflow, std, design, layout, idioms, evaluate or init";
 
 /// The line `okkama agents init` stamps into what it writes; `--check` reads the version back.
@@ -29,7 +35,10 @@ pub(crate) const HELP: &str = "okkama agents — the entry point for AI agents
 
 USAGE:
     okkama agents [SECTION] [--format markdown|json]
+    okkama agents SECTION --index [--format markdown|json]
+    okkama agents SECTION N | N.M | A-B [--format markdown|json]
     okkama agents idioms|design|layout [ID | --checklist] [--format markdown|json]
+    okkama agents idioms ID --accepted [--format markdown|json]
     okkama agents evaluate [PART | ID | --checklist] [--format markdown|json]
     okkama agents init [DIR] [--claude] [--force]
     okkama agents init [DIR] --check [--claude]
@@ -53,14 +62,29 @@ SECTIONS:
     evaluate    How to evaluate or compare designs, only on an explicit request:
                 protocol, scores for the idioms and ten properties, report
 
+READING A LONG GUIDE:
+    language, style, evaluate, design, layout and std print 30 to 90 KB, more
+    than many tools show of one command. --index prints a guide's sections
+    with their sizes and the steps to read it in: each prints at most 24 KiB
+    and ends with the command of the next one. Run one command per tool call.
+        okkama agents language --index
+        okkama agents language 0-2      sections 0 (the introduction) to 2
+        okkama agents style 1.2         one part of a section
+        okkama agents std http          one group of std's modules
+    A module of std is found faster: `okkama man -k QUERY`, `okkama man MODULE`.
+    workflow is short, idioms prints all 18 in one step: read it in full.
+
 Before you propose a design or a verdict (design, coding, refactoring, tests,
 module boundaries, review), read `okkama agents idioms` in full, then open the
 ones that apply with their ID. A trivial edit needs only the workflow.
+A request for a review alone changes nothing and runs nothing of the project:
+`okkama agents workflow 0` says which commands it may use.
 
 design and layout also take an ID, which prints the section that holds that
 checklist, or --checklist, which prints the checklists alone. idioms takes an
-ID, which prints the accepted text with an example and exceptions, or
---checklist, one question per idiom for the last pass before delivery.
+ID, which prints the accepted text with an example and exceptions
+(--accepted: that text alone), or --checklist, one question per idiom for the
+last pass before delivery.
 
 evaluate prints the review method and nothing else: you read the code and give
 the scores. It takes a PART (protocol, evidence, idioms, design, scoring,
@@ -79,7 +103,7 @@ or --claude is given. Lines of your own after the written text are fine, but
 pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
     let mut json = false;
     let mut positional = Vec::new();
-    let (mut force, mut claude, mut check, mut checklist) = (false, false, false, false);
+    let (mut force, mut claude, mut check, mut checklist, mut index, mut accepted) = (false, false, false, false, false, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -88,6 +112,8 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
             "--claude" => claude = true,
             "--check" => check = true,
             "--checklist" => checklist = true,
+            "--index" => index = true,
+            "--accepted" => accepted = true,
             "--format" => match rest.next().map(String::as_str) {
                 Some("markdown" | "md" | "text") => json = false,
                 Some("json") => json = true,
@@ -105,25 +131,49 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
     if checklist && !matches!(section, Some("idioms" | "evaluate")) && !GUIDES.iter().any(|(name, ..)| section == Some(*name)) {
         return Outcome::usage("--checklist goes with `okkama agents idioms`, `design`, `layout` or `evaluate`");
     }
+    if accepted && (section != Some("idioms") || rest.len() != 1 || checklist || index) {
+        return Outcome::usage("--accepted goes with one idiom: `okkama agents idioms OI-013 --accepted`");
+    }
+    if index {
+        return match (section, rest) {
+            (Some("idioms"), _) => Outcome::usage("the idioms need no index: run `okkama agents idioms`, all of them in one step"),
+            (Some(name), []) if !checklist => match long_guide(name, stdlib) {
+                Some(found) => found.map_or_else(|failure| failure, |text| reading(name, &text).index(json)),
+                None => Outcome::usage("--index goes with one of the guides: language, style, workflow, std, design, layout or evaluate"),
+            },
+            (Some(name), _) if long_guide(name, stdlib).is_some() => {
+                Outcome::usage(&format!("--index covers the whole guide: run `okkama agents {name} --index`"))
+            }
+            _ => Outcome::usage("--index goes with one of the guides: language, style, workflow, std, design, layout or evaluate"),
+        };
+    }
     match (section, rest) {
         (None, []) if json => Outcome::success(entry_json(stdlib)),
         (None, []) => Outcome::success(entry(stdlib)),
-        (Some(name @ ("language" | "style" | "workflow" | "std")), []) => {
-            let text = match name {
-                "language" => LANGUAGE.to_string(),
-                "style" => STYLE.to_string(),
-                "workflow" => WORKFLOW.to_string(),
-                _ => match crate::man::std_public_index() {
-                    Ok(index) => std_map(&index, stdlib),
-                    Err(message) => return Outcome::failure(format!("okkama agents: {message}\n"), crate::EXIT_DIAGNOSTICS),
-                },
-            };
-            section_outcome(json, name, "", &text)
+        // `3`, `3.5`, `3-3.10`: a section by its number, in every guide the same way.
+        (Some(name), [selector]) if name != "init" && !checklist && is_number(selector) && name != "idioms" => {
+            match long_guide(name, stdlib) {
+                Some(found) => found.map_or_else(|failure| failure, |text| reading(name, &text).view(selector, json)),
+                None => Outcome::usage(&wrong_section(name, rest)),
+            }
+        }
+        (Some(name @ ("language" | "style" | "workflow" | "std")), []) => match long_guide(name, stdlib).expect("a guide") {
+            Ok(text) if json => Outcome::success(section_json(name, &reading(name, &text).fields(), "", &text)),
+            Ok(text) => Outcome::success(text),
+            Err(failure) => failure,
+        },
+        (Some(name @ ("language" | "style" | "workflow" | "std")), [selector])
+            if guide_of(selector).is_none() && idioms::reserved(selector).is_none() =>
+        {
+            match long_guide(name, stdlib).expect("a guide") {
+                Ok(text) => reading(name, &text).view(selector, json),
+                Err(failure) => failure,
+            }
         }
         (Some(name @ ("design" | "layout")), rest) if rest.len() <= 1 => {
             guide(name, rest.first().map(String::as_str), checklist, json)
         }
-        (Some("idioms"), rest) if rest.len() <= 1 => idioms::view(rest.first().map(String::as_str), checklist, json),
+        (Some("idioms"), rest) if rest.len() <= 1 => idioms::view(rest.first().map(String::as_str), checklist, accepted, json),
         (Some("evaluate"), rest) if rest.len() <= 1 => evaluate::view(rest.first().map(String::as_str), checklist, json),
         (Some("init"), dirs) if dirs.len() <= 1 => {
             if json {
@@ -138,6 +188,48 @@ pub(crate) fn command(args: &[String], stdlib: &Path) -> Outcome {
         (Some(other), rest) => Outcome::usage(&wrong_section(other, rest)),
         _ => Outcome::usage("okkama agents takes one section (init takes one directory)"),
     }
+}
+
+/// The text of a guide `--index` and the section numbers work with; std's map is made from its index. None: no such guide.
+fn long_guide(name: &str, stdlib: &Path) -> Option<Result<String, Outcome>> {
+    Some(Ok(match name {
+        "language" => LANGUAGE.to_string(),
+        "style" => STYLE.to_string(),
+        "workflow" => WORKFLOW.to_string(),
+        "design" => DESIGN.to_string(),
+        "layout" => LAYOUT.to_string(),
+        "evaluate" => evaluate::EVALUATE.to_string(),
+        "std" => match crate::man::std_public_index() {
+            Ok(index) => std_map(&index, stdlib),
+            Err(message) => return Some(Err(Outcome::failure(format!("okkama agents: {message}\n"), crate::EXIT_DIAGNOSTICS))),
+        },
+        _ => return None,
+    }))
+}
+
+/// How to read the guide `name` in pieces.
+fn reading<'a>(name: &'a str, text: &'a str) -> Guide<'a> {
+    let advice = match name {
+        "language" => "Sections 1 to 8 are what to read before writing code; section 9 is a grammar to look things up in.",
+        "style" => "Section 13 is the whole guide as a checklist; sections 1 to 11 have the reasons and the examples.",
+        "workflow" => "Section 0 says how a change differs from a review.",
+        "design" | "layout" => "An ID prints the section that holds that checklist, `--checklist` all the checklists.",
+        "evaluate" => "It is for an explicit request to evaluate or compare designs.",
+        _ => {
+            "It is not for reading through: `okkama man -k QUERY` searches std, `okkama man MODULE` prints a module's page, \
+             and a group below lists the modules of one area."
+        }
+    };
+    if name == "std" {
+        return Guide::grouped(name, text, advice);
+    }
+    let named = if name == "evaluate" { evaluate::named } else { |_: &str, _: &str| None };
+    Guide::numbered(name, text, advice, named)
+}
+
+/// Whether an argument asks for a section by its number.
+fn is_number(what: &str) -> bool {
+    what.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// Why a command line that names no view is refused, with the command that was probably meant.
@@ -161,7 +253,7 @@ fn wrong_section(section: &str, rest: &[String]) -> String {
     {
         return format!("`okkama agents {section}` takes no ID: run `okkama agents {guide} {id}`");
     }
-    "okkama agents takes one section (idioms, design, layout and evaluate also one ID, init one directory)".to_string()
+    "okkama agents takes one section, then at most one number, name or ID (init one directory)".to_string()
 }
 
 /// The section that has the checklist, the idiom or the design property `id`.
@@ -170,9 +262,14 @@ fn guide_of(id: &str) -> Option<&'static str> {
     guide.or_else(|| idioms::has(id).then_some("idioms")).or_else(|| evaluate::has_property(id).then_some("evaluate"))
 }
 
+/// `before` stands where a clipped output still shows it, `fields` after the text.
+fn section_json(name: &str, before: &str, fields: &str, text: &str) -> String {
+    format!("{{\"section\":{},{before}\"markdown\":{}{fields}}}\n", quote(name), quote(text))
+}
+
 fn section_outcome(json: bool, name: &str, fields: &str, text: &str) -> Outcome {
     if json {
-        Outcome::success(format!("{{\"section\":{},\"markdown\":{}{fields}}}\n", quote(name), quote(text)))
+        Outcome::success(section_json(name, "", fields, text))
     } else {
         Outcome::success(text.to_string())
     }
@@ -197,7 +294,10 @@ fn guide(name: &str, id: Option<&str>, only_checklists: bool, json: bool) -> Out
             }
             return section_outcome(json, name, &format!(",\"view\":\"checklist\"{ids}"), &out);
         }
-        return section_outcome(json, name, &ids, text);
+        if json {
+            return Outcome::success(section_json(name, &reading(name, text).fields(), &ids, text));
+        }
+        return Outcome::success(text.to_string());
     };
     if only_checklists {
         return Outcome::usage(&format!("`okkama agents {name} {id}` already holds its checklist; drop the ID or --checklist"));
@@ -207,7 +307,7 @@ fn guide(name: &str, id: Option<&str>, only_checklists: bool, json: bool) -> Out
             Some("idioms") => format!("`{id}` is an idiom: run `okkama agents idioms {id}`"),
             Some(other) => format!("`{id}` belongs to the {other} guide: run `okkama agents {other} {id}`"),
             None => idioms::reserved(id).unwrap_or_else(|| format!(
-                "unknown checklist `{id}`: `okkama agents {name}` has {}",
+                "unknown checklist `{id}`: `okkama agents {name}` has {}; `okkama agents {name} --index` lists the sections",
                 lists.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")
             )),
         });
@@ -236,22 +336,21 @@ fn checklists(text: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// The stretches of `text` that begin at a line `starts` accepts and end before the next line `ends` accepts.
+/// The stretches of `text` that begin at a line `starts` accepts and end before the next line `ends` accepts. A line
+/// of a code block is neither.
 fn parts(text: &str, starts: impl Fn(&str) -> bool, ends: impl Fn(&str) -> bool) -> Vec<&str> {
     let mut found = Vec::new();
     let mut open = None;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let bare = line.trim_end();
-        if ends(bare)
+    for (offset, line, code) in fenced(text) {
+        if !code
+            && ends(line)
             && let Some(start) = open.take()
         {
             found.push(&text[start..offset]);
         }
-        if starts(bare) {
+        if !code && starts(line) {
             open = Some(offset);
         }
-        offset += line.len();
     }
     if let Some(start) = open {
         found.push(&text[start..]);
@@ -259,12 +358,49 @@ fn parts(text: &str, starts: impl Fn(&str) -> bool, ends: impl Fn(&str) -> bool)
     found
 }
 
+/// The lines of a Markdown text: where each starts, its text, and whether it belongs to a fenced code block. A fence
+/// closes with at least as many of the characters that opened it.
+fn fenced(text: &str) -> impl Iterator<Item = (usize, &str, bool)> {
+    let mut offset = 0;
+    let mut fence: Option<&str> = None;
+    text.split_inclusive('\n').map(move |line| {
+        let start = offset;
+        offset += line.len();
+        let bare = line.trim_end();
+        let inner = bare.trim_start();
+        let marks = &inner[..inner.len() - inner.trim_start_matches(['`', '~']).len()];
+        let code = match fence {
+            Some(open) => {
+                if inner == marks && marks.starts_with(open) {
+                    fence = None;
+                }
+                true
+            }
+            None if marks.starts_with("```") || marks.starts_with("~~~") => {
+                fence = Some(marks);
+                true
+            }
+            None => false,
+        };
+        (start, bare, code)
+    })
+}
+
 fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// The first command of a guide and how much there is: `okkama agents language 0-2`, `step 1 of 6, 91 KB`.
+fn start(name: &str, text: &str) -> (String, String) {
+    reading(name, text).start()
+}
+
 /// The entry page, about one screen.
 fn entry(stdlib: &Path) -> String {
+    let line = |name: &str, text: &str, what: &str| {
+        let (command, size) = start(name, text);
+        format!("    {command:<30}{size}: {what}\n")
+    };
     format!(
         "# Okkama for AI agents (okkama {version})
 
@@ -272,24 +408,23 @@ Okkama is a statically typed, object-oriented language: immutable objects that a
 instead of inheritance, no null, typed failures, resources with an owner and a `destroy`, async with structured
 concurrency. Programs run on Sparrow (a JIT). It is new: do not guess its syntax from other languages.
 
+The guides are long, and a tool may show only the start of an output. Run one command per tool call, without a
+filter. A guide comes in steps of at most 24 KiB; each step ends with the command of the next one. For the steps, the
+sections and their sizes add --index (`okkama agents language --index`); `okkama agents style 1.2` prints one section.
+
 ## Read before writing code
 
-    okkama agents language        syntax and semantics, an example per rule (sections 1-8)
-    okkama agents workflow        the commands, Blade projects, how to run every test
-
+{language}{workflow}
 ## Before you propose a design or a verdict
 
 Any substantive task: design, coding, refactoring, tests, module boundaries, review.
 
-    okkama agents idioms          all accepted idioms ({count}) in one pass: read it in full
+    okkama agents idioms          all accepted idioms ({count}) in one pass, {idioms}: read it in full
     okkama agents idioms OI-013   open each one that applies, or might: text, example, exceptions
 
 ## Then by task
 
-    okkama agents style           writing or changing code: allowed, not allowed, why
-    okkama agents design          changing behaviour: objects, contracts, effects, failures, tests
-    okkama agents layout          adding, moving or splitting files and modules
-    okkama agents std             the std map
+{style}{design}{layout}    okkama agents std --index     the std map by groups (`okkama agents std http`); to find a module: okkama man -k QUERY
 
 A trivial edit needs only the workflow. Before you deliver a substantive change or a review:
 
@@ -299,8 +434,7 @@ A trivial edit needs only the workflow. Before you deliver a substantive change 
 
 Only for an explicit request to evaluate or compare designs; other work needs no numerical report:
 
-    okkama agents evaluate        how to review and score a design (one card: okkama agents evaluate D-04)
-
+{evaluate}
     okkama agents init [DIR]      write AGENTS.md for a project (--claude: CLAUDE.md too)
 
 ## Workflow
@@ -320,19 +454,32 @@ Only for an explicit request to evaluate or compare designs; other work needs no
 std is in {std}.
 ",
         version = version(),
+        language = line("language", LANGUAGE, "syntax and semantics, an example per rule (sections 1-8)"),
+        workflow = line("workflow", WORKFLOW, "the commands, Blade projects, how to run every test"),
         count = idioms::count(),
+        idioms = kilobytes(idioms::size()),
+        style = line("style", STYLE, "writing or changing code: allowed, not allowed, why"),
+        design = line("design", DESIGN, "changing behaviour: objects, contracts, effects, failures, tests"),
+        layout = line("layout", LAYOUT, "adding, moving or splitting files and modules"),
+        evaluate = line("evaluate", evaluate::EVALUATE, "how to review and score a design (one card: okkama agents evaluate D-04)"),
         std = stdlib.display()
     )
 }
 
 fn entry_json(stdlib: &Path) -> String {
+    let reading = GUIDE_NAMES
+        .iter()
+        .filter_map(|name| Some((name, long_guide(name, stdlib)?.ok()?)))
+        .map(|(name, text)| reading(name, &text).discovery())
+        .collect::<Vec<_>>()
+        .join(",");
     let checklist_ids = GUIDES
         .iter()
         .map(|(name, text, _)| format!("{}:{}", quote(name), quote_all(checklists(text).iter().map(|(id, _)| *id))))
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{{\"okkama\":{},\"std\":{},\"sections\":[\"language\",\"style\",\"workflow\",\"std\",\"design\",\"layout\",\"idioms\",\"evaluate\"],\"entry\":{},\"checklists\":{{{checklist_ids}}},\"idioms\":{},\"evaluate\":{}}}\n",
+        "{{\"okkama\":{},\"std\":{},\"sections\":[\"language\",\"style\",\"workflow\",\"std\",\"design\",\"layout\",\"idioms\",\"evaluate\"],\"entry\":{},\"checklists\":{{{checklist_ids}}},\"idioms\":{},\"evaluate\":{},\"reading\":{{{reading}}}}}\n",
         quote(version()),
         quote(&stdlib.display().to_string()),
         quote(&entry(stdlib)),
@@ -346,6 +493,9 @@ fn std_map(index: &str, stdlib: &Path) -> String {
     format!(
         "# The Okkama standard library (okkama {})
 
+This map is {} long and need not be read through. `okkama man -k QUERY` searches std, `okkama man MODULE` prints a
+module's page, `okkama agents std --index` lists the groups below and `okkama agents std http` prints one of them.
+
 std is in {}. Import a module with `import \"PATH\" take NAME, NAME;` and read its page with `okkama man PATH`
 (one declaration: `okkama man PATH NAME`). Prefer std to writing your own: it covers text, collections, time,
 files, processes, networking, HTTP and the web, databases, encodings, compression, cryptography and testing.
@@ -353,6 +503,7 @@ std's own modules (`…/internal/…` and `runtime/…`) are left out: do not im
 
 {}",
         version(),
+        kilobytes(index.len()),
         stdlib.display(),
         // The index's own title is the page's.
         index.trim_start_matches("# Okkama standard library\n").trim_start()
@@ -366,11 +517,12 @@ fn agents_md() -> String {
 # Working on this Okkama project
 
 This project is written in Okkama, a new language: do not infer its syntax or idioms from other languages.
-The installed toolchain teaches it, offline (`okkama agents` is the entry page).
+The installed toolchain teaches it, offline (`okkama agents` is the entry page). The guides are long: `--index` lists a
+guide's steps, each fits one tool call and names the next. Run one command per call; a clipped text was not read.
 
 ## Read before writing code
 
-- `okkama agents language` — syntax and semantics, an example per rule;
+- `okkama agents language` — syntax and semantics: read the steps of `okkama agents language --index` in order;
 - `okkama agents workflow` — the commands, Blade projects, how to run every test.
 
 Before you propose a design or a verdict (design, coding, refactoring, tests, module boundaries, review), read
@@ -381,7 +533,7 @@ Before you propose a design or a verdict (design, coding, refactoring, tests, mo
 - writing or changing code: `okkama agents style`;
 - changing behaviour (objects, contracts, effects, failures, tests): `okkama agents design`;
 - adding, moving or splitting files and modules: `okkama agents layout`;
-- using the standard library: `okkama agents std`, then `okkama man MODULE [NAME]`.
+- using the standard library: `okkama man -k QUERY`, `okkama man MODULE [NAME]`; `okkama agents std --index` is the map.
 
 A trivial edit needs only the workflow. `okkama agents evaluate` is only for an explicit request to evaluate or compare designs.
 

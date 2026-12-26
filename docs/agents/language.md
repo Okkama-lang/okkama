@@ -1,5 +1,11 @@
 # Okkama for agents: the language
 
+**This guide is 91 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents language 0-2`, each step ends with the command of the next one.
+`okkama agents language --index` lists the steps and every section with its size;
+`okkama agents language 3.5` prints one section alone.
+
 A compact reference of Okkama for a reader who has never seen it. Every
 example here is compiled, and run where it shows output, by
 `docs/agents/check.py` against the compiler it ships with; a block marked

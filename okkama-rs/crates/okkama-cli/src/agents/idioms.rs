@@ -106,6 +106,11 @@ pub(super) fn count() -> String {
     format!("{}/{}", RECORDS.len(), manifest()["idioms"].as_array().map_or(0, Vec::len))
 }
 
+/// How many bytes `okkama agents idioms` prints.
+pub(super) fn size() -> usize {
+    summary(&idioms(), &manifest()).len()
+}
+
 /// What to say about a number the catalogue keeps reserved; nothing for any other text.
 pub(super) fn reserved(id: &str) -> Option<String> {
     let reserved = manifest()["reserved"].as_array().is_some_and(|ids| ids.iter().any(|found| found == id));
@@ -114,7 +119,7 @@ pub(super) fn reserved(id: &str) -> Option<String> {
     })
 }
 
-pub(super) fn view(id: Option<&str>, checklist: bool, json: bool) -> Outcome {
+pub(super) fn view(id: Option<&str>, checklist: bool, accepted: bool, json: bool) -> Outcome {
     let manifest = manifest();
     let mut idioms = idioms();
     let (name, text) = match id {
@@ -126,7 +131,7 @@ pub(super) fn view(id: Option<&str>, checklist: bool, json: bool) -> Outcome {
         }
         Some(id) => {
             idioms.retain(|idiom| idiom.id == id);
-            ("idiom", page(&idioms[0], &manifest))
+            if accepted { ("accepted", accepted_text(&idioms[0], &manifest)) } else { ("idiom", page(&idioms[0], &manifest)) }
         }
     };
     if !json {
@@ -205,21 +210,11 @@ Report the decisions that matter; only a full audit accounts for every ID. The c
     out
 }
 
-/// The page of one idiom: the short definition, the guidance, then the accepted text and where it comes from.
-fn page(idiom: &Idiom, manifest: &Value) -> String {
+/// The accepted text and where it comes from, under `heading`.
+fn accepted_part(heading: &str, idiom: &Idiom, manifest: &Value) -> String {
     let row = row(idiom, manifest);
-    let page = |start: usize, total: usize| {
-        format!(
-            "# {heading}
-
-{short}
-
-The accepted text starts at line {start} of {total}; it wins over the guidance before it, which is derived from it.
-If your tool clips this page: `okkama agents idioms {id} | sed -n '{start},$p'`.
-
-{guidance}
-
-## Accepted text
+    format!(
+        "{heading}
 
 Verbatim: `{source}` of {catalogue} at revision
 `{revision}`, accepted by `{decision}`. {copyright}, {licence} License.
@@ -228,18 +223,41 @@ Its links are relative to the catalogue; `okkama agents idioms OI-NNN` prints a 
 ---
 
 {accepted}{end}",
+        source = field(&row, "source"),
+        catalogue = field(manifest, "catalogue"),
+        revision = field(manifest, "revision"),
+        decision = field(&row, "decision"),
+        copyright = field(manifest, "copyright"),
+        licence = field(manifest, "licence"),
+        accepted = idiom.accepted,
+        end = if idiom.accepted.ends_with('\n') { "" } else { "\n" }
+    )
+}
+
+/// `okkama agents idioms ID --accepted`.
+fn accepted_text(idiom: &Idiom, manifest: &Value) -> String {
+    accepted_part(&format!("# {} · accepted text", idiom.heading()), idiom, manifest)
+}
+
+/// The page of one idiom: the short definition, the guidance, then the accepted text and where it comes from.
+fn page(idiom: &Idiom, manifest: &Value) -> String {
+    let accepted = accepted_part("## Accepted text", idiom, manifest);
+    let page = |start: usize, total: usize| {
+        format!(
+            "# {heading}
+
+{short}
+
+The accepted text starts at line {start} of {total}; it wins over the guidance before it, which is derived from it.
+If your tool clips this page, `okkama agents idioms {id} --accepted` prints that text alone.
+
+{guidance}
+
+{accepted}",
             heading = idiom.heading(),
             short = idiom.short,
             id = idiom.id,
             guidance = idiom.guidance,
-            source = field(&row, "source"),
-            catalogue = field(manifest, "catalogue"),
-            revision = field(manifest, "revision"),
-            decision = field(&row, "decision"),
-            copyright = field(manifest, "copyright"),
-            licence = field(manifest, "licence"),
-            accepted = idiom.accepted,
-            end = if idiom.accepted.ends_with('\n') { "" } else { "\n" }
         )
     };
     // The numbers never change how many lines the page has.
