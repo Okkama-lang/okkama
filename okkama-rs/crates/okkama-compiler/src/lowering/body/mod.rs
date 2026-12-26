@@ -183,6 +183,8 @@ struct BodyLowerer<'c, 'r, 'a> {
     /// Scope of each `reduce` whose accumulator is a builder (#243), innermost
     /// last: what its block pushes is handed to that scope (#266).
     builder_homes: Vec<scopes::CleanupId>,
+    /// Locals bound to `[:]`: a `reduce` that starts from one starts from nothing (#1710).
+    empty_maps: std::collections::HashSet<LocalId>,
 }
 
 /// Lowering одной выделенной функции модуля.
@@ -321,6 +323,7 @@ fn lowerer_for<'c, 'r, 'a>(
         early_self: None,
         escaped_inits: Vec::new(),
         builder_homes: Vec::new(),
+        empty_maps: std::collections::HashSet::new(),
         ctx,
     }
 }
@@ -785,6 +788,7 @@ fn lower_closure(ctx: &mut Ctx<'_, '_>, symbol: String, index: usize) -> Result<
         );
         lowerer.params.push(value);
     }
+    lowerer.empty_maps.extend(&task.empty_maps);
     for local in lowerer.body.params.clone() {
         let value = lowerer.new_param(local, span)?;
         lowerer.params.push(value);
@@ -2202,6 +2206,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         match &stmt.kind {
             StmtKind::Let { local, value, once: true } => self.once_let(*local, value, span),
             StmtKind::Let { local, value, .. } => {
+                if self.is_empty_map(value) && !self.body.locals[local.0].rebindable {
+                    self.empty_maps.insert(*local);
+                }
                 let Some(typed) = self.value(value)? else {
                     return Ok(Out::Diverged);
                 };
@@ -2811,6 +2818,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             _ => false,
         };
         let mut bound = Vec::new();
+        let empty_maps = captures.iter().filter(|(outer, _)| self.empty_maps.contains(outer)).map(|(_, inner)| *inner).collect();
         for (outer, inner) in captures {
             let var = self.local_var(*outer, span)?;
             let value = self.vars[var]
@@ -2835,6 +2843,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             object: self.object,
             self_capture,
             captures: bound,
+            empty_maps,
             sig: (**sig).clone(),
         });
         let func = self

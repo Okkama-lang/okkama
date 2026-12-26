@@ -93,6 +93,14 @@ native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats.
 - `Stage::Between` (gzip) and `between` (zstd) wait for a next stream; bytes too few to tell are held and go to the
   remainder at the end.
 
+## The roots of macOS come from the system itself (#1713, 2026-12-26)
+
+- `SSL_CERT_FILE` and `SSL_CERT_DIR` first, then `SecTrustCopyAnchorCertificates`, then the files. The keychain file is read
+  five times faster, but it holds one certificate more than the system gives as trusted.
+- The answer is kept for the process: the system takes about 50 ms to give it. A program sees a root added later when it starts
+  again.
+- Roots added by the user or an administrator, and distrust settings, are not read.
+
 ## A group is for work that runs beside its caller (#1684, 2026-12-25)
 
 A future that is only awaited is awaited, not started in a `FutureGroup` first. The group makes it a task: if it fails

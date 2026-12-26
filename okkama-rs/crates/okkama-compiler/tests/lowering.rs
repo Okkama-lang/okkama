@@ -342,17 +342,14 @@ fn semantic_errors_are_reported_with_okkama_messages() {
 
 #[test]
 fn unsupported_constructs_are_errors_not_silent_drops() {
-    let text = "main() is int { let xs is @any = [1..3, \"a\"]; 0; }";
-    let error = lower(&format!("module app v1.0.0; {text}")).unwrap_err();
-    assert!(
-        matches!(error, LoweringError::Unsupported { .. }),
-        "{text}: {error:?}"
-    );
-    assert!(
-        error.message().contains("ranges inside `@any` literals"),
-        "{text}: {}",
-        error.message()
-    );
+    // A test the caller did not prune: the lowering refuses it, it does not
+    // leave it out of the module.
+    let text = "module app v1.0.0; main() is int { 0; } test \"kept\" { let n = 1; }";
+    let source = SourceFile::new("test.ok", text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let error = lower_program(&program).unwrap_err();
+    assert!(matches!(error, LoweringError::Unsupported { .. }), "{error:?}");
+    assert!(error.message().contains("must be pruned"), "{}", error.message());
     for (text, expected) in [
         (
             "main() is string { \"a\"; }",
@@ -519,6 +516,13 @@ fn reduce_accumulators_grow_in_place_when_nothing_else_sees_them() {
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { acc + [n]; }; xs.size();"), (true, false));
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { if n > 1 { acc + [n, n]; } else { acc; } }; xs.size();"), (true, false));
     assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [n: n]; }; m.size();"), (true, false));
+    // A name bound to `[:]` is the empty map (#1710); another map is not.
+    assert_eq!(grows("let none_yet is %int:int = [:]; let m = (1..=3).reduce(none_yet) -> acc, n { acc + [n: n]; }; m.size();"), (true, false));
+    assert_eq!(grows("let one is %int:int = [0: 0]; let m = (1..=3).reduce(one) -> acc, n { acc + [n: n]; }; m.size();"), (false, true));
+    // An anonymous action captures it as empty.
+    let captured = lower("module app v1.0.0; main() is int { let none_yet is %int:int = [:];
+        let count = () is int { (1..=3).reduce(none_yet) -> acc, n { acc + [n: n]; }.size(); }; count(); }").expect("lowers").to_string();
+    assert!(captured.contains("mbuilder.put") && !captured.contains("map.merge"), "{captured}");
     // Read in the block, or merged with a map that is not a literal: copied.
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { acc + [acc.size()]; }; xs.size();"), (false, true));
     assert_eq!(grows("let base is %int:int = [1: 1]; let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + base; }; m.size();"), (false, true));
