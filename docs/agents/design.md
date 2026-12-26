@@ -1,21 +1,66 @@
-# Okkama application design (v0.5)
+# Okkama application design (v0.6)
 
-Apply these principles when you design or change an application in Okkama. The
+Apply this guide when you design, change or review an application in Okkama. The
 task itself is given separately. Derive the architecture from the required
-behaviour and the existing contracts. Decide by yourself which objects there
+behaviour and the contracts in force. Decide by yourself which objects there
 are, what they are called and where they live in the project.
 
 This guide is about collaborations and guarantees. `okkama agents style` is
 about single constructs, `okkama agents layout` about where the code lives.
-The syntax is in `okkama agents language`. Everything here is judgement: nothing
-in it is enforced by `okkama check` or `okkama lint` unless the text says so.
+The syntax is in `okkama agents language`.
+
+Keep three kinds of statement apart:
+
+- **A rule of the language** is checked by the compiler: `okkama check` rejects the code that breaks it.
+- **An accepted idiom** (`OI-NNN`) is a decision of the Okkama project on how to design, with a definition of its own. `okkama agents idioms` prints the definitions; this guide only points to them.
+- **A recommendation of this guide** is a way to look for a problem or to choose between solutions. The questions of the checklists AD-01 to AD-09 belong here.
+
+Idioms and recommendations take judgement: nothing in this guide is enforced by
+`okkama check` or `okkama lint` unless the text says so. `okkama lint` reports a
+few symptoms and then names the idiom; a clean run of both commands does not
+show that a design follows the idioms.
+
+## Five questions to the object model
+
+Follow a significant operation from the client's intention to the observable
+result. At each step, find out the following.
+
+1. **Who knows?** Which fact is available to the participant, where did it come from and until when is it reliable?
+2. **Who decides?** Who owns the rule by which an action or a transition is chosen?
+3. **Who acts?** Who has the means and the authority to carry out the action?
+4. **Who may state that the action happened?** On which observation, or on which agreement with the one who acts, does the answer rest?
+5. **Who answers for keeping the promise?** Whom does the client turn to, and what must that object ensure in every permitted outcome?
+
+One object may answer several of these questions at once. If several
+participants do the work, follow how knowledge and obligations pass between
+them. Keep a simple solution for as long as it keeps the promise to the client.
+
+## How to use the idioms
+
+Start with `okkama agents`. For a task of substance, read all 18 short
+definitions with `okkama agents idioms`. For the decisions where an idiom
+applies or is in dispute, open its full definition by ID, for example
+`okkama agents idioms OI-013`. If the installed okkama has no `idioms` section
+and you cannot read the [catalogue of accepted
+idioms](https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/README.md)
+either, report as a limitation that the definitions were not available, and do
+not reconstruct a definition from its title: a title is not enough to conclude
+that code follows an idiom.
+
+Each numbered section begins with its related idioms. Use them as an index.
+Before you deliver, go through `okkama agents idioms --checklist`, if it is
+available, and through the matching AD checklists. Check questions of physical
+organisation against `okkama agents layout` as well. When you work with source
+code, check syntax, style and commands against the installed version of the
+toolchain.
 
 ## How to apply the checklists
 
 Before you edit, find out which guarantees and boundaries the task touches. Go
 through the matching checklists as you work. Before you deliver, go through them
 again against the actual diff. If the task is a review only, check the current
-implementation and change nothing.
+implementation and change nothing. In read-only mode, skip the steps that change
+files and respect the task's limits on running commands.
 
 Tick an item only when you have grounds for it. For structure, a path and a
 concrete dependency will do. For behaviour, give an observable result or the
@@ -35,16 +80,18 @@ task asks for them.
 
 ## 1. Start with the promise to the client
 
+Related idioms: OI-001, OI-002, OI-036.
+
 Read the repository's instructions, the version of the language in use, the
 entry points and the ways to build and check. Follow real scenarios from the
 first call to the observable result. Tell apart requirements, actual behaviour
 and your own assumptions.
 
-For each significant operation, answer four questions.
+Establish what the promise means from the client's side.
 
 1. How does the client express what it wants?
 2. What may it take to be true after a successful call?
-3. Who has the knowledge and the authority to guarantee that?
+3. At which moment does that become true, and how does the client learn of it?
 4. What can the client find out after a refusal or an interruption?
 
 First write the client code in your head. If the client has to know the inner
@@ -54,9 +101,12 @@ stored, find out whose responsibility has landed on it. Design from that place.
 ### Checklist AD-01 · The client's view
 
 - [ ] What does the client take to have happened after success? Name the observation that can confirm it.
+- [ ] Which stages does the client tell apart? Could it take the start of the work for its completion?
 - [ ] Can the same scenario be expressed from another entry point without copying a domain decision? What does the client have to know about the inner sequence of actions?
 
 ## 2. Divide responsibility between objects
+
+Related idioms: OI-001, OI-002, OI-003, OI-004, OI-014.
 
 **An object owns the meaning of its state.** Put a rule where it can be
 explained in the language of the domain and enforced on every path of the call.
@@ -76,10 +126,15 @@ actions says nothing by itself about the quality of an abstraction.
 is needed to create a meaningful object. Check its intrinsic invariants before
 construction completes. Conditions that depend on a particular operation or a
 changing environment are checked when the result depends on them. Check every
-way of creating the object, including restoring it from an external source. For
-several arguments that are each acceptable on their own, try to find a
-combination for which two public answers of one object contradict each other.
-Rule that state out by construction, by a check or by a more precise contract.
+way of creating the object, including restoring it from an external source.
+
+**Check the relations between arguments.** That each value is acceptable on its
+own does not yet make them compatible. For example, a confirmation may be
+genuine and belong to another request. Name the required relation and who
+establishes it. Try to put together an incompatible pair through every way of
+creation you can reach. If the relation is already guaranteed by a type or by a
+closed way of assembly, showing that guarantee is enough. Otherwise consider a
+more precise input, a check or restricted access to the constructor.
 
 **A successor expresses a transition that happened.** Use `^Type` when the
 result continues the meaning of the original value. Keep the original value and
@@ -87,13 +142,23 @@ ensure the invariants of the result. Do not make the client assemble one
 transition from a series of field replacements. Account for how the successor is
 used on every path of execution, including early exit.
 
+**The test of a changed rule.** In your head, change one domain rule and keep the
+external requirements as they are. Which clients have to reorder their calls,
+change their conditions or repeat a check? If the mandatory order expresses one
+transition, check whether its owner can express it as one complete action. When
+the steps have a meaning of their own and the client may choose between them,
+keep that choice.
+
 ### Checklist AD-02 · The owner of a rule
 
-- [ ] Find one significant rule and every path that can affect it. Who enforces it at creation, at restoration and at a transition?
-- [ ] Can an acceptable combination of separate arguments produce public answers that contradict each other? Check the extreme combination as a whole.
+- [ ] Which rule does the task change? Who enforces it at creation, at restoration and at a transition? Follow every affected path.
+- [ ] Which relation is required between arguments that are each acceptable? Can its check be bypassed? Can you get public answers that contradict each other, or tie a value to someone else's resource?
+- [ ] Change one rule in your head. Which clients are forced to change the order of their calls, and why does that knowledge belong to them?
 - [ ] Is the original value preserved after a transition? Follow the successor to every exit, including a failure after it was created.
 
 ## 3. Choose the smallest sufficient contract
+
+Related idioms: OI-009, OI-013, OI-028, OI-029, OI-033.
 
 Design the constructor, the behaviour and the representation independently. A
 change to the private arrangement should not by itself force consumers to be
@@ -115,6 +180,27 @@ getters.
 Tell apart equality of whole values, domain equivalence and the identity of a
 resource. That one observation coincides proves only that this observation
 coincides.
+
+### Check both sides of the contract
+
+**On the client's side**, establish which actions and information it needs to do
+its own task. Check the authority it actually has, including the right to send
+events. One queue can keep the common order of messages while each sender gets
+only the right to report its own events.
+
+**On the producer's side** (the object that carries out the request), list the
+results, refusals and events it may declare. For each, find the observation, the
+guarantee of another participant or the conclusion from the contract that is
+available by the moment of the answer. Tell the right to pass on a confirmed
+fact from the right to declare it true on one's own authority.
+
+For example, the one who performs the first step knows that the request was
+accepted. The result of the later write is learned by the participant that
+performs the write. If the answer of the first step allows it to state that the
+write failed, check the boundary between the step and the whole operation. One
+result type is fine when its variants have a common meaning and the contract
+says which of them are open to each side. A difference in the abilities of
+particular implementations does not by itself call for separate types.
 
 ### Representation independence of caps
 
@@ -145,13 +231,24 @@ after formatting. If a result changed, find the hidden dependency and remove it,
 or state explicitly why the contract is shared. Check the `fake`
 implementations too.
 
-### Checklist AD-03 · The consumer's authority
+**Before you split a cap**, name the concrete independent need, the piece of
+information disclosed in excess, or the permitted change of one representation
+that would break the promise to another consumer. If both receive one exact fact
+on the same conditions and each chooses its outward form itself, the shared cap
+may stay. Compare the benefit of the split with the price of keeping two
+descriptions of one fact in step.
+
+### Checklist AD-03 · The authority of client and producer
 
 - [ ] Which extra action or information can the client reach? If the contract were narrowed, which real scenario would stop working?
+- [ ] Which events may each participant declare? Can it declare, in its own name, that someone else's work is complete?
+- [ ] What can the producer base each permitted outcome on at the moment of the answer? Which fact appears only at the next step?
 - [ ] In a thought experiment, change the permitted format or precision of another consumer's representation. Do order, selection, equality and the decisions of independent consumers hold, `fake` included?
-- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the caps of one module too.
+- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the caps of one module too. Which concrete dependency or excess authority would a split remove?
 
 ## 4. Define the meaning of state and effects
+
+Related idioms: OI-007, OI-014, OI-055.
 
 An immutable object may stand for a changing external resource. For each
 significant call, establish what the client is dealing with.
@@ -159,6 +256,21 @@ significant call, establish what the client is dealing with.
 - **A value** keeps its meaning whatever happens to the environment later. Building a successor by itself changes nothing in the outside world.
 - **A resource** has an identity. An object may keep that identity and the dependencies that let it observe the resource and act on it.
 - **A snapshot** records a consistent observation. Using a snapshot again must not read the current state of the resource again.
+
+### Why the resource is needed, for how long and by which means
+
+Tell three decisions apart. The domain rule determines why access is needed. The
+owner of the operation sets which actions must run within one period of
+ownership. The owner of the mechanism answers for acquiring and releasing the
+resource. These duties may coincide in one object.
+
+For example, a client needs an exclusive right until several actions are
+complete. It may set the bounds of that period and leave the choice of the name,
+the opening mode and the way of acquiring to the implementation. If the right is
+needed only inside one action, check whether it is enough to hand the whole
+action to the owner of the resource. If the right is passed on, follow who
+answers for its release, also on early exit and when `destroy` does the
+releasing.
 
 ### Who answers for committing a change
 
@@ -197,11 +309,14 @@ only when it is justifiably stable for as long as it is used.
 ### Checklist AD-04 · The moment of observation and commit
 
 - [ ] Where does the computation of a value end and the external effect begin? Can the representation be obtained without reaching the live resource again?
+- [ ] Who determines the need for access, the period of ownership and the mechanism of acquiring the resource? Who answers for the release on every exit?
 - [ ] If the resource changes between two observations, is the composite answer still acceptable? For a promised snapshot, name what ties its parts together.
 - [ ] If two clients act on the same state, which outcomes are acceptable? Say where, and against which version, the client's decision is protected.
 - [ ] If you found an unacceptable outcome, does it reproduce on the original version? Check the limits of the task against AD-09 before changing behaviour.
 
 ## 5. Build the application from collaborating objects
+
+Related idioms: OI-002, OI-060, OI-065.
 
 Keep the direct interaction while it expresses the intention completely. Make
 the composition more complex when a new rule appears.
@@ -213,6 +328,20 @@ the composition more complex when a new rule appears.
 Introduce own state, identity and storage only when they are needed to keep a
 promise. Taking part in an operation together does not by itself mean a shared
 transaction.
+
+**Before you introduce an abstraction**, compare two variants on one real client.
+For a new object, role, cap, result variant or intermediary, name at least one
+concrete gain. Which rule gets an owner, which authority disappears, which
+guarantee can now be expressed or which dependency can be isolated? Count the
+price in new names, places of assembly, conversions and duties of the client. If
+on the same example the simpler solution gives the same guarantees at a lower
+cost, keep it.
+
+**Separate coordination from the participants' rules.** A coordinator may set the
+order of the joint work and the conditions of continuing and recovering. If it
+has to reproduce the conditions under which one inner transition of a
+participant is allowed, apply the test of a changed rule from AD-02. Even a
+single client can take an object's decision away from it.
 
 **The two-pass removal test.** First remove the whole object in your head and
 connect its participants directly. Which promise disappears? Which rule,
@@ -228,11 +357,14 @@ API. That an object has a rule of its own does not justify all its actions.
 
 ### Checklist AD-05 · Objects too many and too few
 
+- [ ] What becomes possible or guaranteed once the abstraction is introduced? What is the simplest variant without it, and how much does the client have to know in each variant?
 - [ ] What does the client lose if the whole object is removed? What changes if the object is kept and only one delegating action is removed? Compare the knowledge and authority the client needs in each case.
 - [ ] Do the reverse check. Do independent clients repeat the same sequence with the same conditions of stopping and recovery? Establish whether that sequence has a meaning of its own.
 - [ ] If one object makes decisions for several participants, whom does each decision belong to? Check that the coordination leaves the participants their own rules.
 
 ## 6. Draw the application's boundaries
+
+Related idioms: OI-013, OI-055, OI-061, OI-064.
 
 An input adapter turns an external protocol into the client's intention and
 formats the result by that protocol's rules. Keep the domain behaviour available
@@ -243,6 +375,12 @@ implementation may stand for the resource directly behind a domain contract.
 Separate the access mechanism when replacing it would otherwise duplicate rules.
 Gather the choice of concrete implementations and the wiring of dependencies at
 the composition points.
+
+Check the replacement of a mechanism while the domain promise stays the same. If
+several clients have to change resource names, the way of acquiring or the order
+of preparation in step, find the owner of that protocol. Leave the client the
+choice that has a meaning in its task. Move the formatting of an answer for a
+particular interface to where that interface is known.
 
 ### Behaviour of an implementation and conditions of a scenario: fake and fixture
 
@@ -283,28 +421,53 @@ to provide it.
 ### Checklist AD-06 · Boundaries, fake and fixture
 
 - [ ] Can the implementation be replaced at the wiring point, keeping the client's behaviour within the promised guarantees? Where are the limits of the replacement visible?
+- [ ] When the mechanism is replaced, who has to change code? Which parts of the protocol are repeated by the clients, and what stays under their control after the move?
 - [ ] Which part of the behaviour requires a `fake`? Is a given answer or a real isolated implementation enough? Who sets the initial conditions, and how is the success of the preparation checked?
-- [ ] Change the set of conditions without editing the algorithm. Does a simplified fixture keep the differences the check exists for?
+- [ ] Change the set of conditions without editing the algorithm. Does a simplified fixture keep the differences the check exists for? Are special values whose meaning only the fixture knows built into the substitute?
 - [ ] If interchangeability is claimed, check the same conditions on different implementations. Choose a case that separates two plausible readings. Where does the expected answer come from independently?
 
-## 7. Keep the meaning of a failure
+## 7. Keep the result truthful
+
+Related idioms: OI-028, OI-029, OI-036, OI-038.
 
 Check known preconditions before the effects that depend on them. Tell apart an
 acceptable absence, a domain refusal, an inability to obtain information and an
 unknown outcome of an action that was started. For a violation of the contract,
 use a typed error. Keep the cause and the significant context.
 
+**Give grounds for every strengthening of a claim.** When you convert an answer,
+start from the facts already established. A stronger conclusion needs an extra
+observation, or a guarantee that ties the original fact to the conclusion. This
+holds for success, for refusal and for an event. Check the opposite direction
+too. Which differences does the next participant still need to choose its action?
+
+| Established | Reported | What has to be checked |
+|---|---|---|
+| The request was accepted | The work is complete | Does the accepting side promise to finish the work before it confirms? |
+| No answer was received | The producer refused | Is there independent evidence of a refusal in particular? Without it, keep the uncertainty |
+| The change was committed | The request was accepted | Does the commit imply acceptance, and is the weaker claim enough for the client? |
+
+Follow the conversions from the original observation to the consumer. If
+different causes call for different decisions, keep the outcomes
+distinguishable up to the owner of the decision. Format the text where the
+addressee and the format are known. When one common answer is enough for the
+client, state the grounds for merging.
+
 Catch an error where there is the knowledge and the authority to decide on the
 consequences. After partial success, establish what already happened, what is
 still required and how a repeat can find that out. Repeating or compensating is
 acceptable when its meaning and safety follow from the contract.
 
-### Checklist AD-07 · Interruption of an operation
+### Checklist AD-07 · Truth of the answer and interruption of an operation
 
 - [ ] What does the client see when a value is absent, when the operation is refused and when the result cannot be known? If these cases are merged, who has the right to treat them as the same?
+- [ ] At which step did the answer become stronger than the original observation? Find the extra fact or guarantee that allows that conclusion.
+- [ ] Where is the difference between two outcomes lost? Does it reach the last participant that has to choose different actions?
 - [ ] Stop the scenario right after the effect, before the confirmation arrives. What has happened, which obligations remain and what prevents the effect from being repeated? If a safe repeat is not promised, how is that expressed?
 
 ## 8. Lay the code out into files as you work
+
+Related idioms: OI-002, OI-060, OI-065.
 
 The physical organisation of the code is part of the task. If a split helps to
 change rules independently or isolates dependencies, put the code into real
@@ -351,10 +514,12 @@ that only pass a call on?
 
 ### Checklist AD-08 · Physical organisation
 
-- [ ] Does every rule still have a clear point of change? Check that one decision did not have to be spread over several files, or inner details opened, only for the sake of the layout.
+- [ ] Does every rule still have a clear point of change? Check that one decision did not have to be spread over several files, or inner details opened, only for the sake of the layout. Did the move open a way to create an object that bypasses its invariant?
 - [ ] Can another developer build and check the new structure with the normal command? If the layout guide applies, use the results of PL-06 to PL-08.
 
 ## 9. Check the result and show the grounds for your decisions
+
+Related idioms: OI-061, OI-064.
 
 ### What to preserve when refactoring
 
@@ -382,8 +547,8 @@ changes the observable result. For the choice of a particular object, provide at
 least two distinguishable alternatives and check which object came out. For a
 boundary, check the acceptable case on one side and the refusal on the other.
 When simplifying a fixture, keep the conditions that make the mistake visible.
-Check meaningful output as well as summary values: a count or a total can stay
-right while the content is wrong.
+Check the content of the answer itself as well: counts, totals and statuses can
+match while the result is wrong.
 
 **Check by deliberate breakage.** For the riskiest guarantee, when the task
 allows the experiment, run the original test on a working implementation. In an
@@ -416,9 +581,10 @@ workflow` shows the project-wide loop.
 ### Checklist AD-09 · Checking your own conclusions
 
 - [ ] Which concrete wrong result could pass the check before? Which data and which assertion now tell it apart from the right one?
+- [ ] Which significant answer would stay wrong while totals and statuses are right? What checks its content?
+- [ ] For every new boundary, find in the final code the gain promised under AD-05. Which duty was taken off the client, and what had to be added?
 - [ ] After a fixture changed or tests moved, which check still detects each significant earlier breakage?
 - [ ] If the order of events matters, what confirms that each point was reached? How does the test behave when one participant is slow to start? If a wait is seen only through a timeout, is the check declared probabilistic?
-- [ ] Is meaningful output checked, and not only counts, totals and statuses?
 - [ ] Which conclusions were confirmed by running, which only follow from the code and which remain assumptions? Correct the wording if a claim is stronger than its check.
 
 ### When to end the review
@@ -436,7 +602,9 @@ it.
 
 ### A short report
 
-In your final answer, show how the behaviour or its implementation changed.
+In your final answer, show how the behaviour or its implementation changed. In a
+review without edits, state the decision in force, its consequences and the
+grounds for your conclusion. Do not describe a proposed change as done.
 
 - A tree of the affected files with the purpose of each, and the entry points.
 - One real scenario before and after the change, with the owner of the key decision and the place of the effect, if there is one.
@@ -448,11 +616,9 @@ Do not add abstractions to make the report look complete.
 
 ---
 
-The guide rests on the [accepted idioms of
-Okkama](https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/README.md),
-on experiments with the encapsulation of effects and the collaboration of
-objects, and on Romain Rochegude's article [Rethinking Hexagonal Architecture
-with Elegant
+The guide rests on the accepted idioms of Okkama (`okkama agents idioms`), on
+experiments with the encapsulation of effects and the collaboration of objects,
+and on Romain Rochegude's article [Rethinking Hexagonal Architecture with Elegant
 Objects](https://dev.to/roroche/rethinking-hexagonal-architecture-with-elegant-objects-278j).
 Independence of caps and the separation of fake and fixture develop OI-009,
 OI-064 and OI-061 as recommendations for design and review.

@@ -105,6 +105,65 @@ fn the_full_guide_the_checklists_and_each_id_agree() {
     assert!(last.contains("### When to end the review") && last.contains("probabilistic"), "{last}");
 }
 
+/// #1732: design v0.6. Every section names its idioms, the nine together all the accepted ones and no other.
+#[test]
+fn the_design_guide_names_every_accepted_idiom() {
+    const ACCEPTED: [&str; 18] = [
+        "OI-001", "OI-002", "OI-003", "OI-004", "OI-007", "OI-009", "OI-013", "OI-014", "OI-028", "OI-029", "OI-033", "OI-036",
+        "OI-038", "OI-055", "OI-060", "OI-061", "OI-064", "OI-065",
+    ];
+    // The IDs written in a text; `OI-NNN` stands for any of them.
+    fn idioms(text: &str) -> std::collections::BTreeSet<&str> {
+        let id = |at: usize| text[at..].split(|c: char| !c.is_ascii_alphanumeric() && c != '-').next().unwrap();
+        text.match_indices("OI-").map(|(at, _)| id(at)).filter(|id| *id != "OI-NNN").collect()
+    }
+    let accepted: std::collections::BTreeSet<&str> = ACCEPTED.into();
+    let (code, full, _) = agents(&["design"]);
+    assert_eq!(code, Some(0));
+    assert!(full.starts_with("# Okkama application design (v0.6)\n"), "{full}");
+    assert_eq!(idioms(&full), accepted, "the guide names the accepted idioms and no other");
+    for command in ["okkama agents idioms`", "okkama agents idioms OI-013`", "okkama agents idioms --checklist`"] {
+        assert!(full.contains(command), "{command}");
+    }
+    let (code, lists, _) = agents(&["design", "--checklist"]);
+    assert_eq!(code, Some(0));
+    let headings = |text: &str| -> Vec<String> {
+        let ids = text.lines().filter_map(|line| line.strip_prefix("### Checklist "));
+        ids.map(|rest| rest.split_whitespace().next().unwrap().to_string()).collect()
+    };
+    assert_eq!(headings(&full), ids("AD", 9));
+    assert_eq!(headings(&lists), ids("AD", 9));
+    let mut named = std::collections::BTreeSet::new();
+    let mut questions = 0;
+    for (index, id) in ids("AD", 9).iter().enumerate() {
+        let (code, section, _) = agents(&["design", id]);
+        assert_eq!(code, Some(0), "{id}");
+        assert_eq!(headings(&section), [id.as_str()], "{id} holds its own checklist alone");
+        assert!(section.contains(&format!("\n## {}. ", index + 1)), "{id} is in section {}: {section}", index + 1);
+        let line = section.lines().find_map(|line| line.strip_prefix("Related idioms: "));
+        let line = line.unwrap_or_else(|| panic!("{id} names its idioms"));
+        let related = idioms(line);
+        assert!(!related.is_empty() && related.is_subset(&accepted), "{id}: {line}");
+        named.extend(related.into_iter().map(str::to_string));
+        // Every line of a checklist is a question of its own: no blank line, no broken one.
+        let list = section.split_once("### Checklist ").unwrap().1;
+        let list: Vec<&str> = list.lines().skip(2).take_while(|line| !line.starts_with('#')).collect();
+        let list = list.join("\n");
+        for line in list.trim_end().lines() {
+            let question = line.strip_prefix("- [ ] ").unwrap_or_else(|| panic!("{id}: not a question: {line:?}"));
+            assert!(question.contains('?') && question.ends_with(['?', '.']), "{id}: {question}");
+            assert!(lists.contains(line), "{id} in --checklist: {line}");
+            questions += 1;
+        }
+        assert_eq!(json(&["design", id])["markdown"], section.as_str(), "{id}");
+    }
+    let accepted: std::collections::BTreeSet<String> = accepted.into_iter().map(str::to_string).collect();
+    assert_eq!(named, accepted, "the sections cover them all");
+    assert_eq!(lists.matches("\n- [ ] ").count(), questions, "every question is in --checklist, once");
+    assert_eq!(json(&["design"])["markdown"], full.as_str());
+    assert_eq!(json(&["design", "--checklist"])["markdown"], lists.as_str());
+}
+
 #[test]
 fn a_wrong_checklist_request_says_what_to_run() {
     for (args, message) in [
