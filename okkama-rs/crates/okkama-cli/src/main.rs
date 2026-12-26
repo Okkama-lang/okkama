@@ -188,7 +188,8 @@ RUN OPTIONS:
 EXIT STATUS:
     0  success
     1  a source, lowering or codegen error (including invalid UTF-8);
-       with run -t, a test failed
+       with run -t, a test failed; with lint, an error or a warning was
+       reported (notes alone exit 0); with fmt --check, a file would change
     2  invalid command line
     3  an input/output error
     4  run -t reached no verdict: a source error, no test to run, or an
@@ -954,8 +955,10 @@ rule), severity `error`, `warning` or `note`; a rule that checks an idiom of
 the catalogue (accessor, hidden-error, non-exhaustive-match,
 keyed-forwarding) adds the line
 `    = idiom OI-NNN (title): URL`, the page the editor links the rule to.
-Exit status 1 if an error or a warning was reported (a note is a review aid
-and never fails the run). A `let` whose name starts with `_` is never
+Exit status 1 if an error or a warning was reported, 0 if there are only
+notes or nothing: a note is a question for the author and never fails the run.
+accessor asks whether the caller needs the promised value or makes a decision
+that belongs to the object; a query that returns a stored value can be right. A `let` whose name starts with `_` is never
 reported as unused, nor an import a builtin needs (`ordering()` compares
 through `Comparing`).
 ";

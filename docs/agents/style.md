@@ -1,6 +1,6 @@
 # Okkama style guide (draft 1)
 
-**This guide is 87 KB, more than many tools show of one command.** Read it in
+**This guide is 89 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents style 0-2`, each step ends with the command of the next one.
 `okkama agents style --index` lists the steps and every section with its size;
@@ -47,7 +47,7 @@ no mutation, decorators. Okkama's compiler already enforces
 much of that, so this guide spends its words on the rest. It is milder
 than Elegant Objects: records at the boundaries, hot loops and interop are
 listed exceptions (section 11), an enum with a `match` is fine for a closed
-set, and an accessor is a last resort rather than a crime. The form
+set, and a query that answers with a stored value is fine. The form
 (short rules, the reason first, a checklist) follows the Rust API
 Guidelines and Go's Code Review Comments.
 
@@ -95,22 +95,71 @@ main() is int {
 example.ok:10:23: semantic error: Field "cents" of object "Price" is private; call an action instead
 ```
 
-### 1.2 Tell, don't ask: no getters of internals (lint, review)
+### 1.2 Tell, don't ask: the object makes its own decisions (lint, review)
 
 Idioms: OI-001, OI-002.
 
-**Why.** A getter turns the object into a record and moves its logic into
-every caller; the next caller repeats it, or gets it wrong. An action whose
-body only returns a field (`cents() is int { cents; }`) is an accessor.
-Before writing one, ask what the caller wants to do with the value, and give
-the object that action instead. `okkama lint` reports that plain form as
-`accessor`; a getter that dresses the field up a little is the reviewer's
-to catch.
+**Why.** A caller that takes an object's parts and works out the object's
+conclusion from them owns a copy of its rule; the next caller repeats it, or
+gets it wrong. Look at what the caller does with the value. If it compares,
+computes or branches for the object, give the object that action instead.
 
-A *semantic query* is not a getter: `user.accepts_notifications()` is a
-legitimate question even when the answer is a stored field. What decides is
-what the object promises and what the caller needs, not the name, the result
-type or the amount of work.
+A *semantic query* is something else: `invoice.number()` or
+`user.accepts_notifications()` is a legitimate question even when the answer
+is a stored field. What decides is what the object promises and what the
+caller needs, not the name, the result type or the amount of work.
+
+`okkama lint` notes the plain form, an action whose body only returns a field
+(`cents() is int { cents; }`), as `accessor`. The note is a question, because
+lint sees the field and not the caller's reason. Answer it at the places that
+call the action: keep a query whose value is what was promised, move a decision
+the caller makes into the object. A getter that dresses the field up a little
+gets no note; that one is the reviewer's to catch.
+
+**One of each.** Both actions of this invoice return a stored field, and lint
+notes both. The letter needs the number itself, so `number()` stays. The
+reminder decides for the invoice whether it is late, so the invoice should
+answer `overdue(today)` and `due_day()` can go.
+
+```typescript okkama
+module invoice_queries;
+
+object Invoice {
+    has number, due_day is int;
+
+    Invoice(:number, :due_day);
+
+    number() is int {
+        number;
+    }
+
+    due_day() is int {
+        due_day;
+    }
+}
+
+// Fine: the number is what the letter asks for, and nothing is decided with it.
+object Letter {
+    has invoice is Invoice;
+
+    Letter(:invoice);
+
+    subject() is string {
+        "Invoice " + invoice.number().string();
+    }
+}
+
+// Avoid: when an invoice is late is the invoice's rule, rebuilt here.
+object Reminder {
+    has invoice is Invoice;
+
+    Reminder(:invoice);
+
+    needed(today is int) is bool {
+        today > invoice.due_day();
+    }
+}
+```
 
 **Avoid**
 
@@ -3049,7 +3098,7 @@ rule above; the ones without get one here.
 
 | Anti-pattern | Instead | Rule |
 |---|---|---|
-| Getters of internals, data bags | an action that answers the caller's question | 1.2, 1.5 |
+| Callers that decide from an object's parts, data bags | an action that answers the caller's question | 1.2, 1.5 |
 | Setters, `set_…` successors | a successor named for the event | 2.2 |
 | A formatter or decoder around an object | the object answers in the form people use | 1.3 |
 | `Manager`, `Helper`, `Util` | small objects named for what they are | 3.1 |
@@ -3443,9 +3492,10 @@ Run them after every change (`okkama agents workflow`):
 
   Severity is `error`, `warning` or `note`; all the rules above except the two
   notes are warnings (`missing-docs` is an error in std's documented areas).
-  An error or a warning makes the exit status 1. A note is a review aid: lint
-  prints it, the editor shows it as information, and it never fails the run,
-  so an answer that is right (11.4) stays. The findings of `accessor`,
+  An error or a warning makes the exit status 1; notes alone leave it 0. Fix
+  the errors and the warnings. A note is a question: lint prints it, the
+  editor shows it as information, and an answer that is right stays (1.2,
+  11.4). The findings of `accessor`,
   `hidden-error`, `non-exhaustive-match` and `keyed-forwarding` end with the
   idiom they check.
 - `okkama check` enforces what this guide marks **compiler**: private and
@@ -3460,9 +3510,9 @@ Run them after every change (`okkama agents workflow`):
 Before calling the work done:
 
 - [ ] `okkama check`, `okkama fmt --check`, `okkama lint` and the tests of every
-      module are clean (`okkama agents workflow`).
-- [ ] No object hands out its fields; callers ask for results or take a
-      narrow cap (1.2, 1.5).
+      module pass; every note of lint has an answer (`okkama agents workflow`).
+- [ ] No caller makes an object's decision from its parts; callers ask for
+      results, or take a narrow cap (1.2, 1.5).
 - [ ] Objects answer in the form callers use; no formatter fences (1.3).
 - [ ] Helpers are `hidden`; implementations hide behind roles (1.4).
 - [ ] Changes are successors named for events, and keep the invariants; no

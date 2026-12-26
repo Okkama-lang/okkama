@@ -2275,7 +2275,7 @@ fn lsp_names_keyed_actions_as_declared() {
     assert_eq!(found.len(), 2, "{published}");
     let (line, start, end, code, severity, message) = &found[0];
     assert_eq!((*line, *start, *end, code.as_str(), *severity), (10, 4, 7, "accessor", 3), "{published}");
-    assert!(message.starts_with("action `get(=> \"email\")` of `User` only returns its field `email`"), "{message}");
+    assert!(message.starts_with("action `get(=> \"email\")` of `User` returns its stored field `email`"), "{message}");
     let (line, start, end, code, severity, message) = &found[1];
     assert_eq!((*line, *start, *end, code.as_str(), *severity), (15, 11, 16, "unused-hidden", 2), "{published}");
     assert_eq!(message, "hidden action `probe(=> \"email\")` of `User` is never called");
@@ -2347,7 +2347,7 @@ fn lint_and_editor_share_idiom_findings() {
     std::fs::write(dir.join("app.ok"), app).unwrap();
     let url = "https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md";
     let accessor = |what: &str, object: &str| {
-        format!("action `{what}` of `{object}` only returns its field `{what}`; give `{object}` the action its callers need instead (tell, don't ask: style guide 1.2)")
+        format!("action `{what}` of `{object}` returns its stored field `{what}`. Does the caller need the promised value, or is it making a decision that belongs to `{object}`? A semantic query can legitimately return a stored value (style guide 1.2)")
     };
     let lint = |name: &str| {
         let path = dir.join(name).display().to_string();
@@ -2783,8 +2783,9 @@ fn lint_names_a_keyed_action_as_declared() {
     assert_eq!(
         stdout(&output),
         format!(
-            "{}:11:5: note[accessor]: action `get(=> \"email\")` of `User` only returns its field `email`; give \
-             `User` the action its callers need instead (tell, don't ask: style guide 1.2)\n    = idiom OI-002 \
+            "{}:11:5: note[accessor]: action `get(=> \"email\")` of `User` returns its stored field `email`. Does the \
+             caller need the promised value, or is it making a decision that belongs to `User`? A semantic query can \
+             legitimately return a stored value (style guide 1.2)\n    = idiom OI-002 \
              (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
             file.path()
         )
@@ -2885,8 +2886,9 @@ fn lint_reports_an_accessor_on_its_name() {
     assert_eq!(
         stdout(&output),
         format!(
-            "{}:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
-             action its callers need instead (tell, don't ask: style guide 1.2)\n    = idiom OI-002 (Behavioral \
+            "{}:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the \
+             caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can \
+             legitimately return a stored value (style guide 1.2)\n    = idiom OI-002 (Behavioral \
              Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
             file.path()
         )
@@ -2904,6 +2906,38 @@ fn lint_reports_an_accessor_on_its_name() {
     let file = TempFile::new("told.ok", told.as_bytes());
     let output = run(&["lint", file.path()]);
     assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{}", stderr(&output));
+}
+
+/// #1736: lint's exit status by what it found: nothing, notes alone, warnings alone, both, an error. `check` of the
+/// same files is 0 unless there is an error. The help says the same.
+#[test]
+fn lint_exits_1_for_errors_and_warnings_and_0_for_notes() {
+    let note = "module invoice;\n\n// An invoice.\nobject Invoice {\n    has n is int;\n\n    // Invoice number n.\n    Invoice(:n);\n\n    // Its number.\n    id() is int {\n        n;\n    }\n}\n";
+    let clean = note.replace("    // Its number.\n    id() is int {\n        n;", "    // Whether it comes after another number.\n    after(other is int) is bool {\n        n > other;");
+    let undocumented = |text: &str| text.replace("// An invoice.\n", "").replace("    // Invoice number n.\n", "");
+    for (name, text, severities, lint, check) in [
+        ("clean", clean.clone(), &[][..], 0, 0),
+        ("notes", note.to_string(), &["note[accessor]"], 0, 0),
+        ("warnings", undocumented(&clean), &["warning[missing-docs]"], 1, 0),
+        ("mixed", undocumented(note), &["note[accessor]", "warning[missing-docs]"], 1, 0),
+        ("error", note.replace("        n;", "        n + \"x\";"), &["error"], 1, 1),
+    ] {
+        let file = TempFile::new(&format!("exit-{name}.ok"), text.as_bytes());
+        let output = run(&["lint", file.path()]);
+        let found: std::collections::BTreeSet<String> = stdout(&output)
+            .lines()
+            .filter_map(|line| line.strip_prefix(file.path()))
+            .map(|line| line.split(": ").nth(1).unwrap().to_string())
+            .collect();
+        assert_eq!(found, severities.iter().map(|severity| severity.to_string()).collect(), "{name}: {}", stdout(&output));
+        assert_eq!(output.status.code(), Some(lint), "{name}: {}", stdout(&output));
+        assert_eq!(run(&["check", file.path()]).status.code(), Some(check), "{name}");
+    }
+    let flat = |args: &[&str]| stdout(&run(args)).split_whitespace().collect::<Vec<_>>().join(" ");
+    let help = flat(&["--help"]);
+    assert!(help.contains("with lint, an error or a warning was reported (notes alone exit 0)"), "{help}");
+    assert!(help.contains("with fmt --check, a file would change"), "{help}");
+    assert!(flat(&["lint", "--help"]).contains("Exit status 1 if an error or a warning was reported, 0 if there are only notes or nothing"));
 }
 
 fn man(args: &[&str]) -> Output {

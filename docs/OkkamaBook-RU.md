@@ -6064,8 +6064,11 @@ panic — своим сообщением, в той же форме.
 | `accessor` | публичное действие без параметров только возвращает поле своего объекта (руководство по стилю, 1.2); заметка |
 
 Находка — предупреждение, кроме `accessor` и `keyed-forwarding`: это заметки
-(`note`), подсказки для ревью. Lint их печатает, редактор показывает как
-информацию, но код выхода lint из-за них не становится 1; ошибки и предупреждения его меняют.
+(`note`), вопросы автору. Lint их печатает, редактор показывает как информацию.
+При ошибках и предупреждениях код выхода lint равен 1, при одних заметках 0.
+`accessor` спрашивает, зачем клиенту значение: запрос, который возвращает
+сохранённое значение, например номер счёта, законен, а менять нужно клиента,
+который с этим значением принимает решение за объект.
 Кроме того, lint печатает всё, что `okkama check` сообщает о файле.
 
 Правило, которое проверяет идиому из каталога идиом Okkama, называет её:
@@ -6076,7 +6079,7 @@ Boundaries), `non-exhaustive-match` (OI-028, Semantic Alternatives) и
 ту же страницу:
 
 ```text
-wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the action its callers need instead (tell, don't ask: style guide 1.2)
+wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can legitimately return a stored value (style guide 1.2)
     = idiom OI-002 (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md
 ```
 

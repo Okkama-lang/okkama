@@ -76,12 +76,12 @@ for CI.
 
 The checks of `check` plus lint rules. Output is `file:line:column: severity[rule]: message` (severity `error`,
 `warning` or `note`; a compile error keeps no rule name, a syntax error is `error[syntax]`). Exit status 1 if an
-error or a warning was reported. A rule that checks an idiom adds a line `= idiom OI-NNN (title): URL`.
+error or a warning was reported, 0 for notes alone or nothing. Fix errors and warnings; answer notes. A rule that checks an idiom adds a line `= idiom OI-NNN (title): URL`.
 
 The warnings: `unused-import`, `unused-let`, `unused-hidden`, `unreachable`, `snake-case`, `hidden-error`,
 `non-exhaustive-match`, `doc-note`, `missing-docs`, `unresolved-doc-link`, `word-list-comma`, `word-list-quotes`.
-The notes, review aids that never fail the run: `accessor` (a public action without parameters whose body only
-returns a field, style guide 1.2) and `keyed-forwarding` (keys that only pick another object's action, 5.8). A
+The notes, questions that never fail the run: `accessor` (a public action without parameters whose body only returns a
+field: does the caller need that value, or does it make the object's decision? `okkama agents style 1.2`) and `keyed-forwarding` (keys that only pick another object's action, 5.8). A
 `let` whose name starts with `_` is never reported as unused. Style guide section 12 has the details.
 
 ## 4. `okkama run -t FILE.ok`

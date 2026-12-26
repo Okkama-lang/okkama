@@ -641,12 +641,12 @@ main() is int {
     assert_eq!(places, [(12, 4, 9), (13, 4, 9), (15, 4, 8), (16, 4, 9), (25, 4, 8), (31, 4, 10)], "{found:?}");
     assert_eq!(
         found[0].3,
-        "action `price` of `Line` only returns its field `price`; give `Line` the action its callers need instead \
-         (tell, don't ask: style guide 1.2)"
+        "action `price` of `Line` returns its stored field `price`. Does the caller need the promised value, or is it \
+         making a decision that belongs to `Line`? A semantic query can legitimately return a stored value (style guide 1.2)"
     );
-    assert!(found[1].3.contains("`count` of `Line` only returns its field `count`"), "{found:?}");
-    assert!(found[4].3.contains("`item` of `Holder` only returns its field `item`"), "{found:?}");
-    assert!(found[5].3.contains("`priced` of `Shelf` only returns its field `line`"), "{found:?}");
+    assert!(found[1].3.contains("`count` of `Line` returns its stored field `count`"), "{found:?}");
+    assert!(found[4].3.contains("`item` of `Holder` returns its stored field `item`"), "{found:?}");
+    assert!(found[5].3.contains("`priced` of `Shelf` returns its stored field `line`"), "{found:?}");
 }
 
 /// #1634: keyed actions are named as the source spells them, `get(=> "email")`, never by the internal
@@ -681,8 +681,8 @@ main() is int {
     let found = accessors(text, false);
     let places: Vec<_> = found.iter().map(|(line, start, end, _)| (*line, *start, *end)).collect();
     assert_eq!(places, [(8, 4, 7), (9, 4, 7)], "{found:?}");
-    assert!(found[0].3.starts_with("action `get(=> \"email\")` of `User` only returns its field `email`"), "{found:?}");
-    assert!(found[1].3.starts_with("action `get(=> PHONE)` of `User` only returns its field `phone`"), "{found:?}");
+    assert!(found[0].3.starts_with("action `get(=> \"email\")` of `User` returns its stored field `email`"), "{found:?}");
+    assert!(found[1].3.starts_with("action `get(=> PHONE)` of `User` returns its stored field `phone`"), "{found:?}");
     let source = SourceFile::new("/app/main.ok", text).unwrap();
     let mut loader = Memory(HashMap::from([("shop/money".to_string(), LIBRARY.to_string())]));
     let inspection = lowering::inspect(&source, &mut loader, false);

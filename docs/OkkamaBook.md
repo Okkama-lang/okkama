@@ -5857,8 +5857,11 @@ what was meant:
 | `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
 
 A finding is a warning, except `accessor` and `keyed-forwarding`, which are
-notes: review aids that lint prints and the editor shows as information, but
-that never make lint's exit status 1. Errors and warnings do. Lint also prints everything `okkama
+notes: questions that lint prints and the editor shows as information. Errors
+and warnings make lint's exit status 1; notes alone leave it 0. `accessor` asks
+what the callers do with the value: a query that returns a stored value, such as
+an invoice's number, is fine; a caller that uses it to decide for the object is
+what to change. Lint also prints everything `okkama
 check` reports for the file.
 
 A rule that checks an idiom of the Okkama idiom catalogue names it: `accessor`
@@ -5869,7 +5872,7 @@ idiom's page under the finding, and the editor links the finding's code to the
 same page:
 
 ```text
-wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the action its callers need instead (tell, don't ask: style guide 1.2)
+wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can legitimately return a stored value (style guide 1.2)
     = idiom OI-002 (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md
 ```
 
