@@ -21,7 +21,7 @@ object Bench {
             reading.close();
             let second is Channel<ServerEvent> = Channel(1);
             let reply = EventsReply(second.receiving()).response();
-            let contribution = bytes.size()+EventStreamHeaders().headers().entries().size()+reply::Head::code;
+            let contribution = bytes.size()+EventStreamHeaders().headers().items().size()+reply::Head::code;
             reply.body().reading().close();
             sum = sum.add(contribution);
         }
