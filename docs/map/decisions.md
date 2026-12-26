@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An XML-RPC fault is an error, a value reads as Json (#1768, 2026-12-27)
+
+`XmlRpcValue` is one object with the reads of `Json`. A service throws `XmlRpcError.fault` and its client throws it again; a parameter
+that the service reads and does not find, or finds of another kind, is the fault -32602. `nil` and `i8` are written when a program
+makes them and always read.
+
 ## robots.txt is read for one crawler, and always read (#1767, 2026-12-27)
 
 `RobotsPolicy(text:, agent:)` keeps the rules of the groups that name the agent, or of `*`. Names are compared whole (RFC 9309), a

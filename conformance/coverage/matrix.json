@@ -19553,7 +19553,7 @@
     "std/http/xmlrpc.ok"
    ],
    "status": "mandatory",
-   "title": "std http/xmlrpc public contract (InvalidXmlRpc, ParsedXmlRpcCall, WrongXmlRpcResult, WrongXmlRpcValue, XmlRpcArray, XmlRpcBinary, XmlRpcBoolean, XmlRpcCall, XmlRpcCallWire, XmlRpcCalling, XmlRpcClient, XmlRpcDateTime, XmlRpcDouble, XmlRpcFailure, XmlRpcFault, XmlRpcFloat, XmlRpcHandling, XmlRpcHttpFailed, XmlRpcInteger, XmlRpcKind, XmlRpcLimitExceeded, XmlRpcLimits, XmlRpcMember, XmlRpcNil, XmlRpcResult, XmlRpcResultKind, XmlRpcS)"
+   "title": "std http/xmlrpc public contract (ParsedXmlRpc, XmlRpcCall, XmlRpcCalling, XmlRpcClient, XmlRpcError, XmlRpcField, XmlRpcHandling, XmlRpcKind, XmlRpcMaybeReader, XmlRpcValue)"
   },
   {
    "aspects": {
@@ -34807,5 +34807,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2a5839efe468dfbc1d2ca6d06055ae376010d1978e1ea836c36626846c7aa2a7"
+ "suite_tree_sha256": "667763f1f5fc8930b055274526e99b0e12979706330726e098df5086672dddfb"
 }

@@ -3323,14 +3323,12 @@
       "http/xmlrpc"
     ],
     "actions": [
-      "http/xmlrpc:XmlRpcCallWire.bytes",
-      "http/xmlrpc:XmlRpcCallWire.new",
       "http/xmlrpc:XmlRpcCall.new",
-      "http/xmlrpc:XmlRpcInteger.new",
-      "http/xmlrpc:XmlRpcLimits.new",
-      "http/xmlrpc:ParsedXmlRpcCall.new",
-      "http/xmlrpc:ParsedXmlRpcCall.call",
-      "http/xmlrpc:XmlRpcCall.parameter",
+      "http/xmlrpc:XmlRpcCall.string",
+      "http/xmlrpc:XmlRpcCall.at",
+      "http/xmlrpc:ParsedXmlRpc.new",
+      "http/xmlrpc:ParsedXmlRpc.call",
+      "http/xmlrpc:XmlRpcValue.new",
       "http/xmlrpc:XmlRpcValue.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -7375,15 +7373,12 @@
       "http/xmlrpc"
     ],
     "actions": [
-      "http/xmlrpc:XmlRpcArray.item",
-      "http/xmlrpc:XmlRpcArray.new",
-      "http/xmlrpc:XmlRpcDateTime.new",
-      "http/xmlrpc:XmlRpcDouble.new",
-      "http/xmlrpc:XmlRpcFault.new",
-      "http/xmlrpc:XmlRpcFloat.decimal",
-      "http/xmlrpc:XmlRpcLimits.wire_bytes",
-      "http/xmlrpc:XmlRpcStruct.member",
-      "http/xmlrpc:XmlRpcStruct.new"
+      "http/xmlrpc:XmlRpcValue.new",
+      "http/xmlrpc:XmlRpcValue.at",
+      "http/xmlrpc:XmlRpcValue.int",
+      "http/xmlrpc:XmlRpcValue.number",
+      "http/xmlrpc:XmlRpcValue.datetime",
+      "http/xmlrpc:XmlRpcField.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7954,7 +7949,7 @@
       "http/xmlrpc"
     ],
     "actions": [
-      "http/xmlrpc:XmlRpcFloat.print"
+      "http/xmlrpc:XmlRpcValue.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

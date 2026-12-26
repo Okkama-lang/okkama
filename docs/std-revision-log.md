@@ -8,6 +8,51 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 13, XML-RPC: #1768. Done 2026-12-27
+
+`http/xmlrpc`: 2390 lines before, 1793 after, with the tests.
+
+**What was wrong.** One value was ten objects behind a role, each with about ten actions that only refuse, and a visitor to find out
+what a value is. Five errors; a read of the wrong kind did not name the member. The limits were mandatory, all or none, and held for
+what a program writes itself. A fault was a result to be asked for its kind. A call took a literal array, the client a parsed URL and
+no fields. The body went through a Latin-1 string, lists were built backwards, every piece written was encoded to count its bytes. A
+double with an exponent was refused (#1769, for 0.12.6), a carriage return was lost (#1770, for 0.12.6).
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- A fault is an error: `XmlRpcError.fault(code, message)`. A service throws it, the client throws it again.
+- A parameter that is missing or of the wrong kind, read by the service without asking, is the fault -32602. It was a status 500.
+- An int of more than 32 bits is written and read as `i8`, nil without being allowed. Both were refused.
+- A date with dashes, a double with an exponent and spaces around a number are read, and so is a document in a charset that its XML
+  declaration or the message names. A client does not ask for an XML media type; what is no response is `XmlRpcError.invalid`.
+- `number()` reads an int too.
+- There is no limit on what is written. A service takes calls of up to 1 MiB, `limit:` sets it; a client has the limit of its
+  `HttpClient`. The separate limits on text, bytes and the number of values are gone; the depth is 64.
+- The handler does not look at the path: a route does.
+
+**Speed**, an array of 800 structs with four members, and a call with one int written and read again. Python is `xmlrpc.client` 3.
+
+| | Before | After | Python |
+|---|---|---|---|
+| Write the array | 3.8 ms | 1.4 ms | 1.6 ms |
+| Read the array | 121 ms | 8.3 ms | 10.3 ms |
+| The small call | 17 µs | 3.3 µs | 7.4 µs |
+
+**Decided.**
+- The value is `XmlRpcValue` and reads as `Json` does, with the same names. The kinds that JSON does not have are `datetime()` and
+  `bytes()`.
+- The document is not read through `xml/parse`: its grammar has neither attributes nor processing instructions, so the text split at
+  `<` is already the list of its tags. Comments and CDATA are taken out before.
+- What cannot be written is refused where the value is made, `InvalidArgument`, and not when it is sent.
+
+**Tests.** Inline: values, refusals, reads by name and position, the text of each kind, 54 documents that others send or that are none,
+whole calls and responses, charsets, a client against a service in memory, the status of each bad request. By hand: 3000 random
+documents of Python's `xmlrpc.client` read and written again, equal for Python; documents of 1 MiB made of one repeated piece, none
+over 120 ms. Benchmarks: `http-xmlrpc-*`, `xmlrpc-float-print`.
+
+**Left for later.** For `plist`: `PlistXmlSource`, `PlistXmlToken` and `PlistXmlText` have no user outside of it now and can be hidden.
+
 ## `http`, part 12, robots.txt and redirects: #1767. Done 2026-12-27
 
 `http/robots`, `http/redirect`.

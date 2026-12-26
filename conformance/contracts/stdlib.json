@@ -2198,7 +2198,7 @@
     },
     {
       "id": "STD.HTTP.XMLRPC",
-      "title": "std http/xmlrpc public contract (InvalidXmlRpc, ParsedXmlRpcCall, WrongXmlRpcResult, WrongXmlRpcValue, XmlRpcArray, XmlRpcBinary, XmlRpcBoolean, XmlRpcCall, XmlRpcCallWire, XmlRpcCalling, XmlRpcClient, XmlRpcDateTime, XmlRpcDouble, XmlRpcFailure, XmlRpcFault, XmlRpcFloat, XmlRpcHandling, XmlRpcHttpFailed, XmlRpcInteger, XmlRpcKind, XmlRpcLimitExceeded, XmlRpcLimits, XmlRpcMember, XmlRpcNil, XmlRpcResult, XmlRpcResultKind, XmlRpcS)",
+      "title": "std http/xmlrpc public contract (ParsedXmlRpc, XmlRpcCall, XmlRpcCalling, XmlRpcClient, XmlRpcError, XmlRpcField, XmlRpcHandling, XmlRpcKind, XmlRpcMaybeReader, XmlRpcValue)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/xmlrpc.ok"

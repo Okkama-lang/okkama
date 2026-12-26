@@ -1,13 +1,12 @@
 module examples/http/xmlrpc/greet v1.0.0;
 
-import "http/xmlrpc" take XmlRpcCalling, XmlRpcCall, XmlRpcResult, XmlRpcResultKind, XmlRpcSuccess,
-    XmlRpcFailure, XmlRpcFault, XmlRpcText, XmlRpcHandling, XmlRpcClient, XmlRpcLimits,
-    WrongXmlRpcValue;
+import "http/xmlrpc" take XmlRpcCall, XmlRpcCalling, XmlRpcClient, XmlRpcError, XmlRpcHandling,
+    XmlRpcValue;
+import "http/routing" take Route, Routes;
 import "http/server" take HttpServer;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "url/value" take ParsedUrl;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
 
@@ -18,60 +17,37 @@ import "io/stdout" take Stdout;
 object Greeting does XmlRpcCalling {
     Greeting();
 
-    async result(call is XmlRpcCall) is XmlRpcResult {
-        if call.method() != "greet" {
-            return XmlRpcFailure(
-                XmlRpcFault(code: -32601, message: "Unknown method " + call.method())
-            );
-        }
-        // A value reads as its own kind; a missing or non-string parameter is "stranger".
-        let who = try {
-            call.parameter(0).text();
-        }
-        catch e is WrongXmlRpcValue {
-            "stranger";
-        };
-        XmlRpcSuccess(XmlRpcText("Hello, " + who + "!"));
+    async result(call is XmlRpcCall) is XmlRpcValue {
+        let method = call::Call::method;
+        confirm method == "greet" else throw XmlRpcError.fault(-32601, "Unknown method " + method);
+        // A call without a name, or with one that is no string, gets the fault -32602 by itself.
+        XmlRpcValue("Hello, " + call.at(0).text() + "!");
     }
 }
 
 async main() is int {
     let out = Stdout();
     let listener = await TcpListening(port: 0).listener();
-    let endpoint = ParsedUrl("http://127.0.0.1:" + listener::Local::port.string() + "/RPC2").parts();
     let server = HttpServer(
         listener: listener,
-        handling: XmlRpcHandling(path: "/RPC2", calling: Greeting(), limits: XmlRpcLimits())
+        handling: Routes(Route("/RPC2", XmlRpcHandling(Greeting())))
     ).started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let rpc = XmlRpcClient(
         origin: HttpClient(endpoints: LoopbackEndpoints()),
-        endpoint: endpoint,
-        limits: XmlRpcLimits()
+        url: "http://127.0.0.1:" + listener::Local::port.string() + "/RPC2"
     );
 
-    let hello = await rpc.result(XmlRpcCall(method: "greet", parameters: [XmlRpcText("Ann")]));
-    match hello.kind() {
-        case XmlRpcResultKind.success {
-            out.writeln("greet: ", hello.value().text());
-        }
-        case XmlRpcResultKind.fault {
-            out.writeln("greet failed: ", hello.fault()::Fault::text);
-        }
-    }
+    let hello = await rpc.result(XmlRpcCall("greet", XmlRpcValue("Ann")));
+    out.writeln("greet: ", hello.text());
 
-    let missing = await rpc.result(XmlRpcCall(method: "shout", parameters: []));
-    match missing.kind() {
-        case XmlRpcResultKind.success {
-            out.writeln("shout: unexpected success");
+    for [XmlRpcCall("greet", XmlRpcValue(7)), XmlRpcCall("shout")] -> call {
+        try {
+            await rpc.result(call);
+            out.writeln(call::Call::method, ": unexpected success");
         }
-        case XmlRpcResultKind.fault {
-            out.writeln(
-                "shout fault ",
-                missing.fault()::Fault::code,
-                ": ",
-                missing.fault()::Fault::text
-            );
+        catch XmlRpcError.fault(code, message) {
+            out.writeln(call::Call::method, " fault ", code, ": ", message);
         }
     }
 

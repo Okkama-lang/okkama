@@ -1,20 +1,13 @@
 // #244: xmlrpc-float-print; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/xmlrpc" take XmlRpcFloat, XmlRpcWriting, XmlRpcValue, XmlRpcMember;
-import "math/decimal" take Decimal;
-import "time/local_datetime" take LocalDateTime;
-import "collections/sequence" take Sequencing;
-import "async/atomic" take Atomic;
-object Capture does XmlRpcWriting { has n is Atomic<int>; Capture() { n=Atomic(0); } value() is int { n.value(); } floating(value is Decimal) is void { n.replace(value.rat().int()); } integer(value is int) is void {} boolean(value is bool) is void {} text(value is string) is void {} datetime(value is LocalDateTime) is void {} binary(value is @byte) is void {} elements(values is Sequencing<XmlRpcValue>) is void {} members(values is Sequencing<XmlRpcMember>) is void {} nil_value() is void {} }
+import "http/xmlrpc" take XmlRpcValue;
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 251 + 1;
-        let x = v.string();
-        let writer = Capture(); XmlRpcFloat(v.float()).print(writer);
-        let contribution = writer.value();
+        let contribution = XmlRpcValue(v.float()).string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

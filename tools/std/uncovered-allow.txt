@@ -93,14 +93,6 @@ http/request_context/HttpRequestContext
 http/routing/RouteRejecting
 http/websocket/WebSocketConnection
 http/websocket_origin/WebSocketAllowing
-http/xmlrpc/XmlRpcCalling
-http/xmlrpc/XmlRpcClient
-http/xmlrpc/XmlRpcFailure
-http/xmlrpc/XmlRpcFault
-http/xmlrpc/XmlRpcHandling
-http/xmlrpc/XmlRpcResult
-http/xmlrpc/XmlRpcSuccess
-http/xmlrpc/XmlRpcWriting
 # --- families not in the first three batches (mail, locale, mime, testing, ...)
 collections/iteration/Batching
 collections/iteration/Cursor

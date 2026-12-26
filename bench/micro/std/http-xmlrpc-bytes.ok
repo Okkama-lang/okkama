@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/xmlrpc" take ParsedXmlRpcCall, XmlRpcCall, XmlRpcCallWire, XmlRpcInteger, XmlRpcLimits, XmlRpcValue;
+import "http/xmlrpc" take ParsedXmlRpc, XmlRpcCall, XmlRpcValue;
 
 
 
@@ -13,10 +13,10 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = XmlRpcCall("sum",[XmlRpcInteger(v)]);
-        let data = XmlRpcCallWire(value,XmlRpcLimits()).bytes();
-        let parsed = ParsedXmlRpcCall(data,XmlRpcLimits()).call();
-        let contribution = parsed.parameter(0).int();
+        let value = XmlRpcCall("sum",XmlRpcValue(v));
+        let data = value.string();
+        let parsed = ParsedXmlRpc(data).call();
+        let contribution = parsed.at(0).int();
         self.run(i + 1, n, acc + contribution);
     }
 }

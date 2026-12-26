@@ -239,6 +239,36 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **An XML-RPC value is one object that reads as `Json` does, and a fault is an error (#1768).**
+
+  ```okkama
+  let rpc = XmlRpcClient(origin: HttpClient(), url: "https://example.com/RPC2");
+  let order = await rpc.result(XmlRpcCall("order", XmlRpcValue(4711)));
+  order.text("customer");
+  order.maybe("note").text() else "";
+  order.list("lines").map() -> line { line.int("quantity"); };
+
+  Route("/RPC2", XmlRpcHandling(Orders()));        // Orders returns a value or throws XmlRpcError.fault(code, message)
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `XmlRpcInteger(7)`, `XmlRpcText("a")`, `XmlRpcBoolean(true)`, `XmlRpcFloat(1.5)`, `XmlRpcDouble(d)`, `XmlRpcDateTime(t)` | `XmlRpcValue(…)` |
+  | `XmlRpcBinary(bytes)`, `XmlRpcArray(a, b)`, `XmlRpcNil()` | `XmlRpcValue(bytes: bytes)`, `XmlRpcValue(items: [a, b])`, `XmlRpcValue()` |
+  | `XmlRpcStruct(XmlRpcMember("id", XmlRpcInteger(7)))` | `XmlRpcValue(XmlRpcField("id", 7))` |
+  | `value.item(0)`, `value.member("id").int()`, `values()` | `value.at(0)`, `value.int("id")` or `value.get("id")`, `items()`, `names()` |
+  | `bool()`, `decimal()`, `local_date_time()` | `boolean()`, `number()`, `datetime()` |
+  | `XmlRpcWriting`, `value.print(writer)` | `value.kind()` and the reads; `value.string()` is its XML |
+  | `XmlRpcCall(method: "sum", parameters: [a, b])`, `call.method()`, `call.parameter(0)` | also `XmlRpcCall("sum", a, b)`; `call::Call::method`, `call.at(0)` |
+  | `XmlRpcCallWire(call, limits).bytes()`, `ParsedXmlRpcCall(bytes, limits).call()` | `call.string()`, `ParsedXmlRpc(bytes).call()`; `ParsedXmlRpc(text).result()` reads a response |
+  | `XmlRpcResult`, `XmlRpcSuccess(value)`, `XmlRpcFailure(XmlRpcFault(code:, message:))`, `result.kind()` | the value itself; `throw XmlRpcError.fault(code, message)` |
+  | `XmlRpcClient(origin:, endpoint: ParsedUrl(url).parts(), limits: XmlRpcLimits())` | `XmlRpcClient(origin:, url: url)`, also with `headers:` |
+  | `XmlRpcHandling(path: "/RPC2", calling: service, limits: XmlRpcLimits())` | `Route("/RPC2", XmlRpcHandling(service))`; `limit:` is the size of a call, 1 MiB unless given |
+  | `InvalidXmlRpc`, `XmlRpcLimitExceeded`, `WrongXmlRpcValue`, `WrongXmlRpcResult`, `XmlRpcHttpFailed` | `XmlRpcError`; `InvalidArgument` for a value that cannot be written |
+
+  A parameter that a service reads and does not find is answered with the fault -32602, not with a status 500. Ints of up to 64 bits
+  go as `i8`, `nil` needs no permission, and what other implementations send is read: doubles with an exponent, dates with dashes,
+  documents that are not UTF-8. A large response is read 15 times as fast, a call is written 3 times as fast.
 - **`http/robots` answers for one crawler, and `Redirecting` only counts (#1767).**
 
   ```okkama
