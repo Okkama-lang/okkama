@@ -1,0 +1,33 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+// Says when a part of a literal is evaluated.
+object Trace {
+    has out is Stdout;
+
+    Trace(:out) {}
+
+    one(name is string, value is int) is int {
+        out.writeln(name);
+        value;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let t = Trace(:out);
+    let alone is @any = [2..5];
+    let closed is @any = [2..=5];
+    let mixed is @any = [1, 2..5, "end", 7..8];
+    let empty is @any = ["x", 3..3, 9..1];
+    let low = 4;
+    let named is @any = [low..low + 3, "x"];
+    let spread is @any = [mixed..., 1..3, mixed...];
+    let guarded is @any = [1..4 if low > 3, 1..4 if low > 4, "x"];
+    let traced is @any = [t.one("a", 1), t.one("b", 2)..t.one("c", 6), t.one("d", 0)];
+    for [alone, closed, mixed, empty, named, spread, guarded, traced] -> items {
+        out.writeln(items.size().string());
+    }
+    0;
+}

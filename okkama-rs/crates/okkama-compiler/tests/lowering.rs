@@ -330,17 +330,14 @@ fn semantic_errors_are_reported_with_okkama_messages() {
 
 #[test]
 fn unsupported_constructs_are_errors_not_silent_drops() {
-    let text = "main() is int { let xs is @any = [1..3, \"a\"]; 0; }";
-    let error = lower(&format!("module app v1.0.0; {text}")).unwrap_err();
-    assert!(
-        matches!(error, LoweringError::Unsupported { .. }),
-        "{text}: {error:?}"
-    );
-    assert!(
-        error.message().contains("ranges inside `@any` literals"),
-        "{text}: {}",
-        error.message()
-    );
+    // A test the caller did not prune: the lowering refuses it, it does not
+    // leave it out of the module.
+    let text = "module app v1.0.0; main() is int { 0; } test \"kept\" { let n = 1; }";
+    let source = SourceFile::new("test.ok", text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let error = lower_program(&program).unwrap_err();
+    assert!(matches!(error, LoweringError::Unsupported { .. }), "{error:?}");
+    assert!(error.message().contains("must be pruned"), "{}", error.message());
     for (text, expected) in [
         (
             "main() is string { \"a\"; }",

@@ -1966,11 +1966,13 @@
      "cases": [
       "L02.byte.compare-and-index",
       "L05.array.access",
+      "L05.collections.any-range",
       "L05.collections.array-difference"
      ],
      "mandatory_cases": [
       "L02.byte.compare-and-index",
       "L05.array.access",
+      "L05.collections.any-range",
       "L05.collections.array-difference"
      ],
      "requirement": "required"
@@ -2018,6 +2020,7 @@
       "L05.array.byte-index-rejected.control",
       "L05.array.no-push.control",
       "L05.array.string-index.control",
+      "L05.collections.any-range",
       "L05.collections.array-concat",
       "L05.collections.array-difference",
       "L05.collections.operator-any-difference-rejected.control",
@@ -2030,6 +2033,7 @@
       "L05.array.byte-index-rejected.control",
       "L05.array.no-push.control",
       "L05.array.string-index.control",
+      "L05.collections.any-range",
       "L05.collections.array-concat",
       "L05.collections.array-difference",
       "L05.collections.operator-any-difference-rejected.control",
@@ -31782,11 +31786,13 @@
     "interaction": {
      "cases": [
       "L05.any.target-keeps-the-computation",
-      "L05.any.transport"
+      "L05.any.transport",
+      "L05.collections.any-range"
      ],
      "mandatory_cases": [
       "L05.any.target-keeps-the-computation",
-      "L05.any.transport"
+      "L05.any.transport",
+      "L05.collections.any-range"
      ],
      "requirement": "required"
     },
@@ -36995,5 +37001,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c53fd801ba590b90579799619c0587a8ca5ff1be3e552d8d2036af9f6d2ad527"
+ "suite_tree_sha256": "723d78eda48307fc68a835d3f7ad2f285b689dcfb0f73e6e18ed91694747ddf6"
 }

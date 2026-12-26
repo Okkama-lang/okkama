@@ -1716,7 +1716,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
         let boxed = array_type == Type::Array(Box::new(Type::Any));
-        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. } | ArrayPart::Selected { .. })) {
+        // A range of boxed numbers is a loop too (#1718).
+        if parts.iter().any(|part| match part {
+            ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => true,
+            ArrayPart::Range { .. } => boxed,
+            _ => false,
+        }) {
             return self.guarded_array(parts, array_type, boxed, span);
         }
         if parts.len() > LARGE_LITERAL {
@@ -1726,9 +1731,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for part in parts {
             match part {
                 ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
-                ArrayPart::Range { .. } if boxed => {
-                    return Err(unsupported(span, "ranges inside `@any` literals"));
-                }
                 ArrayPart::Range {
                     start,
                     end,
@@ -1825,9 +1827,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for part in parts {
             let kind = match part {
                 ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
-                ArrayPart::Range { .. } if boxed => {
-                    return Err(unsupported(span, "ranges inside `@any` literals"));
-                }
                 ArrayPart::Range {
                     start,
                     end,
@@ -1933,8 +1932,18 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
             }
             ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
-            ArrayPart::Range { .. } if boxed => {
-                return Err(unsupported(span, "ranges inside `@any` literals"));
+            // #1718: each number of the range goes into its own box.
+            ArrayPart::Range { start, end, inclusive } if boxed => {
+                let Some(first) = self.part_value(start, scoped)? else { return Ok(None) };
+                let Some(last) = self.part_value(end, scoped)? else { return Ok(None) };
+                let scanned = thir::Block { stmts: Vec::new(), span };
+                let (out, state) = self.counted_loop(first.value, last.value, *inclusive, vec![builder], &scanned, span, false,
+                    |lowerer, index, state| {
+                        let value = lowerer.emit(InstKind::AnyBox(index), Type::Any, span);
+                        let pushed = lowerer.emit(InstKind::BuilderPush { builder: state[0].value, value: value.value }, state[0].ty.clone(), span);
+                        Ok(Some(vec![pushed.value]))
+                    })?;
+                return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
             }
             ArrayPart::Range { start, end, inclusive } => {
                 let Some(first) = self.part_value(start, scoped)? else {
