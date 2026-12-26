@@ -123,7 +123,7 @@ fn a_change_to_a_module_of_the_generator_runs_it_again() {
         "generate.ok",
         &p.read("generate.ok")
             .replace("main() is int {", "import \"tools/line\" take Line;\nimport \"tools/forms/*\" take Plain;\n\nmain() is int {")
-            .replace("source.text().content();", "Plain(text: Line(text: source.text().content()).shown()).shown();"),
+            .replace("source.content();", "Plain(text: Line(text: source.content()).shown()).shown();"),
     );
     let runs = || p.read("runs.txt").lines().count();
     p.ok(&["generate"]);

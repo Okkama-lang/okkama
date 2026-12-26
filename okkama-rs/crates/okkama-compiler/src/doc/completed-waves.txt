@@ -3,5 +3,5 @@
 # Pilot wave, #514. Add later waves only after coverage verification.
 io/stdout
 collections/sequence
-fs/file
+fs
 json
