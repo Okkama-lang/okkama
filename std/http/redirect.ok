@@ -15,19 +15,24 @@ module http/redirect v1.0.0;
 // # Errors
 //
 // - TooManyRedirects: more hops than the limit, or 20 in all.
-// - RedirectLoop: a URL came back.
+// - RedirectLoop: the limit was reached on a URL that was visited before.
 // - NonReplayableRedirect: the body cannot be sent again.
 // - UnsafeRedirect: a Location that may not be followed.
 
 import "http/status" take StatusCode, Status;
-import "http/exchange" take ClientResponse, ExchangeHop, Exchanging, HttpClientKey;
+import "http/exchange" take ClientResponse, ExchangeDetails, ExchangeHop, Exchanging, HttpClientKey;
 import "http/message" take Request, Response;
-import "http/header" take HeaderName, HeadersWithout;
+import "http/header" take Header, HeaderName, Headers, HeadersWithout;
 import "http/target" take AbsoluteTarget, RequestTargetKind;
 import "http/method" take Method, MethodName;
 import "http/body" take BodyOpening, EmptyBody;
 import "url/value" take ParsedUrl, UrlParts, InvalidUrl;
+import "async/atomic" take Atomic;
 import "async/event" take Event;
+import "http/version" take HttpVersion;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
 import "error" take InvalidArgument;
 
 // How redirects are followed: at most `limit` hops (0 to 20; 0 follows none),
@@ -102,7 +107,10 @@ object Redirecting does Exchanging {
                 return final;
             }
             confirm candidates.size() == 1 else throw UnsafeRedirect.because("duplicate Location");
-            confirm state.followed() < policy::Rules::limit else throw TooManyRedirects.exceeded;
+            if state.followed() >= policy::Rules::limit {
+                confirm !state.repeated() else throw RedirectLoop.detected;
+                throw TooManyRedirects.exceeded;
+            }
             let effective = result::Exchange::request;
             confirm effective::Head::target.kind() == RequestTargetKind.absolute
                 else throw UnsafeRedirect.because("effective absolute target required");
@@ -117,7 +125,6 @@ object Redirecting does Exchanging {
                 status: status
             ).request();
             let key = RedirectKey(following).string();
-            confirm !state.known(key) else throw RedirectLoop.detected;
             confirm accumulated.size() < 20 else throw TooManyRedirects.exceeded;
             let extended is @ExchangeHop = accumulated + [ExchangeHop(
                 request: result::Exchange::request,
@@ -134,12 +141,14 @@ hidden object RedirectState {
     has visited is @string;
     has history is @ExchangeHop;
     has followed is int;
+    has repeated is bool;
 
     RedirectState(request is Request) {
         self.request = request;
         visited = [RedirectKey(request).string()];
         history = [];
         followed = 0;
+        repeated = false;
     }
 
     request() is Request {
@@ -154,16 +163,19 @@ hidden object RedirectState {
         followed;
     }
 
-    known(key is string) is bool {
-        visited.contains(key);
+    // Whether the request is one that was sent before.
+    repeated() is bool {
+        repeated;
     }
 
     following(request is Request, history is @ExchangeHop, key is string) is ^RedirectState {
         let seen is @string = visited + [key];
+        let known = visited.contains(key);
         ^request = request;
         ^history = history;
         ^visited = seen;
         ^followed = followed + 1;
+        ^repeated = known;
     }
 }
 
@@ -348,7 +360,8 @@ object RedirectResponseCleanup {
 // More hops than allowed.
 enum TooManyRedirects is Error = (exceeded);
 
-// A URL was visited twice.
+// The limit was reached going round: the last URL was visited before. A URL may come back within the limit, as it does when a
+// site checks that the client keeps cookies (#1766).
 enum RedirectLoop is Error = (detected);
 
 // The body of the request cannot be sent again.
@@ -366,4 +379,57 @@ test "redirect policy bounds history and disables downgrade by default" {
     catch e is InvalidArgument {
         true;
     });
+}
+
+// Sends /page to /check and back until it has done so this many times.
+hidden object CheckingSite does Exchanging {
+    has rounds is int;
+    has seen is Atomic<int>;
+
+    CheckingSite(rounds is int) {
+        self.rounds = rounds;
+        seen = Atomic(0);
+    }
+
+    async response(request is Request) is ClientResponse {
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
+            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
+        );
+        let page = request::Head::target.url()::Parts::path == "/page";
+        let response = if page && seen.value() == rounds {
+            Response(status: Status.ok);
+        }
+        else {
+            if page {
+                seen.replace(seen.value() + 1);
+            }
+            Response(
+                status: Status.found,
+                headers: Headers(Header(name: "Location", value: if page: "/check" else: "/page"))
+            );
+        };
+        ClientResponse(
+            request: request,
+            response: response,
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+        );
+    }
+}
+
+async test "a URL may come back within the limit (#1766)" {
+    let request = Request(
+        method: Method.get,
+        target: AbsoluteTarget(ParsedUrl("http://example.test/page").parts())
+    );
+    let checked = await Redirecting(origin: CheckingSite(1), policy: Redirects(limit: 2))
+        .response(request);
+    test.is(checked::Head::status, Status.ok);
+    test.is(checked::Exchange::history.size(), 2);
+    test.throws(RedirectLoop) {
+        await Redirecting(origin: CheckingSite(100), policy: Redirects(limit: 5)).response(request);
+    };
+    test.throws(TooManyRedirects) {
+        await Redirecting(origin: CheckingSite(1), policy: Redirects(limit: 1)).response(request);
+    };
 }

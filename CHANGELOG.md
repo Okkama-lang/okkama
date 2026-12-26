@@ -17,6 +17,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   (#1762).
 - `ServerEvents` reads an event whose data is one line of up to 1 MiB, which is what `EventBody` writes. A line longer than 8 KB
   ended the stream with `EventStreamLimit` (#1763).
+- `RobotsPolicy` keeps the rules of a crawler whose name has a digit or a version, such as `MJ12bot` or `Bad/1.0`, to that
+  crawler. They went to the group before, so that a site which shuts out one of them was closed to everybody. A `Crawl-delay` ends
+  the list of names as a rule does. A page in place of `robots.txt`, and a line that is not UTF-8, no longer fail the whole
+  file (#1765).
+- `Redirecting` and `HttpClient(redirects: …)` follow a redirect to a URL seen before, up to the limit. A site that checks for
+  cookies sends its visitors away and back, and that was `RedirectLoop` (#1766).
 
 ## [0.12.5] — 2026-12-27
 
