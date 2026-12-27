@@ -8,6 +8,50 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `math`: #1791. Done 2026-12-27
+
+**What was wrong.** A `Decimal` was a text, read again by every action, and written with an exponent that people do not write:
+`5.997e1`. No operators, though `BigInt` has them. Rounding in a module of its own. Three error enums.
+
+**API.** The table is in the changelog. `math/rounding` is gone, `Rounding` is in `math/decimal`. `Extremes`, `ExtremesBy`, `Numbers`,
+`Vectors` and the constants keep their names and actions.
+
+**Behaves differently.**
+- `string()` has the spelling of JSON. A text kept in a database as `1e3` reads as the same number, but is no longer the text that is
+  written: compare numbers, not texts.
+- An exponent past 10^18 is `DecimalError.limit`; it was `InvalidDecimal`.
+- `Numbers` gathers the floats of a source that is no array at the first question, and keeps them.
+- `Vectors` takes arrays.
+
+**Speed.** ns, best of 5 runs:
+
+| | Before | After | Python |
+|---|---|---|---|
+| From text | 242 | 94 | 114 |
+| From an int | 142 | 9 | 81 |
+| `+` | 836 | 31 | 85 |
+| `*` | 874 | 9 | 86 |
+| Order | 205 | 16 | 58 |
+| `rounded` | 562 | 27 | 181 |
+| `divided` | 852 | 31 | 212 |
+| `string()` | 3 | 79 | 75 |
+| `float()` | 484 | 107 | 107 |
+| The sum of 1000 floats | 6445 | 1286 | 2444 |
+| `accurate_sum` of 1000 | 13805 | 1503 | 8770 |
+| `hypotenuse` of 1000 | 11128 | 1429 | 3375 |
+| `dot` of 1000 | 28733 | 1697 | 27532 |
+
+**Decided.**
+- Rounding is always said: `divided` and `rounded` have no usual mode. `string(places)` therefore never rounds.
+- There is no `/`: a quotient needs a scale and a rounding.
+- A decimal is two integers, the coefficient without zeros at its end, so `==` is the equality of numbers.
+- One rule for the spelling, `push_number` in `sparrow-core/src/host/native_numbers.rs`, for JSON and for `Decimal`.
+
+**Left for later.** `ShortestFloat` of `numbers/float` works with big rationals although `float.string()` is the shortest text already.
+The order of strings makes `Extremes` of words 1.7 times slower than Python.
+
+**Tests.** Inline. Micro benchmarks `decimal-plus`, `math-decimal-arithmetic`, `math-aggregate-work`, `aggregate-extremes`.
+
 ## `logging`: #1785. Done 2026-12-27
 
 **What was wrong.** Three kinds of logger: one with `info()`, one with a clock and fields, one with more fields. The fields were a second

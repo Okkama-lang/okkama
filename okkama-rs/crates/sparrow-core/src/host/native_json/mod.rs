@@ -401,7 +401,7 @@ fn write_tree_into<'a>(
                 Node::Number(text) if plain_integer(text) => out.push_str(text),
                 Node::Number(text) => {
                     if let Some(parts) = crate::host::native_numbers::components(text) {
-                        push_number(out, &parts);
+                        crate::host::native_numbers::push_number(out, &parts);
                     } else {
                         out.push_str(text);
                     }
@@ -588,37 +588,6 @@ fn plain_integer(text: &str) -> bool {
 /// The float nearest to a JSON number; one past the range is the largest float, as a literal of the language is (#986).
 fn nearest(text: &str) -> f64 {
     text.parse::<f64>().unwrap_or(0.0).clamp(f64::MIN, f64::MAX)
-}
-
-/// The JSON spelling of an exact decimal (as `json.Json` writes it):
-/// positional while that stays short — integers up to 21 digits, fractions
-/// down to 1e-6, the thresholds of JavaScript's `Number#toString` — and the
-/// canonical scientific form beyond them, so the value is never expanded.
-fn push_number(out: &mut String, parts: &crate::host::native_numbers::Decimal) {
-    let digits = parts.digits.as_str();
-    let length = digits.len() as i128;
-    let point = length + parts.exponent as i128;
-    let positional = if parts.exponent >= 0 { point <= 21 } else { point > -6 };
-    if !positional {
-        out.push_str(&crate::host::native_numbers::canonical(parts));
-        return;
-    }
-    if parts.sign < 0 {
-        out.push('-');
-    }
-    if parts.exponent >= 0 {
-        out.push_str(digits);
-        out.extend(std::iter::repeat_n('0', parts.exponent as usize));
-    } else if point > 0 {
-        let (whole, fraction) = digits.split_at(point as usize);
-        out.push_str(whole);
-        out.push('.');
-        out.push_str(fraction);
-    } else {
-        out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-point) as usize));
-        out.push_str(digits);
-    }
 }
 
 impl Heap {
@@ -1058,8 +1027,8 @@ mod source_tests {
 
 #[cfg(test)]
 mod writer_tests {
-    use super::{parser, push_number, push_quoted, tree_pointer, write_tree, Node};
-    use crate::host::native_numbers::{canonical, components};
+    use super::{parser, push_quoted, tree_pointer, write_tree, Node};
+    use crate::host::native_numbers::{canonical, components, push_number};
 
     fn tree(text: &str) -> (Vec<Node>, u64) {
         parser::parse(text, &num_bigint::BigInt::from(64)).unwrap()
@@ -1134,7 +1103,8 @@ mod writer_tests {
 
 #[cfg(test)]
 mod plain_integer_tests {
-    use super::{plain_integer, push_number};
+    use super::plain_integer;
+    use crate::host::native_numbers::push_number;
 
     /// Plain integers are written as `push_number` writes their decimal reading; every other
     /// spelling takes that reading.

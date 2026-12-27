@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 import "compare" take Order;
 
 object Bench {
@@ -21,7 +20,7 @@ object Bench {
             by: b,
             scale: 2,
             rounding: Rounding.half_even
-        ).rat().numerator() + a.rounded(scale: 0, rounding: Rounding.half_even).float().int() + a.float().int() + (if a.order(
+        ).rat().numerator() + a.rounded(scale: 0, rounding: Rounding.half_even).float().int() + a.float().int() + a.string(3).length() + (-a).abs().int() + (if a.order(
             b
         ) == Order.greater {
             1;

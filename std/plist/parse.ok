@@ -16,7 +16,7 @@ import "plist/value" take PlistValue, PlistBoolean, PlistInteger, PlistReal, Pli
     PlistDate, PlistUid, PlistArray, PlistDictionary, PlistMember, PlistKindMismatch, PlistKind,
     MissingPlistMember;
 import "collections/list" take List, EmptyList;
-import "math/decimal" take Decimal, InvalidDecimal;
+import "math/decimal" take Decimal;
 import "compare" take Order;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Decoded, Utf32Decoded;
@@ -856,53 +856,13 @@ hidden object PlistDecimalReal {
             };
         }
         let decimal = Decimal(raw);
-        let exponent = decimal.exponent();
+        let exponent = decimal::Parts::exponent;
         confirm exponent >= -4096 && exponent <= 4096
             else throw InvalidPlist.located(0, "real exponent limit exceeded");
-        let spelling = decimal.coefficient().string();
-        let negative = spelling.starts_with("-");
-        let digits = if negative {
-            spelling.slice(1, spelling.length());
-        }
-        else {
-            spelling;
-        };
-        let coefficient = (0..digits.length()).reduce(0.rat()) -> value, index {
-            value * 10.rat() + ("0123456789".find(digits.slice(index, index + 1)) else 0).rat();
-        };
-        let factor = (0..(if exponent < 0 {
-            -exponent;
-        }
-        else {
-            exponent;
-        })).reduce(1.rat()) -> value, index {
-            value * 10.rat();
-        };
-        let magnitude = if exponent < 0 {
-            coefficient / factor;
-        }
-        else {
-            coefficient * factor;
-        };
-        // Exact largest finite binary64, (2^53-1)*2^971, as decimal text.
-        let absolute = if raw.starts_with("-") {
-            raw.slice(1, raw.length());
-        }
-        else {
-            raw;
-        };
-        confirm Decimal(absolute).order(
-            Decimal(
-                "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368"
-            )
-        ) != Order.greater
+        // The largest finite binary64.
+        confirm decimal.abs() <= Decimal((2.pow(53) - 1) * 2.pow(971))
             else throw InvalidPlist.located(0, "real outside finite binary64");
-        (if negative {
-            -magnitude;
-        }
-        else {
-            magnitude;
-        }).float();
+        decimal.float();
     }
 }
 

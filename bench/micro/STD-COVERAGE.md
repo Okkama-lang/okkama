@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-296 of 351 non-runtime module files have an explicitly declared measured action.
+295 of 350 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -236,7 +236,6 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `math/aggregate` | aggregate-extremes, math-aggregate-work |
 | `math/constants` | — |
 | `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic |
-| `math/rounding` | math-decimal-arithmetic |
 | `message/header` | message-header, message-header-work |
 | `mime/disposition` | mime-disposition |
 | `mime/media_type` | mime-media-type, mime-extension, mime-parameters, mime-scanning |

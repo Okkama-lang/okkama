@@ -687,9 +687,10 @@ which one it trusts.
 Money is a `Decimal`: adding, subtracting and multiplying keep every digit,
 and the two operations that must drop digits, `divided` and `rounded`, take
 the scale and the `Rounding` as arguments, so no rounding mode is a hidden
-default (`half_even` and `away_from_zero` part ways on `2.5`). A decimal's
-`string()` is its canonical text, one spelling per value (`6.007e1`), made
-for storage and comparison, not for a receipt. Showing an amount to people
+default (`half_even` and `away_from_zero` part ways on `2.5`). `+`, `-` and
+`*` take another decimal or an integer. A decimal's `string()` is its
+shortest text, one spelling per value: `1.20` is written `1.2`, and
+`string(2)` writes both digits. Showing an amount to people
 is a separate step through a locale: the same number is `€60,070.00` in
 English and `60.070,00 €` in German, with the grouping, the separator and the
 symbol's place taken from the locale data. `Sample` gives the usual summary

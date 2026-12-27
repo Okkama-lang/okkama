@@ -24,6 +24,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`Decimal` is written as people write it, has operators, and is ten times faster (#1791).**
+
+  ```okkama
+  import "math/decimal" take Decimal, Rounding;
+
+  let price = Decimal("19.99");
+  (price * 3 + Decimal("0.10")).string();                                // "60.07"; it was "6.007e1"
+  Decimal("19.90").string(2);                                            // "19.90"; string() is "19.9"
+  price < 20;                                                            // true
+  price.divided(by: 3, scale: 2, rounding: Rounding.half_even).string(); // "6.66"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Decimal("59.97").string()` is `"5.997e1"`, `Decimal("1000").string()` is `"1e3"` | `"59.97"`, `"1000"`, as JSON writes them; an exponent only from `1e21` up and `1e-7` down |
+  | `a.plus(b)`, `a.minus(b)`, `a.times(Decimal(3))`, `a.divided(by: Decimal(7), …)` | also `a + b`, `a - b`, `a * 3`, `-a`, `a < 3`, `a.divided(by: 7, …)` |
+  | — | `string(places)`, `int()`, `abs()`, `negated()`, `Decimal(coefficient: 1999, exponent: -2)` |
+  | `a.coefficient()`, `a.exponent()` | `a::Parts::coefficient`, `a::Parts::exponent` |
+  | `import "math/rounding" take Rounding` | `import "math/decimal" take Decimal, Rounding` |
+  | `InvalidDecimal`, `DecimalDivisionByZero`, `DecimalLimitExceeded` | `DecimalError.invalid(text)`, `.division_by_zero`, `.limit(digits)` |
+  | `Vectors(left:, right:)` of any `Sequencing<float>` | of arrays |
+
+  A sum of two decimals takes 31 ns instead of 836, a product 9 instead of 874, a division 31 instead of 852, reading one 94 instead of
+  242. Writing one takes 79: it was kept as text. `Numbers` and `Vectors` of `math/aggregate` are 5 to 17 times faster.
 - **Logging has one logger, and a destination is put together from objects that say what they do (#1785).**
 
   ```okkama

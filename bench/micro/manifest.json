@@ -1739,8 +1739,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "numbers/float:ShortestFloat.new",
-      "numbers/float:ShortestFloat.decimal",
-      "math/decimal:Decimal.coefficient"
+      "numbers/float:ShortestFloat.decimal"
     ]
   },
   "operator-adding": {
@@ -9524,8 +9523,7 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "math/decimal",
-      "math/rounding"
+      "math/decimal"
     ],
     "actions": [
       "math/decimal:Decimal.minus",
@@ -9534,7 +9532,10 @@
       "math/decimal:Decimal.rounded",
       "math/decimal:Decimal.rat",
       "math/decimal:Decimal.float",
-      "math/decimal:Decimal.order"
+      "math/decimal:Decimal.order",
+      "math/decimal:Decimal.abs",
+      "math/decimal:Decimal.int",
+      "math/decimal:Decimal.string"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9552,7 +9553,8 @@
       "math/aggregate:Numbers.product",
       "math/aggregate:Numbers.hypotenuse",
       "math/aggregate:Vectors.dot",
-      "math/aggregate:Vectors.distance"
+      "math/aggregate:Vectors.distance",
+      "math/aggregate:Numbers.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

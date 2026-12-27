@@ -226,10 +226,7 @@ def contribution(name, i):
     if name=='locale-decimal':return len(f'{i:,}'.replace(',','.')+',50')%7
     if name=='heap-top':return min(i%9,5,3)%7
     if name=='decimal-plus':
-        digits=str(i*100+75)
-        exponent=len(digits)-3
-        text=digits[0]+('.'+digits[1:] if len(digits)>1 else '')+('e'+str(exponent) if exponent else '')
-        return len(text)%7
+        return len(str(i)+'.75')%7
     if name=='md5':return hashlib.md5(data8).digest()[0]%7
     if name=='sha1':return hashlib.sha1(data8).digest()[0]%7
     if name=='blake2b':return hashlib.blake2b(data8,digest_size=32).digest()[0]%7
@@ -1662,13 +1659,13 @@ def _w244_db_statement_values(i):
 def _w244_db_row_readers(i):
     """db-row-readers"""
     v = i % 9 + 1
-    return v + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + v + 1 + 7 + 3 + 20 + 3
+    return v + 5 + len("12.5") + (1 if v % 2 == 0 else 0) + 3 + v + 1 + 7 + 3 + 20 + 3
 
 
 def _w244_db_row_maybes(i):
     """db-row-maybes"""
     v = i % 9 + 1
-    return v + 5 + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + 7 + 2
+    return v + 5 + 5 + len("12.5") + (1 if v % 2 == 0 else 0) + 3 + 7 + 2
 
 
 def _w244_db_query_forms(i):
@@ -1798,7 +1795,7 @@ def _w244_locale_numbers_kept(i):
     german = lambda n: "{:,}".format(n).replace(",", ".")
     # CLDR 46: the usual digits are up to three after the point; de writes a space before the sign of thousandths.
     return (code(german(v * 1000000 + 234567) + ",25") + code(german(-1000 * v)) + code(str(v) + "\u00a0\u2030")
-            + code("".join(chr(0x660 + int(d)) for d in "12" + str(v))) + code(".") + len("%d.2345e3" % v))
+            + code("".join(chr(0x660 + int(d)) for d in "12" + str(v))) + code(".") + len("%d234.5" % v))
 
 
 def _w244_locale_money(i):
@@ -2475,7 +2472,7 @@ TAIL244_ORACLES = {
     'numbers-bigint-arithmetic': lambda i, v, x: (v*7+1)-6+(v*7+1)*6+(v*7+1)//6+(v*7+1)%6+(v*7+1).bit_length()+1,
     'numbers-bigint-powers': lambda i, v, x: math.gcd(v,6)+math.lcm(v,6)+v**3+v**2,
     'numbers-rational-arithmetic': lambda i, v, x: sum(r.numerator+r.denominator+len(str(r.numerator)+"/"+str(r.denominator)) for r in (fractions.Fraction(v,3)+fractions.Fraction(2,5),fractions.Fraction(v,3)-fractions.Fraction(2,5),fractions.Fraction(v,3)*fractions.Fraction(2,5),fractions.Fraction(v,3)/fractions.Fraction(2,5)))+int(fractions.Fraction(v,3)<fractions.Fraction(2,5)),
-    'math-decimal-arithmetic': lambda i, v, x: (4*v-1)+(4*v+1)+(4*v+1)+2*v+1,
+    'math-decimal-arithmetic': lambda i, v, x: (4*v-1)+(4*v+1)+(4*v+1)+2*v+1+len(str(v)+'.250')+v,
     'math-aggregate-work': lambda i, v, x: 2*(v+7)+12*v+int(math.hypot(v,3,4))+v*v+5,
     'time-date-work': lambda i, v, x: 2*datetime.date(2024,1,v).toordinal()+v+63,
     'time-weekday': lambda i, v, x: datetime.date(2024,1,v).isoweekday(),

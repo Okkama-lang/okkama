@@ -5,9 +5,10 @@ mod support;
 use okkama_compiler::{SourceFile, ir, lowering, syntax};
 
 fn lower(module: &str, natives: &str, body: &str) -> ir::Module {
+    let version = if module == "runtime/decimal" { 2 } else { 1 };
     let source = SourceFile::new(
         "providers.ok",
-        format!("module {module} v1.0.0; {natives} main() is int {{ {body} }}"),
+        format!("module {module} v{version}.0.0; {natives} main() is int {{ {body} }}"),
     )
     .unwrap();
     lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap())
@@ -66,10 +67,12 @@ fn bigint_and_decimal_are_exact() {
     );
     expect(
         "runtime/decimal",
-        "native decimal_canonical(origin is string) is string;
-         native decimal_order(left is string, right is string) is int;",
-        r#"if decimal_canonical("001.2000") == "1.2" && decimal_canonical("1000") == "1e3"
-              && decimal_order("1.10", "1.1") == 0 && decimal_order("-2", "1e-9") == -1 { 42; } else { 0; }"#,
+        "native decimal_coefficient(text is string) is int;
+         native decimal_exponent(text is string) is int;
+         native decimal_text(coefficient is int, exponent is int) is string;
+         native decimal_order(coefficient is int, exponent is int, other is int, power is int) is int;",
+        r#"if decimal_coefficient("001.2000") == 12 && decimal_exponent("1000") == 3 && decimal_text(5997, -2) == "59.97"
+              && decimal_order(11, -1, 11, -1) == 0 && decimal_order(-2, 0, 1, -9) == -1 { 42; } else { 0; }"#,
         "42",
     );
 }

@@ -4188,12 +4188,13 @@ total > Money(cents: 300);                           // order() == Order.greater
   ролью-оператором не бывает.
 - В std: `BigInt` (`+ - * / %`, `-a`, сравнения; `/` отбрасывает дробную часть
   к нулю; `BigInt(7)` и `.int()`, потому что `BigInt` хранит `int`, #189), `Duration` (`+ -`, `-a`, сравнения), `Instant` и `MonotonicInstant`
-  (`+ Duration`, `- Duration`, `- Instant`, сравнения), `Decimal` (сравнения).
+  (`+ Duration`, `- Duration`, `- Instant`, сравнения), `Decimal` (`+ - *` с `Decimal`
+  или `int`, `-a`, сравнения).
 
 Обычные целочисленные величины std используют произвольный `int` (#511):
 `Row.int(name)` возвращает целое любого размера, `Json.int()` — до 4096 бит,
 потому что документ может прислать кто угодно; их необязательные читатели — `Maybe<int>` или `Presence<int>`, а `Duration.nanoseconds()` —
-`int`. `Decimal.coefficient()`, `BigRational.numerator()` /
+`int`. `Decimal::Parts::coefficient`, `BigRational.numerator()` /
 `denominator()`, длины HTTP-тел, целые plist и UID, размеры и счётчики тоже
 используют `int`. Доменные объекты и явная числовая обёртка `BigInt` остаются.
 
@@ -6783,23 +6784,23 @@ stop-протокол и ожидают Future владельца. Исполн�
 Десятичного литерала, токена `DECIMAL` и десятичного примитивного типа нет:
 литерал с десятичной точкой или экспонентой — это `float`. Точная десятичная
 арифметика — библиотечный объект `Decimal` из `math/decimal`, создаваемый из
-текста или целого, с явным округлением из `math/rounding`:
+текста или целого, с явным округлением:
 
 <!-- check: body -->
 ```typescript okkama
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 
-let subtotal = Decimal("12.99").plus(Decimal("7.00"));
-let discounted = subtotal.times(Decimal("0.85")).rounded(scale: 2, rounding: Rounding.half_even);
-let share = discounted.divided(by: Decimal(3), scale: 2, rounding: Rounding.half_even);
+let subtotal = Decimal("12.99") + Decimal("7.00");
+let discounted = (subtotal * Decimal("0.85")).rounded(scale: 2, rounding: Rounding.half_even);
+let share = discounted.divided(by: 3, scale: 2, rounding: Rounding.half_even);
 share.string();   // "5.66"
 ```
 
-`plus`, `minus` и `times` сохраняют все цифры; `divided` и `rounded` явно
+`+`, `-` и `*` сохраняют все цифры; `divided` и `rounded` явно
 принимают масштаб и `Rounding`, так что никакой режим округления не
-подразумевается молча. `string()` — каноническая запись (`"1.699e1"`) для
-хранения и сравнения; показ суммы людям идёт через локаль (`LocaleMoney`
+подразумевается молча. `string()` — самая короткая запись (`"16.99"`, а для
+`1.20` — `"1.2"`), `string(2)` пишет не меньше двух цифр после точки; показ
+суммы людям идёт через локаль (`LocaleMoney`
 из `locale/number`). Модуля денег нет: приложение само
 задаёт свои денежные инварианты и политику распределения поверх `Decimal`, и
 `float` в арифметику входить не обязан.

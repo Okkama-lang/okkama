@@ -718,11 +718,7 @@
    ],
    [
     "math/decimal",
-    "Exact immutable decimal value."
-   ],
-   [
-    "math/rounding",
-    "How a number is rounded to fewer digits."
+    "Exact decimal numbers, for money and for every number that people write."
    ]
   ],
   "message": [
@@ -1088,7 +1084,7 @@
    ],
    [
     "runtime/math_aggregate",
-    "The native layer under math/aggregate, statistics: the calls those modules make into the host runtime."
+    "The native layer under math/aggregate: the calls that module makes into the host runtime."
    ],
    [
     "runtime/net",

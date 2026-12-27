@@ -187,7 +187,7 @@ fn route(native: Native) -> Option<Provider> {
     }
     let name = native.name();
     Some(match native.module() {
-        "runtime/math_aggregate" | "runtime/layout" => Provider::Misc,
+        "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
         "runtime/format" | "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,

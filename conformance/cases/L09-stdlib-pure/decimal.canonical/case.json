@@ -35,7 +35,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - trailing zeros\nok 2 - scientific canonical\nok 3 - negative coefficient\nok 4 - negative exponent\nok 5 - 1000 exponent\nok 6 - equal values\nok 7 - whitespace rejected\nchecks: 7, failed: 0\n"
+      "text": "ok 1 - trailing zeros\nok 2 - plain canonical\nok 3 - negative coefficient\nok 4 - negative exponent\nok 5 - 1000 exponent\nok 6 - equal values\nok 7 - whitespace rejected\nchecks: 7, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -46,7 +46,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "math/decimal header: equivalent spellings share one canonical form (001.2000 -> 1.2, 1000 -> 1e3), so trailing zeros move into the exponent (-0.50 = -5 x 10^-1); construction never trims whitespace."
+    "expected_basis": "math/decimal header: equivalent spellings share one canonical form (001.2000 -> 1.2, 1e3 -> 1000), and its coefficient does not end with a zero (-0.50 = -5 x 10^-1, 1000 = 1 x 10^3); construction never trims whitespace."
   },
   "status": "mandatory",
   "notes": "D-045: only two canonical spellings are documented; the general string rule is not asserted."

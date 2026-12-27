@@ -3,8 +3,7 @@ module bible/numbers v1.0.0;
 // Exact money with Decimal and a rounding the program names, shown to people
 // through a locale; a sample's summary statistics and a fitted line; and a
 // float sum that keeps the small terms.
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 import "math/aggregate" take Numbers;
 import "statistics" take Sample, Pairs;
 import "locale/number" take LocaleMoney;
@@ -12,13 +11,13 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let total = Decimal("19.99").times(Decimal(3)).plus(Decimal("0.10"));
+    let total = Decimal("19.99") * 3 + Decimal("0.10");
     out.writeln("stored " + total.string() + ", split in 7: "
-        + total.divided(by: Decimal(7), scale: 2, rounding: Rounding.half_even).string());
+        + total.divided(by: 7, scale: 2, rounding: Rounding.half_even).string());
     out.writeln("2.5 to even: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.half_even).string()
         + ", away from zero: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.away_from_zero).string());
     for ["en", "de"] -> tag {
-        out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total.times(Decimal(1000))));
+        out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total * 1000));
     }
     let times = Sample(values: [12.0, 15.0, 11.0, 30.0, 14.0, 14.0]);
     out.writeln("mean " + times.mean().string() + ", median " + times.median().string()

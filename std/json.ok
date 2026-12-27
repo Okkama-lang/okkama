@@ -1087,16 +1087,16 @@ hidden object ExactJsonNumber {
     ExactJsonNumber(:exact, :origin);
 
     int() is int {
-        confirm exact.exponent() >= 0 else throw self.refusal("integer required");
+        confirm exact::Parts::exponent >= 0 else throw self.refusal("integer required");
         confirm exact.string().length() <= 1300
             else throw self.refusal("integer exceeds 4096 bits");
         let scale = try {
-            BoundedPower(base: 10).int(exact.exponent(), 4096);
+            BoundedPower(base: 10).int(exact::Parts::exponent, 4096);
         }
         catch failure is BigPowerLimitExceeded {
             throw self.refusal("integer exceeds 4096 bits");
         };
-        let value = exact.coefficient() * scale;
+        let value = exact::Parts::coefficient * scale;
         confirm value.abs() < 2.pow(4096) else throw self.refusal("integer exceeds 4096 bits");
         value;
     }
@@ -1341,7 +1341,7 @@ test "reads check kinds and name the pointer" {
     test.is(numbers[3].int(), 100);
     test.is(numbers[4].int(), 123456789012345678);
     test.is(numbers[5].int(), 1234567890123456789);
-    test.is(numbers[2].number().string(), "5e-1");
+    test.is(numbers[2].number().string(), "0.5");
     test.is(numbers[6].int().string(), "9223372036854775808");
     //test.is(try { numbers[6].int(); ""; } catch failure is JsonError { failure.pointer(); }, "/a~1b/~0/6");
     test.is(doc.text("s") + doc.get("o").text("k"), "xv");
@@ -2286,7 +2286,7 @@ test "an integer of more than 4096 bits is refused before it is read (#1778)" {
             "/0 integer exceeds 4096 bits"
         );
     }
-    test.is(ParsedJson(long).root().number().coefficient(), 10.pow(5000) - 1);
+    test.is(ParsedJson(long).root().number()::Parts::coefficient, 10.pow(5000) - 1);
 }
 
 test "the steps of a pointer and what an absent member is asked (#1778)" {

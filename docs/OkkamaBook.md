@@ -4028,14 +4028,15 @@ total > Money(cents: 300);                           // order() == Order.greater
 - In std: `BigInt` (`+ - * / %`, `-a`, ordering; `/` truncates toward zero;
   `BigInt(7)` and `.int()`, since a BigInt holds an `int`, #189),
   `Duration` (`+ -`, `-a`, ordering), `Instant` and `MonotonicInstant`
-  (`+ Duration`, `- Duration`, `- Instant`, ordering), `Decimal` (ordering).
+  (`+ Duration`, `- Duration`, `- Instant`, ordering), `Decimal` (`+ - *` with a
+  `Decimal` or an `int`, `-a`, ordering).
 
 Ordinary std integer quantities use arbitrary-precision `int` (#511):
 `Row.int(name)` returns an integer of any size and `Json.int()` one of up to
 4096 bits, since a document may come from anybody; their optional readers
 return `Maybe<int>` or `Presence<int>`, and `Duration.nanoseconds()` returns
 `int`.
-`Decimal.coefficient()`, `BigRational.numerator()` / `denominator()`, HTTP body
+`Decimal::Parts::coefficient`, `BigRational.numerator()` / `denominator()`, HTTP body
 lengths, plist integers and UIDs, sizes and counters also use `int`. Domain
 objects and the explicit `BigInt` numeric wrapper remain available.
 
@@ -6549,23 +6550,23 @@ in `okkama-rs/examples/channels`.
 There is no decimal literal, no `DECIMAL` token and no decimal primitive type:
 a literal with a decimal point or an exponent is a `float`. Exact decimal
 arithmetic is the library object `Decimal` from `math/decimal`, made from
-text or an integer, with explicit rounding from `math/rounding`:
+text or an integer, with explicit rounding:
 
 <!-- check: body -->
 ```typescript okkama
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 
-let subtotal = Decimal("12.99").plus(Decimal("7.00"));
-let discounted = subtotal.times(Decimal("0.85")).rounded(scale: 2, rounding: Rounding.half_even);
-let share = discounted.divided(by: Decimal(3), scale: 2, rounding: Rounding.half_even);
+let subtotal = Decimal("12.99") + Decimal("7.00");
+let discounted = (subtotal * Decimal("0.85")).rounded(scale: 2, rounding: Rounding.half_even);
+let share = discounted.divided(by: 3, scale: 2, rounding: Rounding.half_even);
 share.string();   // "5.66"
 ```
 
-`plus`, `minus` and `times` keep every digit; `divided` and `rounded` take the
+`+`, `-` and `*` keep every digit; `divided` and `rounded` take the
 scale and the `Rounding` explicitly, so no rounding mode is a hidden default.
-`string()` is the canonical spelling (`"1.699e1"`), for storage and
-comparison; showing an amount to people goes through a locale
+`string()` is the shortest spelling (`"16.99"`, and `"1.2"` for `1.20`), and
+`string(2)` writes at least two digits after the point; showing an amount to
+people goes through a locale
 (`LocaleMoney` of `locale/number`). There is no money
 module: an application states its own monetary invariants and allocation
 policy on top of `Decimal`, and no `float` needs to enter the arithmetic.

@@ -3750,26 +3750,10 @@
     },
     {
       "id": "STD.MATH.DECIMAL",
-      "title": "std math/decimal public contract (Decimal, DecimalDivisionByZero, DecimalLimitExceeded, InvalidDecimal)",
+      "title": "std math/decimal public contract (Decimal, DecimalError, Rounding)",
       "family": "Standard library: math",
       "spec_refs": [
         "std/math/decimal.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MATH.ROUNDING",
-      "title": "std math/rounding public contract (Rounding)",
-      "family": "Standard library: math",
-      "spec_refs": [
-        "std/math/rounding.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

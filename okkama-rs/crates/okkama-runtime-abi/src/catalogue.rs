@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 209), ((AbiKind::Sync, Transport::Handle), 326),
+        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 326),
             ((AbiKind::Sync, Transport::Opaque), 7), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 43)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -283,14 +283,14 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 215), (HandleRole::Uses, 236), (HandleRole::Publishes, 111),
+        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 236), (HandleRole::Publishes, 111),
             (HandleRole::Closes, 22)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
         // #1133: 23 natives that compute without the host (net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
-        let effects_expected = [(Effect::Pure, 318), (Effect::Stdio, 7), (Effect::Host, 259)];
+        let effects_expected = [(Effect::Pure, 325), (Effect::Stdio, 7), (Effect::Host, 259)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

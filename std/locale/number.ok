@@ -20,8 +20,7 @@ import "locale" take Locale, LocaleError;
 import "locale/internal/numbers" take CldrNumbers;
 import "locale/internal/digits" take LocaleDigits;
 import "locale/internal/currencies" take CldrCurrencies, CurrencySymbolLetters;
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 import "strings/parse" take Number;
 import "compare" take Comparing, Order;
 import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
@@ -184,7 +183,7 @@ object LocaleNumbers {
 
     // A number. LocaleError.number for one of more than 1024 digits before the point.
     text(value is Decimal) is string {
-        self.plain().text(value, value.coefficient() < 0);
+        self.plain().text(value, value < 0);
     }
 
     // The same.
@@ -211,7 +210,7 @@ object LocaleNumbers {
 
     // A share as a percent: 0.25 is `25 %`.
     percent(value is Decimal) is string {
-        self.hundredths().text(value.times(Decimal("1e2")), value.coefficient() < 0);
+        self.hundredths().text(value * 100, value < 0);
     }
 
     // The same.
@@ -226,7 +225,7 @@ object LocaleNumbers {
 
     // A share in thousandths: 0.025 is `25 ‰`.
     per_mille(value is Decimal) is string {
-        self.thousandths().text(value.times(Decimal("1e3")), value.coefficient() < 0);
+        self.thousandths().text(value * 1000, value < 0);
     }
 
     // The same.
@@ -249,9 +248,9 @@ object LocaleNumbers {
     // The same for a whole number, `1.234,0` too.
     int(text is string) is int {
         let read = self.reader().number(text);
-        confirm read.exponent() >= 0 && read.exponent() <= 1024
+        confirm read::Parts::exponent >= 0 && read::Parts::exponent <= 1024
             else throw LocaleError.number(text, "it is no whole number of at most 1024 digits");
-        read.coefficient() * 10.pow(read.exponent());
+        read.int();
     }
 
     // The text with its digits 0 to 9 in the digits of the language.
@@ -379,7 +378,7 @@ object LocaleMoney {
 
     // An amount. LocaleError.number for one of more than 1024 digits before the point.
     text(amount is Decimal) is string {
-        let negative = amount.coefficient() < 0;
+        let negative = amount < 0;
         if units.size() == 0 {
             return writer.text(amount, negative);
         }
@@ -914,8 +913,8 @@ hidden object DigitRules {
 
     // The value by these rules.
     rounded(value is Decimal) is RoundedNumber {
-        let coefficient = value.coefficient();
-        let exponent = value.exponent();
+        let coefficient = value::Parts::coefficient;
+        let exponent = value::Parts::exponent;
         let size = coefficient.abs().string().length() + exponent;
         let most = if !significant: maximum else: if size < 2: 2 - size else: 0;
         if coefficient == 0 || exponent + most >= 0 {
@@ -923,10 +922,11 @@ hidden object DigitRules {
         }
         // What is far below the last digit rounds as anything that small does.
         let close = if size + most < 0: Decimal(
-            (if coefficient < 0: "-1e" else: "1e") + (0 - most - 2).string()
+            coefficient: coefficient.sign(),
+            exponent: -most - 2
         ) else: value;
         let rounded = close.rounded(most, rounding);
-        RoundedNumber(rounded.coefficient().abs(), rounded.exponent());
+        RoundedNumber(rounded::Parts::coefficient.abs(), rounded::Parts::exponent);
     }
 }
 
@@ -1135,11 +1135,11 @@ hidden object NumberWriter {
 
     // The power of ten of the first digit of a value.
     hidden magnitude(value is Decimal) is int {
-        RoundedNumber(value.coefficient().abs(), value.exponent()).magnitude();
+        RoundedNumber(value::Parts::coefficient.abs(), value::Parts::exponent).magnitude();
     }
 
     hidden divided(value is Decimal, power is int) is Decimal {
-        if power == 0: value else: value.times(Decimal("1e" + (0 - power).string()));
+        if power == 0: value else: value * Decimal(coefficient: 1, exponent: -power);
     }
 
     // The largest power of ten up to size that has a pattern, or -1.

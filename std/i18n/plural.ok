@@ -49,8 +49,8 @@ object PluralNumber {
 
     // A decimal, written without an exponent: 1.50 has one digit after the point. PluralNumber("1.50") keeps both.
     PluralNumber(value is Decimal) {
-        let digits = value.coefficient().abs();
-        let shift = value.exponent();
+        let digits = value::Parts::coefficient.abs();
+        let shift = value::Parts::exponent;
         confirm shift >= -1024 && shift <= 1024
             else throw InvalidArgument.because(
                 "a number of more than 1024 digits: " + value.string()

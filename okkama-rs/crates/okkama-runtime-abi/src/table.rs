@@ -24,11 +24,6 @@ natives! {
     Latin1Decode = 39, "runtime/single_byte@1::latin1_decode/1", "(@byte) -> string";
     BigintValid = 40, "runtime/bigint@1::bigint_valid/1", "(string) -> bool";
     BigintBits = 43, "runtime/bigint@1::bigint_bits/1", "(string) -> int";
-    DecimalValid = 53, "runtime/decimal@1::decimal_valid/1", "(string) -> bool";
-    DecimalCanonical = 54, "runtime/decimal@1::decimal_canonical/1", "(string) -> string";
-    DecimalCoefficient = 55, "runtime/decimal@1::decimal_coefficient/1", "(string) -> string";
-    DecimalExponent = 56, "runtime/decimal@1::decimal_exponent/1", "(string) -> int";
-    DecimalOrder = 57, "runtime/decimal@1::decimal_order/2", "(string, string) -> int";
     BufferStateCreate = 58, "runtime/buffer@1::buffer_state_create/1", "(@byte) -> runtime.buffer::BufferState";
     BufferStateRead = 59, "runtime/buffer@1::buffer_state_read/2", "(runtime.buffer::BufferState, int) -> @byte";
     BufferStateAppend = 60, "runtime/buffer@1::buffer_state_append/2", "(runtime.buffer::BufferState, @byte) -> int";
@@ -173,7 +168,6 @@ natives! {
     LayoutWrap = 293, "runtime/layout@1::wrap/2", "(string, int) -> string";
     LayoutShorten = 294, "runtime/layout@1::shorten/3", "(string, int, string) -> string";
     LocalePreferredLanguageTags = 295, "runtime/locale@1::preferred_language_tags/0", "() -> @string";
-    MathAggregateAggregateSquareRoot = 296, "runtime/math_aggregate@1::aggregate_square_root/1", "(float) -> float";
     NetIpParse = 297, "runtime/net@1::ip_parse/3", "(int, string, int) -> @byte";
     NetIpFormat = 298, "runtime/net@1::ip_format/1", "(@byte) -> string";
     NetworkDnsAddresses = 299, "runtime/network@1::dns_addresses/2", "async (string, int) -> @@string";
@@ -592,5 +586,18 @@ natives! {
     JsonJsonObjectWithout = 815, "runtime/json@1::json_object_without/2", "(runtime.json::JsonNodeState, string) -> runtime.json::JsonNodeState";
     JsonJsonSplitItems = 816, "runtime/json@1::json_split_items/2", "(runtime.json::JsonSplitState, @byte) -> @@byte";
     JsonJsonSplitRest = 817, "runtime/json@1::json_split_rest/1", "(runtime.json::JsonSplitState) -> @@byte";
+    DecimalDecimalValid = 818, "runtime/decimal@2::decimal_valid/1", "(string) -> bool";
+    DecimalDecimalCoefficient = 819, "runtime/decimal@2::decimal_coefficient/1", "(string) -> int";
+    DecimalDecimalExponent = 820, "runtime/decimal@2::decimal_exponent/1", "(string) -> int";
+    DecimalDecimalZeros = 821, "runtime/decimal@2::decimal_zeros/1", "(int) -> int";
+    DecimalDecimalText = 822, "runtime/decimal@2::decimal_text/2", "(int, int) -> string";
+    DecimalDecimalOrder = 823, "runtime/decimal@2::decimal_order/4", "(int, int, int, int) -> int";
+    DecimalDecimalFloat = 824, "runtime/decimal@2::decimal_float/2", "(int, int) -> float";
+    MathAggregateAggregateSum = 825, "runtime/math_aggregate@2::aggregate_sum/1", "(@float) -> float";
+    MathAggregateAggregateExactSum = 826, "runtime/math_aggregate@2::aggregate_exact_sum/1", "(@float) -> float";
+    MathAggregateAggregateProduct = 827, "runtime/math_aggregate@2::aggregate_product/1", "(@float) -> float";
+    MathAggregateAggregateNorm = 828, "runtime/math_aggregate@2::aggregate_norm/1", "(@float) -> float";
+    MathAggregateAggregateDot = 829, "runtime/math_aggregate@2::aggregate_dot/2", "(@float, @float) -> float";
+    MathAggregateAggregateDistance = 830, "runtime/math_aggregate@2::aggregate_distance/2", "(@float, @float) -> float";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

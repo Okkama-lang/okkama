@@ -17,6 +17,6 @@ async main() is int {
     let restored = (await connection.query("SELECT amount FROM ledger").one()).decimal("amount");
     let reply = (Json(fields: [JsonField("amount", Json(value: restored))])).string();
     let reparsed is Decimal = ParsedJson(origin: reply).root().number("amount");
-    Stdout().writeln(reparsed.coefficient().string() + " e" + reparsed.exponent().string());
+    Stdout().writeln(reparsed::Parts::coefficient.string() + " e" + reparsed::Parts::exponent.string());
     0;
 }

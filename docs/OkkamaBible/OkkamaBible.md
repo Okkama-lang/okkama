@@ -23773,8 +23773,7 @@ module bible/numbers v1.0.0;
 // Exact money with Decimal and a rounding the program names, shown to people
 // through a locale; a sample's summary statistics and a fitted line; and a
 // float sum that keeps the small terms.
-import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
+import "math/decimal" take Decimal, Rounding;
 import "math/aggregate" take Numbers;
 import "statistics" take Sample, Pairs;
 import "locale/number" take LocaleMoney;
@@ -23782,13 +23781,13 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let total = Decimal("19.99").times(Decimal(3)).plus(Decimal("0.10"));
+    let total = Decimal("19.99") * 3 + Decimal("0.10");
     out.writeln("stored " + total.string() + ", split in 7: "
-        + total.divided(by: Decimal(7), scale: 2, rounding: Rounding.half_even).string());
+        + total.divided(by: 7, scale: 2, rounding: Rounding.half_even).string());
     out.writeln("2.5 to even: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.half_even).string()
         + ", away from zero: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.away_from_zero).string());
     for ["en", "de"] -> tag {
-        out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total.times(Decimal(1000))));
+        out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total * 1000));
     }
     let times = Sample(values: [12.0, 15.0, 11.0, 30.0, 14.0, 14.0]);
     out.writeln("mean " + times.mean().string() + ", median " + times.median().string()
@@ -23805,7 +23804,7 @@ main() is int {
 Output:
 
 ```text
-stored 6.007e1, split in 7: 8.58
+stored 60.07, split in 7: 8.58
 2.5 to even: 2, away from zero: 3
 en: €60,070.00
 de: 60.070,00 €
@@ -23817,9 +23816,10 @@ sum 0, accurate 1
 Money is a `Decimal`: adding, subtracting and multiplying keep every digit,
 and the two operations that must drop digits, `divided` and `rounded`, take
 the scale and the `Rounding` as arguments, so no rounding mode is a hidden
-default (`half_even` and `away_from_zero` part ways on `2.5`). A decimal's
-`string()` is its canonical text, one spelling per value (`6.007e1`), made
-for storage and comparison, not for a receipt. Showing an amount to people
+default (`half_even` and `away_from_zero` part ways on `2.5`). `+`, `-` and
+`*` take another decimal or an integer. A decimal's `string()` is its
+shortest text, one spelling per value: `1.20` is written `1.2`, and
+`string(2)` writes both digits. Showing an amount to people
 is a separate step through a locale: the same number is `€60,070.00` in
 English and `60.070,00 €` in German, with the grouping, the separator and the
 symbol's place taken from the locale data. `Sample` gives the usual summary
@@ -29933,8 +29933,7 @@ documented.
 |---|---|
 | `math/aggregate` | One-pass aggregates over Iterating values. |
 | `math/constants` | Finite mathematical constants, as module constants (#153): |
-| `math/decimal` | Exact immutable decimal value. |
-| `math/rounding` | How a number is rounded to fewer digits. |
+| `math/decimal` | Exact decimal numbers, for money and for every number that people write. |
 
 ### `message`
 
@@ -30075,7 +30074,7 @@ documented.
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
 | `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
-| `runtime/math_aggregate` | The native layer under math/aggregate, statistics: the calls those modules make into the host runtime. |
+| `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip, net/multicast, net/tcp, net/udp: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |

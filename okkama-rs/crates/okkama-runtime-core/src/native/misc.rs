@@ -1,7 +1,7 @@
 //! Small std natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/math_aggregate`, `runtime/layout`. Failure texts follow the Perl
+//! `runtime/layout`. Failure texts follow the Perl
 //! provider. `runtime/secret` is Sparrow's own provider.
-use super::support::{failure, float, int, string, text};
+use super::support::{failure, int, string, text};
 use super::Error;
 use crate::{Value, abi::Native};
 
@@ -113,18 +113,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = operation(native);
     let module = native.module();
     match (module, name) {
-        ("runtime/math_aggregate", "aggregate_square_root") => {
-            let value = float(&args[0])?;
-            if value < 0.0 {
-                return Err(failure(
-                    "core.math_aggregate",
-                    "invalid_input",
-                    native,
-                    "Square-root input must be non-negative",
-                ));
-            }
-            Ok(Value::Float(value.sqrt()))
-        }
         ("runtime/layout", "dedent") => Ok(text(dedent(string(&args[0])?))),
         ("runtime/layout", "wrap") => {
             let width = int(&args[1])?;

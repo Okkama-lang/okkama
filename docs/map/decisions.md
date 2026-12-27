@@ -12,6 +12,12 @@ the session's memory; older rulings live in the commits and tickets named.
 - The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
   rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
 
+## A decimal is two integers, written as JSON writes it (#1791, 2026-12-27)
+
+`Decimal` keeps a coefficient without zeros at its end and an exponent. `string()` is the plain spelling, with an exponent only past the
+thresholds of JSON; `string(places)` fills with zeros and never rounds. `divided` and `rounded` always name their `Rounding`, and there is
+no `/`. `mail` is revised after `message` and `mime`, on which it is built.
+
 ## One logger, and fields are JSON (#1785, 2026-12-27)
 
 `Logger` is the only logger: `log + JsonField(…)` and `log.child(name)` make others that share its destination. Fields are a `Json` object,

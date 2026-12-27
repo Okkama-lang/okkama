@@ -6,7 +6,6 @@ import "collections/frequencies" take Frequencies;
 import "collections/combining" take UnequalSizes;
 import "error" take OutOfRange;
 import "size" take Sizing;
-import "runtime/math_aggregate" take aggregate_square_root;
 import "runtime/statistics" take statistics_mean, statistics_geometric_mean,
     statistics_harmonic_mean, statistics_median, statistics_quantiles, statistics_variance,
     statistics_paired_valid, statistics_paired;
@@ -139,7 +138,7 @@ object Sample {
     // The sample standard deviation, dividing by n - 1; needs two values.
     deviation() is float {
         self.require(2, "sample deviation requires at least two values");
-        aggregate_square_root(statistics_variance(self.values(), true));
+        statistics_variance(self.values(), true).sqrt();
     }
 
     hidden require(least is int, message is string) is void {
@@ -174,7 +173,7 @@ object Population {
     deviation() is float {
         confirm origin.size() > 0
             else throw StatisticsError.because("population deviation requires at least one value");
-        aggregate_square_root(statistics_variance(origin.values(), false));
+        statistics_variance(origin.values(), false).sqrt();
     }
 }
 

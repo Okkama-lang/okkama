@@ -21578,43 +21578,7 @@
     "std/math/decimal.ok"
    ],
    "status": "mandatory",
-   "title": "std math/decimal public contract (Decimal, DecimalDivisionByZero, DecimalLimitExceeded, InvalidDecimal)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MATH.ROUNDING",
-   "discrepancies": [],
-   "family": "Standard library: math",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/math/rounding.ok"
-   ],
-   "status": "mandatory",
-   "title": "std math/rounding public contract (Rounding)"
+   "title": "std math/decimal public contract (Decimal, DecimalError, Rounding)"
   },
   {
    "aspects": {
@@ -33076,9 +33040,6 @@
    "STD.MAIL.SMTP_SESSION [boundary]",
    "STD.MAIL.SMTP_SESSION [invalid]",
    "STD.MATH.CONSTANTS [normal]",
-   "STD.MATH.ROUNDING [normal]",
-   "STD.MATH.ROUNDING [boundary]",
-   "STD.MATH.ROUNDING [invalid]",
    "STD.MESSAGE.HEADER [normal]",
    "STD.MESSAGE.HEADER [boundary]",
    "STD.MESSAGE.HEADER [invalid]",
@@ -33531,7 +33492,6 @@
    "STD.MAIL.SMTP_REPLY",
    "STD.MAIL.SMTP_SESSION",
    "STD.MATH.CONSTANTS",
-   "STD.MATH.ROUNDING",
    "STD.MESSAGE.HEADER",
    "STD.MIME.DISPOSITION",
    "STD.MIME.MEDIA_TYPE",
@@ -33617,5 +33577,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d85631a68728bca5da104a1f8763ace17bd5b481807374002c642d37105005bb"
+ "suite_tree_sha256": "599983d2f26786c6bbaaa121d8872a3226af3ed8a2ab0de054506d24f5c283a8"
 }

@@ -1,11 +1,12 @@
-module math/aggregate v1.0.0;
+module math/aggregate v2.0.0;
 
 import "collections/iteration" take Iterating, CursorItems;
-import "collections/sequence" take Sequencing, EmptySequence;
-import "collections/combining" take StrictlyZipped, UnequalSizes;
+import "collections/sequence" take EmptySequence;
+import "collections/combining" take Chained, UnequalSizes;
 import "collections/ordering" take Ranked;
 import "compare" take Comparing, Order;
-import "runtime/math_aggregate" take aggregate_square_root;
+import "runtime/math_aggregate" take aggregate_sum, aggregate_exact_sum, aggregate_product,
+    aggregate_norm, aggregate_dot, aggregate_distance;
 
 // One-pass aggregates over Iterating values. Plain arrays are Iterating, so
 // no wrapper object is needed:
@@ -50,7 +51,7 @@ object Extremes<T: Comparing<T>> {
         let cursor = origin.cursor();
         confirm cursor.available() else throw EmptySequence.empty;
         CursorItems(cursor: cursor.successor()).reduce(cursor.item()) -> minimum, item {
-            if item.order(minimum) == Order.less {
+            if item < minimum {
                 item;
             }
             else {
@@ -64,7 +65,7 @@ object Extremes<T: Comparing<T>> {
         let cursor = origin.cursor();
         confirm cursor.available() else throw EmptySequence.empty;
         CursorItems(cursor: cursor.successor()).reduce(cursor.item()) -> maximum, item {
-            if item.order(maximum) == Order.greater {
+            if item > maximum {
                 item;
             }
             else {
@@ -119,147 +120,72 @@ object ExtremesBy<T, K: Comparing<K>> {
 
 // Sums, the product and the Euclidean length of floats.
 object Numbers {
-    has origin is Iterating<float>;
+    has given is @float;
+    has more is Maybe<Iterating<float>>;
 
-    // Floats to add up or multiply, read in one pass.
+    // The floats of an array.
+    Numbers(values is @float) {
+        given = values;
+        more = Maybe<Iterating<float>>.none;
+    }
+
+    // The floats of another source, gathered at the first question.
     Numbers(values is Iterating<float>) {
-        origin = values;
+        given = [];
+        more = Maybe<Iterating<float>>.some(values);
     }
 
-    // The plain sum.
+    // The plain sum, from the first to the last.
     sum() is float {
-        origin.reduce(0.0) -> total, item {
-            total + item;
-        };
+        aggregate_sum(self.floats());
     }
 
-    // The sum with compensated rounding, as Python's math.fsum.
+    // The sum with compensated rounding: of 1e16, 1 and -1e16 it is 1.
     accurate_sum() is float {
-        origin.reduce(RunningSum(sum: 0.0, correction: 0.0)) -> total, item {
-            total.addition(item);
-        }.sum();
+        aggregate_exact_sum(self.floats());
     }
 
     // The product.
     product() is float {
-        origin.reduce(1.0) -> product, item {
-            product * item;
-        };
+        aggregate_product(self.floats());
     }
 
     // The square root of the sum of squares, without overflow along the way.
     hypotenuse() is float {
-        origin.reduce(RunningNorm(scale: 0.0, squares: 1.0)) -> state, item {
-            state.addition(item);
-        }.norm();
+        aggregate_norm(self.floats());
+    }
+
+    hidden floats() is @float {
+        once let floats is @float = match more {
+            case Maybe.some(source): source.map() -> value {
+                value;
+            };
+            case Maybe.none: given;
+        };
+        floats;
     }
 }
 
 // Two vectors of floats: their dot product and the distance between them.
 object Vectors {
-    has left is Sequencing<float>;
-    has right is Sequencing<float>;
+    has left, right is @float;
 
-    // Two vectors of the same length; UnequalSizes otherwise.
-    Vectors(left is Sequencing<float>, right is Sequencing<float>) {
+    // Two vectors; the actions throw UnequalSizes when one is longer.
+    Vectors(left is @float, right is @float) {
         self.left = left;
         self.right = right;
     }
 
     // The dot product.
     dot() is float {
-        StrictlyZipped(left: left, right: right).reduce(0.0) -> total, pair {
-            total + pair.first() * pair.second();
-        };
+        confirm left.size() == right.size() else throw UnequalSizes.unequal;
+        aggregate_dot(left, right);
     }
 
     // The Euclidean distance between them.
     distance() is float {
         confirm left.size() == right.size() else throw UnequalSizes.unequal;
-        (0..left.size()).reduce(RunningNorm(scale: 0.0, squares: 1.0)) -> state, index {
-            state.addition(left.item(index) - right.item(index));
-        }.norm();
-    }
-}
-
-// A Neumaier-compensated running sum.
-hidden object RunningSum {
-    has total is float;
-    has correction is float;
-
-    RunningSum(sum is float, correction is float) {
-        total = sum;
-        self.correction = correction;
-    }
-
-    addition(value is float) is RunningSum {
-        let revised is float = total + value;
-        let error is float = if self.magnitude(total) >= self.magnitude(value) {
-            (total - revised) + value;
-        }
-        else {
-            (value - revised) + total;
-        };
-        RunningSum(sum: revised, correction: correction + error);
-    }
-
-    sum() is float {
-        total + correction;
-    }
-
-    hidden magnitude(value is float) is float {
-        if value < 0.0 {
-            -value;
-        }
-        else {
-            value;
-        }
-    }
-}
-
-// A running scaled sum of squares, read as the Euclidean norm.
-hidden object RunningNorm {
-    has scaling is float;
-    has total is float;
-
-    RunningNorm(scale is float, squares is float) {
-        scaling = scale;
-        total = squares;
-    }
-
-    addition(value is float) is RunningNorm {
-        let magnitude is float = if value < 0.0 {
-            -value;
-        }
-        else {
-            value;
-        };
-        if magnitude == 0.0 {
-            self;
-        }
-        else if scaling < magnitude {
-            let ratio is float = scaling / magnitude;
-            RunningNorm(
-                scale: magnitude,
-                squares: 1.0 + total * ratio * ratio,
-            );
-        }
-        else {
-            let ratio is float = magnitude / scaling;
-            RunningNorm(
-                scale: scaling,
-                squares: total + ratio * ratio,
-            );
-        }
-    }
-
-    norm() is float {
-        if scaling == 0.0 {
-            0.0;
-        }
-        else {
-            scaling * aggregate_square_root(total);
-        }
+        aggregate_distance(left, right);
     }
 }
 
@@ -323,4 +249,12 @@ test "dot product and distance of two vectors" {
     catch e is UnequalSizes {
         true;
     });
+}
+
+test "floats of any source, summed once" {
+    let numbers = Numbers(Chained([1.0], [3.0]));
+    test.is(numbers.sum(), 4.0);
+    test.is(numbers.product(), 3.0);
+    test.is(Numbers([1.0e200, 1.0e200]).hypotenuse(), 1.4142135623730951e200);
+    test.is(Numbers([3.0e-200, 4.0e-200]).hypotenuse(), 5.0e-200);
 }

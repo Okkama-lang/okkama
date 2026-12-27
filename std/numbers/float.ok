@@ -3,7 +3,7 @@ module numbers/float v1.0.0;
 import "numbers/bigint" take BoundedPower;
 // The shortest decimal that reads back as exactly a float.
 //
-//     ShortestFloat(0.1).decimal().string();       // "1e-1": 0.1, not 0.1000000000000000055…
+//     ShortestFloat(0.1).decimal().string();       // "0.1": 0.1, not 0.1000000000000000055…
 //
 // The decimal is chosen within the float's exact round-to-nearest interval, so
 // printing and parsing round-trip. Zero keeps its sign.
@@ -127,14 +127,14 @@ hidden object FloatDecimalCandidate {
     has numerator, denominator is int;
 
     FloatDecimalCandidate(origin is Decimal) {
-        let coefficient = origin.coefficient();
+        let coefficient = origin::Parts::coefficient;
         let absolute = if coefficient.sign() < 0 {
             ((0) - coefficient);
         }
         else {
             coefficient;
         };
-        let exponent = origin.exponent();
+        let exponent = origin::Parts::exponent;
         confirm exponent >= -400 && exponent <= 400 else throw InvalidFloatRepresentation.invalid;
         if exponent >= 0 {
             let power = BoundedPower(base: 10).int(exponent, 1400);
@@ -163,5 +163,5 @@ hidden object FloatDecimalCandidate {
 enum InvalidFloatRepresentation is Error = (invalid);
 
 test "binary64 tenth has a one-digit decimal representative" {
-    test.is(ShortestFloat(0.1).decimal().string(), "1e-1");
+    test.is(ShortestFloat(0.1).decimal().string(), "0.1");
 }

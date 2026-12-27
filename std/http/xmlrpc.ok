@@ -710,9 +710,7 @@ hidden object XmlRpcDouble {
 
     // Whether a float reaches it, and its spelling has a length that can be sent.
     fits() is bool {
-        value.exponent() >= -4096
-            && value.order(Decimal("1.7976931348623157e308")) != Order.greater
-            && value.order(Decimal("-1.7976931348623157e308")) != Order.less;
+        value::Parts::exponent >= -4096 && value.abs() <= Decimal("1.7976931348623157e308");
     }
 
     checked() is Decimal {
@@ -722,19 +720,7 @@ hidden object XmlRpcDouble {
     }
 
     string() is string {
-        let signed = value.coefficient().string();
-        let sign = if signed.starts_with("-"): "-" else: "";
-        let digits = signed.slice(sign.length(), signed.length());
-        let exponent = value.exponent();
-        if exponent >= 0 {
-            return signed + "0".repeat(exponent) + ".0";
-        }
-        let padded = "0".repeat(0.max(-exponent - digits.length())) + digits;
-        let point = padded.length() + exponent;
-        sign + (if point == 0: "0" else: padded.slice(0, point)) + "." + padded.slice(
-            point,
-            padded.length()
-        );
+        value.string(1);
     }
 }
 

@@ -21,7 +21,7 @@ import "collections/iteration" take Iterating, Cursor, Batching, IterationEnded;
 import "io/stream" take Reading, AsyncReading, ByteSource;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument, InvalidState;
-import "math/decimal" take Decimal, InvalidDecimal;
+import "math/decimal" take Decimal, DecimalError;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
 import "runtime/utf" take utf8_encode;
 import "runtime/csv" take CsvTableState, CsvParserState, csv_table, csv_bytes_table, csv_parser,
@@ -494,7 +494,7 @@ object CsvRecord {
         try {
             Decimal(value);
         }
-        catch error is InvalidDecimal {
+        catch error is DecimalError {
             throw CsvError.malformed(self.row(), column, "a number", value);
         }
     }
