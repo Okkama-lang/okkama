@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A writer of numbers belongs to a language and a format (#1781, 2026-12-27)
+
+`LocaleNumbers(locale, format)` and `LocaleMoney(locale, currency)` of `locale/number` take the data once and write many numbers; the format has
+defaults. Reading needs no format, takes any space, apostrophe and minus, and refuses groups in the wrong place. `locale/currency` is gone.
+
 ## A locale answers for itself, and a choice has no fallback of its own (#1780, 2026-12-27)
 
 `Locale` of `locale` has the extensions, the likely form and the fallbacks as actions; a part that is not there is `""`. `Locales.best` is a

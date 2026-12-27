@@ -1112,14 +1112,13 @@
     "allocation_sensitive": false,
     "targets": [
       "locale/number",
-      "locale",
       "math/decimal"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/number:LocalizedDecimal.new",
-      "locale/number:LocalizedDecimal.string",
-      "locale:Locale.new",
+      "locale/number:LocaleNumbers.new",
+      "locale/number:LocaleNumbers.text",
+      "locale/number:NumberFormat.new",
       "math/decimal:Decimal.new"
     ]
   },
@@ -2709,13 +2708,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/currency"
+      "locale/number"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/currency:Currency.code",
-      "locale/currency:Currency.digits",
-      "locale/currency:Currency.new"
+      "locale/number:Currency.code",
+      "locale/number:Currency.digits",
+      "locale/number:Currency.new"
     ]
   },
   "views-filtered-chunked": {
@@ -8482,18 +8481,15 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/number:LocalizedBigInteger.string",
-      "locale/number:LocalizedDecimalFromString.decimal",
-      "locale/number:LocalizedFloat.string",
-      "locale/number:LocalizedInteger.string",
-      "locale/number:LocalizedIntegerFromString.integer",
-      "locale/number:LocalizedPercent.string",
-      "locale/number:LocalizedSpecialNumber.string",
-      "locale/number:NumberPrecision.new"
+      "locale/number:LocaleNumbers.int",
+      "locale/number:LocaleNumbers.new",
+      "locale/number:LocaleNumbers.number",
+      "locale/number:LocaleNumbers.percent",
+      "locale/number:LocaleNumbers.text"
     ]
   },
-  "locale-number-data": {
-    "path": "std/locale-number-data.ok",
+  "locale-numbers-kept": {
+    "path": "std/locale-numbers-kept.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
@@ -8502,18 +8498,14 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/number:NumberLocaleData.compact",
-      "locale/number:NumberLocaleData.localized",
-      "locale/number:NumberLocaleData.new",
-      "locale/number:NumberLocaleData.pattern",
-      "locale/number:NumberLocaleData.template",
-      "locale/number:NumberPattern.prefix",
-      "locale/number:NumberPattern.primary",
-      "locale/number:NumberPattern.suffix"
+      "locale/number:LocaleNumbers.digits",
+      "locale/number:LocaleNumbers.number",
+      "locale/number:LocaleNumbers.per_mille",
+      "locale/number:LocaleNumbers.text"
     ]
   },
-  "locale-number-magnitude": {
-    "path": "std/locale-number-magnitude.ok",
+  "locale-money": {
+    "path": "std/locale-money.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
@@ -8522,48 +8514,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/number:DecimalNumberMagnitude.new",
-      "locale/number:NumberMagnitude.magnitude",
-      "locale/number:NumberMagnitude.new",
-      "locale/number:NumberQuantized.ascii",
-      "locale/number:NumberQuantized.fraction",
-      "locale/number:NumberQuantized.magnitude",
-      "locale/number:NumberQuantized.new",
-      "locale/number:NumberQuantized.whole"
-    ]
-  },
-  "locale-number-printing": {
-    "path": "std/locale-number-printing.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "locale/number"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "locale/number:NumberPattern.exponent_digits",
-      "locale/number:NumberPattern.new",
-      "locale/number:NumberPattern.secondary",
-      "locale/number:NumberPattern.zeros",
-      "locale/number:NumberPrinting.new",
-      "locale/number:NumberPrinting.rendering",
-      "locale/number:NumberPrinting.string",
-      "locale/number:NumberRendered.frame"
-    ]
-  },
-  "locale-number-zeroes": {
-    "path": "std/locale-number-zeroes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "locale/number"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "locale/number:NumberZeroes.new",
-      "locale/number:NumberZeroes.string"
+      "locale/number:LocaleMoney.text"
     ]
   },
   "locale-case-currency": {
@@ -8573,14 +8524,15 @@
     "allocation_sensitive": false,
     "targets": [
       "locale/case",
-      "locale/currency"
+      "locale/number"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "locale/case:LocalizedCase.lower",
       "locale/case:LocalizedCase.title",
-      "locale/currency:Currency.order",
-      "locale/currency:LocalizedCurrency.string"
+      "locale/number:Currency.order",
+      "locale/number:LocaleMoney.new",
+      "locale/number:LocaleMoney.text"
     ]
   },
   "locale-gregorian-names": {

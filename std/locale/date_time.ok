@@ -9,7 +9,7 @@ module locale/date_time v1.0.0;
 // Zone names come from CLDR; where a locale has none, a GMT offset is written.
 
 import "locale" take Locale;
-import "locale/number" take NumberLocaleData, NumberZeroes, InvalidLocalizedNumber;
+import "locale/number" take LocaleNumbers;
 import "locale/internal/gregorian" take CldrGregorian;
 import "locale/internal/day_periods" take CldrDayPeriods;
 import "locale/internal/zone_meta" take CldrZoneMeta;
@@ -107,7 +107,7 @@ hidden object TimeStyleIndex {
 // A locale's Gregorian patterns and names.
 object GregorianLocaleData {
     has table is CldrGregorian;
-    has numbers is NumberLocaleData;
+    has numbers is LocaleNumbers;
     has profile is int;
     has rules, tags is @string;
 
@@ -152,12 +152,7 @@ object GregorianLocaleData {
             periods.rules(language);
         };
         self.tags = tags;
-        numbers = try {
-            NumberLocaleData(locale);
-        }
-        catch error is InvalidLocalizedNumber {
-            throw InvalidLocalizedDateTime.because("unsupported numbering system");
-        };
+        numbers = LocaleNumbers(locale);
     }
 
     // The data keys it falls back through.
@@ -166,7 +161,7 @@ object GregorianLocaleData {
     }
 
     // Its number data.
-    numbers() is NumberLocaleData {
+    numbers() is LocaleNumbers {
         numbers;
     }
 
@@ -348,12 +343,9 @@ object GregorianLocaleData {
     // value in the locale's digits, padded to width.
     number(value is int, width is int) is string {
         let text = value.string();
-        numbers.localized((if text.length() < width {
-            NumberZeroes(width - text.length()).string();
-        }
-        else {
-            "";
-        }) + text);
+        numbers.digits(
+            (if text.length() < width: "0".repeat(width - text.length()) else: "") + text
+        );
     }
 }
 
@@ -639,7 +631,8 @@ object LocalizedGmtOffset {
             });
         };
         let symbols = data.numbers();
-        let signed = body.replace("+", symbols.symbol(2)).replace("-", symbols.symbol(3));
+        let signed = body.replace("+", symbols::Symbols::plus)
+            .replace("-", symbols::Symbols::minus);
         let parts = fields[1].split("{0}");
         parts[0] + signed + parts[1];
     }

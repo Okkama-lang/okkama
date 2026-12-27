@@ -5238,10 +5238,12 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 `locale` and `i18n` write values the way a language expects, from CLDR data.
 - `Locales("en", "de", "fr").best("de-CH", "en") else Locale("en")` picks the
   locale, and `SystemLocales().items()` is what the user of the computer wants.
-- `LocalizedDecimal`, `LocalizedCurrency`, `LocalizedDate` and
-  `LocalizedList` write numbers, money, dates and lists, and
-  `LocalizedDecimalFromString` reads a number back. `LocalizedCase` changes
-  case by the language's rules (Turkish, Azeri, Lithuanian).
+- `LocaleNumbers("de").text(1234.5)` writes a number, `percent(0.25)` a share,
+  and `number("1.234,5")` reads the number that a person typed.
+  `LocaleMoney("de", "EUR").text(amount)` writes an amount. `NumberFormat` says
+  how many digits there are, how to round, and a short form such as `1,2 Mio.`.
+- `LocalizedDate` and `LocalizedList` write dates and lists. `LocalizedCase`
+  changes case by the language's rules (Turkish, Azeri, Lithuanian).
 - `Translations("ru", Message("Open", "Открыть"), …)` holds the messages of a
   language, and `texts.text("unread", 5)` gives one in the form that `5` takes.
   A message with a number has `PluralForms(one:, few:, many:, other:)`.
@@ -6560,7 +6562,7 @@ share.string();   // "5.66"
 scale and the `Rounding` explicitly, so no rounding mode is a hidden default.
 `string()` is the canonical spelling (`"1.699e1"`), for storage and
 comparison; showing an amount to people goes through a locale
-(`locale/currency`'s `Currency` and `LocalizedCurrency`). There is no money
+(`LocaleMoney` of `locale/number`). There is no money
 module: an application states its own monetary invariants and allocation
 policy on top of `Decimal`, and no `float` needs to enter the arithmetic.
 

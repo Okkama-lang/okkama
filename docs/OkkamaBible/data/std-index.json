@@ -535,10 +535,6 @@
     "Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings)."
    ],
    [
-    "locale/currency",
-    "Money in a locale's way: symbol, digits, accounting brackets."
-   ],
-   [
     "locale/date_time",
     "Dates and times as a locale writes them (CLDR Gregorian styles)."
    ],
@@ -548,7 +544,7 @@
    ],
    [
     "locale/number",
-    "Numbers as a locale writes them, and read back (CLDR 46.1)."
+    "Numbers and money as a language writes them, and numbers as people type them."
    ],
    [
     "locale/system",

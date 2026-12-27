@@ -24,6 +24,39 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Numbers and money in a language: `LocaleNumbers` and `LocaleMoney` (#1781).**
+
+  ```okkama
+  import "locale/number" take LocaleNumbers, LocaleMoney, NumberFormat, NumberNotation;
+
+  let german = LocaleNumbers("de");
+  german.text(1234567.891);                     // "1.234.567,891"; also an int or a Decimal
+  german.percent(0.256);                        // "26 %"
+  german.number("1.234,5");                     // Decimal("1234.5"), as a person types it
+  LocaleNumbers("de", NumberFormat(fraction: 2)).text(5);                                   // "5,00"
+  LocaleNumbers("en", NumberFormat(notation: NumberNotation.compact_short)).text(1234567);  // "1.2M"
+  LocaleMoney("de", "EUR").text(Decimal("-1234.5"));                                        // "-1.234,50 €"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `LocalizedDecimal(origin: x, locale: l, format: f).string()`, `LocalizedInteger`, `LocalizedBigInteger`, `LocalizedFloat`, `LocalizedSpecialNumber` | `LocaleNumbers(l, f).text(x)`; the format may be left out |
+  | `LocalizedPercent(origin: x, locale: l, format: f, scale: PercentScale.percent)` | `LocaleNumbers(l, f).percent(x)`, `per_mille(x)` |
+  | `LocalizedDecimalFromString(origin: s, locale: l, format: f).decimal()` | `LocaleNumbers(l).number(s)` |
+  | `LocalizedIntegerFromString(origin: s, locale: l, grouping: g).integer()` | `LocaleNumbers(l).int(s)` |
+  | `NumberFormat(notation:, grouping:, sign:, precision: NumberPrecision(minimum_integer:, minimum_fraction:, maximum_fraction:, rounding:))` | `NumberFormat()`, `NumberFormat(fraction: 2)`, `NumberFormat(minimum_fraction: 0, maximum_fraction: 2)`; `integer:`, `rounding:`, `grouping:`, `sign:`, `notation:` when they are not the usual ones |
+  | `locale/currency` | `locale/number` |
+  | `LocalizedCurrency(amount: x, currency: Currency("EUR"), locale: l, format: CurrencyFormat(numbers:, display:, accounting:, currency_digits: true)).string()` | `LocaleMoney(l, "EUR").text(x)`; `format:`, `display:`, `accounting:` when wanted |
+  | `Currency("XAU").digits()` throwing | `Currency(code).digits()`, a `Maybe<int>` |
+  | `CurrencyDataVersion` | `LocaleDataVersion` of `locale` |
+  | `NumberLocaleData(l).symbol(0)`, `localized(text)` | `LocaleNumbers(l)::Symbols::decimal`, `digits(text)` |
+  | `InvalidLocalizedNumber`, `InvalidNumberFormat`, `InvalidCurrency` | `LocaleError.number(text, reason)`, `InvalidArgument`, `LocaleError.currency(code)` |
+  | `NumberPrinting`, `NumberMagnitude`, `NumberQuantized`, `NumberPattern`, `NumberZeroes` and the other parts of the printing | internal |
+
+  The object keeps the data of the language, so one is made for many numbers: a decimal takes 1.8 µs instead of 14.3, an amount
+  0.8 instead of 23.4, reading 1.8 instead of 14.1. A number is read with any kind of space, apostrophe and minus, with the digits
+  0 to 9 too, and with as many digits as it has. Digits that are not decimal, as in `zh-u-nu-hant`, give way to the usual ones
+  of the language; they were an error. The name of a currency is written in Central Kurdish too.
 - **`locale`: a locale answers for itself, and `Locales` chooses one (#1780).**
 
   ```okkama

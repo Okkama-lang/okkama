@@ -146,8 +146,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
   client's and `Http2ServerSession` the server's. `http` is done.
 - `locale`, part 1 (#1780): `std/locale.ok` (`Locale`, `Locales`, `LocaleError`, `LocaleDataVersion`; hidden `LanguageTagText` reads a tag with
-  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). `locale/{number,currency,date_time,list,case,collation}` wait
-  for parts 2–4. Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
+  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). `locale/{date_time,list,case,collation}` wait
+  for parts 3 and 4. Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
+  `NumberReader`, `MoneyWriting`). Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
 - `json` (#1778): `std/json.ok` over `runtime/json`; the parser is `sparrow-core/src/host/native_json/parser.rs`, the cutter of streams
   `okkama-runtime-core/src/native/json_split.rs`.
 - `io` (#1777): `std/io/stream.ok` (roles, `IoError`), `std/io.ok` (`ByteBuffer`, `TextInput`, `TextOutput`, `BufferedReading`,
@@ -156,7 +157,7 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `byte-input-lines`, `read-until-end`.
 - `i18n` (#1776): `std/i18n.ok` (`Translations`, `Message`, `PluralForms`, role `Translating`, `TranslationError`), `i18n/plural`
   (`PluralRules`, `PluralNumber`) over `locale/internal/plurals` (`tools/generate-cldr.py`), `i18n/gettext` (`GettextCatalog`,
-  `GettextEntry`, `GettextPluralRule`; hidden `PoReading`, `MoFile`, `MoBytes`). `locale/number` and `locale/currency` use `PluralRules`.
+  `GettextEntry`, `GettextPluralRule`; hidden `PoReading`, `MoFile`, `MoBytes`). `locale/number` uses `PluralRules`.
   Benchmarks `i18n-*`, `gettext-catalog`, `message-catalog`, `plural-ru`.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each

@@ -19502,42 +19502,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOCALE.CURRENCY",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/currency.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/currency public contract (Currency, CurrencyDataVersion, CurrencyDisplay, CurrencyFormat, InvalidCurrency, LocalizedCurrency, MissingCurrencyDigits)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.LOCALE.DATE_TIME",
    "discrepancies": [],
    "family": "Standard library: locale",
@@ -20014,7 +19978,7 @@
     "std/locale/number.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/number public contract (DecimalNumberMagnitude, InvalidLocalizedNumber, InvalidNumberFormat, LocalizedBigInteger, LocalizedDecimal, LocalizedDecimalFromString, LocalizedFloat, LocalizedInteger, LocalizedIntegerFromString, LocalizedPercent, LocalizedSpecialNumber, NumberCompactData, NumberFormat, NumberGrouping, NumberLocaleData, NumberMagnitude, NumberNotation, NumberPattern, NumberPrecision, NumberPrinting, NumberQuanti)"
+   "title": "std locale/number public contract (Currency, CurrencyDisplay, LocaleMoney, LocaleNumbers, NumberFormat, NumberGrouping, NumberNotation, NumberSign, NumberSpecial)"
   },
   {
    "aspects": {
@@ -33092,9 +33056,6 @@
    "STD.LOCALE.COLLATION [normal]",
    "STD.LOCALE.COLLATION [boundary]",
    "STD.LOCALE.COLLATION [invalid]",
-   "STD.LOCALE.CURRENCY [normal]",
-   "STD.LOCALE.CURRENCY [boundary]",
-   "STD.LOCALE.CURRENCY [invalid]",
    "STD.LOCALE.DATE_TIME [normal]",
    "STD.LOCALE.DATE_TIME [boundary]",
    "STD.LOCALE.DATE_TIME [invalid]",
@@ -33670,7 +33631,6 @@
    "STD.LOCALE",
    "STD.LOCALE.CASE",
    "STD.LOCALE.COLLATION",
-   "STD.LOCALE.CURRENCY",
    "STD.LOCALE.DATE_TIME",
    "STD.LOCALE.INTERNAL.CURRENCIES",
    "STD.LOCALE.INTERNAL.DAY_PERIODS",
@@ -33817,5 +33777,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "024fdacfe5d9d66f084857a35889bb6ffa0a8a80c642c502a4bc802533cbbf36"
+ "suite_tree_sha256": "0d6bf25baf2489acd18b03c4cf75a1398f4416f32deb7d30f5186c5a2492f4a3"
 }

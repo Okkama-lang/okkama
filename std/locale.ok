@@ -29,6 +29,10 @@ enum LocaleError is Error = (
     tag(text is string, offset is int, reason is string),
     // The text is no language range.
     range(text is string),
+    // The text is no number of the locale, or the number is too long to be written.
+    number(text is string, reason is string),
+    // The code is no currency of ISO 4217.
+    currency(code is string),
     // The system does not tell which languages the user wants.
     system(reason is string)
 );

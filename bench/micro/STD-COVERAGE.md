@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-303 of 356 non-runtime module files have an explicitly declared measured action.
+302 of 355 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -175,10 +175,9 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `io/stdout` | — |
 | `io/stream` | imap-exchange-perform |
 | `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, json-changes, config-document-work |
-| `locale` | locale-case, locale-decimal, locale-list, likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
+| `locale` | locale-case, locale-list, likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
 | `locale/case` | locale-case, locale-case-currency |
 | `locale/collation` | — |
-| `locale/currency` | currency-digits, locale-case-currency |
 | `locale/date_time` | localized-date, locale-gregorian-names, locale-localized-times, locale-gmt-offset |
 | `locale/internal/currencies` | cldr-tables, locale-cldr-numbers |
 | `locale/internal/day_periods` | — |
@@ -192,7 +191,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/internal/zone_meta` | cldr-tables |
 | `locale/internal/zone_names` | — |
 | `locale/list` | locale-list |
-| `locale/number` | locale-decimal, locale-number-print, locale-number-data, locale-number-magnitude, locale-number-printing, locale-number-zeroes |
+| `locale/number` | locale-decimal, currency-digits, locale-number-print, locale-numbers-kept, locale-money, locale-case-currency |
 | `locale/system` | system-locales |
 | `logging` | — |
 | `logging/enrichment` | log-pipeline |

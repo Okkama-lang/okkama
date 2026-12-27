@@ -8,6 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `locale`, part 2 of 4: #1781. Done 2026-12-27
+
+Numbers and money: `locale/number` and `locale/currency` are now `locale/number`; 2375 lines, now 1650.
+
+**What was wrong.** One number took a format of four parts without a default, and an object for each kind of number, which looked up the
+data of the language each time. A number was read only when its digits fitted a format and its characters were those of CLDR: a French
+number with a plain space was refused. Twelve public objects and two roles were the insides of the printing. To ask gold for its minor
+units threw.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- `NumberFormat()` is the usual form: up to three digits after the point, none in a percent, two digits that count in a compact number
+  (`1.2K`, `123K`), those of the currency in money. The old formats said it in full each time.
+- Reading asks for no format. `1.5` is no German number, because the group is not where the language has it; `1234,5` without groups is.
+  Any digits after the point are taken. The sign is before the number; `[1E3]` of Hindi and Gujarati is read too.
+- Digits that are not decimal give way to the usual ones of the language, as CLDR says; so do they in `locale/date_time`.
+- `LocaleNumbers("de").text(0.1 + 0.2)` rounds to `0,3`. Say `maximum_fraction` for more.
+
+**Speed.** Swiss German; an object that is kept, and one made for each text:
+
+| | Before | Kept | Made each time |
+|---|---|---|---|
+| A decimal | 14.3 µs | 1.8 µs | 8.0 µs |
+| An int | 14.2 µs | 0.8 µs | |
+| Reading | 14.1 µs | 1.8 µs | 8.5 µs |
+| An amount | 23.4 µs | 0.8 µs | 14.4 µs |
+
+**Checked.** The old and the new code wrote 1,024,306 texts: 726 locales by notations, signs, groupings, displays and numbers. They differ
+in 1260, all in Central Kurdish, where the old code threw for the name of a currency (#1782 in 0.12). All that is written in the standard
+and the scientific notation is read again as the same number in every locale.
+
+**Decided.**
+- An object is of a language and a format, not of a number: the data is most of the work, and a page writes many numbers.
+- Money is in the module of numbers: they share the writer, and a hidden object cannot be shared between modules.
+- `LocaleMoney` writes only. An amount that a person typed is `LocaleNumbers(…).number(text)`; the sign of a currency in it is refused.
+- A float is written from its shortest text, so `0.1` is `0,1`.
+
+**Tests.** Inline. Micro benchmarks `locale-decimal`, `locale-number-print`, `locale-numbers-kept`, `locale-money`, `currency-digits`,
+`locale-case-currency`.
+
 ## `locale`, part 1 of 4: #1780. Done 2026-12-27
 
 Locales themselves: `locale/tag`, `locale/data`, `locale/likely`, `locale/match` are now `locale`; `locale/system` stays. Five modules of

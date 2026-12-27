@@ -4,11 +4,9 @@ import "../support/harness" take Measurement;
 
 import "compare" take Order;
 import "locale/case" take LocalizedCase;
-import "locale/currency" take Currency, LocalizedCurrency, CurrencyFormat, CurrencyDisplay;
-import "locale/number" take NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision;
+import "locale/number" take Currency, LocaleMoney;
 import "locale" take Locale;
 import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
 
 // The sum of the code points of a text.
 hidden object Codes {
@@ -27,15 +25,12 @@ object Bench {
         let x = v.string();
         let tr = Locale("tr");
         let c = Codes();
-        let format = CurrencyFormat(numbers: NumberFormat(notation: NumberNotation.standard, grouping: NumberGrouping.automatic,
-            sign: NumberSign.automatic, precision: NumberPrecision(minimum_integer: 1, minimum_fraction: 0, maximum_fraction: 3, rounding: Rounding.half_even)),
-            display: CurrencyDisplay.symbol, accounting: false, currency_digits: true);
         let pairs is @string = ["en USD", "de EUR", "fr EUR", "en JPY"];
         let pair = pairs[i % 4].split(" ");
         let total = c.of(LocalizedCase(text: "ISTANBUL " + x + "\u{130}", locale: tr).lower())
             + c.of(LocalizedCase(text: "istanbul ilçe" + x, locale: tr).title())
             + (if Currency(pair[1]).order(Currency("GBP")) == Order.less { 1; } else { 2; })
-            + c.of(LocalizedCurrency(amount: Decimal(x + "234.567"), currency: Currency(pair[1]), locale: Locale(pair[0]), format: format).string());
+            + c.of(LocaleMoney(pair[0], pair[1]).text(Decimal(x + "234.567")));
         self.run(i + 1, n, acc + total % 7);
     }
 }

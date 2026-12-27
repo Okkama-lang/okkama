@@ -2,8 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/number" take NumberLocaleData;
-import "locale" take Locale;
+import "locale/number" take LocaleNumbers;
+import "math/decimal" take Decimal;
 
 // The sum of the code points of a text.
 hidden object Codes {
@@ -13,19 +13,19 @@ hidden object Codes {
     }
 }
 
-// The number data of en and de: decimal and percent patterns (kinds 0 and 2), affixes fitted to symbols, compact forms; Arabic-Indic digits of ar-EG.
+// One object for German and one for Egyptian Arabic, kept: a decimal, an integer, thousandths, digits, the separators, and a number read.
 object Bench {
-    Bench();
+    has german, arabic is LocaleNumbers;
+    Bench() {
+        german = LocaleNumbers("de");
+        arabic = LocaleNumbers("ar-EG");
+    }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
-        let data = NumberLocaleData(Locale(["en", "de"][i % 2]));
-        let decimal = data.pattern(0);
-        let percent = data.pattern(2);
         let c = Codes();
-        let total = c.of(percent.suffix(false)) + c.of(decimal.prefix(true)) + decimal.primary()
-            + c.of(data.template(percent.suffix(false), true, false)) + (if data.compact(i % 3 == 0).keys().size() > 0 { 1; } else { 0; })
-            + c.of(NumberLocaleData(Locale("ar-EG")).localized("12" + v.string()));
+        let total = c.of(german.text(Decimal(v.string() + "234567.25"))) + c.of(german.text(-1000 * v)) + c.of(german.per_mille(Decimal("0.00" + v.string())))
+            + c.of(arabic.digits("12" + v.string())) + c.of(german::Symbols::group) + german.number(v.string() + ".234,5").string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

@@ -2853,22 +2853,6 @@
       }
     },
     {
-      "id": "STD.LOCALE.CURRENCY",
-      "title": "std locale/currency public contract (Currency, CurrencyDataVersion, CurrencyDisplay, CurrencyFormat, InvalidCurrency, LocalizedCurrency, MissingCurrencyDigits)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/currency.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.LOCALE.DATE_TIME",
       "title": "std locale/date_time public contract (DateStyle, DateTimeStyle, GregorianLocaleData, InvalidLocalizedDateTime, LocalizedDate, LocalizedGmtOffset, LocalizedInstant, LocalizedLocalDateTime, LocalizedTime, LocalizedZoneName, LocalizedZoneObservation, TimeStyle)",
       "family": "Standard library: locale",
@@ -2902,7 +2886,7 @@
     },
     {
       "id": "STD.LOCALE.NUMBER",
-      "title": "std locale/number public contract (DecimalNumberMagnitude, InvalidLocalizedNumber, InvalidNumberFormat, LocalizedBigInteger, LocalizedDecimal, LocalizedDecimalFromString, LocalizedFloat, LocalizedInteger, LocalizedIntegerFromString, LocalizedPercent, LocalizedSpecialNumber, NumberCompactData, NumberFormat, NumberGrouping, NumberLocaleData, NumberMagnitude, NumberNotation, NumberPattern, NumberPrecision, NumberPrinting, NumberQuanti)",
+      "title": "std locale/number public contract (Currency, CurrencyDisplay, LocaleMoney, LocaleNumbers, NumberFormat, NumberGrouping, NumberNotation, NumberSign, NumberSpecial)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/number.ok"

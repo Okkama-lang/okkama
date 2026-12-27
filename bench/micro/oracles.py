@@ -1791,61 +1791,22 @@ def _w244_locale_number_print(i):
             + code(pct + p + "%") + code(special) + (1234567 * v) % 1000 + len("2.75"))
 
 
-def _w244_locale_number_data(i):
-    """locale-number-data"""
+def _w244_locale_numbers_kept(i):
+    """locale-numbers-kept"""
     v = i % 9 + 1
     code = lambda text: sum(ord(c) for c in text)
-    # CLDR 46: en percent "#,##0%", de "#,##0\u00a0%" (kind 2); patterns keep {minus} and {percent}
-    # tokens that template() replaces with the symbols; ar-EG writes arab digits.
-    suffix = "%" if i % 2 == 0 else "\u00a0%"
-    return code(suffix.replace("%", "{percent}")) + code("{minus}") + 3 + code(suffix) + 1 + code("".join(chr(0x660 + int(d)) for d in "12" + str(v)))
+    german = lambda n: "{:,}".format(n).replace(",", ".")
+    # CLDR 46: the usual digits are up to three after the point; de writes a space before the sign of thousandths.
+    return (code(german(v * 1000000 + 234567) + ",25") + code(german(-1000 * v)) + code(str(v) + "\u00a0\u2030")
+            + code("".join(chr(0x660 + int(d)) for d in "12" + str(v))) + code(".") + len("%d.2345e3" % v))
 
 
-def _w244_locale_number_magnitude(i):
-    """locale-number-magnitude"""
-    import decimal
-    D = decimal.Decimal
+def _w244_locale_money(i):
+    """locale-money"""
     v = i % 9 + 1
-    value = D("12.%d%d5" % (i % 3, v)).scaleb(i % 3 - 1)
-    q = value.quantize(D("0.01"), rounding=decimal.ROUND_HALF_EVEN)
-    whole, _, frac = format(q, "f").partition(".")
-    frac = frac.rstrip("0") or "0"
-    ascii_text = whole + "." + frac
-    raw = len(str(4560 * v)) - 1 - 2
-    return (raw + 10 * (value.adjusted() + 2) + 100 * len(whole) + len(frac) + 1000 * len(ascii_text) + 10000 * (q.adjusted() + 2)
-            + int(whole))
-
-
-def _w244_locale_number_printing(i):
-    """locale-number-printing"""
-    # CLDR 46 number symbols: group, decimal, the space before a percent sign.
-    SYMBOLS = {"en": (",", ".", ""), "de": (".", ",", "\u00a0"), "fr": ("\u202f", ",", "\u00a0")}
     code = lambda text: sum(ord(c) for c in text)
-    def grouped(n, loc):
-        g, d, p = SYMBOLS[loc]
-        text = "{:,}".format(abs(n)).replace(",", g)
-        return ("-" if n < 0 else "") + text
-    def localized_decimal(text, loc):
-        g, d, p = SYMBOLS[loc]
-        whole, _, frac = text.partition(".")
-        return grouped(int(whole), loc) + (d + frac if frac else "")
-
-    import decimal
-    v = i % 9 + 1
-    loc = ["en", "de"][i % 2]
-    g, d, p = SYMBOLS[loc]
-    value = decimal.Decimal(12345 * v).scaleb(-2)
-    # A percent printing takes the value as already scaled.
-    q = value.quantize(decimal.Decimal("0.1"), rounding=decimal.ROUND_HALF_EVEN)
-    text = format(q, "f").rstrip("0").rstrip(".")
-    printed = localized_decimal(text, loc) + (p + "%" if i % 3 == 0 else "")
-    return code(printed) + 3 + 10 * (i % 3 + 1) + 100 * 2 + 1000 * 4
-
-
-def _w244_locale_number_zeroes(i):
-    """locale-number-zeroes"""
-    count = i % 17
-    return count + (1 if count > 0 else 5)
+    return (code("$%d,234.57" % v) + code("-0,%d0\u00a0\u20ac" % v) + code("\u00a5%d,000" % v)
+            + code("%d.00 US dollars" % v))
 
 
 def _w244_locale_case_currency(i):
@@ -2429,10 +2390,8 @@ WORK244 = {
     'locale-fields': _w244_locale_fields,
     'locales-chosen': _w244_locales_chosen,
     'locale-number-print': _w244_locale_number_print,
-    'locale-number-data': _w244_locale_number_data,
-    'locale-number-magnitude': _w244_locale_number_magnitude,
-    'locale-number-printing': _w244_locale_number_printing,
-    'locale-number-zeroes': _w244_locale_number_zeroes,
+    'locale-numbers-kept': _w244_locale_numbers_kept,
+    'locale-money': _w244_locale_money,
     'locale-case-currency': _w244_locale_case_currency,
     'locale-gregorian-names': _w244_locale_gregorian_names,
     'locale-localized-times': _w244_locale_localized_times,

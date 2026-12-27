@@ -2,12 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/number" take LocalizedInteger, LocalizedBigInteger, LocalizedFloat, LocalizedPercent, LocalizedSpecialNumber,
-    LocalizedIntegerFromString, LocalizedDecimalFromString, NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision,
-    PercentScale, NumberSpecial;
-import "locale" take Locale;
+import "locale/number" take LocaleNumbers, NumberFormat, NumberSpecial;
 import "math/decimal" take Decimal;
-import "math/rounding" take Rounding;
 
 // The sum of the code points of a text.
 hidden object Codes {
@@ -23,18 +19,13 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
-        let locale = Locale(["en", "de", "fr"][i % 3]);
-        let format = NumberFormat(notation: NumberNotation.standard, grouping: NumberGrouping.automatic, sign: NumberSign.automatic,
-            precision: NumberPrecision(minimum_integer: 1, minimum_fraction: 0, maximum_fraction: 2, rounding: Rounding.half_even));
+        let numbers = LocaleNumbers(["en", "de", "fr"][i % 3], NumberFormat(minimum_fraction: 0, maximum_fraction: 2));
         let c = Codes();
-        let integer = LocalizedInteger(origin: 1234567 * v, locale: locale, format: format).string();
-        let total = c.of(integer) + c.of(LocalizedBigInteger(origin: -98765432 * v, locale: locale, format: format).string())
-            + c.of(LocalizedFloat(origin: if v % 2 == 0 { 1234.5; } else { 0.25; }, locale: locale, format: format).string())
-            + c.of(LocalizedPercent(origin: Decimal("0.1" + v.string()), locale: locale, format: format, scale: PercentScale.percent).string())
-            + c.of(LocalizedSpecialNumber(origin: [NumberSpecial.not_a_number, NumberSpecial.positive_infinity, NumberSpecial.negative_infinity][i % 3],
-                locale: locale, sign: NumberSign.automatic).string())
-            + LocalizedIntegerFromString(origin: integer, locale: locale, grouping: NumberGrouping.automatic).integer() % 1000
-            + LocalizedDecimalFromString(origin: LocalizedFloat(origin: 2.75, locale: locale, format: format).string(), locale: locale, format: format).decimal().string().length();
+        let integer = numbers.text(1234567 * v);
+        let total = c.of(integer) + c.of(numbers.text(-98765432 * v)) + c.of(numbers.text(if v % 2 == 0: 1234.5 else: 0.25))
+            + c.of(numbers.percent(Decimal("0.1" + v.string())))
+            + c.of(numbers.text([NumberSpecial.not_a_number, NumberSpecial.positive_infinity, NumberSpecial.negative_infinity][i % 3]))
+            + numbers.int(integer) % 1000 + numbers.number(numbers.text(2.75)).string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

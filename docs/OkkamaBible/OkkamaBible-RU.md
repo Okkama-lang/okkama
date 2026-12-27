@@ -24014,9 +24014,7 @@ import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 import "math/aggregate" take Numbers;
 import "statistics" take Sample, Pairs;
-import "locale" take Locale;
-import "locale/number" take NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision;
-import "locale/currency" take Currency, CurrencyFormat, CurrencyDisplay, LocalizedCurrency;
+import "locale/number" take LocaleMoney;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -24026,14 +24024,8 @@ main() is int {
         + total.divided(by: Decimal(7), scale: 2, rounding: Rounding.half_even).string());
     out.writeln("2.5 to even: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.half_even).string()
         + ", away from zero: " + Decimal("2.5").rounded(scale: 0, rounding: Rounding.away_from_zero).string());
-    let digits = NumberFormat(notation: NumberNotation.standard, grouping: NumberGrouping.automatic,
-        sign: NumberSign.automatic, precision: NumberPrecision(minimum_integer: 1, minimum_fraction: 2,
-            maximum_fraction: 2, rounding: Rounding.half_even));
-    let money = CurrencyFormat(numbers: digits, display: CurrencyDisplay.symbol, accounting: false,
-        currency_digits: true);
     for ["en", "de"] -> tag {
-        out.writeln(tag + ": " + LocalizedCurrency(amount: total.times(Decimal(1000)), currency: Currency("EUR"),
-            locale: Locale(tag), format: money).string());
+        out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total.times(Decimal(1000))));
     }
     let times = Sample(values: [12.0, 15.0, 11.0, 30.0, 14.0, 14.0]);
     out.writeln("mean " + times.mean().string() + ", median " + times.median().string()
@@ -30160,10 +30152,9 @@ is a role`, раздел 4.7).
 |---|---|
 | `locale/case` | Text in the case a language writes it. |
 | `locale/collation` | Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings). |
-| `locale/currency` | Money in a locale's way: symbol, digits, accounting brackets. |
 | `locale/date_time` | Dates and times as a locale writes them (CLDR Gregorian styles). |
 | `locale/list` | Lists in words: "tea, milk and bread", "tea, milk ou bread". |
-| `locale/number` | Numbers as a locale writes them, and read back (CLDR 46.1). |
+| `locale/number` | Numbers and money as a language writes them, and numbers as people type them. |
 | `locale/system` | The languages that the user of this computer wants, best first. |
 
 ### `logging`
