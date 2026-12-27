@@ -36,7 +36,7 @@ import "time/clock" take SystemClock;
 import "time/duration" take Duration;
 
 async main() is int {
-    Stdout().writeln("hello " + Stdin().line());
+    Stdout().writeln("hello " + (Stdin().line() else ""));
     await SystemClock().wait(Duration(seconds: 2.rat()));
     Stderr().writeln("after");
     3;
