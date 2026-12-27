@@ -1728,6 +1728,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return self.streamed_array(parts, array_type, boxed, span);
         }
         let mut values = Vec::new();
+        let mut waiting = self.waiting(parts.iter().flat_map(|part| match part {
+            ArrayPart::Range { start, end, .. } => vec![start, end],
+            ArrayPart::Spread(value) | ArrayPart::Value(value) => vec![value],
+            ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => Vec::new(),
+        }));
         for part in parts {
             match part {
                 ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
@@ -1737,26 +1742,34 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     inclusive,
                 } => {
                     let Some(first) = self.value(start)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(Out::Diverged);
                     };
                     let Some(last) = self.value(end)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(Out::Diverged);
                     };
+                    self.wait(&mut waiting, start, &first, span);
+                    self.wait(&mut waiting, end, &last, span);
                     values.push(Part::Range(first.value, last.value, *inclusive));
                 }
                 // #1600: the elements of an array, appended at once.
                 ArrayPart::Spread(value) => {
                     let Some(array) = self.value(value)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(Out::Diverged);
                     };
+                    self.wait(&mut waiting, value, &array, span);
                     values.push(Part::Spread(self.take(array, value.span).value));
                 }
                 // Сохранение в агрегат потребляет successor.
                 ArrayPart::Value(value) => {
                     let Some(typed) = self.value(value)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(Out::Diverged);
                     };
                     let typed = self.take(typed, value.span);
+                    self.wait(&mut waiting, value, &typed, span);
                     let typed = if boxed && typed.ty != Type::Any {
                         self.emit(InstKind::AnyBox(typed.value), Type::Any, value.span)
                     } else {
@@ -1766,6 +1779,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 }
             }
         }
+        self.wait_over(waiting, span)?;
         let finished = values;
         if finished.iter().all(|part| matches!(part, Part::Value(..))) {
             let ids = finished
@@ -2140,15 +2154,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return self.guarded_map(entries, ty, boxed, span);
         }
         let mut pairs = Vec::new();
-        for thir::MapEntry { key, value, .. } in entries {
-            let Some(key) = self.value(key)? else {
+        let mut waiting = self.waiting(entries.iter().flat_map(|entry| [&entry.key, &entry.value]));
+        for thir::MapEntry { key: key_expr, value: value_expr, .. } in entries {
+            let Some(key) = self.value(key_expr)? else {
+                self.wait_over(waiting, span)?;
                 return Ok(Out::Diverged);
             };
             let key = self.take(key, span);
-            let Some(value) = self.value(value)? else {
+            self.wait(&mut waiting, key_expr, &key, span);
+            let Some(value) = self.value(value_expr)? else {
+                self.wait_over(waiting, span)?;
                 return Ok(Out::Diverged);
             };
             let value = self.take(value, span);
+            self.wait(&mut waiting, value_expr, &value, span);
             let value = if boxed && value.ty != Type::Any {
                 self.emit(InstKind::AnyBox(value.value), Type::Any, span)
             } else {
@@ -2156,6 +2175,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             };
             pairs.push((key.value, value.value));
         }
+        self.wait_over(waiting, span)?;
         Ok(Out::Value(self.emit(InstKind::MapNew(pairs), ty, span)))
     }
 

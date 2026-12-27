@@ -30,6 +30,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A chunked body of HTTP/1.1 is read and written to its end. The sizes of the chunks were counted against the limit for a head,
   64 KiB, so that a stream of events ended with an error after some thirteen thousand of them, and a download in chunks of
   4 KiB after 32 MiB (#1772).
+- A value that a call made is not destroyed before the call that takes it. In `gone(inner(board), board.busy())` the action `busy`
+  could reach the value of `inner` through an `Atomic`, took it for its own and destroyed it, and `gone` got a destroyed object.
+  The same for the operands of a constructor, an enum case, an array and a map, and for a receiver (#1753).
 
 ## [0.12.5] — 2026-12-27
 

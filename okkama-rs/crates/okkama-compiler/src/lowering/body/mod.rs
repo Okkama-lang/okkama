@@ -2471,12 +2471,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::VariantNew { case, values } => {
                 let ty = self.expr_type(expr)?;
                 let mut fields = Vec::new();
-                for value in values {
-                    let Some(value) = self.value(value)? else {
+                let mut waiting = self.waiting(values);
+                for expr in values {
+                    let Some(value) = self.value(expr)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(Out::Diverged);
                     };
+                    self.wait(&mut waiting, expr, &value, span);
                     fields.push(value.value);
                 }
+                self.wait_over(waiting, span)?;
                 Ok(Out::Value(self.emit(
                     InstKind::VariantNew {
                         case: *case,
@@ -2944,10 +2948,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if info.successor {
                     return Err(unsupported(span, "spawn of successor actions"));
                 }
-                let Some(mut values) = self.arguments_in(ctor_args, ctor_order.as_deref(), span)? else {
+                let Some(mut values) = self.arguments_in(ctor_args, ctor_order.as_deref(), None, span)? else {
                     return Ok(Out::Diverged);
                 };
-                let Some(rest) = self.arguments_in(args, order.as_deref(), span)? else {
+                let Some(rest) = self.arguments_in(args, order.as_deref(), None, span)? else {
                     return Ok(Out::Diverged);
                 };
                 values.extend(rest);
