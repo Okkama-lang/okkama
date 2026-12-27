@@ -55,8 +55,9 @@ def bounded(cmd,timeout=120,limit=65536):
         return data['out'].decode('utf-8'),data['err'].decode('utf-8')
     finally:
         # Kill remaining process-group members even if the direct process exited.
+        # On macOS a group whose members have all exited but are not reaped is EPERM (#1790).
         try:os.killpg(p.pid,signal.SIGKILL)
-        except ProcessLookupError:pass
+        except (ProcessLookupError,PermissionError):pass
         p.wait();selector.close();p.stdout.close();p.stderr.close()
 
 
