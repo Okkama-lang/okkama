@@ -5,6 +5,7 @@
 //! `role.wrap`, тег пустой коллекции) в порядке параметров, как в Perl.
 
 use super::matching::compare_inst;
+use super::scopes::CleanupId;
 use super::{BodyLowerer, Out, Typed, unsupported};
 use crate::analysis::thir::{self, ArithOp, BinaryOp, Builtin, Callee, CastTarget, CompareOp, ExprKind, NumericKind};
 use crate::analysis::ty::Ty;
@@ -14,6 +15,14 @@ use crate::ir::{
 };
 use crate::lowering::{LoweringError, Result};
 use crate::source::Span;
+
+/// Operands that wait for the instruction that takes them ([`BodyLowerer::waiting`]).
+pub(super) struct Waiting {
+    /// How many operands there are up to the last one that calls something.
+    calls: usize,
+    computed: usize,
+    held: Vec<(CleanupId, Typed)>,
+}
 
 /// Вычисленный операнд, граница которого ещё не применена.
 enum Pending<'r> {
@@ -81,15 +90,17 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         args: &'r [thir::Expr],
         span: Span,
     ) -> Result<Option<Vec<ir::ValueId>>> {
-        self.arguments_in(args, None, span)
+        self.arguments_in(args, None, None, span)
     }
 
     /// [`Self::arguments`], evaluated in `order` (a call's
-    /// [`ExprKind::Call`] `order`, #1434) and bound in parameter order.
+    /// [`ExprKind::Call`] `order`, #1434) and bound in parameter order. A
+    /// `receiver` was computed before them and waits for the call with them.
     pub(super) fn arguments_in(
         &mut self,
         args: &'r [thir::Expr],
         order: Option<&[usize]>,
+        receiver: Option<(&'r thir::Expr, &Typed)>,
         span: Span,
     ) -> Result<Option<Vec<ir::ValueId>>> {
         let mut pending: Vec<Option<Pending<'r>>> = (0..args.len()).map(|_| None).collect();
@@ -97,6 +108,17 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             Some(order) => order.to_vec(),
             None => (0..args.len()).collect(),
         };
+        let mut later: Vec<&thir::Expr> = Vec::new();
+        for index in &indices {
+            match &args[*index].kind {
+                ExprKind::Pack { items, spread } => later.extend(items.iter().chain(spread.as_deref())),
+                _ => later.push(&args[*index]),
+            }
+        }
+        let mut waiting = self.waiting(later);
+        if let Some((expr, value)) = receiver {
+            self.wait_receiver(&mut waiting, expr, value, span);
+        }
         for index in indices {
             let arg = &args[index];
             let slot = &mut pending[index];
@@ -105,14 +127,22 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     let mut values = Vec::new();
                     for item in items {
                         let Some(value) = self.operand(item)? else {
+                            self.wait_over(waiting, span)?;
                             return Ok(None);
                         };
+                        self.wait(&mut waiting, item, &value.0, span);
                         values.push(value);
                     }
                     let spread = match spread {
                         Some(spread) => match self.value(spread)? {
-                            Some(value) => Some(self.take(value, spread.span)),
-                            None => return Ok(None),
+                            Some(value) => {
+                                self.wait(&mut waiting, spread, &value, span);
+                                Some(self.take(value, spread.span))
+                            }
+                            None => {
+                                self.wait_over(waiting, span)?;
+                                return Ok(None);
+                            }
                         },
                         None => None,
                     };
@@ -124,12 +154,15 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 }
                 _ => {
                     let Some((value, coercion)) = self.operand(arg)? else {
+                        self.wait_over(waiting, span)?;
                         return Ok(None);
                     };
+                    self.wait(&mut waiting, arg, &value, span);
                     *slot = Some(Pending::Value(value, coercion));
                 }
             }
         }
+        self.wait_over(waiting, span)?;
         let mut values = Vec::new();
         for item in pending.into_iter().map(|item| item.expect("every argument is evaluated")) {
             match item {
@@ -149,6 +182,53 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             }
         }
         Ok(Some(values))
+    }
+
+    /// Operands computed one after another, `operands` in that order, for one instruction that takes them all. A free
+    /// value waits for it in a region of its own while a later operand may call something: what is called may reach the
+    /// value through an `Atomic`, take it for its own and destroy it (#1753).
+    pub(super) fn waiting<'e>(&self, operands: impl IntoIterator<Item = &'e thir::Expr>) -> Waiting {
+        let mut calls = 0;
+        if self.ctx.ownership {
+            for (index, operand) in operands.into_iter().enumerate() {
+                // `Thing()` reaches nothing: it is given nothing.
+                let calling = thir::first_in(operand, &|inner| match &inner.kind {
+                    ExprKind::Call { callee: Callee::Ctor { .. } | Callee::Native(_), args, .. } => !args.is_empty(),
+                    ExprKind::Call { .. } | ExprKind::CallValue { .. } | ExprKind::Await(_) => true,
+                    _ => false,
+                });
+                if calling.is_some() {
+                    calls = index + 1;
+                }
+            }
+        }
+        Waiting { calls, computed: 0, held: Vec::new() }
+    }
+
+    /// The next operand is computed.
+    pub(super) fn wait(&mut self, waiting: &mut Waiting, expr: &thir::Expr, value: &Typed, span: Span) {
+        waiting.computed += 1;
+        self.wait_receiver(waiting, expr, value, span);
+    }
+
+    /// A value computed before the operands, or the one just counted.
+    fn wait_receiver(&mut self, waiting: &mut Waiting, expr: &thir::Expr, value: &Typed, span: Span) {
+        if waiting.computed < waiting.calls
+            && self.b.is_open()
+            && Self::is_temporary(expr)
+            && !self.ctx.is_plain(&value.ty)
+            && !value.ty.is_builder()
+        {
+            waiting.held.push((self.hold_argument(value, span), value.clone()));
+        }
+    }
+
+    /// Every operand is computed, or one left: what waited is free again, the last one first.
+    pub(super) fn wait_over(&mut self, waiting: Waiting, span: Span) -> Result<()> {
+        for (id, value) in waiting.held.into_iter().rev() {
+            self.release_argument(id, &value, span)?;
+        }
+        Ok(())
     }
 
     /// Массив variadic-хвоста: `array.new` или сборщик с распаковкой.
@@ -269,7 +349,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Err(unsupported(span, &format!("VM intrinsics of `{name}`")));
                 }
                 let func = self.ctx.method_func(object, *method, span)?;
-                let Some(values) = self.arguments_in(args, order, span)? else {
+                let Some(values) = self.arguments_in(args, order, Some((receiver, &target)), span)? else {
                     return Ok(Out::Diverged);
                 };
                 let mut call_args = vec![target.value];
@@ -299,7 +379,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         _ => self.check_ready(target.value, target.ty.clone(), Some(name), span),
                     }
                 }
-                let Some(values) = self.arguments_in(args, order, span)? else {
+                let Some(values) = self.arguments_in(args, order, Some((receiver, &target)), span)? else {
                     return Ok(Out::Diverged);
                 };
                 self.finish_call(
@@ -320,7 +400,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             } => {
                 let type_args: Vec<Ty> = type_args.iter().map(|arg| arg.subst(&self.env)).collect();
                 let instance = self.ctx.object_instance(*object, type_args, span)?;
-                let Some(values) = self.arguments_in(args, order, span)? else {
+                let Some(values) = self.arguments_in(args, order, None, span)? else {
                     return Ok(Out::Diverged);
                 };
                 let func = self.ctx.ctor_func(instance, *ctor, given.clone());
@@ -332,14 +412,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             }
             Callee::Native(native) => {
                 let func = self.ctx.native_func(*native, span)?;
-                let Some(values) = self.arguments_in(args, order, span)? else {
+                let Some(values) = self.arguments_in(args, order, None, span)? else {
                     return Ok(Out::Diverged);
                 };
                 self.finish_call(InstKind::Call { func, args: values }, expr, span)
             }
             Callee::Builtin { receiver, op } => self.builtin(receiver, op, args, expr, span),
             Callee::Test(name) => {
-                let Some(values) = self.arguments_in(args, order, span)? else {
+                let Some(values) = self.arguments_in(args, order, None, span)? else {
                     return Ok(Out::Diverged);
                 };
                 let types = values
