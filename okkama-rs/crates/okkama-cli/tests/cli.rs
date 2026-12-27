@@ -3372,25 +3372,22 @@ fn an_http1_exchange_leaves_nothing_to_the_root() {
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }
 
-/// #1291: an HTTP/2 stream read to its end, or answered by its head alone, has ended when its exchange returns
-/// (the read that sees the end and the head-only prime wait for the stream's holding): nothing goes to the root.
+/// #1291: what HTTP/2 does for a request ends with the connection's own tasks: no task of a client's or of a server's
+/// connection goes to the root, whether its streams were read, left, reset or lost with the connection.
 #[test]
 fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
-    let module = std_dir().join("http/http2_session.ok");
-    let summary = runtime_counters(
-        &["run", "-t", "--filter", "leaves nothing behind", module.to_str().unwrap()],
-        "http2-ended",
-    );
-    assert!(!summary.contains("future detached to the root"), "{summary}");
+    for module in ["http2_conversation", "http2_server"] {
+        let path = std_dir().join(format!("http/internal/{module}.ok"));
+        let summary = runtime_counters(&["run", "-t", path.to_str().unwrap()], module);
+        assert!(!summary.contains("future detached to the root"), "{summary}");
+    }
 }
 
-/// #1291: a response left unread cannot wait for its stream; the holding and its entry let go of the request when the
-/// stream is released or closed, so the root keeps none of the twelve 60000-byte request bodies (responses left
-/// unread, streams that end later or never, a dropped connection). With the session's discarding group (option B,
-/// owner's decision) the holding's work does not reach the root at all: no root, no bytes.
+/// #1291: a request whose response is left unread lets go of its body: of the twelve bodies of 60000 bytes the root keeps
+/// none, and the task that sent each of them is let go.
 #[test]
 fn an_abandoned_http2_response_keeps_no_request_body() {
-    let module = std_dir().join("http/http2_session.ok");
+    let module = std_dir().join("http/internal/http2_conversation.ok");
     let summary = runtime_counters(
         &["run", "-t", "--filter", "keeps no request body", module.to_str().unwrap()],
         "http2-abandoned",
@@ -3398,8 +3395,7 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
         .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
     assert!(count("root reaches bytes at shutdown").unwrap_or(0) < 60000, "{summary}");
-    assert!(!summary.contains("future detached to the root: Http2StreamHolding.run"), "{summary}");
-    assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
+    assert_eq!(count("discarding group: member let go: Http2Conversation.uploaded"), Some(12), "{summary}");
 }
 
 /// #1309: an HTTP client's connections end with the client (Fable's ruling: a discarding group's member it cancelled
@@ -3441,16 +3437,14 @@ fn http_clients_leave_nothing_to_the_root() {
     }
 }
 
-/// #1684: a connection's reader cancelled in the very turn its input ends: the end of the frames belongs to the reader
-/// and is not a failure of the program, whichever turn the cancellation takes.
+/// #1684: a connection closed in the very turn its input ends: the end belongs to the connection and is not a failure of
+/// the program, whichever turn the closing takes.
 #[test]
-fn a_reader_cancelled_as_its_input_ends_leaves_no_failure() {
+fn a_connection_closed_as_its_input_ends_leaves_no_failure() {
     let program = TempFile::new("frames-end.ok", FRAMES_END.as_bytes());
     let output = okkama().args(["run", program.path()]).output().unwrap();
     assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
-    let printed = stdout(&output);
-    // Early turns cancel the reading, late ones come after its end.
-    assert!(printed.starts_with("0: cancelled\n") && printed.ends_with("5: the end\nmain ends\n"), "{printed}");
+    assert_eq!(stdout(&output), "0: over\n1: over\n2: over\n3: over\n4: over\n5: over\nmain ends\n");
 }
 
 /// #1309: a client's own clock and resolver (here with a destroy) are destroyed with the client's scope, closed or
@@ -3873,15 +3867,18 @@ async main() is int {
 
 /// #1313 (Fable's review of option A): a server peer belongs to its work, yet a panic in a handler still ends the
 /// server as it did when the peer's own group was awaited: the next request is not served and `drain()` fails with
-/// the panic.
+/// the panic, over HTTP/1.1 and over HTTP/2.
 #[test]
 fn a_handlers_panic_still_ends_the_server() {
-    let program = TempFile::new("server-panic.ok", HTTP_SERVER_PANIC.as_bytes());
-    let output = okkama().args(["run", program.path()]).output().unwrap();
-    let printed = stdout(&output);
-    assert_eq!(output.status.code(), Some(1), "{printed}{}", stderr(&output));
-    assert_eq!(printed, "boom: failed\nnext: failed\n", "{}", stderr(&output));
-    assert!(stderr(&output).starts_with("Panic: boom"), "{}", stderr(&output));
+    for protocol in ["http_1_1", "http_2"] {
+        let source = HTTP_SERVER_PANIC.replace("PROTOCOL", protocol);
+        let program = TempFile::new(&format!("server-panic-{protocol}.ok"), source.as_bytes());
+        let output = okkama().args(["run", program.path()]).output().unwrap();
+        let printed = stdout(&output);
+        assert_eq!(output.status.code(), Some(1), "{protocol}: {printed}{}", stderr(&output));
+        assert_eq!(printed, "boom: failed\nnext: failed\n", "{protocol}: {}", stderr(&output));
+        assert!(stderr(&output).starts_with("Panic: boom"), "{protocol}: {}", stderr(&output));
+    }
 }
 
 /// The program of `a_handlers_panic_still_ends_the_server` (#1313).
@@ -3889,7 +3886,7 @@ const HTTP_SERVER_PANIC: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
 import "http/server_policy" take ServerPolicy;
-import "http/client_policy" take HttpLimits;
+import "http/client_policy" take HttpProtocols;
 import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
@@ -3915,7 +3912,10 @@ object Asking {
     Asking(:base);
 
     async text(path is string) is string {
-        let client = HttpClient(endpoints: LoopbackEndpoints());
+        let client = HttpClient(
+            endpoints: LoopbackEndpoints(),
+            protocols: HttpProtocols.PROTOCOL
+        );
         try {
             await (await client.get(base + path)).text();
         }
@@ -3928,7 +3928,11 @@ object Asking {
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
     let base = "http://localhost:" + listener::Local::port.string();
-    let serving = HttpServer(listener: listener, handling: Boom()).started();
+    let serving = HttpServer(
+        listener: listener,
+        handling: Boom(),
+        policy: ServerPolicy(protocols: HttpProtocols.PROTOCOL)
+    ).started();
     Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
     Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
     await serving.drain(limit: Duration(seconds: 2.rat()));
@@ -3937,39 +3941,58 @@ async main() is int {
 }
 "#;
 
-/// The program of `a_reader_cancelled_as_its_input_ends_leaves_no_failure` (#1684).
+/// The program of `a_connection_closed_as_its_input_ends_leaves_no_failure` (#1684).
 const FRAMES_END: &str = r#"module app v1.0.0;
 
-import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames;
-import "http/internal/http2_frame" take Http2Frame;
-import "io/stream" take AsyncReading;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
+import "http" take Request;
+import "http/internal/http2_conversation" take Http2Conversation;
 import "io/stdout" take Stdout;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 
-// Ends when its gate opens.
-object Closing does AsyncReading {
-    has gate is Event;
+// A server that takes everything and leaves when its gate opens.
+object Leaving does AsyncReading, AsyncWriting, Closing {
+    has gate, stopped is Event;
 
-    Closing(:gate);
+    Leaving(gate is Event) {
+        self.gate = gate;
+        stopped = Event();
+    }
 
     async bytes(limit is int) is @byte {
         await gate.wait();
         let empty is @byte = [];
         empty;
     }
+
+    async write(source is ByteSource) is AsyncWriting {
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        self;
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
 }
 
-// Cancels the readers some turns after the gate opens.
+// Closes the connection some turns after the gate opens.
 object Closer {
     has gate is Event;
-    has readers is FutureGroup<Http2Frame>;
+    has conversation is Http2Conversation;
 
-    Closer(:gate, :readers);
+    Closer(:gate, :conversation);
 
     async run() is int {
         await gate.wait();
-        readers.cancel();
+        conversation.close();
         0;
     }
 }
@@ -3988,6 +4011,23 @@ object Relay {
     }
 }
 
+// A request that gets no answer.
+object Asking {
+    has conversation is Http2Conversation;
+
+    Asking(:conversation);
+
+    async run() is int {
+        try {
+            await conversation.exchange(Request(url: "http://a.test/"));
+            1;
+        }
+        catch failure is Error {
+            0;
+        };
+    }
+}
+
 object Round {
     has turns is int;
 
@@ -3997,25 +4037,21 @@ object Round {
 
     async run() is string {
         let gate = Event();
-        let readers is FutureGroup<Http2Frame> = FutureGroup();
-        let closers is FutureGroup<int> = FutureGroup();
+        let server = Leaving(gate);
+        let conversation = Http2Conversation(input: server, output: server, owner: server);
+        let tasks is FutureGroup<int> = FutureGroup();
         let gates = [gate] + (0..turns).map() -> turn {
             Event();
         };
         for (0..turns) -> turn {
-            closers.start(Relay(gate: gates[turn], next_gate: gates[turn + 1]).run());
+            tasks.start(Relay(gate: gates[turn], next_gate: gates[turn + 1]).run());
         }
-        closers.start(Closer(gate: gates[turns], readers: readers).run());
-        readers.start(Http2FrameReading(Closing(gate: gate)).frame());
+        tasks.start(Closer(gate: gates[turns], conversation: conversation).run());
+        tasks.start(Asking(conversation: conversation).run());
         gate.set();
-        await closers.wait();
-        try {
-            await readers.wait();
-            "cancelled";
-        }
-        catch failure is EndOfHttp2Frames {
-            "the end";
-        };
+        await tasks.wait();
+        await conversation.settled();
+        "over";
     }
 }
 

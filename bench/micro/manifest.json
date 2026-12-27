@@ -2925,57 +2925,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http2_settings"
+      "http/internal/http2_settings"
     ],
     "actions": [
-      "http/http2_settings:Http2SettingsWire.bytes",
-      "http/http2_settings:Http2SettingsWire.new",
-      "http/http2_settings:Http2Settings.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "hpack-primitives-bytes": {
-    "path": "std/hpack-primitives-bytes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/hpack_primitives"
-    ],
-    "actions": [
-      "http/internal/hpack_primitives:HpackInteger.bytes",
-      "http/internal/hpack_primitives:HpackInteger.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "hpack-static-names": {
-    "path": "std/hpack-static-names.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/hpack_static"
-    ],
-    "actions": [
-      "http/internal/hpack_static:HpackStaticEntries.names",
-      "http/internal/hpack_static:HpackStaticEntries.new",
-      "http/internal/hpack_static:HpackStaticEntries.values"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "hpack-tables-added": {
-    "path": "std/hpack-tables-added.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/hpack_tables"
-    ],
-    "actions": [
-      "http/internal/hpack_tables:HpackDynamicTable.added",
-      "http/internal/hpack_tables:HpackDynamicTable.new",
-      "http/internal/hpack_tables:HpackDynamicTable.used",
-      "http/internal/hpack_tables:HpackField.new"
+      "http/internal/http2_settings:Http2Settings.new",
+      "http/internal/http2_settings:Http2Settings.frame"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2985,14 +2939,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_body",
-      "http"
+      "http/internal/http2_body"
     ],
     "actions": [
-      "http/internal/http2_body:Http2BodyLength.known",
       "http/internal/http2_body:Http2BodyLength.new",
-      "http:Headers.new",
-      "http:Header.new"
+      "http/internal/http2_body:Http2BodyLength.length"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3005,54 +2956,8 @@
       "http/internal/http2_frame"
     ],
     "actions": [
-      "http/internal/http2_frame:Http2FrameHeader.bytes",
-      "http/internal/http2_frame:Http2FrameHeader.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-controls-frame": {
-    "path": "std/http2-controls-frame.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_controls",
-      "http/internal/http2_frame"
-    ],
-    "actions": [
-      "http/internal/http2_controls:Http2ResetFrame.frame",
-      "http/internal/http2_controls:Http2ResetFrame.new",
+      "http/internal/http2_frame:Http2Frame.new",
       "http/internal/http2_frame:Http2Frame.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-flow-sent": {
-    "path": "std/http2-flow-sent.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_flow"
-    ],
-    "actions": [
-      "http/internal/http2_flow:Http2FlowWindow.sent",
-      "http/internal/http2_flow:Http2FlowWindow.new",
-      "http/internal/http2_flow:Http2FlowWindow.remaining"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-life-allocated": {
-    "path": "std/http2-life-allocated.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_life"
-    ],
-    "actions": [
-      "http/internal/http2_life:Http2ClientStreamIds.allocated",
-      "http/internal/http2_life:Http2ClientStreamIds.new",
-      "http/internal/http2_life:Http2ClientStreamIds.next_stream"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3065,9 +2970,8 @@
       "http/internal/http2_settings"
     ],
     "actions": [
-      "http/internal/http2_settings:Http2PeerSettings.setting",
-      "http/internal/http2_settings:Http2PeerSettings.new",
-      "http/internal/http2_settings:Http2PeerSettings.initial_window"
+      "http/internal/http2_settings:Http2Settings.changed",
+      "http/internal/http2_settings:Http2Settings.one"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3785,19 +3689,28 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/hpack",
-      "http/internal/hpack_tables"
+      "http/internal/hpack"
     ],
     "actions": [
-      "http/internal/hpack:HpackDecoder.decoded",
-      "http/internal/hpack:HpackDecoder.new",
-      "http/internal/hpack:HpackBudget.new",
       "http/internal/hpack:HpackEncoded.new",
       "http/internal/hpack:HpackEncoded.bytes",
-      "http/internal/hpack:HpackDecodedBlock.fields",
-      "http/internal/hpack_tables:HpackField.new",
-      "http/internal/hpack_tables:HpackField.name",
-      "http/internal/hpack_tables:HpackField.value"
+      "http/internal/hpack:HpackDecoder.new",
+      "http/internal/hpack:HpackDecoder.fields",
+      "http/internal/hpack:HpackField.new"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "hpack-huffman": {
+    "path": "std/hpack-huffman.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http/internal/hpack"
+    ],
+    "actions": [
+      "http/internal/hpack:HpackDecoder.new",
+      "http/internal/hpack:HpackDecoder.fields"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3807,36 +3720,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_fields",
-      "http",
-      "http/internal/hpack_tables"
+      "http/internal/http2_head"
     ],
     "actions": [
-      "http/internal/http2_fields:Http2RequestFields.fields",
-      "http/internal/http2_fields:Http2RequestFields.new",
-      "http:Request.new",
-      "http/internal/hpack_tables:HpackField.name",
-      "http/internal/hpack_tables:HpackField.value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-headers-frames": {
-    "path": "std/http2-headers-frames.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_headers",
-      "http/internal/hpack_tables",
-      "http/internal/hpack",
-      "http/internal/http2_frame"
-    ],
-    "actions": [
-      "http/internal/http2_headers:Http2EncodedHeaderFrames.frames",
-      "http/internal/http2_headers:Http2EncodedHeaderFrames.new",
-      "http/internal/hpack_tables:HpackField.new",
-      "http/internal/hpack:HpackBudget.new",
-      "http/internal/http2_frame:Http2Frame.bytes"
+      "http/internal/http2_head:Http2HeadFields.new",
+      "http/internal/http2_head:Http2HeadFields.fields"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3854,37 +3742,6 @@
       "http/internal/trailers:HttpTrailerRules.new",
       "http:Header.new",
       "http:Header.value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-receiving-bodies": {
-    "path": "std/http2-receiving-bodies.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_receiving"
-    ],
-    "actions": [
-      "http/internal/http2_receiving:Http2ReceivingSlot.bodies",
-      "http/internal/http2_receiving:Http2ReceivingSlot.new",
-      "http/internal/http2_receiving:Http2ReceivingSlot.stream"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-sending-close": {
-    "path": "std/http2-sending-close.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_sending"
-    ],
-    "actions": [
-      "http/internal/http2_sending:Http2SendingSlot.close",
-      "http/internal/http2_sending:Http2SendingSlot.new",
-      "http/internal/http2_sending:Http2SendingSlot.closed",
-      "http/internal/http2_sending:Http2SendingSlot.stream"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3941,20 +3798,30 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_reading",
-      "http",
       "http/internal/http2_frame"
     ],
     "actions": [
-      "http/internal/http2_reading:Http2FrameReading.frame",
-      "http/internal/http2_reading:Http2FrameReading.new",
-      "http:ByteBodyInput.new",
-      "http:ByteBodyInput.close",
-      "http/internal/http2_frame:Http2FrameHeader.new",
-      "http/internal/http2_frame:Http2FrameHeader.bytes",
-      "http/internal/http2_frame:Http2Frame.header",
-      "http/internal/http2_frame:Http2Frame.payload",
-      "http/internal/http2_frame:Http2FrameHeader.stream"
+      "http/internal/http2_frame:Http2Input.new",
+      "http/internal/http2_frame:Http2Input.more",
+      "http/internal/http2_frame:Http2Input.frame",
+      "http/internal/http2_frame:Http2Input.size"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "http2-frame-content": {
+    "path": "std/http2-frame-content.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http/internal/http2_frame"
+    ],
+    "actions": [
+      "http/internal/http2_frame:Http2Frame.content",
+      "http/internal/http2_frame:Http2Frame.number",
+      "http/internal/http2_frame:Http2Frame.flagged",
+      "http/internal/http2_frame:Http2Number.new",
+      "http/internal/http2_frame:Http2Number.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4359,25 +4226,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http2-session-response": {
-    "path": "std/http2-session-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http2_session",
-      "http"
-    ],
-    "actions": [
-      "http/http2_session:Http2Exchange.response",
-      "http/http2_session:Http2Exchange.new",
-      "http:Request.new",
-      "http:Response.new",
-      "http:StatusCode.new",
-      "http:StatusCode.status"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-conversation-response": {
     "path": "std/http-conversation-response.ok",
     "unit": "iteration",
@@ -4461,63 +4309,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http2-output-submit": {
-    "path": "std/http2-output-submit.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_output",
-      "http/internal/http2_frame",
-      "async/atomic",
-      "io/stream"
-    ],
-    "actions": [
-      "http/internal/http2_output:Http2ConnectionOutput.submit",
-      "http/internal/http2_output:Http2ConnectionOutput.new",
-      "http/internal/http2_output:Http2ConnectionOutput.take",
-      "http/internal/http2_output:Http2ConnectionOutput.abort",
-      "http/internal/http2_output:Http2OutputTicket.size",
-      "http/internal/http2_frame:Http2Frame.new",
-      "http/internal/http2_frame:Http2FrameHeader.new",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-preface-settings": {
-    "path": "std/http2-preface-settings.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_preface",
-      "http",
-      "http/http2_settings",
-      "http/internal/http2_frame",
-      "http/internal/http2_settings",
-      "async/atomic",
-      "io/stream"
-    ],
-    "actions": [
-      "http/internal/http2_preface:Http2ClientPreface.settings",
-      "http/internal/http2_preface:Http2ClientPreface.new",
-      "http:ByteBodyInput.new",
-      "http:ByteBodyInput.close",
-      "http/http2_settings:Http2Settings.new",
-      "http/internal/http2_frame:Http2Frame.new",
-      "http/internal/http2_frame:Http2Frame.bytes",
-      "http/internal/http2_frame:Http2FrameHeader.new",
-      "http/internal/http2_settings:Http2PeerSettings.initial_window",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-proxy-tunnel-ready": {
     "path": "std/http-proxy-tunnel-ready.ok",
     "unit": "iteration",
@@ -4562,38 +4353,6 @@
       "async/atomic:Atomic.replace",
       "async/atomic:Atomic.value",
       "io/stream:ByteSource.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http2-input-run": {
-    "path": "std/http2-input-run.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_input",
-      "http",
-      "http/http2_settings",
-      "http/internal/http2_frame",
-      "http/internal/http2_settings",
-      "async/atomic"
-    ],
-    "actions": [
-      "http/internal/http2_input:Http2ConnectionInput.run",
-      "http/internal/http2_input:Http2ConnectionInput.new",
-      "http:ByteBodyInput.new",
-      "http:ByteBodyInput.close",
-      "http/http2_settings:Http2Settings.new",
-      "http/internal/http2_frame:Http2Frame.new",
-      "http/internal/http2_frame:Http2Frame.bytes",
-      "http/internal/http2_frame:Http2FrameHeader.new",
-      "http/internal/http2_frame:Http2Frame.header",
-      "http/internal/http2_frame:Http2FrameHeader.flags",
-      "http/internal/http2_settings:Http2PeerSettings.new",
-      "http/internal/http2_settings:Http2PeerSettings.initial_window",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -6643,37 +6402,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_flow"
+      "http/internal/http2_stream"
     ],
     "actions": [
-      "http/internal/http2_flow:Http2FlowWindow.adjusted",
-      "http/internal/http2_flow:Http2FlowWindow.available",
-      "http/internal/http2_flow:Http2FlowWindow.credited",
-      "http/internal/http2_flow:Http2FlowWindow.new",
-      "http/internal/http2_flow:Http2FlowWindow.received",
-      "http/internal/http2_flow:Http2SendCredit.available",
-      "http/internal/http2_flow:Http2SendCredit.new",
-      "http/internal/http2_flow:Http2SendCredit.spent"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-flow-payloads": {
-    "path": "std/http2-flow-payloads.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_flow"
-    ],
-    "actions": [
-      "http/internal/http2_flow:Http2DataPayload.bytes",
-      "http/internal/http2_flow:Http2DataPayload.end_stream",
-      "http/internal/http2_flow:Http2DataPayload.flow_bytes",
-      "http/internal/http2_flow:Http2DataPayload.new",
-      "http/internal/http2_flow:Http2DataPayload.stream",
-      "http/internal/http2_flow:Http2WindowFrame.frame",
-      "http/internal/http2_flow:Http2WindowFrame.new",
-      "http/internal/http2_flow:Http2WindowIncrement.new"
+      "http/internal/http2_stream:Http2Window.new",
+      "http/internal/http2_stream:Http2Window.take",
+      "http/internal/http2_stream:Http2Window.read"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6683,18 +6417,22 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_life"
+      "http/internal/http2_stream"
     ],
     "actions": [
-      "http/internal/http2_life:Http2ClientStreamIds.highest",
-      "http/internal/http2_life:Http2ClientStreamIds.new",
-      "http/internal/http2_life:Http2StreamLife.local_data",
-      "http/internal/http2_life:Http2StreamLife.local_headers",
-      "http/internal/http2_life:Http2StreamLife.local_reset",
-      "http/internal/http2_life:Http2StreamLife.new",
-      "http/internal/http2_life:Http2StreamLife.remote_data",
-      "http/internal/http2_life:Http2StreamLife.remote_headers",
-      "http/internal/http2_life:Http2StreamLife.remote_reset"
+      "http/internal/http2_stream:Http2Stream.new",
+      "http/internal/http2_stream:Http2Stream.head",
+      "http/internal/http2_stream:Http2Stream.data",
+      "http/internal/http2_stream:Http2Stream.end",
+      "http/internal/http2_stream:Http2Stream.spend",
+      "http/internal/http2_stream:Http2Stream.finish",
+      "http/internal/http2_stream:Http2Stream.check",
+      "http/internal/http2_stream:Http2Stream.take",
+      "http/internal/http2_stream:Http2Stream.credit",
+      "http/internal/http2_stream:Http2Stream.length",
+      "http/internal/http2_stream:Http2Stream.heard",
+      "http/internal/http2_stream:Http2Stream.sent",
+      "http/internal/http2_stream:Http2Stream.failed"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6707,36 +6445,10 @@
       "http/internal/http2_body"
     ],
     "actions": [
-      "http/internal/http2_body:Http2BodyBuffer.bytes",
-      "http/internal/http2_body:Http2BodyBuffer.check",
-      "http/internal/http2_body:Http2BodyBuffer.close",
-      "http/internal/http2_body:Http2BodyBuffer.configure",
-      "http/internal/http2_body:Http2BodyBuffer.credit",
-      "http/internal/http2_body:Http2BodyBuffer.data",
-      "http/internal/http2_body:Http2BodyBuffer.ending",
-      "http/internal/http2_body:Http2BodyBuffer.exact",
-      "http/internal/http2_body:Http2BodyBuffer.new",
-      "http/internal/http2_body:Http2BodyBuffer.release",
-      "http/internal/http2_body:Http2BodyBuffer.remaining",
-      "http/internal/http2_body:Http2BodyBuffer.trailers",
-      "http/internal/http2_body:Http2BodyBuffer.wake",
-      "http/internal/http2_body:Http2IncomingBody.length",
-      "http/internal/http2_body:Http2IncomingBody.new",
-      "http/internal/http2_body:Http2IncomingBody.reading"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-body-failure": {
-    "path": "std/http2-body-failure.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_body"
-    ],
-    "actions": [
-      "http/internal/http2_body:Http2BodyBuffer.fail",
-      "http/internal/http2_body:Http2Trailers.new"
+      "http/internal/http2_body:Http2Body.new",
+      "http/internal/http2_body:Http2Body.bytes",
+      "http/internal/http2_body:Http2Body.trailers",
+      "http/internal/http2_body:Http2Body.close"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6749,118 +6461,11 @@
       "http/internal/http2_output"
     ],
     "actions": [
-      "http/internal/http2_output:Http2ConnectionOutput.finish",
-      "http/internal/http2_output:Http2ConnectionOutput.frame",
-      "http/internal/http2_output:Http2ConnectionOutput.run",
-      "http/internal/http2_output:Http2OutputTicket.begin",
-      "http/internal/http2_output:Http2OutputTicket.cancel",
-      "http/internal/http2_output:Http2OutputTicket.delivered",
-      "http/internal/http2_output:Http2OutputTicket.failed",
-      "http/internal/http2_output:Http2OutputTicket.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-output-release": {
-    "path": "std/http2-output-release.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_output"
-    ],
-    "actions": [
-      "http/internal/http2_output:Http2ConnectionOutput.released"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-receive-ledger": {
-    "path": "std/http2-receive-ledger.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_receiving"
-    ],
-    "actions": [
-      "http/internal/http2_receiving:Http2ReceiveFlow.active",
-      "http/internal/http2_receiving:Http2ReceiveFlow.attach",
-      "http/internal/http2_receiving:Http2ReceiveFlow.cancel",
-      "http/internal/http2_receiving:Http2ReceiveFlow.credit",
-      "http/internal/http2_receiving:Http2ReceiveFlow.data",
-      "http/internal/http2_receiving:Http2ReceiveFlow.discard",
-      "http/internal/http2_receiving:Http2ReceiveFlow.failed",
-      "http/internal/http2_receiving:Http2ReceiveFlow.matching",
-      "http/internal/http2_receiving:Http2ReceiveFlow.new",
-      "http/internal/http2_receiving:Http2ReceiveFlow.observed_closed",
-      "http/internal/http2_receiving:Http2ReceiveFlow.open",
-      "http/internal/http2_receiving:Http2ReceiveFlow.register",
-      "http/internal/http2_receiving:Http2ReceiveFlow.remaining",
-      "http/internal/http2_receiving:Http2ReceiveFlow.retire",
-      "http/internal/http2_receiving:Http2ReceiveFlow.return_credit",
-      "http/internal/http2_receiving:Http2ReceiveFlow.stop",
-      "http/internal/http2_receiving:Http2ReceivingSlot.attach"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-control-frames": {
-    "path": "std/http2-control-frames.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_controls"
-    ],
-    "actions": [
-      "http/internal/http2_controls:Http2GoAway.new",
-      "http/internal/http2_controls:Http2GoAwayFrame.frame",
-      "http/internal/http2_controls:Http2GoAwayFrame.new",
-      "http/internal/http2_controls:Http2GoAwayProgress.received",
-      "http/internal/http2_controls:Http2PingReply.frames",
-      "http/internal/http2_controls:Http2PingReply.new",
-      "http/internal/http2_controls:Http2Reset.new",
-      "http/internal/http2_controls:Http2ResetFrame.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-frame-validation": {
-    "path": "std/http2-frame-validation.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_frame"
-    ],
-    "actions": [
-      "http/internal/http2_frame:Http2FaultView.code",
-      "http/internal/http2_frame:Http2FaultView.reason",
-      "http/internal/http2_frame:Http2FaultView.scope",
-      "http/internal/http2_frame:Http2FaultView.stream",
-      "http/internal/http2_frame:Http2Frame.new",
-      "http/internal/http2_frame:Http2FrameHeader.bytes",
-      "http/internal/http2_frame:Http2FrameHeader.new",
-      "http/internal/http2_frame:Http2FrameRules.check",
-      "http/internal/http2_frame:Http2HeaderRules.check",
-      "http/internal/http2_frame:ParsedHttp2FrameHeader.header",
-      "http/internal/http2_frame:ParsedHttp2FrameHeader.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "hpack-primitives-parse": {
-    "path": "std/hpack-primitives-parse.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/hpack_primitives"
-    ],
-    "actions": [
-      "http/internal/hpack_primitives:HpackHuffman.bytes",
-      "http/internal/hpack_primitives:HpackHuffman.new",
-      "http/internal/hpack_primitives:HpackInteger.new",
-      "http/internal/hpack_primitives:HpackString.bytes",
-      "http/internal/hpack_primitives:HpackString.new",
-      "http/internal/hpack_primitives:ParsedHpackInteger.new",
-      "http/internal/hpack_primitives:ParsedHpackString.new"
+      "http/internal/http2_output:Http2Output.new",
+      "http/internal/http2_output:Http2Output.add",
+      "http/internal/http2_output:Http2Output.run",
+      "http/internal/http2_output:Http2Output.flushed",
+      "http/internal/http2_output:Http2Output.stop"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6870,19 +6475,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/hpack_tables"
+      "http/internal/hpack"
     ],
     "actions": [
-      "http/internal/hpack_tables:HpackDynamicTable.field",
-      "http/internal/hpack_tables:HpackDynamicTable.new",
-      "http/internal/hpack_tables:HpackDynamicTable.resized",
-      "http/internal/hpack_tables:HpackField.size",
-      "http/internal/hpack_tables:HpackLookup.new",
-      "http/internal/hpack_tables:HpackStaticTable.exact",
-      "http/internal/hpack_tables:HpackStaticTable.field",
-      "http/internal/hpack_tables:HpackStaticTable.named",
-      "http/internal/hpack_tables:HpackStaticTable.new",
-      "http/internal/hpack_tables:HpackTableBound.new"
+      "http/internal/hpack:HpackDecoder.new",
+      "http/internal/hpack:HpackDecoder.fields",
+      "http/internal/hpack:HpackField.size"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6892,46 +6490,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_fields"
+      "http/internal/http2_head"
     ],
     "actions": [
-      "http/internal/http2_fields:Http2FieldSection.new",
-      "http/internal/http2_fields:Http2OrdinaryFields.new",
-      "http/internal/http2_fields:Http2PseudoFields.contains",
-      "http/internal/http2_fields:Http2PseudoFields.value",
-      "http/internal/http2_fields:Http2ResponseFields.new",
-      "http/internal/http2_fields:ParsedHttp2Request.new",
-      "http/internal/http2_fields:ParsedHttp2Request.request",
-      "http/internal/http2_fields:ParsedHttp2Response.new",
-      "http/internal/http2_fields:ParsedHttp2Response.response"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-send-reservations": {
-    "path": "std/http2-send-reservations.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_sending"
-    ],
-    "actions": [
-      "http/internal/http2_sending:Http2DataGrant.cancel",
-      "http/internal/http2_sending:Http2DataGrant.new",
-      "http/internal/http2_sending:Http2DataGrant.start",
-      "http/internal/http2_sending:Http2DataScheduler.close",
-      "http/internal/http2_sending:Http2DataScheduler.commit",
-      "http/internal/http2_sending:Http2DataScheduler.connection_remaining",
-      "http/internal/http2_sending:Http2DataScheduler.new",
-      "http/internal/http2_sending:Http2DataScheduler.open",
-      "http/internal/http2_sending:Http2DataScheduler.release",
-      "http/internal/http2_sending:Http2DataScheduler.reserve",
-      "http/internal/http2_sending:Http2DataScheduler.settings",
-      "http/internal/http2_sending:Http2DataScheduler.slot",
-      "http/internal/http2_sending:Http2DataScheduler.stop",
-      "http/internal/http2_sending:Http2DataScheduler.stream_remaining",
-      "http/internal/http2_sending:Http2DataScheduler.wake",
-      "http/internal/http2_sending:Http2DataScheduler.window"
+      "http/internal/http2_head:Http2Head.new",
+      "http/internal/http2_head:Http2Head.request",
+      "http/internal/http2_head:Http2Head.response",
+      "http/internal/http2_head:Http2Head.trailers"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6941,10 +6506,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http2_sending"
+      "http/internal/http2_body",
+      "http/internal/http2_connection"
     ],
     "actions": [
-      "http/internal/http2_sending:Http2DataScheduler.data"
+      "http/internal/http2_body:Http2Sending.new",
+      "http/internal/http2_body:Http2Sending.begin",
+      "http/internal/http2_connection:Http2Connection.new",
+      "http/internal/http2_connection:Http2Connection.open",
+      "http/internal/http2_connection:Http2Connection.push"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7811,69 +7381,19 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http2-header-blocks": {
-    "path": "std/http2-header-blocks.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/hpack",
-      "http/internal/http2_headers",
-      "http/internal/http2_output"
-    ],
-    "actions": [
-      "http/internal/hpack:HpackDecoder.allowed",
-      "http/internal/http2_headers:Http2HeaderBlockReading.block",
-      "http/internal/http2_headers:Http2HeaderBlockReading.new",
-      "http/internal/http2_headers:Http2HeaderBlockWriting.new",
-      "http/internal/http2_headers:Http2HeaderBlockWriting.output",
-      "http/internal/http2_output:Http2ConnectionOutput.headers"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-server-preface": {
-    "path": "std/http2-server-preface.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/http2_preface",
-      "http/internal/http2_settings"
-    ],
-    "actions": [
-      "http/internal/http2_preface:Http2ServerPreface.new",
-      "http/internal/http2_preface:Http2ServerPreface.settings",
-      "http/internal/http2_settings:ReceivedHttp2Settings.settings"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "http2-session-exchange": {
-    "path": "std/http2-session-exchange.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http2_session"
-    ],
-    "actions": [
-      "http/http2_session:Http2Exchange.close",
-      "http/http2_session:Http2Exchange.closed",
-      "http/http2_session:Http2Session.exchange",
-      "http/http2_session:Http2Session.settled"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "http2-conversation-exchange": {
     "path": "std/http2-conversation-exchange.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/conversation"
+      "http/internal/http2_conversation"
     ],
     "actions": [
-      "http/internal/conversation:Http2Conversation.exchange",
-      "http/internal/conversation:Http2Conversation.settled"
+      "http/internal/http2_conversation:Http2Conversation.new",
+      "http/internal/http2_conversation:Http2Conversation.exchange",
+      "http/internal/http2_conversation:Http2Conversation.close",
+      "http/internal/http2_conversation:Http2Conversation.settled"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7883,13 +7403,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http2_server"
+      "http/internal/http2_server"
     ],
     "actions": [
-      "http/http2_server:Http2ServerSession.drained",
-      "http/http2_server:Http2ServerSession.new",
-      "http/http2_server:Http2ServerSession.serve",
-      "http/http2_server:Http2ServerSession.settled"
+      "http/internal/http2_server:Http2ServerSession.new",
+      "http/internal/http2_server:Http2ServerSession.serve",
+      "http/internal/http2_server:Http2ServerSession.drained",
+      "http/internal/http2_server:Http2ServerSession.settled",
+      "http/internal/http2_server:Http2ServerSession.closed"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

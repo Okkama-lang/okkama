@@ -1,488 +1,427 @@
 module http/internal/hpack v1.0.0;
 
-// HPACK (RFC 7541): header blocks of HTTP/2 encoded and decoded, with the
-// dynamic table and bounds on what a block may expand to.
+// HPACK (RFC 7541): the fields of an HTTP/2 message as bytes. Names and values are octet strings; whether they are fields of
+// HTTP is checked above this layer.
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/hpack_tables" take HpackField, HpackStaticTable, HpackDynamicTable,
-    HpackLookup, HpackTableBound;
-import "http/internal/hpack_primitives" take HpackInteger, ParsedHpackInteger, HpackString,
-    ParsedHpackString;
-import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
-import "collections/sequence" take Sequencing;
-import "encoding/charset" take Latin1Encoded, Latin1Decoded;
-import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "http/internal/hpack_static" take HPACK_FIRST, HPACK_NAMES, HPACK_VALUES;
+import "http/internal/http2_frame" take H2_COMPRESSION_ERROR, H2_ENHANCE_YOUR_CALM, Http2Fault;
+import "encoding/hex" take HexDecoded, HexEncoded;
+import "runtime/buffer" take BufferState, buffer_state_append, buffer_state_bytes,
+    buffer_state_close, buffer_state_create;
+import "runtime/hpack" take huffman_decode;
 
-// How large a header block may be, encoded and decoded.
-object HpackBudget {
-    has encoded, decoded, fields is int;
+// A name with a value.
+object HpackField {
+    has name, value is string;
 
-    // 64 KiB encoded, 64 KiB decoded, 128 fields.
-    HpackBudget() {
-        encoded = 65536;
-        decoded = 65536;
-        fields = 128;
-    }
-
-    // The budget as given.
-    HpackBudget(encoded is int, decoded is int, fields is int) {
-        confirm encoded >= 0
-            && encoded <= 1048576
-            && decoded >= 0
-            && decoded <= 1048576
-            && fields >= 0
-            && fields <= 1024
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                11,
-                0,
-                "invalid HPACK budget"
-            );
-        self.encoded = encoded;
-        self.decoded = decoded;
-        self.fields = fields;
-    }
-
-    // Bytes of the encoded block.
-    encoded() is int {
-        encoded;
-    }
-
-    // Bytes of the decoded fields.
-    decoded() is int {
-        decoded;
-    }
-
-    // How many fields.
-    fields() is int {
-        fields;
-    }
-}
-
-// The decoding side of one connection: tables and size limits.
-object HpackDecoder {
-    has fixed is HpackStaticTable;
-    has table is HpackDynamicTable;
-    has limit, required is int;
-
-    // An empty 4096-byte dynamic table.
-    HpackDecoder() {
-        fixed = HpackStaticTable();
-        table = HpackDynamicTable(4096);
-        limit = 4096;
-        required = -1;
-    }
-
-    // An empty table allowed up to limit bytes.
-    HpackDecoder(limit is int) {
-        HpackTableBound(limit);
-        fixed = HpackStaticTable();
-        table = HpackDynamicTable(4096);
-        self.limit = limit;
-        required = if limit < 4096 {
-            limit;
-        }
-        else {
-            -1;
-        };
-    }
-
-    // As given; required is a size update the next block must start with, or
-    // -1.
-    HpackDecoder(
-        fixed is HpackStaticTable,
-        table is HpackDynamicTable,
-        limit is int,
-        required is int
-    ) {
-        HpackTableBound(limit);
-        confirm required >= -1 && required <= limit && (table.capacity() <= limit || required >= 0)
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                9,
-                0,
-                "invalid HPACK context"
-            );
-        self.fixed = fixed;
-        self.table = table;
-        self.limit = limit;
-        self.required = required;
-    }
-
-    // The dynamic table.
-    table() is HpackDynamicTable {
-        table;
-    }
-
-    // The static table.
-    fixed() is HpackStaticTable {
-        fixed;
-    }
-
-    // The largest table size the peer may set.
-    allowed_limit() is int {
-        limit;
-    }
-
-    // The size update the next block must carry, or -1.
-    required_limit() is int {
-        required;
-    }
-
-    // Call only when our SETTINGS reduction becomes effective at peer ACK.
-    allowed(maximum is int) is ^HpackDecoder {
-        HpackTableBound(maximum);
-        ^limit = maximum;
-        if maximum < table.capacity() && (required < 0 || maximum < required) {
-            ^required = maximum;
-        }
-    }
-
-    // Decodes one block within budget; Http2Fault for a block that is not
-    // valid.
-    decoded(origin is @byte, budget is HpackBudget) is HpackDecodedBlock {
-        HpackBlockInput(context: self, origin: origin, budget: budget).block();
-    }
-}
-
-// The fields of a block and the decoder after it.
-object HpackDecodedBlock {
-    has fields is @HpackField;
-    has context is HpackDecoder;
-
-    // As given.
-    HpackDecodedBlock(fields is @HpackField, context is HpackDecoder) {
-        self.fields = fields;
-        self.context = context;
-    }
-
-    // The fields, in order.
-    fields() is @HpackField {
-        fields;
-    }
-
-    // The decoder to use for the next block.
-    context() is HpackDecoder {
-        context;
-    }
-}
-
-hidden object HpackBlockInput {
-    has context is HpackDecoder;
-    has origin is @byte;
-    has budget is HpackBudget;
-
-    HpackBlockInput(context is HpackDecoder, origin is @byte, budget is HpackBudget) {
-        self.context = context;
-        self.origin = origin;
-        self.budget = budget;
-    }
-
-    block() is HpackDecodedBlock {
-        confirm origin.size() <= budget.encoded()
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                11,
-                0,
-                "encoded HPACK block budget"
-            );
-        let table = context.table();
-        let progress = HpackDecodedProgress();
-        let offset = HpackReadOffset(0);
-        let required = Atomic(context.required_limit());
-        let updates = Atomic(0);
-        let fixed = context.fixed();
-        loop {
-            if offset.offset() == origin.size() {
-                last;
-            }
-            let first = origin[offset.offset()].int();
-            if (first & 224) == 32 {
-                confirm progress.count() == 0 && updates.value() < 2
-                    else throw Http2Fault.detailed(
-                        Http2FaultScope.connection,
-                        9,
-                        0,
-                        "misplaced HPACK size update"
-                    );
-                let parsed = ParsedHpackInteger(origin: origin, offset: offset.offset(), prefix: 5);
-                confirm parsed.int() <= context.allowed_limit()
-                    else throw Http2Fault.detailed(
-                        Http2FaultScope.connection,
-                        9,
-                        0,
-                        "HPACK size update exceeds setting"
-                    );
-                if required.value() >= 0 {
-                    confirm parsed.int() <= required.value()
-                        else throw Http2Fault.detailed(
-                            Http2FaultScope.connection,
-                            9,
-                            0,
-                            "missing minimum HPACK size update"
-                        );
-                    required.replace(-1);
-                }
-                table = table.resized(parsed.int());
-                offset = offset.following(parsed.following());
-                updates.replace(updates.value() + 1);
-                next;
-            }
-            confirm required.value() < 0
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    9,
-                    0,
-                    "missing HPACK table reduction"
-                );
-            if (first & 128) != 0 {
-                let parsed = ParsedHpackInteger(origin: origin, offset: offset.offset(), prefix: 7);
-                let field = HpackLookup(fixed: fixed, dynamic: table, index: parsed.int()).field();
-                progress = progress.added(field, budget);
-                offset = offset.following(parsed.following());
-            }
-            else {
-                let literal = HpackLiteral(
-                    origin: origin,
-                    offset: offset.offset(),
-                    fixed: fixed,
-                    table: table
-                );
-                let field = literal.field();
-                if literal.incremental() {
-                    table = table.added(field);
-                }
-                progress = progress.added(field, budget);
-                offset = offset.following(literal.following());
-            }
-        }
-        confirm required.value() < 0
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                9,
-                0,
-                "missing HPACK table reduction"
-            );
-        HpackDecodedBlock(
-            fields: progress.fields(),
-            context: HpackDecoder(fixed, table, context.allowed_limit(), required.value())
-        );
-    }
-}
-
-hidden object HpackReadOffset {
-    has value is int;
-
-    HpackReadOffset(value is int) {
+    // name with value.
+    HpackField(name is string, value is string) {
+        self.name = name;
         self.value = value;
     }
 
-    offset() is int {
-        value;
-    }
-
-    following(value is int) is ^HpackReadOffset {
-        ^value = value;
-    }
-}
-
-hidden object HpackDecodedProgress {
-    has fields is @HpackField;
-    has used is int;
-
-    HpackDecodedProgress() {
-        fields = [];
-        used = 0;
-    }
-
-    count() is int {
-        fields.size();
-    }
-
-    fields() is @HpackField {
-        fields;
-    }
-
-    added(field is HpackField, budget is HpackBudget) is ^HpackDecodedProgress {
-        confirm fields.size() < budget.fields() && field.size() <= budget.decoded() - used
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                11,
-                0,
-                "decompressed HPACK field list budget"
-            );
-        let following is @HpackField = fields + [field];
-        ^fields = following;
-        ^used = used + field.size();
-    }
-}
-
-hidden object HpackLiteral {
-    has field is HpackField;
-    has following is int;
-    has incremental is bool;
-
-    HpackLiteral(
-        origin is @byte,
-        offset is int,
-        fixed is HpackStaticTable,
-        table is HpackDynamicTable
-    ) {
-        let first = origin[offset].int();
-        let incremental is bool = (first & 64) != 0;
-        self.incremental = incremental;
-        let prefix = if incremental {
-            6;
+    // Both.
+    cap Field {
+        name is string {
+            name;
         }
-        else {
-            4;
-        };
-        let indexed = ParsedHpackInteger(origin: origin, offset: offset, prefix: prefix);
-        let position = HpackReadOffset(indexed.following());
-        let name = if indexed.int() == 0 {
-            let literal = ParsedHpackString(
-                origin: origin,
-                offset: position.offset(),
-                maximum: 1048576
-            );
-            position = position.following(literal.following());
-            Latin1Decoded(literal.bytes()).string();
+
+        value is string {
+            value;
         }
-        else {
-            HpackLookup(fixed: fixed, dynamic: table, index: indexed.int()).field().name();
-        };
-        let value = ParsedHpackString(origin: origin, offset: position.offset(), maximum: 1048576);
-        field = HpackField(
-            name: name,
-            value: Latin1Decoded(value.bytes()).string(),
-            sensitive: !incremental && (first & 240) == 16
-        );
-        following = value.following();
     }
 
-    field() is HpackField {
-        field;
-    }
-
-    following() is int {
-        following;
-    }
-
-    incremental() is bool {
-        incremental;
+    // What it takes in a table and of the limit on a head: 32 bytes over its own (RFC 7541 §4.1).
+    size() is int {
+        name.length() + value.length() + 32;
     }
 }
 
-// Valid conservative encoder: static references and raw literals, no outgoing
-// dynamic-table state or Huffman compression. Sensitive literals are never-indexed.
+// Fields on their way out. They go as references to the static table and as literals; the peer's dynamic table is not used, so
+// a block does not depend on those before it. A field that carries a secret is marked, so that no proxy puts it into a table.
 object HpackEncoded {
-    has origin is Sequencing<HpackField>;
-    has budget is HpackBudget;
+    has fields is @HpackField;
 
-    // Encodes origin within budget.
-    HpackEncoded(origin is Sequencing<HpackField>, budget is HpackBudget) {
-        self.origin = origin;
-        self.budget = budget;
+    // fields, in their order.
+    HpackEncoded(fields is @HpackField) {
+        self.fields = fields;
     }
 
     // The block.
     bytes() is @byte {
-        let count = origin.size();
-        confirm count >= 0 && count <= budget.fields()
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                11,
-                0,
-                "encoded HPACK field count"
-            );
-        let output = HpackOutput(budget.encoded());
-        let fixed = HpackStaticTable();
-        let used = Atomic(0);
-        for (0..count) -> index {
-            let field = origin.item(index);
-            confirm field.size() <= budget.decoded() - used.value()
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    11,
-                    0,
-                    "encoded HPACK field list budget"
-                );
-            used.replace(used.value() + field.size());
-            let sensitive is bool = HpackSensitive(field).bool();
-            let exact = if sensitive {
-                0;
+        // The first byte sets the size of the table to nothing, whatever the peer allowed last (RFC 7541 §4.2).
+        let block = buffer_state_create([32.byte()]);
+        defer buffer_state_close(block);
+        for fields -> field {
+            let name = field::Field::name;
+            let value = field::Field::value;
+            let secret = name == "authorization"
+                || name == "cookie"
+                || name == "set-cookie"
+                || name == "proxy-authorization";
+            let named = HPACK_FIRST[name] else 0;
+            let whole = if named == 0 || secret: 0 else: self.whole(named, name, value);
+            if whole > 0 {
+                buffer_state_append(block, [(128 | whole).byte()]);
             }
             else {
-                fixed.exact(field);
-            };
-            if exact > 0 {
-                output.append(HpackInteger(value: exact, prefix: 7, pattern: 128).bytes());
-            }
-            else {
-                let named = fixed.named(field.name());
-                output.append(HpackInteger(value: named, prefix: 4, pattern: if sensitive {
-                    16;
-                }
-                else {
-                    0;
-                }).bytes());
+                buffer_state_append(block, self.number(named, 15, if secret: 16 else: 0));
                 if named == 0 {
-                    output.append(HpackString(Latin1Encoded(field.name()).bytes()).bytes());
+                    self.text(block, name);
                 }
-                output.append(HpackString(Latin1Encoded(field.value()).bytes()).bytes());
+                self.text(block, value);
             }
         }
-        output.bytes();
+        buffer_state_bytes(block);
+    }
+
+    // The index of name with value, where named is the first of the name, or 0.
+    hidden whole(named is int, name is string, value is string) is int {
+        for named..62 -> index {
+            if HPACK_NAMES[index - 1] != name {
+                return 0;
+            }
+            if HPACK_VALUES[index - 1] == value {
+                return index;
+            }
+        }
+        0;
+    }
+
+    hidden text(block is BufferState, text is string) is void {
+        buffer_state_append(block, self.number(text.length(), 127, 0));
+        buffer_state_append(block, Latin1Encoded(text).bytes());
+    }
+
+    // value in the low bits of a byte, which hold up to most, and in more bytes when it is not less; mark is for the other bits.
+    hidden number(value is int, most is int, mark is int) is @byte {
+        if value < most {
+            return [(mark | value).byte()];
+        }
+        [(mark | most).byte()] + self.rest(value - most);
+    }
+
+    hidden rest(value is int) is @byte {
+        if value < 128 {
+            return [value.byte()];
+        }
+        [(128 | (value & 127)).byte()] + self.rest(value >> 7);
     }
 }
 
-hidden object HpackSensitive {
-    has field is HpackField;
+// The fields of a connection's blocks, one after another: each may refer to what the ones before put into the dynamic table.
+object HpackDecoder {
+    has most is int;
+    // The fields of the dynamic table, the newest at the end, and their size.
+    has table is Atomic<@HpackField>;
+    has used, capacity is Atomic<int>;
 
-    HpackSensitive(field is HpackField) {
-        self.field = field;
+    // With a dynamic table of at most most bytes.
+    HpackDecoder(most is int = 4096) {
+        self.most = most;
+        table = Atomic([]);
+        used = Atomic(0);
+        capacity = Atomic(most);
     }
 
-    bool() is bool {
-        let name = field.name().lower();
-        field.sensitive()
-            || name == "authorization"
-            || name == "proxy-authorization"
-            || name == "cookie"
-            || name == "set-cookie";
+    // The fields of block. Http2Fault.connection when it is malformed, or its fields take more than limit bytes or are more
+    // than 256: what it would have put into the table is lost then, and so are the blocks after it.
+    fields(block is @byte, limit is int) is @HpackField {
+        let input = HpackInput(block);
+        let all is Atomic<@HpackField> = Atomic([]);
+        let size = Atomic(0);
+        loop {
+            last if input.over();
+            let first = input.first();
+            if first & 224 == 32 {
+                confirm all.value().size() == 0
+                    else throw Http2Fault.connection(
+                        H2_COMPRESSION_ERROR,
+                        "a table changes its size inside a head"
+                    );
+                self.resize(input.number(31));
+                next;
+            }
+            let field = if first & 128 != 0 {
+                self.field(input.number(127));
+            }
+            else {
+                self.literal(input, first & 64 != 0);
+            };
+            size.replace(size.value() + field.size());
+            confirm size.value() <= limit && all.value().size() < 256
+                else throw Http2Fault.connection(H2_ENHANCE_YOUR_CALM, "a head is too long");
+            all.replace(all.value() + [field]);
+        }
+        all.value();
     }
-}
 
-hidden object HpackOutput {
-    has buffer is ByteBuffer;
-    has maximum is int;
-
-    HpackOutput(maximum is int) {
-        buffer = ByteBuffer();
-        self.maximum = maximum;
+    // A field that stands in the block; kept says that it goes into the table.
+    hidden literal(input is HpackInput, kept is bool) is HpackField {
+        let index = input.number(if kept: 63 else: 15);
+        let name = if index == 0: input.text() else: self.field(index)::Field::name;
+        let field = HpackField(name: name, value: input.text());
+        if kept {
+            self.keep(field);
+        }
+        field;
     }
 
-    append(bytes is @byte) is void {
-        confirm bytes.size() <= maximum - buffer.content().size()
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                11,
-                0,
-                "encoded HPACK byte budget"
+    // The field of the static table, or of the dynamic one after it.
+    hidden field(index is int) is HpackField {
+        if index >= 1 && index <= 61 {
+            return HpackField(name: HPACK_NAMES[index - 1], value: HPACK_VALUES[index - 1]);
+        }
+        let kept = table.value();
+        let place = kept.size() + 61 - index;
+        confirm index > 0 && place >= 0
+            else throw Http2Fault.connection(H2_COMPRESSION_ERROR, "a field is in no table");
+        kept[place];
+    }
+
+    hidden keep(field is HpackField) is void {
+        let size = field.size();
+        self.shrink(capacity.value() - size);
+        if size <= capacity.value() {
+            table.replace(table.value() + [field]);
+            used.replace(used.value() + size);
+        }
+    }
+
+    hidden resize(size is int) is void {
+        confirm size <= most
+            else throw Http2Fault.connection(
+                H2_COMPRESSION_ERROR,
+                "a table is larger than it may be"
             );
-        buffer.writing().write(bytes);
+        capacity.replace(size);
+        self.shrink(size);
     }
 
-    bytes() is @byte {
-        buffer.content().bytes();
+    // Lets the oldest fields go until those left take at most size bytes.
+    hidden shrink(size is int) is void {
+        if used.value() <= size {
+            return;
+        }
+        let kept = table.value();
+        for 0..kept.size() -> index {
+            if used.value() <= size {
+                table.replace(kept.slice(index, kept.size()));
+                return;
+            }
+            used.replace(used.value() - kept[index].size());
+        }
+        table.replace([]);
     }
 }
 
-test "stateless encoder preserves never-indexed metadata" {
-    let wire = HpackEncoded(origin: [HpackField("cookie", "a=1")], budget: HpackBudget()).bytes();
-    let decoded = HpackDecoder().decoded(wire, HpackBudget());
-    test.ok(decoded.fields()[0].sensitive());
-    test.is(decoded.context().table().size(), 0);
+// A block as it is read.
+hidden object HpackInput {
+    has block is @byte;
+    has at is Atomic<int>;
+
+    HpackInput(block is @byte) {
+        self.block = block;
+        at = Atomic(0);
+    }
+
+    over() is bool {
+        at.value() == block.size();
+    }
+
+    // The byte that is next.
+    first() is int {
+        confirm at.value() < block.size()
+            else throw Http2Fault.connection(H2_COMPRESSION_ERROR, "a head breaks off");
+        block[at.value()].int();
+    }
+
+    // A number that begins in the low bits of the next byte, which hold up to most.
+    number(most is int) is int {
+        let start = self.first() & most;
+        at.replace(at.value() + 1);
+        if start < most {
+            return start;
+        }
+        let sum = Atomic(start);
+        for 0..4 -> step {
+            let part = self.first();
+            at.replace(at.value() + 1);
+            sum.replace(sum.value() + ((part & 127) << (7 * step)));
+            if part < 128 {
+                return sum.value();
+            }
+        }
+        throw Http2Fault.connection(H2_COMPRESSION_ERROR, "a number is too large");
+    }
+
+    // A string: its length and its bytes, which Huffman's code may have made fewer.
+    text() is string {
+        let short = self.first() & 128 != 0;
+        let size = self.number(127);
+        let start = at.value();
+        confirm size <= block.size() - start
+            else throw Http2Fault.connection(H2_COMPRESSION_ERROR, "a head breaks off");
+        at.replace(start + size);
+        let bytes = block.slice(start, start + size);
+        Latin1Decoded(if short: self.unpacked(bytes) else: bytes).string();
+    }
+
+    hidden unpacked(bytes is @byte) is @byte {
+        try {
+            // No code is shorter than five bits.
+            huffman_decode(bytes, bytes.size() * 2);
+        }
+        catch _failure is NativeFailure {
+            throw Http2Fault.connection(H2_COMPRESSION_ERROR, "a string is not in Huffman's code");
+        }
+    }
+}
+
+hidden object HpackTesting {
+    has decoder is HpackDecoder;
+
+    HpackTesting(decoder is HpackDecoder = HpackDecoder()) {
+        self.decoder = decoder;
+    }
+
+    // The fields of a block written in hex, as "name: value" lines.
+    told(hex is string) is string {
+        self.lines(decoder.fields(HexDecoded(hex.split(" ").join("")).bytes(), 65536));
+    }
+
+    // The fields as they come out of the encoder and back.
+    again(fields is ...HpackField) is string {
+        let all is @HpackField = fields...;
+        self.lines(decoder.fields(HpackEncoded(all).bytes(), 65536));
+    }
+
+    refused(hex is string) is int {
+        try {
+            self.told(hex);
+            0;
+        }
+        catch Http2Fault.connection(code, _) {
+            code;
+        }
+    }
+
+    hidden lines(fields is @HpackField) is string {
+        fields.map() -> field {
+            field::Field::name + ": " + field::Field::value;
+        }.join("\n");
+    }
+}
+
+// RFC 7541 Appendix C.3 and C.4: three requests on one connection, without Huffman's code and with it.
+test "the requests of RFC 7541 are read, each with the table the last one left" {
+    for [
+        [
+            "8286 8441 0f77 7777 2e65 7861 6d70 6c65 2e63 6f6d",
+            "8286 84be 5808 6e6f 2d63 6163 6865",
+            "8287 85bf 400a 6375 7374 6f6d 2d6b 6579 0c63 7573 746f 6d2d 7661 6c75 65"
+        ],
+        [
+            "8286 8441 8cf1 e3c2 e5f2 3a6b a0ab 90f4 ff",
+            "8286 84be 5886 a8eb 1064 9cbf",
+            "8287 85bf 4088 25a8 49e9 5ba9 7d7f 8925 a849 e95b b8e8 b4bf"
+        ]
+    ] -> blocks {
+        let testing = HpackTesting();
+        test.is(
+            testing.told(blocks[0]),
+            ":method: GET\n:scheme: http\n:path: /\n:authority: www.example.com"
+        );
+        test.is(
+            testing.told(blocks[1]),
+            ":method: GET\n:scheme: http\n:path: /\n:authority: www.example.com\ncache-control: no-cache"
+        );
+        test.is(
+            testing.told(blocks[2]),
+            ":method: GET\n:scheme: https\n:path: /index.html\n:authority: www.example.com\ncustom-key: custom-value"
+        );
+    }
+}
+
+// RFC 7541 Appendix C.5: a table of 256 bytes lets the oldest fields go.
+test "a full table lets its oldest fields go" {
+    let testing = HpackTesting(HpackDecoder(256));
+    testing.told(
+        "4803 3330 3258 0770 7269 7661 7465 611d 4d6f 6e2c 2032 3120 4f63 7420 3230 3133 2032 303a 3133 3a32 3120 474d 546e 1768 7474 7073 3a2f 2f77 7777 2e65 7861 6d70 6c65 2e63 6f6d"
+    );
+    test.is(
+        testing.told("4803 3330 37c1 c0bf"),
+        ":status: 307\ncache-control: private\ndate: Mon, 21 Oct 2013 20:13:21 GMT\nlocation: https://www.example.com"
+    );
+    // The status of the first response went when that of the second came.
+    test.is(testing.refused("c2"), 9);
+}
+
+test "fields come out as they went in" {
+    let long = "v".repeat(300);
+    test.is(
+        HpackTesting().again(
+            HpackField(":method", "GET"),
+            HpackField(":path", "/a?b=c"),
+            HpackField(":status", "404"),
+            HpackField("accept-encoding", "br"),
+            HpackField("cookie", "a=1"),
+            HpackField("x-long", long),
+            HpackField("x-empty", "")
+        ),
+        ":method: GET\n:path: /a?b=c\n:status: 404\naccept-encoding: br\ncookie: a=1\nx-long: " +
+            long + "\nx-empty: "
+    );
+}
+
+test "a field with a secret is marked, so that nobody keeps it" {
+    test.is(
+        HexEncoded(HpackEncoded([HpackField("authorization", "x")]).bytes()).string(),
+        "201f080178"
+    );
+    test.is(HexEncoded(HpackEncoded([HpackField("cookie", "x")]).bytes()).string(), "201f110178");
+    test.is(HexEncoded(HpackEncoded([HpackField("age", "x")]).bytes()).string(), "200f060178");
+}
+
+test "a table may change its size before the first field, within what it was allowed" {
+    let testing = HpackTesting();
+    test.is(testing.told("4001 6101 62 be"), "a: b\na: b");
+    test.is(testing.told("20 82"), ":method: GET");
+    test.is(testing.refused("be"), 9);
+    test.is(testing.refused("82 20"), 9);
+    test.is(testing.told("3fe1 1f"), "");
+    test.is(testing.refused("3fe2 1f"), 9);
+}
+
+test "a block that is malformed is refused" {
+    let testing = HpackTesting();
+    test.is(testing.refused("80"), 9);
+    test.is(testing.refused("be"), 9);
+    test.is(testing.refused("00 05 61"), 9);
+    test.is(testing.refused("00"), 9);
+    test.is(testing.refused("ff"), 9);
+    test.is(testing.refused("ffff ffff ffff 01"), 9);
+    // A string in Huffman's code that ends in the middle of a character.
+    test.is(testing.refused("0081 0001 61"), 9);
+}
+
+test "a head has a limit on its bytes and on its fields" {
+    let fault = try {
+        HpackDecoder().fields(HpackEncoded([HpackField("a", "b".repeat(100))]).bytes(), 132);
+        0;
+    }
+    catch Http2Fault.connection(code, _) {
+        code;
+    };
+    test.is(fault, 11);
+    let many is @byte = (0..257).map() -> _index {
+        130.byte();
+    };
+    test.throws(Http2Fault) {
+        HpackDecoder().fields(many, 1048576);
+    };
 }

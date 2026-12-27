@@ -1,167 +1,143 @@
 module http/internal/http2_settings v1.0.0;
 
-// The SETTINGS a peer advertised, applied one by one (RFC 9113 §6.5).
+// What one side of an HTTP/2 connection tells the other about itself (RFC 9113 §6.5).
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/http2_frame" take Http2Frame, Http2FrameRules, Http2Fault, Http2FaultScope;
-import "encoding/binary" take ByteRange;
+import "http/internal/http2_frame" take H2_FLOW_CONTROL_ERROR, H2_FRAME_SIZE_ERROR,
+    H2_PROTOCOL_ERROR, H2_SETTINGS, Http2Fault, Http2Frame, Http2Number;
 
-// Peer advertisements are observations, not local allocation requests.
-object Http2PeerSettings {
-    has header_table, initial_window, frame_size, streams, header_list is int;
-    has streams_limited, header_list_limited, push_enabled is bool;
+// The settings of a side: how many streams it takes at once, how many bytes a stream may send it before it has read them, and
+// how large a head may be. The rest stays at what the protocol begins with.
+object Http2Settings {
+    has streams, window, head is int;
 
-    // The initial values: a 4096-byte table, a 65535-byte window, 16384-byte
-    // frames, no stream or header-list limit, push enabled.
-    Http2PeerSettings() {
-        header_table = 4096;
-        initial_window = 65535;
-        frame_size = 16384;
-        streams = 4294967295;
-        header_list = 4294967295;
-        streams_limited = false;
-        header_list_limited = false;
-        push_enabled = true;
+    // A side that was not heard yet has the settings a connection begins with.
+    Http2Settings(streams is int = 4294967295, window is int = 65535, head is int = 4294967295) {
+        self.streams = streams;
+        self.window = window;
+        self.head = head;
     }
 
-    // The header table size.
-    header_table() is int {
-        header_table;
+    // What they are.
+    cap Settings {
+        streams is int {
+            streams;
+        }
+
+        window is int {
+            window;
+        }
+
+        head is int {
+            head;
+        }
     }
 
-    // The initial stream window.
-    initial_window() is int {
-        initial_window;
+    // The frame that says them; a client says also that it wants no pushes.
+    frame(client is bool) is Http2Frame {
+        let own = self.setting(3, streams) + self.setting(4, window) + self.setting(6, head);
+        Http2Frame(kind: H2_SETTINGS, payload: if client: self.setting(2, 0) + own else: own);
     }
 
-    // The largest frame payload.
-    frame_size() is int {
-        frame_size;
-    }
-
-    // The most concurrent streams.
-    streams() is int {
-        streams;
-    }
-
-    // The largest header list.
-    header_list() is int {
-        header_list;
-    }
-
-    // Whether a stream limit was advertised.
-    streams_limited() is bool {
-        streams_limited;
-    }
-
-    // Whether a header-list limit was advertised.
-    header_list_limited() is bool {
-        header_list_limited;
-    }
-
-    // Whether push is enabled.
-    push_enabled() is bool {
-        push_enabled;
-    }
-
-    // These settings with one more applied; Http2Fault for a value out of
-    // range.
-    setting(identifier is int, value is int, from_server is bool) is ^Http2PeerSettings {
-        confirm identifier >= 0 && identifier <= 65535 && value >= 0 && value <= 4294967295
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                1,
-                0,
-                "invalid setting coordinates"
+    // These after frame, which came from a server or from a client.
+    changed(frame is Http2Frame, server is bool) is Http2Settings {
+        let payload = frame::Frame::payload;
+        confirm payload.size() % 6 == 0
+            else throw Http2Fault.connection(H2_FRAME_SIZE_ERROR, "SETTINGS of a wrong length");
+        (0..(payload.size() / 6).int()).reduce(self) -> settings, row {
+            settings.one(
+                (payload[row * 6].int() << 8) | payload[row * 6 + 1].int(),
+                frame.number(row * 6 + 2),
+                server
             );
-        if identifier == 1 {
-            ^header_table = value;
-        }
-        if identifier == 2 {
-            confirm value <= 1 && (!from_server || value == 0)
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    1,
-                    0,
-                    "invalid push setting"
-                );
-            ^push_enabled = value == 1;
-        }
-        if identifier == 3 {
-            ^streams = value;
-            ^streams_limited = true;
-        }
-        if identifier == 4 {
-            confirm value <= 2147483647
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    3,
-                    0,
-                    "initial window overflow"
-                );
-            ^initial_window = value;
-        }
-        if identifier == 5 {
-            confirm value >= 16384 && value <= 16777215
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    1,
-                    0,
-                    "invalid peer frame limit"
-                );
-            ^frame_size = value;
-        }
-        if identifier == 6 {
-            ^header_list = value;
-            ^header_list_limited = true;
-        }
+        };
+    }
+
+    // These with the setting called name at value; one that nobody here knows changes nothing.
+    one(name is int, value is int, server is bool) is Http2Settings {
+        match name {
+            case 2 {
+                confirm value == 0 || (value == 1 && !server)
+                    else throw Http2Fault.connection(H2_PROTOCOL_ERROR, "ENABLE_PUSH is wrong");
+                self;
+            }
+            case 3: Http2Settings(streams: value, window: window, head: head);
+            case 4 {
+                confirm value <= 2147483647
+                    else throw Http2Fault.connection(
+                        H2_FLOW_CONTROL_ERROR,
+                        "a window is too large"
+                    );
+                Http2Settings(streams: streams, window: value, head: head);
+            }
+            case 5 {
+                confirm value >= 16384 && value <= 16777215
+                    else throw Http2Fault.connection(
+                        H2_PROTOCOL_ERROR,
+                        "a frame size is out of range"
+                    );
+                self;
+            }
+            case 6: Http2Settings(streams: streams, window: window, head: value);
+            case _: self;
+        };
+    }
+
+    hidden setting(name is int, value is int) is @byte {
+        [0.byte(), name.byte()] + Http2Number(value).bytes();
     }
 }
 
-// A SETTINGS frame applied to the settings before it.
-object ReceivedHttp2Settings {
-    has origin is Http2Frame;
-    has previous is Http2PeerSettings;
-    has from_server is bool;
-
-    // origin applied to previous, as sent by a server or a client.
-    ReceivedHttp2Settings(
-        origin is Http2Frame,
-        previous is Http2PeerSettings,
-        from_server is bool
-    ) {
-        self.origin = origin;
-        self.previous = previous;
-        self.from_server = from_server;
-    }
-
-    // The settings after it; Http2Fault for a frame that is not valid SETTINGS.
-    settings() is Http2PeerSettings {
-        Http2FrameRules(origin).check();
-        confirm origin.header().kind().int() == 4 && (origin.header().flags().int() & 1) == 0
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                1,
-                0,
-                "non-ACK settings required"
-            );
-        let payload = origin.payload();
-        let state = previous;
-        for (0..(payload.size() / 6).int()) -> row {
-            let offset = row * 6;
-            let identifier = ByteRange(payload, offset, offset + 2).int();
-            let value = ByteRange(payload, offset + 2, offset + 6).int();
-            state = state.setting(identifier, value, from_server);
-        }
-        state;
-    }
+test "a side says its limits, a client also that it takes no pushes" {
+    let own = Http2Settings(streams: 100, window: 65536, head: 32768);
+    test.is(
+        own.frame(client: false).bytes(),
+        [0, 0, 18, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 100, 0, 4, 0, 1, 0, 0, 0, 6, 0, 0, 128, 0]
+            .map() -> each {
+                each.byte();
+            }
+    );
+    test.is(own.frame(client: true)::Frame::payload.slice(0, 6), [0, 2, 0, 0, 0, 0].map() -> each {
+        each.byte();
+    });
+    let heard = Http2Settings().changed(frame: own.frame(client: true), server: false);
+    test.is(heard::Settings::streams, 100);
+    test.is(heard::Settings::window, 65536);
+    test.is(heard::Settings::head, 32768);
 }
 
-test "peer zero concurrency is distinct from initial unlimited concurrency" {
-    let initial = Http2PeerSettings();
-    let bounded = initial.setting(3, 0, true);
-    test.ok(!initial.streams_limited());
-    test.ok(bounded.streams_limited());
-    test.is(bounded.streams(), 0);
+test "a setting that nobody knows changes nothing, and a later one of a kind holds" {
+    let heard = Http2Settings().changed(
+        frame: Http2Frame(
+            kind: H2_SETTINGS,
+            payload: [0, 99, 1, 2, 3, 4, 0, 3, 0, 0, 0, 1, 0, 3, 0, 0, 0, 7, 0, 5, 0, 0, 64, 0]
+                .map() -> each {
+                    each.byte();
+                }
+        ),
+        server: true
+    );
+    test.is(heard::Settings::streams, 7);
+    test.is(heard::Settings::window, 65535);
+}
+
+test "settings out of their range are refused" {
+    let wrong is @@int = [
+        [0, 3, 0, 0, 0],
+        [0, 2, 0, 0, 0, 1],
+        [0, 4, 128, 0, 0, 0],
+        [0, 5, 0, 0, 63, 255],
+        [0, 5, 1, 0, 0, 0]
+    ];
+    for wrong -> bytes {
+        test.throws(Http2Fault) {
+            Http2Settings().changed(
+                frame: Http2Frame(kind: H2_SETTINGS, payload: bytes.map() -> each {
+                    each.byte();
+                }),
+                server: true
+            );
+        };
+    }
 }

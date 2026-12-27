@@ -1,0 +1,393 @@
+module http/internal/http2_stream v1.0.0;
+
+// One stream of an HTTP/2 connection (RFC 9113 §5): how much may go each way, what came and was not read, and how it ended.
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "http" take Headers, HttpError;
+import "http/internal/http2_frame" take H2_FLOW_CONTROL_ERROR, H2_PROTOCOL_ERROR, H2_STREAM_CLOSED,
+    Http2Fault;
+import "http/internal/wire_bytes" take HttpWireBytes;
+
+// Wakes all that wait for a change of something.
+object Http2Signal {
+    has event is Atomic<Event>;
+    has awaited is Atomic<bool>;
+
+    // Nobody waits yet.
+    Http2Signal() {
+        event = Atomic(Event());
+        awaited = Atomic(false);
+    }
+
+    // Waits for the next fire().
+    async wait() is void {
+        awaited.replace(true);
+        await event.value().wait();
+    }
+
+    // Something changed.
+    fire() is void {
+        if awaited.compare_and_replace(true, false) {
+            let previous = event.value();
+            event.replace(Event());
+            previous.set();
+        }
+    }
+}
+
+// How much the peer may send, of a stream or of the connection. It is told again once what was read is as much as what it has
+// left: half a window at a time when all is read as it comes, and more often when a part of the window stays unread (#1293).
+object Http2Window {
+    has left, owed is Atomic<int>;
+
+    // The peer was told size.
+    Http2Window(size is int) {
+        left = Atomic(size);
+        owed = Atomic(0);
+    }
+
+    // size bytes came; false when the peer had not so much left.
+    take(size is int) is bool {
+        left.replace(left.value() - size);
+        left.value() >= 0;
+    }
+
+    // size bytes were read. How many more the peer is to be told now, or 0.
+    read(size is int) is int {
+        let due = owed.value() + size;
+        if due == 0 || due < left.value() {
+            owed.replace(due);
+            return 0;
+        }
+        owed.replace(0);
+        left.replace(left.value() + due);
+        due;
+    }
+}
+
+// One stream.
+object Http2Stream {
+    has id is int;
+    has credit is Atomic<int>;
+    has window is Http2Window;
+    has held is Atomic<@@byte>;
+    // What Content-Length says, -1 when it does not, and what came of it.
+    has declared, received is Atomic<int>;
+    has headed, sent, heard, deaf is Atomic<bool>;
+    has trailers is Atomic<Headers>;
+    has failures is Atomic<@Error>;
+    has changed is Http2Signal;
+
+    // The stream id, on which credit bytes may be sent and window bytes may come.
+    Http2Stream(id is int, credit is int, window is int) {
+        self.id = id;
+        self.credit = Atomic(credit);
+        self.window = Http2Window(window);
+        held = Atomic([]);
+        declared = Atomic(-1);
+        received = Atomic(0);
+        headed = Atomic(false);
+        sent = Atomic(false);
+        heard = Atomic(false);
+        deaf = Atomic(false);
+        trailers = Atomic(Headers());
+        failures = Atomic([]);
+        changed = Http2Signal();
+    }
+
+    // Its number.
+    id() is int {
+        id;
+    }
+
+    // Fires when bytes, an end, a failure or credit came.
+    changed() is Http2Signal {
+        changed;
+    }
+
+    // How much may be sent now; below 0 after the peer made its windows smaller.
+    credit() is int {
+        credit.value();
+    }
+
+    // size bytes less may be sent, or more when it is below 0. False when it is more than a window can be.
+    spend(size is int) is bool {
+        credit.replace(credit.value() - size);
+        if size < 0 {
+            changed.fire();
+        }
+        credit.value() <= 2147483647;
+    }
+
+    // The head that a body follows came; length is what it says, or -1.
+    head(length is int) is void {
+        headed.replace(true);
+        declared.replace(length);
+    }
+
+    // The length that it said, or -1.
+    length() is int {
+        declared.value();
+    }
+
+    // Whether that head came.
+    headed() is bool {
+        headed.value();
+    }
+
+    // The bytes of a frame of size came. Http2Fault.stream when they may not.
+    data(bytes is @byte, size is int) is void {
+        confirm !heard.value()
+            else throw Http2Fault.stream(id, H2_STREAM_CLOSED, "DATA after the end of a stream");
+        confirm headed.value()
+            else throw Http2Fault.stream(id, H2_PROTOCOL_ERROR, "DATA before a head");
+        confirm window.take(size)
+            else throw Http2Fault.stream(
+                id,
+                H2_FLOW_CONTROL_ERROR,
+                "DATA over the window of a stream"
+            );
+        let total = received.value() + bytes.size();
+        confirm declared.value() < 0 || total <= declared.value()
+            else throw Http2Fault.stream(
+                id,
+                H2_PROTOCOL_ERROR,
+                "a body is longer than its Content-Length"
+            );
+        received.replace(total);
+        if bytes.size() > 0 && !deaf.value() {
+            held.replace(held.value() + [bytes]);
+            changed.fire();
+        }
+    }
+
+    // The peer's side is over, with these trailers. Http2Fault.stream when the body is shorter than it was said to be.
+    end(trailers is Headers = Headers()) is void {
+        confirm declared.value() < 0 || received.value() == declared.value()
+            else throw Http2Fault.stream(
+                id,
+                H2_PROTOCOL_ERROR,
+                "a body is shorter than its Content-Length"
+            );
+        self.trailers.replace(trailers);
+        heard.replace(true);
+        changed.fire();
+    }
+
+    // Whether the peer's side is over.
+    heard() is bool {
+        heard.value();
+    }
+
+    // The fields after the body.
+    trailers() is Headers {
+        trailers.value();
+    }
+
+    // At most limit of the bytes that are here.
+    take(limit is int) is @byte {
+        let pieces = held.value();
+        if pieces.size() == 0 {
+            return [];
+        }
+        let first = pieces[0];
+        if first.size() > limit {
+            held.replace([first.slice(limit, first.size())] + pieces.slice(1, pieces.size()));
+            return first.slice(0, limit);
+        }
+        let count = Atomic(1);
+        let size = Atomic(first.size());
+        loop {
+            last if count.value() == pieces.size();
+            let grown = size.value() + pieces[count.value()].size();
+            last if grown > limit;
+            size.replace(grown);
+            count.replace(count.value() + 1);
+        }
+        held.replace(pieces.slice(count.value(), pieces.size()));
+        if count.value() == 1 {
+            return first;
+        }
+        HttpWireBytes(chunks: pieces.slice(0, count.value()), maximum: size.value()).bytes();
+    }
+
+    // How many more bytes the peer may be told to send after size were read; 0 for a side that is over.
+    read(size is int) is int {
+        if heard.value() || deaf.value(): 0 else: window.read(size);
+    }
+
+    // Nobody reads it any more. How many bytes were here.
+    silence() is int {
+        deaf.replace(true);
+        let size is int = held.value().reduce(0) -> sum, piece {
+            sum + piece.size();
+        };
+        held.replace([]);
+        size;
+    }
+
+    // Whether nobody reads it.
+    deaf() is bool {
+        deaf.value();
+    }
+
+    // This side is over.
+    finish() is void {
+        sent.replace(true);
+    }
+
+    // Whether this side is over.
+    sent() is bool {
+        sent.value();
+    }
+
+    // It broke for cause; only the first one counts.
+    fail(cause is Error) is void {
+        if failures.value().size() == 0 {
+            failures.replace([cause]);
+            changed.fire();
+        }
+    }
+
+    // Whether it broke.
+    failed() is bool {
+        failures.value().size() > 0;
+    }
+
+    // Throws what it broke for, if it did.
+    check() is void {
+        for failures.value() -> failure {
+            throw failure;
+        }
+    }
+}
+
+hidden object SignalTesting {
+    has signal is Http2Signal;
+    has woken is Atomic<int>;
+
+    SignalTesting(signal is Http2Signal) {
+        self.signal = signal;
+        woken = Atomic(0);
+    }
+
+    // Waits once.
+    async waiting() is bool {
+        await signal.wait();
+        woken.replace(woken.value() + 1);
+        true;
+    }
+
+    fire() is void uses signal;
+
+    woken() is int {
+        woken.value();
+    }
+}
+
+async test "a signal wakes those who wait, and not those who come later" {
+    let testing = SignalTesting(Http2Signal());
+    testing.fire();
+    let group is FutureGroup<bool> = FutureGroup();
+    group.start(testing.waiting());
+    group.start(testing.waiting());
+    test.is(testing.woken(), 0);
+    testing.fire();
+    await group.wait();
+    test.is(testing.woken(), 2);
+    let late is FutureGroup<bool> = FutureGroup();
+    late.start(testing.waiting());
+    late.cancel();
+    await late.wait();
+    test.is(testing.woken(), 2);
+}
+
+test "a window is told again by halves, and at once when nothing of it is left (#1293)" {
+    let window = Http2Window(100);
+    test.ok(window.take(40));
+    test.is(window.read(40), 0);
+    test.ok(window.take(20));
+    test.is(window.read(20), 60);
+    test.ok(window.take(100));
+    test.is(window.read(1), 1);
+    test.ok(window.take(1));
+    test.ok(window.take(0));
+    test.ok(!window.take(1));
+}
+
+test "what came is read in pieces of any size" {
+    let stream = Http2Stream(id: 1, credit: 0, window: 100);
+    let bytes is @byte = (0..10).map() -> each {
+        each.byte();
+    };
+    stream.head(-1);
+    stream.data(bytes, 10);
+    stream.data(bytes, 12);
+    stream.data(bytes, 10);
+    test.is(stream.take(3), bytes.slice(0, 3));
+    test.is(stream.take(100).size(), 27);
+    test.is(stream.take(100), []);
+    stream.data(bytes, 10);
+    test.is(stream.silence(), 10);
+    stream.data(bytes, 10);
+    test.is(stream.take(100), []);
+}
+
+test "a body is as long as its head says" {
+    let long = Http2Stream(id: 1, credit: 0, window: 100);
+    long.head(3);
+    test.throws(Http2Fault) {
+        long.data([1.byte(), 2.byte(), 3.byte(), 4.byte()], 4);
+    };
+    let short = Http2Stream(id: 3, credit: 0, window: 100);
+    short.head(3);
+    short.data([1.byte()], 1);
+    test.throws(Http2Fault) {
+        short.end();
+    };
+    short.data([1.byte(), 2.byte()], 2);
+    short.end();
+    test.ok(short.heard());
+    test.throws(Http2Fault) {
+        short.data([], 0);
+    };
+}
+
+test "DATA comes after a head and within the window" {
+    let stream = Http2Stream(id: 1, credit: 0, window: 2);
+    test.throws(Http2Fault) {
+        stream.data([], 0);
+    };
+    stream.head(-1);
+    stream.data([1.byte()], 2);
+    stream.data([], 0);
+    test.throws(Http2Fault) {
+        stream.data([1.byte()], 1);
+    };
+}
+
+test "a stream keeps the first failure" {
+    let stream = Http2Stream(id: 1, credit: 5, window: 2);
+    stream.check();
+    stream.fail(HttpError.message("first"));
+    stream.fail(HttpError.message("second"));
+    test.ok(stream.failed());
+    test.is(
+        try {
+            stream.check();
+            "";
+        }
+        catch HttpError.message(reason) {
+            reason;
+        },
+        "first"
+    );
+    test.ok(stream.spend(5));
+    test.is(stream.credit(), 0);
+    test.ok(stream.spend(-2147483647));
+    test.ok(!stream.spend(-1));
+}

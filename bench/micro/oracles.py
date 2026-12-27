@@ -75,7 +75,7 @@ class _HtmlEventCount(HTMLParser):
 
 # The http, web and mail programs (#244), answered by http244_contribution.
 HTTP244_PROGRAMS = frozenset({
-    'hpack-decoded', 'hpack-primitives-bytes', 'hpack-static-names', 'hpack-tables-added',
+    
     'http-auth-authorization', 'http-auth-challenge-values', 'http-body-coding-contained',
     'http-body-opening', 'http-cache-control-seconds',
     'http-cache-response',
@@ -91,11 +91,11 @@ HTTP244_PROGRAMS = frozenset({
     'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
     'http1-body-bytes', 'http1-body-writing-output', 'http1-chunk-size',
     'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
-    'http1-reading-head', 'http1-writing-bytes', 'http2-body-known',
-    'http2-controls-frame', 'http2-fields', 'http2-flow-sent', 'http2-frame-bytes', 'http2-headers-frames',
-    'http2-input-run', 'http2-life-allocated', 'http2-output-submit', 'http2-preface-settings',
-    'http2-reading-frame', 'http2-receiving-bodies', 'http2-sending-close', 'http2-session-response',
-    'http2-settings-bytes', 'http2-settings-setting', 'imap-command-bytes',
+    'http1-reading-head', 'http1-writing-bytes', 
+    
+    
+    
+    'imap-command-bytes',
     'imap-command-reading-string', 'imap-data-tokens', 'imap-exchange-perform', 'imap-message-uid',
     'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
     'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
@@ -661,26 +661,6 @@ def http244_contribution(name, i):
     if name == 'http1-head': return len("/a"+x)
     # Выбор fixed-length framing
     if name == 'http1-framing-plan': return v
-    # Сериализация SETTINGS
-    if name == 'http2-settings-bytes': return sum(bytes.fromhex("0001000010000002000000000003000000640004")+(65535+v).to_bytes(4,"big")+bytes.fromhex("000500004000"))
-    # HPACK prefix integer (RFC 7541 §5.1)
-    if name == 'hpack-primitives-bytes': return 127 + (v if v<128 else (v%128+128)+(v//128))
-    # HPACK static table первые семь записей
-    if name == 'hpack-static-names': return len([":authority",":method",":method",":path",":path",":scheme",":scheme"][i%7])+len(["","GET","POST","/","/index.html","http","https"][i%7])
-    # Вставка HPACK dynamic entry и accounting
-    if name == 'hpack-tables-added': return 32+len("x-id")+len(x)
-    # Проверка HTTP/2 Content-Length
-    if name == 'http2-body-known': return v
-    # Девятибайтовый HTTP/2 frame header
-    if name == 'http2-frame-bytes': return 4+sum(v.to_bytes(4,"big"))
-    # RST_STREAM frame
-    if name == 'http2-controls-frame': return 4+3+8+sum(v.to_bytes(4,"big"))
-    # Flow-control списание window
-    if name == 'http2-flow-sent': return 65535-v
-    # Выделение нечётного client stream id
-    if name == 'http2-life-allocated': return 2*v+3
-    # Применение INITIAL_WINDOW_SIZE
-    if name == 'http2-settings-setting': return 65535+v
     # XOR WebSocket masking
     if name == 'websocket-frame-bytes': return (v%256)^1
     # Ограниченная конкатенация wire chunks
@@ -769,26 +749,14 @@ def http244_contribution(name, i):
     if name == 'http-client-protocols-selected': return v
     # Рендеринг HTTP/1 request head
     if name == 'http1-writing-bytes': return len("GET /a"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n")
-    # HPACK literal header encode/decode
-    if name == 'hpack-decoded': return 4+len(x)
-    # HTTP/2 request pseudo-fields
-    if name == 'http2-fields': return len(":methodGET:schemehttps:authorityexample.test:path/a"+x)
-    # HTTP/2 HEADERS с indexed HPACK GET
-    if name == 'http2-headers-frames': return 2+1+5+sum(v.to_bytes(4,"big"))+32+130
     # Проверка разрешённого trailer field
     if name == 'http-trailers-check': return len(x)
-    # Пустой receiving slot с stream id
-    if name == 'http2-receiving-bodies': return v
-    # Закрытие sending slot
-    if name == 'http2-sending-close': return v
     # Валидация server upgrade policy
     if name == 'websocket-server-protocols': return 101+len(x)
     # Валидация WebSocket client limits без подключения
     if name == 'websocket-client-limits': return 1024+v
     # Асинхронный HTTP/1 reader на памяти
     if name == 'http1-reading-head': return len("GET /a"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n")
-    # Асинхронный frame reader на памяти
-    if name == 'http2-reading-frame': return v+7
     # WebSocket frame reader на памяти
     if name == 'websocket-reading-frame': return v%256
     # Чтение сохранённого prefix и следующего input
@@ -832,30 +800,39 @@ def http244_contribution(name, i):
     if name == 'http1-body-bytes': return sum(x.encode())
     # Обновление route parameters в request context
     if name == 'http-request-context-parameters': return len(x)
-    # Снимок Http2Exchange и response без session I/O
-    if name == 'http2-session-response': return 200+v%50
     # Conversation exchange snapshot и освобождение lease
     if name == 'http-conversation-response': return 200+v%50
     # Локальный Redirecting decorator без сетевого origin
     if name == 'http-redirect-response': return v
     # Локальный Caching decorator без сетевого origin
     if name == 'http-cache-response': return v
-    # Очередь frame group и byte accounting
-    if name == 'http2-output-submit': return 11
-    # Подготовка WebSocket output ticket с seeded random
-    # HTTP/2 client preface и SETTINGS ACK на памяти
-    if name == 'http2-preface-settings': return v
     # CONNECT exchange с заданным ответом в памяти
     if name == 'http-proxy-tunnel-ready': return sum(("CONNECT site"+x+".test:443 HTTP/1.1\r\nHost: site"+x+".test:443\r\n\r\n").encode())
     # IMAP command exchange с ответом в памяти
     if name == 'imap-exchange-perform': return sum(('O1 CREATE "box'+x+'"\r\n').encode())
-    # Диспетчер SETTINGS, ACK и EOF на памяти
-    if name == 'http2-input-run': return v+2
     raise ValueError("No independent HTTP oracle: " + name)
 # END #244 HTTP / WEB / MAIL
 
 # Work-action additions for #244 (2026-11-22).
 WORK244_ORACLES = {
+    'hpack-decoded': lambda i, v, x: 4+len(x),
+    'hpack-table-lookup': lambda i, v, x: 2*(3+1+32),
+    'hpack-huffman': lambda i, v, x: len("www.example.com")+v,
+    'http2-frame-bytes': lambda i, v, x: 3+1+sum(v.to_bytes(4,"big"))+6,
+    'http2-reading-frame': lambda i, v, x: v+2,
+    'http2-frame-content': lambda i, v, x: 2*v+1,
+    'http2-settings-bytes': lambda i, v, x: 18+4+sum(bytes.fromhex("000300000064"+"0004"))+sum((65535+v).to_bytes(4,"big"))+sum(bytes.fromhex("000600004000")),
+    'http2-settings-setting': lambda i, v, x: 65635+v,
+    'http2-fields': lambda i, v, x: len(":methodGET:schemehttps:authorityexample.test:path/a"+x)+4*32,
+    'http2-field-sections': lambda i, v, x: 1+len(x)+2*v+200,
+    'http2-flow-windows': lambda i, v, x: 201+v%100,
+    'http2-stream-life': lambda i, v, x: v+1+(1000-v)+2+1,
+    'http2-body-known': lambda i, v, x: 2+v,
+    'http2-body-reading': lambda i, v, x: 2*v,
+    'http2-send-data': lambda i, v, x: 65533+1+v,
+    'http2-output-delivery': lambda i, v, x: v+1,
+    'http2-conversation-exchange': lambda i, v, x: 200+v,
+    'http2-server-lifecycle': lambda i, v, x: v,
     'web-json-readers': lambda i, v, x: 4*v + len("a"+x) + 8,
     'web-json-optionals': lambda i, v, x: 4*v + len("a"+x) + 2,
     'web-request-values': lambda i, v, x: 4*v + 2*len(x) + 4,
@@ -914,21 +891,6 @@ WORK244_ORACLES = {
     'imap-name-decoded': lambda i, v, x: 4+len(x),
     'pop3-listing': lambda i, v, x: v+4+len(x),
     'imap-fetch-fields': lambda i, v, x: v+len(x)+5,
-    'http2-flow-windows': lambda i, v, x: 4096-3*v,
-    'http2-flow-payloads': lambda i, v, x: 2*v+3,
-    'http2-stream-life': lambda i, v, x: 4*v+1,
-    'http2-body-reading': lambda i, v, x: 2*v+1025,
-    'http2-body-failure': lambda i, v, x: v+1,
-    'http2-output-delivery': lambda i, v, x: v+5,
-    'http2-output-release': lambda i, v, x: v+10,
-    'http2-receive-ledger': lambda i, v, x: v+65539,
-    'http2-control-frames': lambda i, v, x: 4*v,
-    'http2-frame-validation': lambda i, v, x: 12+v+len(x),
-    'hpack-primitives-parse': lambda i, v, x: 2*v+48+v%2,
-    'hpack-table-lookup': lambda i, v, x: 42+2*len(x),
-    'http2-field-sections': lambda i, v, x: 2*v+5+len(x),
-    'http2-send-reservations': lambda i, v, x: 131070-v,
-    'http2-send-data': lambda i, v, x: v+4,
     'http1-framing-fields': lambda i, v, x: 2*v+2,
     'http1-response-head': lambda i, v, x: 200+v,
     'http1-trailer-parse': lambda i, v, x: v+1,
@@ -979,11 +941,6 @@ WORK244_ORACLES = {
     'http-connection-policies': lambda i, v, x: len("http://example.test/"+x)+6+4*((len(x)+5)//3)+1,
     'http-acquisition-cleanup': lambda i, v, x: v,
     'xmlrpc-float-print': lambda i, v, x: len('<value><double>'+x+'.0</double></value>'),
-    'http2-header-blocks': lambda i, v, x: len(x)+1+sum([1,5,1,5+len(x),32,0,1,120,len(x)])+sum(map(ord,x)),
-    'http2-server-preface': lambda i, v, x: 2*v,
-    'http2-session-exchange': lambda i, v, x: 200+v,
-    'http2-conversation-exchange': lambda i, v, x: 200+v,
-    'http2-server-lifecycle': lambda i, v, x: v,
 }
 
 # BEGIN #244 WORK (independent, hand-written formulas)

@@ -429,18 +429,6 @@
     "Handlers: what answers a request."
    ],
    [
-    "http/http2_server",
-    "The server side of one HTTP/2 connection."
-   ],
-   [
-    "http/http2_session",
-    "The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings."
-   ],
-   [
-    "http/http2_settings",
-    "The SETTINGS this side advertises on an HTTP/2 connection."
-   ],
-   [
     "http/negotiation",
     "What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset."
    ],
@@ -1048,7 +1036,7 @@
    ],
    [
     "runtime/buffer",
-    "The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime."
+    "The native layer under io/buffer, io/decorators, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime."
    ],
    [
     "runtime/bytes",
@@ -1132,7 +1120,7 @@
    ],
    [
     "runtime/hpack",
-    "The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime."
+    "The native layer under http/internal/hpack: the calls that module makes into the host runtime."
    ],
    [
     "runtime/html",

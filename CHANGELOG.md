@@ -239,6 +239,23 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **HTTP/2 is two to three times as fast, and what it is made of belongs to the client and the server alone (#1775).**
+
+  | Was | Is |
+  |---|---|
+  | `http/http2_server`, `http/http2_session`, `http/http2_settings` | internal; a program uses `HttpClient` and `HttpServer`, with `protocols:` where it matters |
+  | `Http2SessionClosed`, `Http2ServerClosed`, `Http2Unprocessed`, `InvalidHttp2Settings` | `InvalidState`, `HttpError.message(reason)`, `ClientError` |
+
+  | | Before | Now |
+  |---|---|---|
+  | A request after another on one connection | 271 µs | 113 µs |
+  | A hundred requests at once, each | 207 µs | 70 µs |
+  | A download of 7 MB | 24 ms | 11 ms |
+  | An upload of 7 MB | 21 ms | 10 ms |
+
+  An error that a handler does not catch has the same status over HTTP/2 as over HTTP/1.1: a malformed body is 400 and not 500, one
+  that comes too slowly 408, too many trailers 413. A request that the server cannot take is answered with 431, 413, 417 or 400,
+  where its stream was reset. A response of known length says it.
 - **What HTTP/1.1 is made of belongs to the client and the server alone (#1771).**
 
   | Was | Is |

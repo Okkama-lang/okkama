@@ -423,9 +423,6 @@ object HttpTransport does Exchanging, Closing {
                 case HttpPeerGoneBeforeResponse.unprocessed(cause) {
                     throw cause;
                 }
-                case HttpPeerGoneBeforeResponse.ended(cause) {
-                    throw cause;
-                }
                 case HttpPeerGoneBeforeResponse.reset(cause) {
                     throw cause;
                 }

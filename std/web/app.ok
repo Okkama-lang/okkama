@@ -843,8 +843,8 @@ async test "a request log line carries the status the server answers (#1270)" {
         Get(path: "/broken", endpoint: failures.broken),
     );
     let paths = ["/escaped", "/late", "/invalid", "/paused", "/large", "/wide", "/broken"];
-    let http1 = [500, 503, 400, 408, 413, 413, 500];
-    let http2 = [500, 503, 500, 500, 413, 500, 500];
+    // The same over HTTP/1.1 and over HTTP/2.
+    let codes = [500, 503, 400, 408, 413, 413, 500];
     let kept = CollectedLogs();
     let app = WebApplication(routes: routes, logger: Logger(name: "web", destination: kept));
     let plain = (await app.server("127.0.0.1", 0)).started();
@@ -853,7 +853,7 @@ async test "a request log line carries the status the server answers (#1270)" {
         let page = await client.get(
             "http://127.0.0.1:" + plain::Local::port.string() + paths[index]
         );
-        test.is(page::Head::code, http1[index]);
+        test.is(page::Head::code, codes[index]);
     }
     client.close();
     await plain.drain(limit: Duration(seconds: 5.rat()));
@@ -869,11 +869,11 @@ async test "a request log line carries the status the server answers (#1270)" {
             "https://127.0.0.1:" + secure::Local::port.string() + paths[index]
         );
         test.ok(page::Head::version == HttpVersion.http_2);
-        test.is(page::Head::code, http2[index]);
+        test.is(page::Head::code, codes[index]);
     }
     modern.close();
     await secure.drain(limit: Duration(seconds: 5.rat()));
-    let wire = http1 + http2;
+    let wire = codes + codes;
     test.is(kept.size(), wire.size());
     for 0..wire.size() -> index {
         let record = kept.records().item(index);

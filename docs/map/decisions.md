@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An HTTP/2 connection is one object for both sides (#1775, 2026-12-27)
+
+`Http2Connection` has the frames, the streams and the windows; what a head means is for its side (`Http2Side`): `Http2Conversation` of the
+client, `Http2ServerSession` of the server. What comes is taken without waiting. What goes out is one queue with one task that writes.
+A stream of the client has no task unless its body is too long to be queued at once. `FailureStatus` is the one table from an error to a
+status, for HTTP/1.1, HTTP/2 and the log of requests. Older entries about `http2_reading`, `http2_sending`, `http2_receiving`,
+`Http2StreamHolding` and `Http2FailureStatus` are history.
+
 ## An HTTP/1.1 connection has one buffered input, and an await needs no group (#1771, 2026-12-27)
 
 `http/internal/http1_*` is the client's and the server's. `Http1Input` keeps what was read past a head or a body, `Http1Body` tells once

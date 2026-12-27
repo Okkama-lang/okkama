@@ -1,356 +1,116 @@
 module http/internal/http2_output v1.0.0;
 
-// The single writer of an HTTP/2 connection: a bounded queue of frame groups,
-// each written whole and in order.
+// What goes out on an HTTP/2 connection. Whoever has something to send adds it without waiting; one task writes, and takes all
+// that was added meanwhile into one write (#1305).
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/http2_input" take Http2ControlQueuing;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2FrameRules;
-import "http/internal/hpack" take HpackBudget;
-import "http/internal/hpack_tables" take HpackField;
-import "http/internal/http2_headers" take Http2EncodedHeaderFrames;
-import "collections/sequence" take Sequencing;
-import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
 import "error" take InvalidState;
-import "runtime/buffer" take buffer_state_create, buffer_state_append, buffer_state_bytes,
-    buffer_state_close;
+import "http/internal/http2_frame" take H2_ENHANCE_YOUR_CALM, Http2Fault;
+import "http/internal/http2_stream" take Http2Signal;
+import "io/stream" take AsyncWriting, ByteSource;
+import "runtime/buffer" take buffer_state_append, buffer_state_bytes, buffer_state_close,
+    buffer_state_create;
 
-// Told when a queued group starts to be written.
-role Http2OutputStarting {
-    // The group started.
-    start() is void;
-}
-
-hidden object Http2OutputUnreserved does Http2OutputStarting {
-    Http2OutputUnreserved();
-
-    start() is void {}
-}
-
-// Connection owns run(); stream callers own only tickets. Cancelling a ticket
-// never cancels a started physical frame or splits a HEADERS/CONTINUATION block.
-object Http2ConnectionOutput does Http2ControlQueuing {
+// The bytes on their way to a connection, in the order they were added.
+object Http2Output {
     has origin is AsyncWriting;
-    has jobs is Atomic<@Http2OutputTicket>;
-    has current is Atomic<@Http2OutputTicket>;
-    has changed, space is Atomic<Event>;
-    has stopping, started is Event;
-    has count, bytes is Atomic<int>;
-    has maximum, byte_limit is int;
+    has queue is Atomic<@@byte>;
+    // Told once the queue is written, and once what was taken from it before is.
+    has written, taken is Atomic<Event>;
+    has added is Http2Signal;
+    has answers is Atomic<int>;
+    has failures is Atomic<@Error>;
 
-    // Writes to origin, queuing at most maximum groups and byte_limit bytes.
-    Http2ConnectionOutput(origin is AsyncWriting, maximum is int, byte_limit is int) {
-        confirm maximum > 0 && maximum <= 256 && byte_limit >= 9 && byte_limit <= 1048576
-            else throw Http2OutputLimit.exceeded;
+    // Into origin.
+    Http2Output(origin is AsyncWriting) {
         self.origin = origin;
-        self.maximum = maximum;
-        self.byte_limit = byte_limit;
-        let empty is @Http2OutputTicket = [];
-        jobs = Atomic(empty);
-        current = Atomic(empty);
-        changed = Atomic(Event());
-        space = Atomic(Event());
-        stopping = Event();
-        started = Event();
-        count = Atomic(0);
-        bytes = Atomic(0);
+        queue = Atomic([]);
+        written = Atomic(Event());
+        taken = Atomic(Event(ready: true));
+        added = Http2Signal();
+        answers = Atomic(0);
+        failures = Atomic([]);
     }
 
-    // Queues frames; Http2OutputLimit when the queue is full.
-    submit(frames is @Http2Frame) is Http2OutputTicket {
-        self.submit(frames, Http2OutputUnreserved());
-    }
-
-    // The same, telling starting when they start.
-    submit(frames is @Http2Frame, starting is Http2OutputStarting) is Http2OutputTicket {
-        confirm !stopping.ready() else throw Http2OutputStopped.stopped;
-        confirm frames.size() > 0 && frames.size() <= 1024 && count.value() < maximum
-            else throw Http2OutputLimit.exceeded;
-        let amount is int = frames.reduce(0) -> total, frame {
-            Http2FrameRules(frame).check();
-            let following is int = total + 9 + frame.header().length();
-            confirm following <= byte_limit - bytes.value() else throw Http2OutputLimit.exceeded;
-            following;
-        };
-        let ticket = Http2OutputTicket(frames: frames, amount: amount, starting: starting);
-        let old = jobs.value();
-        let following is @Http2OutputTicket = old + [ticket];
-        jobs.replace(following);
-        count.replace(count.value() + 1);
-        bytes.replace(bytes.value() + amount);
-        changed.value().set();
-        ticket;
-    }
-
-    // Queues one control frame.
-    frame(frame is Http2Frame) is void {
-        self.submit([frame]);
-    }
-
-    // Queues a header block for stream.
-    headers(
-        stream is int,
-        fields is Sequencing<HpackField>,
-        budget is HpackBudget,
-        fragment is int,
-        end_stream is bool
-    ) is Http2OutputTicket {
-        self.headers(stream, fields, budget, fragment, end_stream, Http2OutputUnreserved());
-    }
-
-    // The same, telling starting when it starts.
-    headers(
-        stream is int,
-        fields is Sequencing<HpackField>,
-        budget is HpackBudget,
-        fragment is int,
-        end_stream is bool,
-        starting is Http2OutputStarting
-    ) is Http2OutputTicket {
-        confirm !stopping.ready() else throw Http2OutputStopped.stopped;
-        confirm count.value() < maximum else throw Http2OutputLimit.exceeded;
-        let encoded = Http2EncodedHeaderFrames(
-            stream: stream,
-            fields: fields,
-            budget: budget,
-            fragment: fragment,
-            end_stream: end_stream
-        );
-        self.submit(encoded.frames(), starting);
-    }
-
-    // Fires when the queue has room.
-    space() is Event {
-        space.value();
-    }
-
-    // The byte limit of the queue.
-    maximum_bytes() is int {
-        byte_limit;
-    }
-
-    // Writes what is queued, then stops.
-    finish() is void {
-        stopping.set();
-        changed.value().set();
-        space.value().set();
-    }
-
-    // Takes the queued groups.
-    take() is @Http2OutputTicket {
-        let queue = jobs.value();
-        if queue.size() == 0 {
-            return [];
+    // Sends bytes after all that was added before.
+    add(bytes is @byte) is void {
+        if failures.value().size() == 0 {
+            queue.replace(queue.value() + [bytes]);
+            added.fire();
         }
-        let first = queue[0];
-        jobs.replace(queue.slice(1, queue.size()));
-        current.replace([first]);
-        [first];
     }
 
-    // ticket is done and its room is free.
-    released(ticket is Http2OutputTicket) is void {
-        current.replace([]);
-        count.replace(count.value() - 1);
-        bytes.replace(bytes.value() - ticket.size());
-        space.value().set();
-        space.replace(Event());
+    // The same for an answer that the peer asks for with a frame. Http2Fault.connection when it asks and does not read.
+    answer(bytes is @byte) is void {
+        answers.replace(answers.value() + 1);
+        confirm answers.value() <= 256
+            else throw Http2Fault.connection(H2_ENHANCE_YOUR_CALM, "256 answers are not read yet");
+        self.add(bytes);
     }
 
-    // Stops at once, failing what is queued.
-    abort() is void {
-        self.finish();
-        for current.value() -> ticket {
-            ticket.failed();
+    // Waits until all that was added so far is written; throws what the output stopped for when it is not.
+    async flushed() is void {
+        let done = if queue.value().size() > 0: written.value() else: taken.value();
+        await done.wait();
+        for failures.value() -> failure {
+            throw failure;
         }
-        for jobs.value() -> ticket {
-            ticket.failed();
-        }
-        current.replace([]);
-        jobs.replace([]);
-        count.replace(0);
-        bytes.replace(0);
     }
 
-    // Writes until finished or aborted; true when it finished cleanly.
+    // Writes until stop(), or until the connection takes no more, which is thrown.
     async run() is bool {
-        confirm !started.ready() else throw InvalidState.because("HTTP2 wire writer is single-use");
-        started.set();
-        defer self.abort();
-        let pending = self.write_loop();
-        await pending;
-    }
-
-    // Takes every queued group: the writer sends them in one write (#1305).
-    hidden take_all() is @Http2OutputTicket {
-        let queue = jobs.value();
-        if queue.size() > 0 {
-            let empty is @Http2OutputTicket = [];
-            jobs.replace(empty);
-            current.replace(queue);
-        }
-        queue;
-    }
-
-    hidden async write_loop() is bool {
         loop {
-            let available = self.take_all();
-            if available.size() == 0 {
-                if stopping.ready() {
-                    return true;
-                }
-                let signal = Event();
-                changed.replace(signal);
-                await signal.wait();
+            let pieces = queue.value();
+            if pieces.size() == 0 {
+                await added.wait();
                 next;
             }
-            // Each group starts as before, in order; a group cancelled before
-            // its start is left out. The started groups go out in one write,
-            // so the frames of a group, a pair of WINDOW_UPDATEs and the
-            // groups queued meanwhile cost one write, not one each.
-            let begun is @Http2OutputTicket = available.filter() -> ticket {
-                let starting = !ticket.cancelled();
-                if starting {
-                    ticket.begin();
-                }
-                starting;
-            };
-            if begun.size() > 0 {
-                let pending = origin.write(Http2WireFrames(begun).bytes());
-                await pending;
-            }
-            for begun -> ticket {
-                ticket.completed();
-            }
-            for available -> ticket {
-                self.released(ticket);
-            }
+            let done = written.value();
+            queue.replace([]);
+            answers.replace(0);
+            written.replace(Event());
+            taken.replace(done);
+            await origin.write(self.joined(pieces));
+            done.set();
         }
     }
-}
 
-// The bytes of started groups, in order: one buffer for all their frames.
-hidden object Http2WireFrames {
-    has tickets is @Http2OutputTicket;
-
-    Http2WireFrames(tickets is @Http2OutputTicket) {
-        self.tickets = tickets;
+    // Nothing is written any more, for cause.
+    stop(cause is Error) is void {
+        if failures.value().size() == 0 {
+            failures.replace([cause]);
+            queue.replace([]);
+            taken.value().set();
+            written.value().set();
+        }
     }
 
-    bytes() is @byte {
-        if tickets.size() == 1 && tickets[0].frames().size() == 1 {
-            return tickets[0].frames()[0].bytes();
+    hidden joined(pieces is @@byte) is @byte {
+        if pieces.size() == 1 {
+            return pieces[0];
         }
         let buffer = buffer_state_create([]);
         defer buffer_state_close(buffer);
-        for tickets -> ticket {
-            for ticket.frames() -> frame {
-                buffer_state_append(buffer, frame.header().bytes());
-                if frame.payload().size() > 0 {
-                    buffer_state_append(buffer, frame.payload());
-                }
-            }
+        for pieces -> piece {
+            buffer_state_append(buffer, piece);
         }
         buffer_state_bytes(buffer);
     }
 }
 
-// One queued group of frames.
-object Http2OutputTicket {
-    has frames is @Http2Frame;
-    has amount is int;
-    has finished, cancellation, stopped is Event;
-    has starting is Http2OutputStarting;
-    has begun is Event;
+// Keeps the writes, each of which waits for its turn.
+hidden object SlowWriting does AsyncWriting {
+    has writes is Atomic<@string>;
+    has gate is Atomic<Event>;
 
-    // frames taking amount bytes of the queue.
-    Http2OutputTicket(frames is @Http2Frame, amount is int, starting is Http2OutputStarting) {
-        self.frames = frames;
-        self.amount = amount;
-        self.starting = starting;
-        finished = Event();
-        cancellation = Event();
-        stopped = Event();
-        begun = Event();
-    }
-
-    // The frames.
-    frames() is @Http2Frame {
-        frames;
-    }
-
-    // The bytes it takes.
-    size() is int {
-        amount;
-    }
-
-    // Whether it was cancelled before it started.
-    cancelled() is bool {
-        cancellation.ready();
-    }
-
-    // Marks it started.
-    begin() is void {
-        starting.start();
-        begun.set();
-    }
-
-    // Whether it started.
-    started() is bool {
-        begun.ready();
-    }
-
-    // Cancels it unless it started.
-    cancel() is void {
-        if !finished.ready() {
-            cancellation.set();
-            finished.set();
-        }
-    }
-
-    // Marks it written.
-    completed() is void {
-        finished.set();
-    }
-
-    // Marks it failed.
-    failed() is void {
-        if !finished.ready() {
-            stopped.set();
-            finished.set();
-        }
-    }
-
-    // Waits for it; true when written, Http2OutputCancelled or
-    // Http2OutputStopped otherwise.
-    async delivered() is bool {
-        defer self.cancel();
-        await finished.wait();
-        confirm !stopped.ready() else throw Http2OutputStopped.stopped;
-        confirm !cancellation.ready() else throw Http2OutputCancelled.cancelled;
-        true;
-    }
-}
-
-// The output queue is full.
-enum Http2OutputLimit is Error = (exceeded);
-
-// The output stopped before the frames were written.
-enum Http2OutputStopped is Error = (stopped);
-
-// The frames were cancelled before they were written.
-enum Http2OutputCancelled is Error = (cancelled);
-
-// Keeps each write apart.
-hidden object Http2OutputTestSink does AsyncWriting {
-    has writes is Atomic<@@byte>;
-
-    Http2OutputTestSink() {
-        let empty is @@byte = [];
-        writes = Atomic(empty);
+    SlowWriting() {
+        writes = Atomic([]);
+        gate = Atomic(Event());
     }
 
     async write(source is ByteSource) is AsyncWriting {
@@ -358,54 +118,92 @@ hidden object Http2OutputTestSink does AsyncWriting {
     }
 
     async write(bytes is @byte) is AsyncWriting {
-        writes.replace(writes.value() + [bytes]);
+        writes.replace(writes.value() + [Latin1Decoded(bytes).string()]);
+        await gate.value().wait();
         self;
     }
 
-    writes() is @@byte {
+    writes() is @string {
         writes.value();
     }
-}
 
-hidden object Http2OutputTestFrames {
-    Http2OutputTestFrames();
-
-    // A WINDOW_UPDATE of increment for stream.
-    window(stream is int, increment is int) is Http2Frame {
-        Http2Frame(
-            header: Http2FrameHeader(8.byte(), 0.byte(), stream, 4),
-            payload: [0.byte(), 0.byte(), 0.byte(), increment.byte()]
-        );
-    }
-
-    // DATA of size bytes on stream 1.
-    data(size is int) is Http2Frame {
-        Http2Frame(
-            header: Http2FrameHeader(0.byte(), 0.byte(), 1, size),
-            payload: (0..size).map() -> i {
-                7.byte();
-            }
-        );
+    // Lets the write go on.
+    pass() is void {
+        let open = gate.value();
+        gate.replace(Event());
+        open.set();
     }
 }
 
-async test "the groups queued while the writer waits go out in one write, in order (#1305)" {
-    let sink = Http2OutputTestSink();
-    let output = Http2ConnectionOutput(origin: sink, maximum: 8, byte_limit: 4096);
-    let frames = Http2OutputTestFrames();
-    let first = output.submit([frames.window(0, 10)]);
-    let pair = output.submit([frames.window(1, 20), frames.data(3)]);
-    let dropped = output.submit([frames.data(5)]);
-    let fourth = output.submit([frames.window(3, 40)]);
-    dropped.cancel();
-    output.finish();
-    test.is(await output.run(), true);
-    let expected = frames.window(0, 10).bytes() + frames.window(1, 20).bytes() +
-        frames.data(3).bytes() + frames.window(3, 40).bytes();
-    test.is(sink.writes().size(), 1);
-    test.is(sink.writes()[0], expected);
-    test.is(await first.delivered(), true);
-    test.is(await pair.delivered(), true);
-    test.is(await fourth.delivered(), true);
-    test.is(dropped.started(), false);
+hidden object OutputTesting {
+    has output is Http2Output;
+    has log is Atomic<@string>;
+
+    OutputTesting(output is Http2Output) {
+        self.output = output;
+        log = Atomic([]);
+    }
+
+    // Adds text and waits until it is written.
+    async sent(text is string) is bool {
+        output.add(Latin1Encoded(text).bytes());
+        try {
+            await output.flushed();
+            log.replace(log.value() + [text]);
+        }
+        catch InvalidState.because(reason) {
+            log.replace(log.value() + [text + " " + reason]);
+        }
+        true;
+    }
+
+    log() is @string {
+        log.value();
+    }
+}
+
+async test "what is added during a write goes out in the next one, in order (#1305)" {
+    let slow = SlowWriting();
+    let output = Http2Output(slow);
+    await output.flushed();
+    let testing = OutputTesting(output);
+    let writing is FutureGroup<bool> = FutureGroup();
+    defer await writing.wait();
+    defer writing.cancel();
+    let first is FutureGroup<bool> = FutureGroup();
+    first.start(testing.sent("a"));
+    writing.start(output.run());
+    let rest is FutureGroup<bool> = FutureGroup();
+    rest.start(testing.sent("b"));
+    rest.start(testing.sent("c"));
+    test.is(slow.writes(), ["a"]);
+    test.is(testing.log(), []);
+    slow.pass();
+    await first.wait();
+    test.is(testing.log(), ["a"]);
+    slow.pass();
+    await rest.wait();
+    test.is(slow.writes(), ["a", "bc"]);
+    test.is(testing.log(), ["a", "b", "c"]);
+}
+
+async test "an output that stopped fails those who wait, and takes no more" {
+    let output = Http2Output(SlowWriting());
+    let testing = OutputTesting(output);
+    let group is FutureGroup<bool> = FutureGroup();
+    group.start(testing.sent("a"));
+    output.stop(InvalidState.because("over"));
+    await group.wait();
+    await testing.sent("b");
+    test.is(testing.log(), ["a over", "b over"]);
+}
+
+test "a peer that asks and does not read is refused" {
+    let output = Http2Output(SlowWriting());
+    for 0..256 -> _each {
+        output.answer([]);
+    }
+    test.throws(Http2Fault) {
+        output.answer([]);
+    };
 }

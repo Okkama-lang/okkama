@@ -6,9 +6,8 @@ module http/internal/http1_framing v1.0.0;
 
 import "http" take Headers, HttpError, HttpVersion, Method, RequestHead, ResponseHead, Status,
     StatusClass;
+import "http/internal/common_fields" take ContentLengthField;
 import "http/internal/http1_head" take Http1HeadText;
-import "http/internal/optional_space" take OptionalSpace;
-import "strings/parse" take Number;
 
 // How a body ends: there is none, it has a length, chunks say it, or the connection does. After handed_over the connection
 // speaks another protocol.
@@ -99,7 +98,7 @@ hidden object Http1FramingFields {
         if lengths.size() == 0 {
             return unsaid;
         }
-        Http1Ending.fixed(self.length(lengths));
+        Http1Ending.fixed(ContentLengthField(lengths).length());
     }
 
     // Whether the connection stays: in HTTP/1.1 unless a side closes it, in HTTP/1.0 when both keep it.
@@ -113,24 +112,6 @@ hidden object Http1FramingFields {
         };
         !words.contains("close")
             && (version == HttpVersion.http_1_1 || words.contains("keep-alive"));
-    }
-
-    // One length, which may be written several times (RFC 9110 §8.6).
-    hidden length(lines is @string) is int {
-        let first = lines[0];
-        if lines.size() == 1 && first =~ m/^[0-9]{1,1024}$/ {
-            return Number(first).int();
-        }
-        let members is @string = lines.join(",").split(",").map() -> member {
-            OptionalSpace(member).removed();
-        };
-        for members -> member {
-            confirm member == members[0]
-                else throw HttpError.message("two lengths for one body");
-        }
-        confirm members[0] =~ m/^[0-9]{1,1024}$/
-            else throw HttpError.message("a length is a decimal number");
-        Number(members[0]).int();
     }
 }
 

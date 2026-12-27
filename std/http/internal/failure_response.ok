@@ -1,13 +1,13 @@
 module http/internal/failure_response v1.0.0;
 
-// The response an HTTP/1 server gives when it ends a request in failure:
+// The response a server gives when it ends a request in failure:
 // the status, `Connection: close` and no body. FailureResponse() is the
 // answer to handling that failed with an error the server has no status of
 // its own for: 500 Internal Server Error. HttpServer writes it and
 // WebTestClient answers it (#1269), so a test reads what a client gets.
 //
-// Http1FailureStatus and Http2FailureStatus are the servers' tables from an
-// error to the status they answer it with (#1270). HttpServer asks them, and
+// FailureStatus is the server's table from an error to the status it answers
+// it with (#1270), over HTTP/1.1 and over HTTP/2. HttpServer asks them, and
 // so does the request log of web/app and AccessLog, so a log line carries the
 // status on the wire.
 //
@@ -43,15 +43,15 @@ object FailureResponse {
     }
 }
 
-// The status an HTTP/1 server answers failure with, by the phase the request
+// The status a server answers failure with, by the phase the request
 // failed in: 0 reading its head, 1 handling it, 2 writing the response.
 // Cancelled is not answered.
-object Http1FailureStatus {
+object FailureStatus {
     has failure is Error;
     has phase is int;
 
     // failure in phase.
-    Http1FailureStatus(failure is Error, phase is int) {
+    FailureStatus(failure is Error, phase is int) {
         self.failure = failure;
         self.phase = phase;
     }
@@ -116,49 +116,21 @@ object Http1FailureStatus {
     }
 }
 
-// The status an HTTP/2 server answers handling that failed with failure:
-// TimedOut 503, a body over its limit 413, anything else 500. Cancelled and a stream fault are not
-// answered with a status.
-object Http2FailureStatus {
-    has failure is Error;
-
-    // Handling that failed with failure.
-    Http2FailureStatus(failure is Error) {
-        self.failure = failure;
-    }
-
-    // The status code.
-    code() is int {
-        try {
-            throw failure;
-        }
-        catch e is TimedOut {
-            503;
-        }
-        catch HttpError.body_limit(_) {
-            413;
-        }
-        catch e is Error {
-            500;
-        }
-    }
-}
-
 hidden enum FailureProbe is Error = (broken);
 
-test "the HTTP/1 table answers each failure by its phase (#1270)" {
+test "the table answers each failure by its phase (#1270)" {
     for [0, 1, 2] -> phase {
-        test.is(Http1FailureStatus(TimedOut.elapsed, phase).code(), if phase == 0: 408 else: 503);
+        test.is(FailureStatus(TimedOut.elapsed, phase).code(), if phase == 0: 408 else: 503);
         test.is(
-            Http1FailureStatus(HttpError.message("x"), phase).code(),
+            FailureStatus(HttpError.message("x"), phase).code(),
             if phase < 2: 400 else: 500
         );
         test.is(
-            Http1FailureStatus(HttpError.body_limit(9), phase).code(),
+            FailureStatus(HttpError.body_limit(9), phase).code(),
             if phase < 2: 413 else: 500
         );
         test.is(
-            Http1FailureStatus(HttpError.too_many("fields"), phase).code(),
+            FailureStatus(HttpError.too_many("fields"), phase).code(),
             match phase {
                 case 0: 431;
                 case 1: 413;
@@ -166,15 +138,11 @@ test "the HTTP/1 table answers each failure by its phase (#1270)" {
             }
         );
         test.is(
-            Http1FailureStatus(FailureProbe.broken, phase).code(),
+            FailureStatus(FailureProbe.broken, phase).code(),
             if phase == 0: 400 else: 500
         );
     }
-    test.is(Http1FailureStatus(HttpServerBodyTimedOut.elapsed, 1).code(), 408);
-    test.is(Http2FailureStatus(TimedOut.elapsed).code(), 503);
-    test.is(Http2FailureStatus(HttpError.message("x")).code(), 500);
-    test.is(Http2FailureStatus(HttpError.body_limit(9)).code(), 413);
-    test.is(Http2FailureStatus(FailureProbe.broken).code(), 500);
+    test.is(FailureStatus(HttpServerBodyTimedOut.elapsed, 1).code(), 408);
 }
 
 test "a failure response closes the connection and has no body" {

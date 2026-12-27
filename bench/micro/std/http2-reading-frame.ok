@@ -1,28 +1,40 @@
-// #244: Асинхронный frame reader на памяти.
+// A frame read from a connection in memory.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/internal/http2_reading" take Http2FrameReading;
 import "http" take ByteBodyInput;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "http/internal/http2_frame" take Http2Frame, Http2Input;
 
+object Sum {
+    has total is int;
 
+    Sum(:total);
 
-object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
+    add(value is int) is ^Sum {
+        ^total = total + value;
+    }
+
+    total() is int {
+        total;
+    }
+}
 
 object Bench {
     Bench();
+
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let data = Http2FrameHeader(byte(0),byte(1),v,1).bytes()+[byte(7)];
-            let input = ByteBodyInput(data);
-            let frame = await Http2FrameReading(input).frame();
-            let contribution = frame.header().stream()+frame.payload()[0].int();
-            input.close();
+            let source = ByteBodyInput(Http2Frame(kind: 0, stream: 1, payload: [v.byte()]).bytes());
+            let input = Http2Input(source);
+            let came = await input.more();
+            let contribution = match input.frame() {
+                case Maybe.some(frame): frame::Frame::payload[0].int() + frame::Frame::stream;
+                case _: 0;
+            } + (if came: 1 else: 0) + input.size();
+            source.close();
             sum = sum.add(contribution);
         }
         sum.total();

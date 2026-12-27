@@ -1,0 +1,490 @@
+module http/internal/http2_head v1.0.0;
+
+// The heads of HTTP/2 messages as lists of fields (RFC 9113 §8): the pseudo-fields that stand for the start line, and the
+// fields, whose names are in lowercase and none of which is about the connection.
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "http" take Header, Headers, HttpError, HttpVersion, Method, MethodName, RequestHead,
+    RequestTarget, ResponseHead, StatusCode;
+import "http/client_policy" take HttpLimits;
+import "http/internal/common_fields" take HostField;
+import "http/internal/hpack" take HpackField;
+import "http/internal/trailers" take HttpTrailerRules;
+import "strings/parse" take Number;
+
+// Fields about one connection, which HTTP/2 says in its own way (RFC 9113 §8.2.2).
+hidden const H2_NOT_CARRIED = [
+    "connection",
+    "proxy-connection",
+    "keep-alive",
+    "transfer-encoding",
+    "upgrade"
+];
+
+// A head that was read.
+object Http2Head {
+    has origin is @HpackField;
+    has limits is HttpLimits;
+
+    // fields, whose bytes were counted by who read them.
+    Http2Head(fields is @HpackField, limits is HttpLimits = HttpLimits()) {
+        origin = fields;
+        self.limits = limits;
+    }
+
+    // The head of a request. HttpError.message for one that is malformed, HttpError.too_many for a line that is too long. The
+    // host stands in Host, wherever the client wrote it, so a handler finds it as in HTTP/1.1.
+    request() is RequestHead {
+        let section = Http2Section(origin, limits);
+        section.only([":method", ":scheme", ":authority", ":path"]);
+        let fields = section.headers(request: true);
+        let method = MethodName(section.pseudo(":method")).method();
+        let hosts = fields.values("Host");
+        confirm hosts.size() <= 1 else throw HttpError.message("a request has one Host field");
+        let host = section.known(":authority") else (if hosts.size() == 1: hosts[0] else: "");
+        HostField(host).check();
+        if method == Method.connect {
+            confirm section.known(":scheme") == Maybe<string>.none
+                && section.known(":path") == Maybe<string>.none
+                else throw HttpError.message("CONNECT has neither a scheme nor a path");
+            return RequestHead(
+                target: RequestTarget(host, method),
+                method: method,
+                headers: fields,
+                version: HttpVersion.http_2
+            );
+        }
+        let scheme = section.pseudo(":scheme").lower();
+        confirm scheme == "http" || scheme == "https"
+            else throw HttpError.message("the scheme of a request is http or https");
+        let path = section.pseudo(":path");
+        confirm path.starts_with("/") || (path == "*" && method == Method.options)
+            else throw HttpError.message("the path of a request begins with a slash");
+        if hosts.size() == 1 {
+            confirm self.bare(hosts[0], scheme) == self.bare(host, scheme)
+                else throw HttpError.message("the Host field and :authority are two hosts");
+        }
+        RequestHead(
+            target: RequestTarget(path, method),
+            method: method,
+            headers: if hosts.size() == 1: fields else: fields + Header(name: "host", value: host),
+            version: HttpVersion.http_2
+        );
+    }
+
+    // The head of a response. HttpError as for a request.
+    response() is ResponseHead {
+        let section = Http2Section(origin, limits);
+        section.only([":status"]);
+        let code = section.pseudo(":status");
+        confirm code =~ m/^[0-9]{3}$/ && code != "101"
+            else throw HttpError.message("a status is three digits, and not 101");
+        ResponseHead(
+            status: StatusCode(Number(code).int()).status(),
+            headers: section.headers(request: false),
+            version: HttpVersion.http_2
+        );
+    }
+
+    // The fields after a body.
+    trailers() is Headers {
+        let section = Http2Section(origin, limits);
+        section.only([]);
+        let fields = section.headers(request: false);
+        let rules = HttpTrailerRules([]);
+        for fields.items() -> field {
+            rules.check(field);
+        }
+        fields;
+    }
+
+    // host without the port that scheme implies.
+    hidden bare(host is string, scheme is string) is string {
+        let port = if scheme == "https": ":443" else: ":80";
+        let text = host.lower();
+        if text.ends_with(port): text.slice(0, text.length() - port.length()) else: text;
+    }
+}
+
+// The fields of a head apart: the pseudo-fields, which come first, and the others.
+hidden object Http2Section {
+    has origin is @HpackField;
+    has limits is HttpLimits;
+
+    Http2Section(origin is @HpackField, limits is HttpLimits) {
+        self.origin = origin;
+        self.limits = limits;
+    }
+
+    // HttpError.too_many when the head is too long, HttpError.message unless its pseudo-fields are among names, each once and
+    // before all fields.
+    only(names is @string) is void {
+        confirm origin.size() <= 128 + names.size() else throw HttpError.too_many("fields");
+        let size is int = origin.reduce(0) -> sum, field {
+            sum + field.size();
+        };
+        confirm size <= limits::Limits::header_bytes
+            else throw HttpError.too_many("bytes of a head");
+        let empty is @string = [];
+        let seen = Atomic(empty);
+        let over = Atomic(false);
+        for origin -> field {
+            let name = field::Field::name;
+            if name.starts_with(":") {
+                confirm !over.value() && names.contains(name) && !seen.value().contains(name)
+                    else throw HttpError.message("the pseudo-field " + name + " is out of place");
+                seen.replace(seen.value() + [name]);
+            }
+            else {
+                over.replace(true);
+            }
+        }
+    }
+
+    // The value of the pseudo-field name, when it is there.
+    known(name is string) is Maybe<string> {
+        for origin -> field {
+            last if !field::Field::name.starts_with(":");
+            if field::Field::name == name {
+                return Maybe.some(field::Field::value);
+            }
+        }
+        Maybe<string>.none;
+    }
+
+    // The same; HttpError.message when it is not there.
+    pseudo(name is string) is string {
+        match self.known(name) {
+            case Maybe.some(value): value;
+            case _: throw HttpError.message("there is no " + name);
+        }
+    }
+
+    // The fields. A client may send a cookie in pieces, one field for each (RFC 9113 §8.2.3); here they are one again.
+    headers(request is bool) is Headers {
+        let most = limits::Limits::line_bytes;
+        let fields is @HpackField = origin.filter() -> field {
+            confirm field::Field::name.length() + field::Field::value.length() + 2 <= most
+                else throw HttpError.too_many("bytes of a line");
+            !field::Field::name.starts_with(":");
+        };
+        let crumbs is @HpackField = fields.filter() -> field {
+            field::Field::name == "cookie";
+        };
+        if crumbs.size() < 2 {
+            return Headers(fields.map() -> field {
+                self.header(field, request);
+            });
+        }
+        let rest is @Header = (fields.filter() -> field {
+            field::Field::name != "cookie";
+        }).map() -> field {
+            self.header(field, request);
+        };
+        let pieces is @string = crumbs.map() -> field {
+            field::Field::value;
+        };
+        let cookie = pieces.join("; ");
+        confirm cookie.length() + 8 <= most else throw HttpError.too_many("bytes of a line");
+        Headers(rest + [Header(name: "cookie", value: cookie)]);
+    }
+
+    hidden header(field is HpackField, request is bool) is Header {
+        let name = field::Field::name;
+        let value = field::Field::value;
+        confirm name == name.lower()
+            else throw HttpError.message("the name of the field " + name + " is not in lowercase");
+        confirm !H2_NOT_CARRIED.contains(name)
+            && (name != "te" || (request && value.lower() == "trailers"))
+            else throw HttpError.message("the field " + name + " is about a connection");
+        let header = try {
+            Header(name: name, value: value);
+        }
+        catch HttpError.field(_, reason) {
+            throw HttpError.message("the field " + name + ": " + reason);
+        };
+        confirm header.value() == value
+            else throw HttpError.message("the field " + name + " has spaces around its value");
+        header;
+    }
+}
+
+// A head to be sent.
+object Http2HeadFields {
+    has start is @HpackField;
+    has headers is Headers;
+    has request is bool;
+
+    // The head of a request whose Host names the server, over a connection of scheme.
+    Http2HeadFields(head is RequestHead, scheme is string) {
+        start = [
+            HpackField(":method", MethodName(head::Head::method).string()),
+            HpackField(":scheme", scheme),
+            HpackField(":authority", head::Head::headers.text("Host")),
+            HpackField(":path", head::Head::target.string())
+        ];
+        headers = head::Head::headers - "Host";
+        request = true;
+    }
+
+    // The head of a response.
+    Http2HeadFields(head is ResponseHead) {
+        start = [HpackField(":status", head::Head::code.string())];
+        headers = head::Head::headers;
+        request = false;
+    }
+
+    // The fields after a body.
+    Http2HeadFields(trailers is Headers) {
+        let rules = HttpTrailerRules([]);
+        for trailers.items() -> field {
+            rules.check(field);
+        }
+        start = [];
+        headers = trailers;
+        request = false;
+    }
+
+    // Its fields, without those about the connection. HttpError.too_many beyond limit bytes, counted as RFC 9113 §6.5.2 does.
+    fields(limit is int = 65536) is @HpackField {
+        let nominated is @string = if headers.has("Connection") {
+            headers.list("Connection").map() -> name {
+                name.lower();
+            };
+        }
+        else {
+            [];
+        };
+        let carried is @Header = headers.items().filter() -> field {
+            let name = field.lowercase();
+            !H2_NOT_CARRIED.contains(name)
+                && !nominated.contains(name)
+                && (name != "te" || (request && field.value().lower() == "trailers"));
+        };
+        let fields is @HpackField = start + carried.map() -> field {
+            HpackField(field.lowercase(), field.value());
+        };
+        let size is int = fields.reduce(0) -> sum, field {
+            sum + field.size();
+        };
+        confirm size <= limit else throw HttpError.too_many("bytes of a head");
+        fields;
+    }
+}
+
+hidden object HeadTesting {
+    HeadTesting();
+
+    // The head of the fields, each "name: value".
+    head(fields is ...string) is Http2Head {
+        let lines is @string = fields...;
+        Http2Head(lines.map() -> line {
+            let at = line.find(": ") else 0;
+            HpackField(line.slice(0, at), line.slice(at + 2, line.length()));
+        });
+    }
+
+    // fields as text.
+    text(fields is @HpackField) is @string {
+        fields.map() -> field {
+            field::Field::name + ": " + field::Field::value;
+        };
+    }
+}
+
+test "a request is its pseudo-fields and its fields, with the host in Host" {
+    let testing = HeadTesting();
+    let head = testing.head(
+        ":method: GET",
+        ":scheme: https",
+        ":authority: example.com",
+        ":path: /a?b=1",
+        "accept: */*",
+        "te: trailers"
+    ).request();
+    test.is(head::Head::method, Method.get);
+    test.is(head::Head::target.path(), "/a");
+    test.is(head::Head::target.query(), Maybe.some("b=1"));
+    test.is(head::Head::version, HttpVersion.http_2);
+    test.is(head::Head::headers.text("Host"), "example.com");
+    test.is(head::Head::headers.text("Accept"), "*/*");
+    let hosted = testing.head(":method: OPTIONS", ":scheme: http", ":path: *", "host: a:80")
+        .request();
+    test.is(hosted::Head::target.string(), "*");
+    test.is(hosted::Head::headers.values("Host"), ["a:80"]);
+    let both = testing.head(
+        ":method: GET",
+        ":scheme: http",
+        ":authority: A",
+        ":path: /",
+        "host: a:80"
+    ).request();
+    test.is(both::Head::headers.values("Host"), ["a:80"]);
+    let tunnel = testing.head(":method: CONNECT", ":authority: example.com:443").request();
+    test.is(tunnel::Head::target.string(), "example.com:443");
+}
+
+test "the pieces of a cookie are one field" {
+    let head = HeadTesting().head(
+        ":method: GET",
+        ":scheme: https",
+        ":authority: a",
+        ":path: /",
+        "cookie: a=1",
+        "accept: */*",
+        "cookie: b=2"
+    ).request();
+    test.is(head::Head::headers.values("Cookie"), ["a=1; b=2"]);
+}
+
+test "a malformed request is refused" {
+    let testing = HeadTesting();
+    let start = [":method: GET", ":scheme: https", ":authority: a", ":path: /"];
+    for [
+        "Accept: x",
+        "accept:  x",
+        "accept: x ",
+        "a b: x",
+        "a: x\ny",
+        "connection: close",
+        "transfer-encoding: chunked",
+        "upgrade: h2c",
+        "keep-alive: 5",
+        "proxy-connection: close",
+        "te: gzip",
+        "host: b",
+        ":path: /b",
+        ":status: 200",
+        ":protocol: websocket"
+    ] -> wrong {
+        test.throws(HttpError) {
+            testing.head((start + [wrong])...).request();
+        };
+    }
+    for [
+        [":method: GET", ":scheme: https", ":authority: a"],
+        [":method: GET", ":scheme: https", ":path: /"],
+        [":scheme: https", ":authority: a", ":path: /"],
+        [":method: GET", ":authority: a", ":path: /"],
+        [":method: GET", ":scheme: ftp", ":authority: a", ":path: /"],
+        [":method: GET", ":scheme: https", ":authority: a", ":path: "],
+        [":method: GET", ":scheme: https", ":authority: a", ":path: *"],
+        [":method: GET", ":scheme: https", ":authority: a", ":path: http://a/"],
+        [":method: GET", ":scheme: https", ":authority: u@a", ":path: /"],
+        [":method: G T", ":scheme: https", ":authority: a", ":path: /"],
+        [":method: GET", ":scheme: https", ":authority: a", "accept: x", ":path: /"],
+        [":method: CONNECT", ":authority: a:1", ":path: /"]
+    ] -> wrong {
+        test.throws(HttpError) {
+            testing.head(wrong...).request();
+        };
+    }
+}
+
+test "a line that is too long is told from a malformed one" {
+    let fields = [
+        HpackField(":method", "GET"),
+        HpackField(":scheme", "http"),
+        HpackField(":authority", "a"),
+        HpackField(":path", "/")
+    ];
+    let limits = HttpLimits(line_bytes: 20);
+    Http2Head(fields + [HpackField("a", "12345678901234567")], limits).request();
+    test.throws(HttpError) {
+        Http2Head(fields + [HpackField("a", "1")], HttpLimits(header_bytes: 190, line_bytes: 100))
+            .request();
+    };
+    test.throws(HttpError) {
+        Http2Head(fields + (0..129).map() -> _each {
+            HpackField("a", "1");
+        }).request();
+    };
+    test.is(
+        try {
+            Http2Head(fields + [HpackField("a", "123456789012345678")], limits).request();
+            "taken";
+        }
+        catch HttpError.too_many(what) {
+            what;
+        },
+        "bytes of a line"
+    );
+}
+
+test "a response has a status of three digits" {
+    let testing = HeadTesting();
+    let head = testing.head(":status: 404", "content-length: 0").response();
+    test.is(head::Head::code, 404);
+    test.is(head::Head::headers.int("Content-Length"), 0);
+    for [
+        ":status: 20",
+        ":status: 101",
+        ":status: 099",
+        ":status: 2000",
+        "status: 200",
+        ":method: GET"
+    ] -> wrong {
+        test.throws(HttpError) {
+            testing.head(wrong).response();
+        };
+    }
+}
+
+test "trailers have no pseudo-fields and none that belong into a head" {
+    let testing = HeadTesting();
+    test.is(testing.head("x-sum: 1").trailers().text("X-Sum"), "1");
+    for [":status: 200", "content-length: 1", "host: a"] -> wrong {
+        test.throws(HttpError) {
+            testing.head(wrong).trailers();
+        };
+    }
+}
+
+test "a head goes out in lowercase and without the fields of a connection" {
+    let testing = HeadTesting();
+    let head = RequestHead(
+        target: RequestTarget("/a?b"),
+        method: Method.post,
+        headers: Headers(
+            Header(name: "Host", value: "example.com"),
+            Header(name: "Connection", value: "close, X-Hop"),
+            Header(name: "X-Hop", value: "1"),
+            Header(name: "Transfer-Encoding", value: "chunked"),
+            Header(name: "TE", value: "trailers"),
+            Header(name: "X-Two", value: "1"),
+            Header(name: "X-Two", value: "2")
+        )
+    );
+    test.is(
+        testing.text(Http2HeadFields(head, "https").fields()),
+        [
+            ":method: POST",
+            ":scheme: https",
+            ":authority: example.com",
+            ":path: /a?b",
+            "te: trailers",
+            "x-two: 1",
+            "x-two: 2"
+        ]
+    );
+    test.throws(HttpError) {
+        Http2HeadFields(head, "https").fields(100);
+    };
+    test.is(
+        testing.text(Http2HeadFields(
+            ResponseHead(
+                status: StatusCode(200).status(),
+                headers: Headers(
+                    Header(name: "Content-Type", value: "a/b"),
+                    Header(name: "TE", value: "trailers")
+                )
+            )
+        ).fields()),
+        [":status: 200", "content-type: a/b"]
+    );
+    test.throws(HttpError) {
+        Http2HeadFields(Headers(Header(name: "Content-Length", value: "1")));
+    };
+}

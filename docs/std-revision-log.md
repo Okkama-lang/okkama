@@ -8,6 +8,61 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 15, HTTP/2: #1775. Done 2026-12-27
+
+21 modules `http/http2_*`, `http/internal/http2_*` and `http/internal/hpack*`: 11205 lines. Now eleven, `http/internal/hpack`, `hpack_static`
+and `http2_{frame,settings,head,stream,output,connection,body,conversation,server}`: 5610 lines, with the tests. `ContentLengthField` and
+`HostField` of `http/internal/common_fields` are for both protocols. With this part `http` is done.
+
+**What was wrong.** Three public modules that only `http` used. A request of the client had two tasks and two groups of its own, also a
+`GET`. The client and the server had each a state with the same parts, a stream was in four lists, each walked through for every frame.
+A queued frame had a ticket with five events. The fields of a request were made and checked twice, its URL was parsed again.
+`Http2Fault.detailed(scope, code, stream, reason)` was written out at about 200 places.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- One table says the status of a failure for both protocols (`FailureStatus`), so what the log of requests says is what was sent. Over
+  HTTP/2 a malformed body is 400 (was 500), a body that is too slow 408, too many trailers 413.
+- A request that the server cannot take is answered: 431 for its head, 413 for its length, 417 for an `Expect` that nobody knows, 400
+  for the rest. The stream was reset.
+- `Content-Length` is said with every response of known length.
+- The first request goes out in one write with the preface and the settings, and does not wait for the server's. A client does not wait
+  for 100 Continue over HTTP/2: the windows hold a body back.
+- A connection that ends is `NetworkClosed` for its streams. A request that got nothing is `HttpPeerGoneBeforeResponse.closed`, one that
+  the server refused or did not read `unprocessed`; both may be sent again. A body that was cut is `HttpError.message`.
+- The time that a connection may rest is counted from its last stream.
+- A peer may send 256 KiB of a stream and 1 MiB of a connection before they are read.
+
+**Speed**, client and server in one process over a socket.
+
+| | Before | After |
+|---|---|---|
+| A request after another on one connection | 267–274 µs | 112–115 µs |
+| 100 at once, each | 200–210 µs | 68–72 µs |
+| A download of 7 MB | 23.6–24.3 ms | 10.9–12.1 ms |
+| An upload of 7 MB | 20.4–21.6 ms | 9.0–10.0 ms |
+
+60000 requests on one connection take as much memory as 2200.
+
+**Decided.**
+- `Http2Connection` is one object for both sides: frames, streams and windows. What a head means is for the side, the role `Http2Side`.
+- What comes is taken without waiting, so a frame is always taken whole and a cancelled reader leaves nothing half done.
+- Everything that goes out is bytes in one queue, `Http2Output`, and one task writes it. What was queued together goes in one write.
+- A stream of the client has no task, unless a body is too long to be queued at once. A stream of the server has the task of its handler.
+- The encoder keeps no dynamic table: a block does not depend on those before it, so it may be made when the request is.
+- `Http2Fault` has two cases, `connection(code, reason)` and `stream(stream, code, reason)`, and is caught in one place.
+- At most 200 handlers of a connection run at once, also those whose streams the client has reset (CVE-2023-44487), and at most 256
+  answers to PING and SETTINGS wait to be written.
+
+**Tests.** Inline: RFC 7541 appendix C, all limits and faults of frames, settings and heads, a server and a client in memory for the
+other side. By hand: `curl` (nghttp2) and the `http2` of node against the server, the client against the server of node: large bodies both
+ways, 300 at once, trailers, 103, resets, GOAWAY. In `okkama-cli/tests/cli.rs`: nothing goes to the root, a handler's panic, a
+connection that is closed in the turn its input ends. Benchmarks: `hpack-*`, `http2-*`, 18 in place of 40.
+
+**Left for later.** A request that a server refuses on every new connection ends as `ClientError.stale`; its text could say that the
+server refused it. The URL is still parsed four or five times on the way of a request.
+
 ## `http`, part 14, HTTP/1.1: #1771. Done 2026-12-27
 
 Eleven modules `http/http1_*` and `http/internal/transport_observation`: 4107 lines. Now six, `http/internal/http1_{input,head,framing,body,

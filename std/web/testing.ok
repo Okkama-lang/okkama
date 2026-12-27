@@ -60,7 +60,7 @@ import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails;
 import "http/handler" take Handling;
-import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
+import "http/internal/failure_response" take FailureResponse, FailureStatus;
 import "http/request_context" take ExchangeEnd, HttpRequestContext;
 import "http/server" take HttpServer;
 import "http/server_policy" take HttpServerBodyTimedOut;
@@ -127,7 +127,7 @@ object WebTestClient {
             throw;
         }
         catch e is Error {
-            FailureResponse(StatusCode(Http1FailureStatus(e, 1).code()).status()).response();
+            FailureResponse(StatusCode(FailureStatus(e, 1).code()).status()).response();
         };
         context.report(ExchangeEnd.answered(answered::Head::status));
         if pathed {

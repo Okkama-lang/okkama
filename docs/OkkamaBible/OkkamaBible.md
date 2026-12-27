@@ -29853,9 +29853,6 @@ documented.
 | `http/exchange` | What a client sends and gets back. |
 | `http/form` | A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of. |
 | `http/handler` | Handlers: what answers a request. |
-| `http/http2_server` | The server side of one HTTP/2 connection. |
-| `http/http2_session` | The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings. |
-| `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
 | `http/negotiation` | What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset. |
 | `http/proxy` | Proxies: how a client reaches the servers it is asked for. |
 | `http/redirect` | Following redirects (RFC 9110 §15.4). |
@@ -30084,7 +30081,7 @@ documented.
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
 | `runtime/bigint` | The native layer under numbers/bigint: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
-| `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
+| `runtime/buffer` | The native layer under io/buffer, io/decorators, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io/input: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
@@ -30105,7 +30102,7 @@ documented.
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
 | `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
-| `runtime/hpack` | The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime. |
+| `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |
 | `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/input_state` | The native layer under io/stdin: the calls those modules make into the host runtime. |

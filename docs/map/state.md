@@ -142,8 +142,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   Part 13 (#1768): `http/xmlrpc` (`XmlRpcValue`, `XmlRpcCall`, `XmlRpcClient`, `XmlRpcHandling`).
   Part 14 (#1771): HTTP/1.1 is `http/internal/http1_{input,head,framing,body,output,conversation}`, for the client
   (`Http1Conversation`) and the server (`http/server` over `Http1Input` and `Http1Body`).
-  The next parts are listed
-  in the std revision log.
+  Part 15 (#1775): HTTP/2 is `http/internal/http2_{frame,settings,head,stream,output,connection,body,conversation,server}` with
+  `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
+  client's and `Http2ServerSession` the server's. `http` is done.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

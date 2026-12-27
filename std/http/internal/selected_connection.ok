@@ -16,17 +16,13 @@ import "http" take Header, Headers, HttpVersion, Method, Request, TextBody;
 import "http/client_policy" take ClientPolicy, HttpLimits, HttpProtocols;
 import "http/endpoint" take AllEndpoints, HttpEndpointSelection, LoopbackEndpoints;
 import "http/exchange" take ClientError, ExchangeDetails;
-import "http/http2_session" take Http2Session;
-import "http/http2_settings" take Http2Settings;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
     HttpUnpublishedTcp, HttpUnpublishedTls;
 import "http/internal/client_protocols" take HttpClientProtocols;
-import "http/internal/conversation" take Http2Conversation, HttpConversation,
-    HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting,
-    HttpConversationExchange;
+import "http/internal/conversation" take HttpConversation, HttpConversationAcquisition,
+    HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange;
 import "http/internal/http1_conversation" take Http1Conversation;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
-import "http/internal/http2_preface" take Http2ClientPreface;
+import "http/internal/http2_conversation" take Http2Conversation;
 import "http/internal/proxy_tunnel" take HttpProxyTunnel;
 import "http/proxy" take Proxy;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
@@ -233,7 +229,7 @@ object HttpConversationAdopting does HttpConversationConnecting {
         if target::Parts::scheme != "https" {
             let version = protocols.clear();
             let plain = HttpConversationAcquisition(
-                session: await self.session(tcp.input(), tcp.output(), tcp, version),
+                session: self.session(tcp.input(), tcp.output(), tcp, version),
                 details: ExchangeDetails(tcp.endpoints(), version)
             );
             published.set();
@@ -270,14 +266,14 @@ object HttpConversationAdopting does HttpConversationConnecting {
         defer tls_anchor.close();
         let version = protocols.selected(tls.details()::Session::protocol);
         let secure = HttpConversationAcquisition(
-            session: await self.session(tls.input(), tls.output(), tls, version),
+            session: self.session(tls.input(), tls.output(), tls, version),
             details: ExchangeDetails(tls.details().endpoints(), version, tls.details())
         );
         published.set();
         secure;
     }
 
-    hidden async session(
+    hidden session(
         input is AsyncReading,
         output is AsyncWriting,
         owner is Closing,
@@ -292,18 +288,12 @@ object HttpConversationAdopting does HttpConversationConnecting {
                 clock: clock
             );
         }
-        let local = Http2Settings();
-        let peer = await Http2ClientPreface(input: input, output: output, settings: local)
-            .settings();
         Http2Conversation(
-            Http2Session(
-                input: input,
-                output: output,
-                owner: owner,
-                local: local,
-                peer: peer,
-                limits: limits
-            )
+            input: input,
+            output: output,
+            owner: owner,
+            limits: limits,
+            clock: clock
         );
     }
 }
@@ -331,11 +321,6 @@ hidden object SelectedTesting {
             connections: 4,
             endpoints: LoopbackEndpoints()
         );
-    }
-
-    // What an HTTP/2 server sends first: an empty SETTINGS frame.
-    settings() is @byte {
-        Http2Frame(header: Http2FrameHeader(4.byte(), 0.byte(), 0, 0), payload: []).bytes();
     }
 }
 
@@ -365,7 +350,7 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
     test.ok(acquired.session().closed());
 }
 
-async test "an adopted connection speaks HTTP/2 on prior knowledge after the server's SETTINGS" {
+async test "an adopted connection speaks HTTP/2 on prior knowledge, without waiting for the server" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
     let testing = SelectedTesting();
@@ -376,7 +361,6 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge after the ser
     ).connection();
     let wire = await arriving;
     defer wire.close();
-    await wire.output().write(testing.settings());
     let acquired = await HttpConversationAdopting(
         tcp: tcp,
         target: ParsedUrl("http://127.0.0.1/").parts(),

@@ -1,19 +1,21 @@
-// #244: Применение INITIAL_WINDOW_SIZE.
+// What a peer's SETTINGS change.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/internal/http2_settings" take Http2PeerSettings;
-
-
+import "http/internal/http2_settings" take Http2Settings;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = Http2PeerSettings().setting(4, 65535 + v, true).initial_window();
+        let frame = Http2Settings(streams: 100, window: 65535 + v, head: 16384).frame(false);
+        let settings = Http2Settings().changed(frame, true);
+        let contribution = settings::Settings::window + settings::Settings::streams;
         self.run(i + 1, n, acc + contribution);
     }
 }

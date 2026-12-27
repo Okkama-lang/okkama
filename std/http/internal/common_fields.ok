@@ -1,0 +1,108 @@
+module http/internal/common_fields v1.0.0;
+
+// Two fields that HTTP/1.1 and HTTP/2 read alike: the length of a body, and the host that a request is for.
+//
+// Internal to the http modules; programs do not import it.
+
+import "http" take HttpError;
+import "http/internal/optional_space" take OptionalSpace;
+import "strings/parse" take Number;
+import "url/value" take InvalidUrl, UrlParts;
+
+// The values of Content-Length: one length, which may be written several times (RFC 9110 §8.6).
+object ContentLengthField {
+    has values is @string;
+
+    // The values of the field, one of them at least.
+    ContentLengthField(values is @string) {
+        self.values = values;
+    }
+
+    // The length; HttpError.message for two that differ, and for one that is no number.
+    length() is int {
+        let first = values[0];
+        if values.size() == 1 && first =~ m/^[0-9]{1,1024}$/ {
+            return Number(first).int();
+        }
+        let members is @string = values.join(",").split(",").map() -> member {
+            OptionalSpace(member).removed();
+        };
+        for members -> member {
+            confirm member == members[0]
+                else throw HttpError.message("two lengths for one body");
+        }
+        confirm members[0] =~ m/^[0-9]{1,1024}$/
+            else throw HttpError.message("a length is a decimal number");
+        Number(members[0]).int();
+    }
+}
+
+// The value of Host, or of :authority: a host with an optional port.
+object HostField {
+    has text is string;
+
+    // The field with the value text.
+    HostField(text is string) {
+        self.text = text;
+    }
+
+    // HttpError.message when it is no host.
+    check() is void {
+        // A name of letters, digits and hyphens is a host as it is.
+        if text =~ m/^[A-Za-z][A-Za-z0-9\-]*(?:\.[A-Za-z][A-Za-z0-9\-]*)*(?::[0-9]{0,4})?$/ {
+            return;
+        }
+        try {
+            self.address();
+        }
+        catch e is InvalidUrl {
+            throw HttpError.message("the Host field is not a host and a port");
+        }
+    }
+
+    // The checks of a URL's host, for an address, a port of five digits and names out of the ordinary.
+    hidden address() is void {
+        if text =~ m/^(?<host>\[[^\]]*\]|[^:\[\]\x{80}-\x{ff}]+)(?::(?<port>[0-9]{0,5}))?$/ {
+            let digits = port else "";
+            confirm digits == "" || Number(digits).int() <= 65535
+                else throw HttpError.message("the Host field has a port over 65535");
+            let parts = UrlParts(host: Maybe.some(host), port: Maybe<int>.none);
+            confirm (parts::Parts::host else "") != ""
+                else throw HttpError.message("the Host field is empty");
+            return;
+        }
+        throw HttpError.message("the Host field is not a host and a port");
+    }
+}
+
+test "a length may be written several times, and only one length" {
+    test.is(ContentLengthField(["12"]).length(), 12);
+    test.is(ContentLengthField(["5, 5", "5"]).length(), 5);
+    for [["1", "2"], ["1, 2"], ["-1"], ["+1"], [""], ["1 1"], ["0x1"]] -> wrong {
+        test.throws(HttpError) {
+            ContentLengthField(wrong).length();
+        };
+    }
+}
+
+test "a host is a name or an address, with a port when it is told" {
+    for ["example.com", "example.com:8080", "example.com:", "127.0.0.1:65535", "[::1]:80"] -> good {
+        HostField(good).check();
+    }
+    for [
+        "",
+        ":80",
+        "a b",
+        "a/b",
+        "user@example.com",
+        "example.com:65536",
+        "example.com:x",
+        "[::1",
+        "a?b",
+        "a#b"
+    ] -> wrong {
+        test.throws(HttpError) {
+            HostField(wrong).check();
+        };
+    }
+}

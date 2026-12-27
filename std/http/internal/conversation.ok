@@ -7,33 +7,25 @@ module http/internal/conversation v1.0.0;
 // that is accepting. An HTTP/1.1 conversation takes one request at a time; an
 // HTTP/2 one multiplexes. Programs use HttpClient instead.
 
-import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "collections/sequence" take Sequencing;
-import "http" take HttpError, HttpVersion, Request, Response, Status;
-import "http/client_policy" take HttpLimits;
+import "error" take InvalidState;
+import "http" take HttpError, HttpVersion, Request, Response;
 import "http/exchange" take ExchangeDetails;
-import "http/http2_session" take Http2Exchange, Http2Session, Http2SessionClosed, Http2Unprocessed;
-import "http/http2_settings" take Http2Settings;
-import "http/internal/http2_controls" take Http2GoAwayFrame;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
-import "http/internal/http2_settings" take Http2PeerSettings;
-import "io/buffer" take ByteBuffer;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/failure" take NetworkClosed, NetworkFailure, NetworkFailureKind;
+import "net/failure" take NetworkClosed, NetworkFailure;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "url/value" take UrlParts;
 
-// The connection was over before a byte of an answer: reset, closed or ended; `ended` for an HTTP/2 session, `unprocessed`
-// when the server said that it did not read the request (RFC 9113 §8.7).
+// The connection was over before a byte of an answer; `unprocessed` when the server said that it did not read the request
+// (RFC 9113 §8.7).
 enum HttpPeerGoneBeforeResponse is Error = (
     reset(cause is NetworkFailure),
     closed(cause is NetworkClosed),
     truncated(cause is HttpError),
-    ended(cause is Http2SessionClosed),
-    unprocessed(cause is Http2Unprocessed)
+    unprocessed(cause is HttpError)
 );
 
 // One client connection speaking HTTP.
@@ -134,83 +126,6 @@ object HttpConversationExchange does Closing {
     }
 }
 
-// An HTTP/2 conversation: many requests at once.
-object Http2Conversation does HttpConversation, Closing {
-    has origin is Http2Session;
-
-    // Over origin.
-    Http2Conversation(origin is Http2Session) {
-        self.origin = origin;
-    }
-
-    // Whether it was closed.
-    closed() is bool uses origin;
-
-    // Closes the connection.
-    close() is void uses origin;
-
-    // Whether it takes another request now.
-    accepting() is bool uses origin;
-
-    // true.
-    multiplexed() is bool {
-        true;
-    }
-
-    // Waits until every exchange on it has finished.
-    async settled() is bool {
-        await origin.settled();
-    }
-
-    // Sends request and gives the response head; the body follows.
-    async exchange(request is Request) is HttpConversationExchange {
-        let prepared = Request(
-            method: request::Head::method,
-            target: request::Head::target,
-            headers: request::Head::headers,
-            body: request.body(),
-            version: HttpVersion.http_2
-        );
-        let result = await self.answered(prepared);
-        let heads = result.informational();
-        let information is @Response = (0..heads.size()).map() -> index {
-            heads.item(index);
-        };
-        HttpConversationExchange(
-            request: request,
-            response: result.response(),
-            information: information,
-            lease: result
-        );
-    }
-
-    // The exchange of request, or HttpPeerGoneBeforeResponse when the connection ended first.
-    hidden async answered(request is Request) is Http2Exchange {
-        try {
-            await origin.exchange(request);
-        }
-        catch e is Http2Unprocessed {
-            throw HttpPeerGoneBeforeResponse.unprocessed(e);
-        }
-        catch e is Http2SessionClosed {
-            throw HttpPeerGoneBeforeResponse.ended(e);
-        }
-        catch e is NetworkClosed {
-            throw HttpPeerGoneBeforeResponse.closed(e);
-        }
-        catch e is NetworkFailure {
-            match e {
-                case NetworkFailure.detailed(_, kind, _) {
-                    if kind == NetworkFailureKind.reset || kind == NetworkFailureKind.aborted {
-                        throw HttpPeerGoneBeforeResponse.reset(e);
-                    }
-                    throw;
-                }
-            }
-        }
-    }
-}
-
 // Closes a conversation nobody took.
 object HttpConversationAcquisitionDisposal {
     // The disposal.
@@ -222,155 +137,52 @@ object HttpConversationAcquisitionDisposal {
     }
 }
 
-// An HTTP/2 peer that gives answer once the request's HEADERS frame ended the stream; without any, the connection ends.
-hidden object ConversationTestPeer does AsyncReading, AsyncWriting, Closing {
-    has seen is ByteBuffer;
-    has ended, stopped is Event;
-    has given is Atomic<bool>;
-    has answer is @byte;
+hidden object IdleConversation does HttpConversation {
+    has over is Event;
 
-    ConversationTestPeer(answer is @byte) {
-        self.answer = answer;
-        seen = ByteBuffer();
-        ended = Event();
-        stopped = Event();
-        given = Atomic(false);
-    }
-
-    async bytes(limit is int) is @byte {
-        await ended.wait();
-        if given.value() {
-            await stopped.wait();
-            return [];
-        }
-        given.replace(true);
-        answer;
-    }
-
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
-
-    async write(bytes is @byte) is AsyncWriting {
-        seen.writing().write(bytes);
-        let all = seen.content().bytes();
-        let at = Atomic(0);
-        loop {
-            last if all.size() - at.value() < 9;
-            let start = at.value();
-            let length = (all[start].int() << 16) | (all[start + 1].int() << 8) |
-                all[start + 2].int();
-            if all[start + 3].int() == 1 && (all[start + 4].int() & 1) == 1 {
-                ended.set();
-            }
-            at.replace(start + 9 + length);
-        }
-        self;
+    IdleConversation() {
+        over = Event();
     }
 
     closed() is bool {
-        stopped.ready();
+        over.ready();
     }
 
     close() is void {
-        stopped.set();
+        over.set();
+    }
+
+    accepting() is bool {
+        !over.ready();
+    }
+
+    multiplexed() is bool {
+        false;
+    }
+
+    async settled() is bool {
+        true;
+    }
+
+    async exchange(_request is Request) is HttpConversationExchange {
+        throw InvalidState.because("an idle conversation");
     }
 }
 
-hidden object ConversationTesting {
-    ConversationTesting();
-
-    details(version is HttpVersion) is ExchangeDetails {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
-        );
-        ExchangeDetails(endpoints: ends, version: version);
-    }
-
-    // A bare 200 on stream 1.
-    ok() is @byte {
-        Http2Frame(header: Http2FrameHeader(1.byte(), 5.byte(), 1, 1), payload: [136.byte()])
-            .bytes();
-    }
-
-    // How a GET ends on a connection whose peer gives answer.
-    async outcome(answer is @byte) is string {
-        let peer = ConversationTestPeer(answer);
-        let conversation = Http2Conversation(
-            Http2Session(
-                input: peer,
-                output: peer,
-                owner: peer,
-                local: Http2Settings(),
-                peer: Http2PeerSettings(),
-                limits: HttpLimits()
-            )
-        );
-        defer await conversation.settled();
-        defer conversation.close();
-        try {
-            await conversation.exchange(Request(url: "http://example.test/x"));
-            "answered";
-        }
-        catch HttpPeerGoneBeforeResponse.ended(_) {
-            "ended";
-        }
-        catch HttpPeerGoneBeforeResponse.unprocessed(_) {
-            "unprocessed";
-        };
-    }
-}
-
-async test "a conversation acquisition carries its session and details, and its disposal closes the session" {
-    let peer = ConversationTestPeer([]);
-    let session = Http2Conversation(
-        Http2Session(
-            input: peer,
-            output: peer,
-            owner: peer,
-            local: Http2Settings(),
-            peer: Http2PeerSettings(),
-            limits: HttpLimits()
-        )
-    );
-    defer await session.settled();
+test "a conversation that nobody took is closed by its disposal" {
+    let session = IdleConversation();
     let acquired = HttpConversationAcquisition(
         session: session,
-        details: ConversationTesting().details(HttpVersion.http_1_1)
+        details: ExchangeDetails(
+            endpoints: ConnectionEndpoints(
+                local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+                remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+            ),
+            version: HttpVersion.http_1_1
+        )
     );
     test.is(acquired.details().version(), HttpVersion.http_1_1);
-    test.ok(!acquired.session().closed());
+    test.ok(acquired.session().accepting());
     HttpConversationAcquisitionDisposal().release(acquired);
     test.ok(session.closed());
-}
-
-async test "an HTTP/2 conversation multiplexes and carries a request to its response" {
-    let peer = ConversationTestPeer(ConversationTesting().ok());
-    let origin = Http2Session(
-        input: peer,
-        output: peer,
-        owner: peer,
-        local: Http2Settings(),
-        peer: Http2PeerSettings(),
-        limits: HttpLimits()
-    );
-    let session = Http2Conversation(origin);
-    defer await session.settled();
-    defer session.close();
-    test.ok(session.multiplexed());
-    test.ok(session.accepting());
-    let exchange = await session.exchange(Request(url: "http://example.test/y"));
-    test.is(exchange.response()::Head::status, Status.ok);
-    test.is(exchange.request()::Head::target.string(), "http://example.test/y");
-}
-
-async test "an HTTP/2 connection that ends before the answer says whether the request was read" {
-    let testing = ConversationTesting();
-    test.is(await testing.outcome(testing.ok()), "answered");
-    test.is(await testing.outcome([]), "ended");
-    test.is(
-        await testing.outcome(Http2GoAwayFrame(last_stream: 0, code: 0, debug: []).frame().bytes()),
-        "unprocessed"
-    );
 }

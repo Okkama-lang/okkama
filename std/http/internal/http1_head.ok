@@ -8,8 +8,8 @@ import "encoding/charset" take Latin1Encoded;
 import "http" take Header, Headers, HttpError, HttpVersion, Method, MethodName, RequestHead,
     RequestTarget, ResponseHead, Status, StatusCode, VersionName;
 import "http/client_policy" take HttpLimits;
+import "http/internal/common_fields" take HostField;
 import "strings/parse" take Number;
-import "url/value" take InvalidUrl, UrlParts;
 
 // A head that was read, up to and including its empty line.
 object Http1HeadText {
@@ -119,30 +119,7 @@ hidden object Http1Host {
         }
         confirm values.size() == 1
             else throw HttpError.message("a request has one Host field");
-        // A name of letters, digits and hyphens is a host as it is.
-        if values[0] =~ m/^[A-Za-z][A-Za-z0-9\-]*(?:\.[A-Za-z][A-Za-z0-9\-]*)*(?::[0-9]{0,4})?$/ {
-            return;
-        }
-        try {
-            self.address(values[0]);
-        }
-        catch e is InvalidUrl {
-            throw HttpError.message("the Host field is not a host and a port");
-        }
-    }
-
-    // The checks of a URL's host, for an address, a port of five digits and names out of the ordinary.
-    hidden address(text is string) is void {
-        if text =~ m/^(?<host>\[[^\]]*\]|[^:\[\]\x{80}-\x{ff}]+)(?::(?<port>[0-9]{0,5}))?$/ {
-            let digits = port else "";
-            confirm digits == "" || Number(digits).int() <= 65535
-                else throw HttpError.message("the Host field has a port over 65535");
-            let parts = UrlParts(host: Maybe.some(host), port: Maybe<int>.none);
-            confirm (parts::Parts::host else "") != ""
-                else throw HttpError.message("the Host field is empty");
-            return;
-        }
-        throw HttpError.message("the Host field is not a host and a port");
+        HostField(values[0]).check();
     }
 }
 

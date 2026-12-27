@@ -16917,114 +16917,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.HTTP2_SERVER",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/http2_server.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/http2_server public contract (Http2ServerClosed, Http2ServerSession)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.HTTP2_SESSION",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/http2_session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/http2_session public contract (Http2Exchange, Http2Session, Http2SessionClosed, Http2Unprocessed)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.HTTP2_SETTINGS",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/http2_settings.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/http2_settings public contract (Http2Settings, Http2SettingsWire, InvalidHttp2Settings)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.HTTP.INTERNAL.ACQUISITION",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -17205,6 +17097,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.HTTP.INTERNAL.COMMON_FIELDS",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/common_fields.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/common_fields public contract (ContentLengthField, HostField)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.HTTP.INTERNAL.CONVERSATION",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -17213,7 +17141,7 @@
     "std/http/internal/conversation.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/conversation public contract (Http2Conversation, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)"
+   "title": "std http/internal/conversation public contract (HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)"
   },
   {
    "aspects": {
@@ -17357,7 +17285,7 @@
     "std/http/internal/failure_response.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/failure_response public contract (FailureResponse, Http1FailureStatus, Http2FailureStatus)"
+   "title": "std http/internal/failure_response public contract (FailureResponse, FailureStatus)"
   },
   {
    "aspects": {
@@ -17393,15 +17321,14 @@
     "std/http/internal/hpack.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/hpack public contract (HpackBudget, HpackDecodedBlock, HpackDecoder, HpackEncoded)"
+   "title": "std http/internal/hpack public contract (HpackDecoder, HpackEncoded, HpackField)"
   },
   {
    "aspects": {
     "boundary": {
      "cases": [],
-     "gap": true,
      "mandatory_cases": [],
-     "requirement": "required"
+     "requirement": "n/a: module owns no public declarations"
     },
     "interaction": {
      "cases": [],
@@ -17410,45 +17337,8 @@
     },
     "invalid": {
      "cases": [],
-     "gap": true,
      "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HPACK_PRIMITIVES",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/hpack_primitives.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/hpack_primitives public contract (HpackHuffman, HpackInteger, HpackString, ParsedHpackInteger, ParsedHpackString)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
+     "requirement": "n/a: module owns no public declarations"
     },
     "normal": {
      "cases": [],
@@ -17465,43 +17355,7 @@
     "std/http/internal/hpack_static.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/hpack_static public contract (HpackStaticEntries)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HPACK_TABLES",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/hpack_tables.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/hpack_tables public contract (HpackDynamicTable, HpackField, HpackLookup, HpackStaticTable, HpackTableBound)"
+   "title": "std http/internal/hpack_static public contract (no public declarations)"
   },
   {
    "aspects": {
@@ -17753,7 +17607,7 @@
     "std/http/internal/http2_body.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_body public contract (Http2BodyBuffer, Http2BodyEvents, Http2BodyLength, Http2IncomingBody, Http2Trailers)"
+   "title": "std http/internal/http2_body public contract (Http2Body, Http2BodyLength, Http2Sending)"
   },
   {
    "aspects": {
@@ -17781,15 +17635,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_CONTROLS",
+   "contract": "STD.HTTP.INTERNAL.HTTP2_CONNECTION",
    "discrepancies": [],
    "family": "Standard library: http",
    "scope": "stdlib",
    "spec_refs": [
-    "std/http/internal/http2_controls.ok"
+    "std/http/internal/http2_connection.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_controls public contract (Http2GoAway, Http2GoAwayFrame, Http2GoAwayProgress, Http2PingReply, Http2Reset, Http2ResetFrame)"
+   "title": "std http/internal/http2_connection public contract (Http2Connection, Http2Side)"
   },
   {
    "aspects": {
@@ -17817,51 +17671,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_FIELDS",
+   "contract": "STD.HTTP.INTERNAL.HTTP2_CONVERSATION",
    "discrepancies": [],
    "family": "Standard library: http",
    "scope": "stdlib",
    "spec_refs": [
-    "std/http/internal/http2_fields.ok"
+    "std/http/internal/http2_conversation.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_fields public contract (Http2FieldSection, Http2OrdinaryFields, Http2PseudoFields, Http2RequestFields, Http2ResponseFields, ParsedHttp2Request, ParsedHttp2Response)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_FLOW",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_flow.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_flow public contract (Http2DataPayload, Http2FlowWindow, Http2NoCredit, Http2SendCredit, Http2WindowFrame, Http2WindowIncrement)"
+   "title": "std http/internal/http2_conversation public contract (Http2Conversation)"
   },
   {
    "aspects": {
@@ -17897,7 +17715,7 @@
     "std/http/internal/http2_frame.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_frame public contract (Http2Fault, Http2FaultScope, Http2FaultView, Http2Frame, Http2FrameHeader, Http2FrameRules, Http2HeaderRules, ParsedHttp2FrameHeader)"
+   "title": "std http/internal/http2_frame public contract (Http2Fault, Http2Frame, Http2Input, Http2Number)"
   },
   {
    "aspects": {
@@ -17925,87 +17743,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_HEADERS",
+   "contract": "STD.HTTP.INTERNAL.HTTP2_HEAD",
    "discrepancies": [],
    "family": "Standard library: http",
    "scope": "stdlib",
    "spec_refs": [
-    "std/http/internal/http2_headers.ok"
+    "std/http/internal/http2_head.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_headers public contract (Http2EncodedHeaderFrames, Http2HeaderBlock, Http2HeaderBlockReading, Http2HeaderBlockWriting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_INPUT",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_input.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_input public contract (Http2ConnectionInput, Http2ControlQueuing, Http2ReadBoundary, Http2ReceivingBarrier, Http2ReceivingEvents)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_LIFE",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_life.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_life public contract (Http2ClientStreamIds, Http2StreamIdsExhausted, Http2StreamLife, Http2StreamState)"
+   "title": "std http/internal/http2_head public contract (Http2Head, Http2HeadFields)"
   },
   {
    "aspects": {
@@ -18041,7 +17787,7 @@
     "std/http/internal/http2_output.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_output public contract (Http2ConnectionOutput, Http2OutputCancelled, Http2OutputLimit, Http2OutputStarting, Http2OutputStopped, Http2OutputTicket)"
+   "title": "std http/internal/http2_output public contract (Http2Output)"
   },
   {
    "aspects": {
@@ -18069,123 +17815,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_PREFACE",
+   "contract": "STD.HTTP.INTERNAL.HTTP2_SERVER",
    "discrepancies": [],
    "family": "Standard library: http",
    "scope": "stdlib",
    "spec_refs": [
-    "std/http/internal/http2_preface.ok"
+    "std/http/internal/http2_server.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_preface public contract (Http2ClientPreface, Http2ServerPreface)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_READING",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_reading.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_reading public contract (EndOfHttp2Frames, Http2BufferedFrames, Http2BufferedInput, Http2FrameReading)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_RECEIVING",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_receiving.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_receiving public contract (Http2ReceiveFlow, Http2ReceivingSlot)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.HTTP.INTERNAL.HTTP2_SENDING",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/http2_sending.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/http2_sending public contract (Http2DataGrant, Http2DataScheduler, Http2SendingClosed, Http2SendingSlot)"
+   "title": "std http/internal/http2_server public contract (Http2ServerSession)"
   },
   {
    "aspects": {
@@ -18221,7 +17859,43 @@
     "std/http/internal/http2_settings.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http2_settings public contract (Http2PeerSettings, ReceivedHttp2Settings)"
+   "title": "std http/internal/http2_settings public contract (Http2Settings)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.HTTP.INTERNAL.HTTP2_STREAM",
+   "discrepancies": [],
+   "family": "Standard library: http",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/http/internal/http2_stream.ok"
+   ],
+   "status": "mandatory",
+   "title": "std http/internal/http2_stream public contract (Http2Signal, Http2Stream, Http2Window)"
   },
   {
    "aspects": {
@@ -33571,15 +33245,6 @@
    "STD.HTTP.HANDLER [normal]",
    "STD.HTTP.HANDLER [boundary]",
    "STD.HTTP.HANDLER [invalid]",
-   "STD.HTTP.HTTP2_SERVER [normal]",
-   "STD.HTTP.HTTP2_SERVER [boundary]",
-   "STD.HTTP.HTTP2_SERVER [invalid]",
-   "STD.HTTP.HTTP2_SESSION [normal]",
-   "STD.HTTP.HTTP2_SESSION [boundary]",
-   "STD.HTTP.HTTP2_SESSION [invalid]",
-   "STD.HTTP.HTTP2_SETTINGS [normal]",
-   "STD.HTTP.HTTP2_SETTINGS [boundary]",
-   "STD.HTTP.HTTP2_SETTINGS [invalid]",
    "STD.HTTP.INTERNAL.ACQUISITION [normal]",
    "STD.HTTP.INTERNAL.ACQUISITION [boundary]",
    "STD.HTTP.INTERNAL.ACQUISITION [invalid]",
@@ -33595,6 +33260,9 @@
    "STD.HTTP.INTERNAL.CLIENT_REQUEST [normal]",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST [boundary]",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST [invalid]",
+   "STD.HTTP.INTERNAL.COMMON_FIELDS [normal]",
+   "STD.HTTP.INTERNAL.COMMON_FIELDS [boundary]",
+   "STD.HTTP.INTERNAL.COMMON_FIELDS [invalid]",
    "STD.HTTP.INTERNAL.CONVERSATION [normal]",
    "STD.HTTP.INTERNAL.CONVERSATION [boundary]",
    "STD.HTTP.INTERNAL.CONVERSATION [invalid]",
@@ -33613,15 +33281,7 @@
    "STD.HTTP.INTERNAL.HPACK [normal]",
    "STD.HTTP.INTERNAL.HPACK [boundary]",
    "STD.HTTP.INTERNAL.HPACK [invalid]",
-   "STD.HTTP.INTERNAL.HPACK_PRIMITIVES [normal]",
-   "STD.HTTP.INTERNAL.HPACK_PRIMITIVES [boundary]",
-   "STD.HTTP.INTERNAL.HPACK_PRIMITIVES [invalid]",
    "STD.HTTP.INTERNAL.HPACK_STATIC [normal]",
-   "STD.HTTP.INTERNAL.HPACK_STATIC [boundary]",
-   "STD.HTTP.INTERNAL.HPACK_STATIC [invalid]",
-   "STD.HTTP.INTERNAL.HPACK_TABLES [normal]",
-   "STD.HTTP.INTERNAL.HPACK_TABLES [boundary]",
-   "STD.HTTP.INTERNAL.HPACK_TABLES [invalid]",
    "STD.HTTP.INTERNAL.HTTP1_BODY [normal]",
    "STD.HTTP.INTERNAL.HTTP1_BODY [boundary]",
    "STD.HTTP.INTERNAL.HTTP1_BODY [invalid]",
@@ -33643,45 +33303,30 @@
    "STD.HTTP.INTERNAL.HTTP2_BODY [normal]",
    "STD.HTTP.INTERNAL.HTTP2_BODY [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_BODY [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_CONTROLS [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_CONTROLS [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_CONTROLS [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_FIELDS [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_FIELDS [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_FIELDS [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_FLOW [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_FLOW [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_FLOW [invalid]",
+   "STD.HTTP.INTERNAL.HTTP2_CONNECTION [normal]",
+   "STD.HTTP.INTERNAL.HTTP2_CONNECTION [boundary]",
+   "STD.HTTP.INTERNAL.HTTP2_CONNECTION [invalid]",
+   "STD.HTTP.INTERNAL.HTTP2_CONVERSATION [normal]",
+   "STD.HTTP.INTERNAL.HTTP2_CONVERSATION [boundary]",
+   "STD.HTTP.INTERNAL.HTTP2_CONVERSATION [invalid]",
    "STD.HTTP.INTERNAL.HTTP2_FRAME [normal]",
    "STD.HTTP.INTERNAL.HTTP2_FRAME [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_FRAME [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_HEADERS [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_HEADERS [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_HEADERS [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_INPUT [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_INPUT [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_INPUT [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_LIFE [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_LIFE [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_LIFE [invalid]",
+   "STD.HTTP.INTERNAL.HTTP2_HEAD [normal]",
+   "STD.HTTP.INTERNAL.HTTP2_HEAD [boundary]",
+   "STD.HTTP.INTERNAL.HTTP2_HEAD [invalid]",
    "STD.HTTP.INTERNAL.HTTP2_OUTPUT [normal]",
    "STD.HTTP.INTERNAL.HTTP2_OUTPUT [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_OUTPUT [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_PREFACE [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_PREFACE [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_PREFACE [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_READING [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_READING [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_READING [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_RECEIVING [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_RECEIVING [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_RECEIVING [invalid]",
-   "STD.HTTP.INTERNAL.HTTP2_SENDING [normal]",
-   "STD.HTTP.INTERNAL.HTTP2_SENDING [boundary]",
-   "STD.HTTP.INTERNAL.HTTP2_SENDING [invalid]",
+   "STD.HTTP.INTERNAL.HTTP2_SERVER [normal]",
+   "STD.HTTP.INTERNAL.HTTP2_SERVER [boundary]",
+   "STD.HTTP.INTERNAL.HTTP2_SERVER [invalid]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [normal]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [boundary]",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS [invalid]",
+   "STD.HTTP.INTERNAL.HTTP2_STREAM [normal]",
+   "STD.HTTP.INTERNAL.HTTP2_STREAM [boundary]",
+   "STD.HTTP.INTERNAL.HTTP2_STREAM [invalid]",
    "STD.HTTP.INTERNAL.KEPT_COOKIE [normal]",
    "STD.HTTP.INTERNAL.KEPT_COOKIE [boundary]",
    "STD.HTTP.INTERNAL.KEPT_COOKIE [invalid]",
@@ -34336,23 +33981,19 @@
    "STD.HTTP.EXCHANGE",
    "STD.HTTP.FORM",
    "STD.HTTP.HANDLER",
-   "STD.HTTP.HTTP2_SERVER",
-   "STD.HTTP.HTTP2_SESSION",
-   "STD.HTTP.HTTP2_SETTINGS",
    "STD.HTTP.INTERNAL.ACQUISITION",
    "STD.HTTP.INTERNAL.CACHE_RULES",
    "STD.HTTP.INTERNAL.CLIENT_POOL",
    "STD.HTTP.INTERNAL.CLIENT_PROTOCOLS",
    "STD.HTTP.INTERNAL.CLIENT_REQUEST",
+   "STD.HTTP.INTERNAL.COMMON_FIELDS",
    "STD.HTTP.INTERNAL.CONVERSATION",
    "STD.HTTP.INTERNAL.COOKIE_DATE",
    "STD.HTTP.INTERNAL.COOKIE_SHELVES",
    "STD.HTTP.INTERNAL.DIGEST_ANSWER",
    "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
    "STD.HTTP.INTERNAL.HPACK",
-   "STD.HTTP.INTERNAL.HPACK_PRIMITIVES",
    "STD.HTTP.INTERNAL.HPACK_STATIC",
-   "STD.HTTP.INTERNAL.HPACK_TABLES",
    "STD.HTTP.INTERNAL.HTTP1_BODY",
    "STD.HTTP.INTERNAL.HTTP1_CONVERSATION",
    "STD.HTTP.INTERNAL.HTTP1_FRAMING",
@@ -34360,19 +34001,14 @@
    "STD.HTTP.INTERNAL.HTTP1_INPUT",
    "STD.HTTP.INTERNAL.HTTP1_OUTPUT",
    "STD.HTTP.INTERNAL.HTTP2_BODY",
-   "STD.HTTP.INTERNAL.HTTP2_CONTROLS",
-   "STD.HTTP.INTERNAL.HTTP2_FIELDS",
-   "STD.HTTP.INTERNAL.HTTP2_FLOW",
+   "STD.HTTP.INTERNAL.HTTP2_CONNECTION",
+   "STD.HTTP.INTERNAL.HTTP2_CONVERSATION",
    "STD.HTTP.INTERNAL.HTTP2_FRAME",
-   "STD.HTTP.INTERNAL.HTTP2_HEADERS",
-   "STD.HTTP.INTERNAL.HTTP2_INPUT",
-   "STD.HTTP.INTERNAL.HTTP2_LIFE",
+   "STD.HTTP.INTERNAL.HTTP2_HEAD",
    "STD.HTTP.INTERNAL.HTTP2_OUTPUT",
-   "STD.HTTP.INTERNAL.HTTP2_PREFACE",
-   "STD.HTTP.INTERNAL.HTTP2_READING",
-   "STD.HTTP.INTERNAL.HTTP2_RECEIVING",
-   "STD.HTTP.INTERNAL.HTTP2_SENDING",
+   "STD.HTTP.INTERNAL.HTTP2_SERVER",
    "STD.HTTP.INTERNAL.HTTP2_SETTINGS",
+   "STD.HTTP.INTERNAL.HTTP2_STREAM",
    "STD.HTTP.INTERNAL.KEPT_COOKIE",
    "STD.HTTP.INTERNAL.OPTIONAL_SPACE",
    "STD.HTTP.INTERNAL.PROXY_REQUEST",
@@ -34567,5 +34203,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "13dfa0425e5b84e8f13de6356f2010137c905cf22402bf3e624f2c5c47e80ebb"
+ "suite_tree_sha256": "590ddae465ae822b80c12385d935d92e56536899c9014e826b031b340fee6199"
 }

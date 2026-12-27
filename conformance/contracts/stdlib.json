@@ -1749,54 +1749,6 @@
       }
     },
     {
-      "id": "STD.HTTP.HTTP2_SERVER",
-      "title": "std http/http2_server public contract (Http2ServerClosed, Http2ServerSession)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/http2_server.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.HTTP2_SESSION",
-      "title": "std http/http2_session public contract (Http2Exchange, Http2Session, Http2SessionClosed, Http2Unprocessed)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/http2_session.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.HTTP2_SETTINGS",
-      "title": "std http/http2_settings public contract (Http2Settings, Http2SettingsWire, InvalidHttp2Settings)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/http2_settings.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.NEGOTIATION",
       "title": "std http/negotiation public contract (AcceptedCharsets, AcceptedCodings, AcceptedLanguages, AcceptedMediaTypes, Preference)",
       "family": "Standard library: http",
@@ -2117,8 +2069,24 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.COMMON_FIELDS",
+      "title": "std http/internal/common_fields public contract (ContentLengthField, HostField)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/common_fields.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.CONVERSATION",
-      "title": "std http/internal/conversation public contract (Http2Conversation, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)",
+      "title": "std http/internal/conversation public contract (HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/conversation.ok"
@@ -2182,7 +2150,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
-      "title": "std http/internal/failure_response public contract (FailureResponse, Http1FailureStatus, Http2FailureStatus)",
+      "title": "std http/internal/failure_response public contract (FailureResponse, FailureStatus)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/failure_response.ok"
@@ -2198,7 +2166,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HPACK",
-      "title": "std http/internal/hpack public contract (HpackBudget, HpackDecodedBlock, HpackDecoder, HpackEncoded)",
+      "title": "std http/internal/hpack public contract (HpackDecoder, HpackEncoded, HpackField)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/hpack.ok"
@@ -2213,24 +2181,8 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.HPACK_PRIMITIVES",
-      "title": "std http/internal/hpack_primitives public contract (HpackHuffman, HpackInteger, HpackString, ParsedHpackInteger, ParsedHpackString)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/hpack_primitives.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.HTTP.INTERNAL.HPACK_STATIC",
-      "title": "std http/internal/hpack_static public contract (HpackStaticEntries)",
+      "title": "std http/internal/hpack_static public contract (no public declarations)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/hpack_static.ok"
@@ -2239,24 +2191,8 @@
       "scope": "stdlib",
       "aspects": {
         "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HPACK_TABLES",
-      "title": "std http/internal/hpack_tables public contract (HpackDynamicTable, HpackField, HpackLookup, HpackStaticTable, HpackTableBound)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/hpack_tables.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
         "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
       }
     },
@@ -2358,7 +2294,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HTTP2_BODY",
-      "title": "std http/internal/http2_body public contract (Http2BodyBuffer, Http2BodyEvents, Http2BodyLength, Http2IncomingBody, Http2Trailers)",
+      "title": "std http/internal/http2_body public contract (Http2Body, Http2BodyLength, Http2Sending)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_body.ok"
@@ -2373,11 +2309,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.HTTP2_CONTROLS",
-      "title": "std http/internal/http2_controls public contract (Http2GoAway, Http2GoAwayFrame, Http2GoAwayProgress, Http2PingReply, Http2Reset, Http2ResetFrame)",
+      "id": "STD.HTTP.INTERNAL.HTTP2_CONNECTION",
+      "title": "std http/internal/http2_connection public contract (Http2Connection, Http2Side)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/http2_controls.ok"
+        "std/http/internal/http2_connection.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2389,27 +2325,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.HTTP2_FIELDS",
-      "title": "std http/internal/http2_fields public contract (Http2FieldSection, Http2OrdinaryFields, Http2PseudoFields, Http2RequestFields, Http2ResponseFields, ParsedHttp2Request, ParsedHttp2Response)",
+      "id": "STD.HTTP.INTERNAL.HTTP2_CONVERSATION",
+      "title": "std http/internal/http2_conversation public contract (Http2Conversation)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/http2_fields.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_FLOW",
-      "title": "std http/internal/http2_flow public contract (Http2DataPayload, Http2FlowWindow, Http2NoCredit, Http2SendCredit, Http2WindowFrame, Http2WindowIncrement)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_flow.ok"
+        "std/http/internal/http2_conversation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2422,7 +2342,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HTTP2_FRAME",
-      "title": "std http/internal/http2_frame public contract (Http2Fault, Http2FaultScope, Http2FaultView, Http2Frame, Http2FrameHeader, Http2FrameRules, Http2HeaderRules, ParsedHttp2FrameHeader)",
+      "title": "std http/internal/http2_frame public contract (Http2Fault, Http2Frame, Http2Input, Http2Number)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_frame.ok"
@@ -2437,43 +2357,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.HTTP2_HEADERS",
-      "title": "std http/internal/http2_headers public contract (Http2EncodedHeaderFrames, Http2HeaderBlock, Http2HeaderBlockReading, Http2HeaderBlockWriting)",
+      "id": "STD.HTTP.INTERNAL.HTTP2_HEAD",
+      "title": "std http/internal/http2_head public contract (Http2Head, Http2HeadFields)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/http2_headers.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_INPUT",
-      "title": "std http/internal/http2_input public contract (Http2ConnectionInput, Http2ControlQueuing, Http2ReadBoundary, Http2ReceivingBarrier, Http2ReceivingEvents)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_input.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_LIFE",
-      "title": "std http/internal/http2_life public contract (Http2ClientStreamIds, Http2StreamIdsExhausted, Http2StreamLife, Http2StreamState)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_life.ok"
+        "std/http/internal/http2_head.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2486,7 +2374,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HTTP2_OUTPUT",
-      "title": "std http/internal/http2_output public contract (Http2ConnectionOutput, Http2OutputCancelled, Http2OutputLimit, Http2OutputStarting, Http2OutputStopped, Http2OutputTicket)",
+      "title": "std http/internal/http2_output public contract (Http2Output)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_output.ok"
@@ -2501,59 +2389,11 @@
       }
     },
     {
-      "id": "STD.HTTP.INTERNAL.HTTP2_PREFACE",
-      "title": "std http/internal/http2_preface public contract (Http2ClientPreface, Http2ServerPreface)",
+      "id": "STD.HTTP.INTERNAL.HTTP2_SERVER",
+      "title": "std http/internal/http2_server public contract (Http2ServerSession)",
       "family": "Standard library: http",
       "spec_refs": [
-        "std/http/internal/http2_preface.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_READING",
-      "title": "std http/internal/http2_reading public contract (EndOfHttp2Frames, Http2BufferedFrames, Http2BufferedInput, Http2FrameReading)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_reading.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_RECEIVING",
-      "title": "std http/internal/http2_receiving public contract (Http2ReceiveFlow, Http2ReceivingSlot)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_receiving.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.HTTP2_SENDING",
-      "title": "std http/internal/http2_sending public contract (Http2DataGrant, Http2DataScheduler, Http2SendingClosed, Http2SendingSlot)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/http2_sending.ok"
+        "std/http/internal/http2_server.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2566,10 +2406,26 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HTTP2_SETTINGS",
-      "title": "std http/internal/http2_settings public contract (Http2PeerSettings, ReceivedHttp2Settings)",
+      "title": "std http/internal/http2_settings public contract (Http2Settings)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_settings.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.HTTP2_STREAM",
+      "title": "std http/internal/http2_stream public contract (Http2Signal, Http2Stream, Http2Window)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/http2_stream.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
