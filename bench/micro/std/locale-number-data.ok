@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "locale/number" take NumberLocaleData;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 
 // The sum of the code points of a text.
 hidden object Codes {

@@ -16,7 +16,7 @@ module locale/collation v1.0.0;
 // Collation runs on the pinned ICU 76.1 library (tools/build-icu-collation.sh,
 // or OKKAMA_ICU_LIBDIR); without it, CollatedString is UnavailableCollation.
 
-import "locale/tag" take Locale, LocaleExtensions;
+import "locale" take Locale;
 import "compare" take Comparing, Order;
 import "runtime/collation" take collation_key;
 
@@ -145,26 +145,13 @@ object CollatedString does Comparing<CollatedString> {
         self.origin = origin;
         self.locale = locale;
         self.options = options;
-        let keywords = LocaleExtensions(locale).unicode();
-        let collation = (0..keywords.size()).reduce("") -> value, index {
-            let keyword = keywords.item(index);
-            if keyword.key() == "co" {
-                let parts = keyword.values();
-                confirm parts.size() > 0
-                    else throw InvalidCollation.because("co keyword requires a value");
-                let texts is @string = (0..parts.size()).map() -> i {
-                    parts.item(i);
-                };
-                texts.join("-");
-            }
-            else {
-                value;
-            }
-        };
+        let collation = locale.keyword("co") else "";
+        confirm collation != "" || !locale.keywords().has("co")
+            else throw InvalidCollation.because("co keyword requires a value");
         key = try {
             collation_key(
                 origin,
-                locale.base_tag(),
+                locale.base().string(),
                 collation,
                 options.strength_code(),
                 options.case_first_code(),

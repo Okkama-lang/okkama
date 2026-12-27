@@ -1,293 +1,158 @@
 module locale/system v1.0.0;
 
-// The locales a user prefers, from the operating system and the environment.
+// The languages that the user of this computer wants, best first.
 //
-//     let preferred = PreferredLocales(Environment());
-//     LookedUpLocale(requested: …, available: supported, fallback: Locale("en"));
+//     let locale = supported.best(SystemLocales().items()) else Locale("en");
 //
-// LANGUAGE, then LC_ALL, LC_MESSAGES and LANG are read; on platforms with a
-// language setting (macOS, Windows) that comes first.
+// macOS and Windows have a setting for them. Elsewhere they are in the variables LANGUAGE, LC_ALL, LC_MESSAGES and LANG,
+// as gettext reads them.
 
-import "locale/tag" take Locale, LocaleFromLanguageTag, InvalidLocale;
-import "collections/sequence" take Sequencing;
-import "collections/iteration" take Cursor;
+import "locale" take Locale, Locales, LocaleError;
 import "os/environment" take Environment;
 import "runtime/system" take system_platform;
 import "runtime/locale" take preferred_language_tags;
-import "encoding/utf" take Utf8Encoded;
 
-// Where the user's language list comes from.
-role PreferredLanguageReading {
-    // Whether the list comes from the operating system's settings.
-    platform_owned() is bool;
-    // The language tags, most preferred first.
-    tags() is Sequencing<string>;
-}
+// The locales that the user wants.
+object SystemLocales {
+    has all is @Locale;
 
-// A language list given by the program.
-object FixedLanguagePreferences does PreferredLanguageReading {
-    has values is @string;
-    has owned is bool;
-
-    // The tags, as the platform's or not.
-    FixedLanguagePreferences(origin is Sequencing<string>, platform_owned is bool) {
-        let size = origin.size();
-        confirm size >= 0 && size <= 64 else throw InvalidPreferredLocales.because("tag count");
-        let snapshot is @string = (0..size).map() -> index {
-            let text = origin.item(index);
-            confirm text.length() <= 255 else throw InvalidPreferredLocales.because("tag length");
-            text;
-        };
-        values = snapshot;
-        owned = platform_owned;
-    }
-
-    // Whether the list comes from the operating system's settings.
-    platform_owned() is bool {
-        owned;
-    }
-
-    // The language tags, most preferred first.
-    tags() is Sequencing<string> {
-        values;
-    }
-}
-
-// The operating system's language list.
-object SystemLanguagePreferences does PreferredLanguageReading {
-    has origin is FixedLanguagePreferences;
-
-    // The list.
-    SystemLanguagePreferences() {
-        let platform = try {
-            system_platform();
-        }
-        catch error is NativeFailure {
-            throw PreferredLocaleUnavailable.because(error.message());
-        };
-        let owned = platform == "macos" || platform == "windows";
-        let tags is @string = if owned {
-            try {
-                preferred_language_tags();
+    // Those of the setting, or of the variables of this process where there is no setting. LocaleError.system when the
+    // system does not tell.
+    SystemLocales() {
+        all = try {
+            let platform = system_platform();
+            if platform == "macos" || platform == "windows" {
+                WrittenLocales(preferred_language_tags()).items();
             }
-            catch error is NativeFailure {
-                throw PreferredLocaleUnavailable.because(error.message());
+            else {
+                VariableLocales(Environment()).items();
             }
         }
-        else {
-            [];
+        catch failure is NativeFailure {
+            throw LocaleError.system(failure.message());
         };
-        origin = FixedLanguagePreferences(origin: tags, platform_owned: owned);
     }
 
-    // Whether the list comes from the operating system's settings.
-    platform_owned() is bool {
-        origin.platform_owned();
+    // Those of the variables alone.
+    SystemLocales(variables is Environment) {
+        all = VariableLocales(variables).items();
     }
 
-    // The language tags, most preferred first.
-    tags() is Sequencing<string> {
-        origin.tags();
-    }
-}
-
-// The user's locales, most preferred first.
-object PreferredLocales does Sequencing<Locale> {
-    has origin is @Locale;
-
-    // From the system's list and origin.
-    PreferredLocales(origin is Environment) {
-        self.origin = PreferredLocalePolicy(
-            environment: origin,
-            preferences: SystemLanguagePreferences()
-        ).values();
+    // Them, best first; none when nothing is set, or `C`, which is no language.
+    items() is @Locale {
+        all;
     }
 
-    // From preferences and origin.
-    PreferredLocales(origin is Environment, preferences is PreferredLanguageReading) {
-        self.origin = PreferredLocalePolicy(environment: origin, preferences: preferences).values();
-    }
-
-    // How many.
-    size() is int {
-        origin.size();
-    }
-
-    // The locale at index.
-    item(index is int) is Locale {
-        origin.item(index);
-    }
-
-    // The first locale.
-    first() is Locale {
-        origin.first();
-    }
-
-    // The last locale.
-    last() is Locale {
-        origin.last();
-    }
-
-    // Walks them.
-    cursor() is Cursor<Locale> {
-        origin.cursor();
+    // The best one.
+    first() is Maybe<Locale> {
+        if all.size() == 0: Maybe.none else: Maybe.some(all[0]);
     }
 }
 
-// How the list is made from settings and variables.
-object PreferredLocalePolicy {
-    has environment is Environment;
-    has preferences is PreferredLanguageReading;
+// LANGUAGE is a list that counts when the locale is one, so not under LC_ALL=C.
+hidden object VariableLocales {
+    has variables is Environment;
 
-    // From environment and preferences.
-    PreferredLocalePolicy(environment is Environment, preferences is PreferredLanguageReading) {
-        self.environment = environment;
-        self.preferences = preferences;
+    VariableLocales(variables is Environment) {
+        self.variables = variables;
     }
 
-    // The locales; PreferredLocaleUnavailable when none can be found.
-    values() is @Locale {
-        if preferences.platform_owned() {
-            return self.parsed(
-                FixedLanguagePreferences(origin: preferences.tags(), platform_owned: true).tags(),
-                false
-            );
+    items() is @Locale {
+        let written is @string = ["LC_ALL", "LC_MESSAGES", "LANG"].map() -> name {
+            self.text(name);
+        };
+        let given is @string = written.filter() -> text {
+            text != "";
+        };
+        if given.size() > 0 && given[0] =~ m/^(?:C|POSIX)(?:[.@]|$)/ {
+            return [];
         }
-        if environment.membership("LANGUAGE") {
-            let text = environment.text("LANGUAGE");
-            confirm text.length() <= 4096
-                else throw InvalidPreferredLocales.because("LANGUAGE length");
-            let fields = text.split(":");
-            confirm fields.size() <= 64
-                else throw InvalidPreferredLocales.because("LANGUAGE count");
-            let values = self.parse(fields, true);
-            if values.size() > 0 {
-                return values;
-            }
-        }
-        for ["LC_ALL", "LC_MESSAGES", "LANG"] -> name {
-            if environment.membership(name) {
-                let values = self.parse([environment.text(name)], true);
-                if values.size() > 0 {
-                    return values;
+        let listed = WrittenLocales(self.text("LANGUAGE").split(":")).items();
+        if listed.size() > 0: listed else: WrittenLocales(given).items().take(1);
+    }
+
+    hidden text(name is string) is string {
+        variables.maybe(name).text() else "";
+    }
+}
+
+// Locales as tags or as POSIX names; what is neither is left out, and so is what comes again.
+hidden object WrittenLocales {
+    has texts is @string;
+
+    WrittenLocales(texts is @string) {
+        self.texts = texts;
+    }
+
+    items() is @Locale {
+        texts.reduce([]) -> found, text {
+            match self.read(text) {
+                case Maybe.some(locale) {
+                    if found.contains(locale): found else: found + [locale];
+                }
+                case Maybe.none {
+                    found;
                 }
             }
-        }
-        [Locale("und")];
-    }
-
-    hidden parsed(source is Sequencing<string>, posix is bool) is @Locale {
-        let values = self.parse(source, posix);
-        if values.size() == 0 {
-            [Locale("und")];
-        }
-        else {
-            values;
-        }
-    }
-
-    hidden parse(source is Sequencing<string>, posix is bool) is @Locale {
-        let size = source.size();
-        confirm size >= 0 && size <= 64
-            else throw InvalidPreferredLocales.because("preference count");
-        let entries is @string = (0..size).map() -> index {
-            let text = source.item(index);
-            confirm text.length() <= 255
-                else throw InvalidPreferredLocales.because("preference length");
-            text;
         };
-        let spellings is @string = entries.map() -> text {
+    }
+
+    // `sr_RS.UTF-8@latin` is sr-Latn-RS.
+    hidden read(text is string) is Maybe<Locale> {
+        if text =~ m/^(?<name>[A-Za-z0-9_-]+)(?:\.[A-Za-z0-9_-]+)?(?:@(?<modifier>[A-Za-z0-9_-]+))?$/
+            && text !~ m/^(?:C|POSIX)(?:[.@]|$)/ {
             try {
-                let tag = if posix {
-                    PosixLanguageTag(text).string();
-                }
-                else {
-                    text;
+                let locale = Locale(name =~ s/_/-/g);
+                let script = match modifier else "" {
+                    case "latin": "Latn";
+                    case "cyrillic": "Cyrl";
+                    case _: "";
                 };
-                LocaleFromLanguageTag(tag).locale().string();
+                Maybe.some(
+                    if script == "": locale else: Locale(
+                        language: locale.language(),
+                        script: script,
+                        region: locale.region()
+                    )
+                );
             }
-            catch error is InvalidLocale {
-                "";
-            }
-        };
-        let positions is @int = (0..spellings.size()).filter() -> index {
-            let duplicate = (0..index).reduce(false) -> seen, prior {
-                seen || spellings[prior] == spellings[index];
+            catch failure is LocaleError {
+                Maybe<Locale>.none;
             };
-            spellings[index] != "" && !duplicate;
-        };
-        let values is @Locale = positions.map() -> index {
-            LocaleFromLanguageTag(spellings[index]).locale();
-        };
-        values;
-    }
-}
-
-hidden object PosixLanguageTag {
-    has origin is string;
-
-    PosixLanguageTag(origin is string) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        let modifier = origin.split("@");
-        confirm modifier.size() <= 2 else throw InvalidLocale.located(0, "invalid POSIX modifier");
-        if modifier.size() == 2 {
-            confirm PosixLocaleSuffix(modifier[1]).valid()
-                else throw InvalidLocale.located(0, "invalid POSIX modifier");
-        }
-        let charset = modifier[0].split(".");
-        confirm charset.size() <= 2 else throw InvalidLocale.located(0, "invalid POSIX charset");
-        if charset.size() == 2 {
-            confirm PosixLocaleSuffix(charset[1]).valid()
-                else throw InvalidLocale.located(0, "invalid POSIX charset");
-        }
-        let base = charset[0];
-        if base == "C" || base == "POSIX" {
-            "und";
         }
         else {
-            base.split("_").join("-");
+            Maybe<Locale>.none;
         }
     }
 }
 
-hidden object PosixLocaleSuffix {
-    has origin is string;
-
-    PosixLocaleSuffix(origin is string) {
-        self.origin = origin;
-    }
-
-    valid() is bool {
-        let valid = Utf8Encoded(origin).bytes().reduce(true) -> previous, byte {
-            let code = byte.int();
-            previous
-                && ((code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122)
-                || (code >= 48 && code <= 57)
-                || code == 45
-                || code == 95);
-        };
-        origin.length() > 0 && valid;
-    }
+test "the variables give what the user wants as gettext reads them" {
+    let wanted = (variables is %string:string) is string {
+        let found is @string = SystemLocales(Environment(values: variables))
+            .items()
+            .map() -> locale {
+                locale.string();
+            };
+        found.join(" ");
+    };
+    test.is(wanted([:]), "");
+    test.is(wanted(["LANG": "en_US.UTF-8"]), "en-US");
+    test.is(wanted(["LANG": "de_DE@euro"]), "de-DE");
+    test.is(wanted(["LANG": "sr_RS.UTF-8@latin"]), "sr-Latn-RS");
+    test.is(wanted(["LANG": "uz_UZ@cyrillic"]), "uz-Cyrl-UZ");
+    test.is(wanted(["LANG": "en_US", "LC_MESSAGES": "fr_FR", "LC_ALL": ""]), "fr-FR");
+    test.is(wanted(["LANG": "en_US", "LC_ALL": "?"]), "en-US");
+    test.is(wanted(["LANG": "en_US", "LANGUAGE": "de_CH:de::x:de:pt_BR"]), "de-CH de pt-BR");
+    test.is(wanted(["LANG": "en_US", "LANGUAGE": ""]), "en-US");
+    test.is(wanted(["LANG": "C.UTF-8", "LANGUAGE": "de"]), "");
+    test.is(wanted(["LANG": "de_DE", "LC_ALL": "C"]), "");
+    test.is(wanted(["LANG": "POSIX"]), "");
 }
 
-// A setting that cannot be read; reason says why.
-enum InvalidPreferredLocales is Error = (because(reason is string));
-
-// No preferred locale could be found; reason says why.
-enum PreferredLocaleUnavailable is Error = (because(reason is string));
-
-test "POSIX language preferences normalize without changing environment" {
-    let env = Environment(["LANG": "en_US.UTF-8"]);
-    test.is(
-        PreferredLocales(
-            origin: env,
-            preferences: FixedLanguagePreferences(origin: [], platform_owned: false)
-        ).first().string(),
-        "en-US"
-    );
-    test.is(env.text("LANG"), "en_US.UTF-8");
+test "the first one is the best, and what a program has is chosen by them" {
+    let system = SystemLocales(Environment(values: ["LANG": "de_AT.UTF-8"]));
+    test.is(system.first(), Maybe.some(Locale("de-AT")));
+    test.is(Locales("en", "de").best(system.items()), Maybe.some(Locale("de")));
+    test.is(SystemLocales(Environment(values: ["LANG": "C"])).first(), Maybe<Locale>.none);
+    test.ok(SystemLocales().items().size() >= 0);
 }

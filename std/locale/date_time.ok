@@ -8,8 +8,7 @@ module locale/date_time v1.0.0;
 //
 // Zone names come from CLDR; where a locale has none, a GMT offset is written.
 
-import "locale/tag" take Locale, LocaleExtensions;
-import "locale/data" take LocaleFallbacks;
+import "locale" take Locale;
 import "locale/number" take NumberLocaleData, NumberZeroes, InvalidLocalizedNumber;
 import "locale/internal/gregorian" take CldrGregorian;
 import "locale/internal/day_periods" take CldrDayPeriods;
@@ -114,22 +113,10 @@ object GregorianLocaleData {
 
     // The data of locale.
     GregorianLocaleData(locale is Locale) {
-        let extensions = LocaleExtensions(locale).unicode();
-        for (0..extensions.size()) -> index {
-            let keyword = extensions.item(index);
-            if keyword.key() == "ca" {
-                let values = keyword.values();
-                confirm values.size() == 1 && values.item(0) == "gregory"
-                    else throw InvalidLocalizedDateTime.because(
-                        "only the Gregorian calendar is supported"
-                    );
-            }
-        }
+        confirm (locale.keyword("ca") else "gregory") == "gregory"
+            else throw InvalidLocalizedDateTime.because("only the Gregorian calendar is supported");
         let table = CldrGregorian();
-        let chain = LocaleFallbacks(locale);
-        let tags is @string = (0..chain.size()).map() -> index {
-            chain.item(index).string();
-        };
+        let tags = locale.fallbacks();
         let profile = tags.reduce(-1) -> chosen, tag {
             if chosen >= 0 {
                 chosen;
@@ -155,7 +142,7 @@ object GregorianLocaleData {
         };
         // Supplemental rule sets inherit a language rule independently of the
         // calendar parent chain (zh-Hant calendar data can inherit from und).
-        let language = locale.base_tag().split("-")[0];
+        let language = locale.language();
         self.table = table;
         self.profile = profile;
         self.rules = if rules.size() > 0 {

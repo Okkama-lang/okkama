@@ -452,13 +452,13 @@ def contribution(name, i):
                 'ar':'ar-Arab-EG','sr':'sr-Cyrl-RS','pt':'pt-Latn-BR','hi':'hi-Deva-IN'}
         text=likely[['en','ru','zh','ja','de','ar','sr','pt','hi'][i%9]]
         return (len(text)+ord(text[3]))%7
-    if name=='basic-language-range':
-        # RFC 4647 section 3.3.1 basic filtering and section 3.4 lookup.
+    if name=='locale-matches':
+        # RFC 4647 section 3.3.1 basic filtering.
         available=['en-US','en-GB','de-DE','de','fr-CA']
         given=['en','en-GB','de','*','fr-FR','es'][i%6]
         matches=lambda tag:given=='*' or tag.lower()==given.lower() or tag.lower().startswith(given.lower()+'-')
         matched=sum(len(tag) for tag in available if matches(tag))
-        return (matched+len(given)+(1 if matches('en-GB') else 0))%7
+        return matched%7
     if name=='localized-date':
         # CLDR en-US long date: MMMM d, y.
         year,month,day=2000+i%30,1+i%12,1+i%28
@@ -549,12 +549,10 @@ def contribution(name, i):
         line=json.dumps({'time':moment,'level':level,'name':'app.http','process':42,'message':'request '+str(i),
                          'fields':{'id':i}},separators=(',',':'))+'\n'
         return (len(line.encode())+10)%7
-    if name=='language-preferences':
-        return (len('de-CH')+len('en')+len('fr' if i%2==0 else 'it-IT')+(1 if i%3==0 else 0))%7
     if name=='locale-fallbacks':
         # CLDR lookup chains: truncation, except sr-Latn, whose parent locale is root.
         chains=[['de-CH','de','root'],['fr','root'],['sr-Latn-RS','sr-Latn','root'],['en-US','en','root']]
-        return (sum(1+len(key) for key in chains[i%4])+len('pt-BR'))%7
+        return sum(1+len(key) for key in chains[i%4])%7
     if name=='verified-chain':return (len('localhost')+i%3)%7
     if name=='gettext-catalog':
         translations=gettext.GNUTranslations(io.BytesIO(GETTEXT_TEST_MO))
@@ -1722,114 +1720,31 @@ def _w244_sqlite_file_pool(i):
     return v + 3 + 2
 
 
-def _w244_locale_subtag_shapes(i):
-    """locale-subtag-shapes"""
-    pool = ['en', 'Latn', 'DE', '1996', 'yue', 'abc12', 'x', 'u1', 't0', '419', 'rozaj', 'a1b2c3d4e', 'ca', 'ZH', '9', 'h0']
-    p = len(pool)
-    picks = [pool[i % p], pool[(i + 5) % p], pool[(i * 7 + 3) % p]]
-    al = lambda s: s.isascii() and s.isalpha()
-    dg = lambda s: s.isascii() and s.isdigit()
-    an = lambda s: s.isascii() and s.isalnum()
-
-    def bits(s):
-        # RFC 5646 section 2.1 grammar.
-        b = 1 if 2 <= len(s) <= 8 and al(s) else 0
-        b += 2 if len(s) == 4 and al(s) else 0
-        b += 4 if (len(s) == 2 and al(s)) or (len(s) == 3 and dg(s)) else 0
-        b += 8 if ((5 <= len(s) <= 8) or (len(s) == 4 and s[0].isdigit())) and an(s) else 0
-        b += 16 if len(s) == 3 and al(s) else 0
-        b += 32 if 2 <= len(s) <= 8 and an(s) else 0
-        return b + ord(s.lower()[:1].upper())
-    return sum(bits(s) for s in picks)
-
-
-def _w244_locale_subtag_keys(i):
-    """locale-subtag-keys"""
-    pool = ['en', 'Latn', 'DE', '1996', 'yue', 'abc12', 'x', 'u1', 't0', '419', 'rozaj', 'a1b2c3d4e', 'ca', 'ZH', '9', 'h0']
-    p = len(pool)
-    picks = [pool[i % p], pool[(i + 5) % p], pool[(i * 7 + 3) % p]]
-    al = lambda s: s.isascii() and s.isalpha()
-    dg = lambda s: s.isascii() and s.isdigit()
-    an = lambda s: s.isascii() and s.isalnum()
-
-    x = str(i % 9 + 1)
-    def bits(s):
-        b = 1 if 1 <= len(s) <= 8 and an(s) else 0
-        b += 2 if len(s) == 1 and an(s) else 0
-        b += 4 if len(s) == 2 and an(s[0]) and al(s[1]) else 0
-        b += 8 if len(s) == 2 and al(s[0]) and dg(s[1]) else 0
-        return b
-    return sum(bits(s) for s in picks) + len("ca-islamic-civil" + x) + 2 + 10 + 3
-
-
 def _w244_locale_extensions(i):
     """locale-extensions"""
-    tags = ['de-DE-u-attr-ca-buddhist-nu-latn-t-en-h0-hybrid-x-priv', 'sr-Latn-RS-u-nu-latn', 'en-US-u-co-phonebk-x-a-b', 'zh-Hant-TW-t-ja', 'fr-CA']
-    text = tags[i % 5]
-    parts = text.split("-")
-    base, rest = [], []
-    for k, s in enumerate(parts):
-        if len(s) == 1:
-            rest = parts[k:]
-            break
-        base.append(s)
-    ext = {}
-    key = None
-    for s in rest:
-        if len(s) == 1:
-            key = s
-            ext[key] = []
-            if s == "x":
-                break
-        else:
-            ext[key].append(s)
-    u = ext.get("u", [])
-    attrs = [s for s in u[:next((k for k, s in enumerate(u) if len(s) == 2), len(u))]]
-    kw = []
-    for s in u[len(attrs):]:
-        if len(s) == 2:
-            kw.append([s])
-        else:
-            kw[-1].append(s)
-    suffix = ("-" + "-".join(rest)) if rest else ""
-    return (len(attrs) + 10 * len(kw) + (len("-".join(kw[0])) if kw else 0) + 100 * len(ext.get("t", []))
-            + len("-".join(base)) + len(suffix) + len(text))
+    # Attributes, keywords, the value of nu, subtags of t, extensions, private-use subtags, the tag without them, the tag.
+    return [
+        1 + 10 * 2 + len("latn") + 100 * 3 + 1000 * 2 + 10000 + len("de-DE") + len("de-DE-t-en-h0-hybrid-u-attr-ca-buddhist-nu-latn-x-priv"),
+        10 + len("latn") + 1000 + len("sr-Latn-RS") + len("sr-Latn-RS-u-nu-latn"),
+        10 + 1000 + 10000 * 2 + len("en-US") + len("en-US-u-co-phonebk-x-a-b"),
+        100 + 1000 + len("zh-Hant-TW") + len("zh-Hant-TW-t-ja"),
+        2 * len("fr-CA"),
+    ][i % 5]
 
 
 def _w244_locale_fields(i):
     """locale-fields"""
-    def canon(t):
-        out = []
-        after = False
-        for k, s in enumerate(t.split("-")):
-            if after or len(s) == 1:
-                after = True
-                out.append(s.lower())
-            elif k > 0 and len(s) == 4:
-                out.append(s.title())
-            elif k > 0 and len(s) == 2:
-                out.append(s.upper())
-            else:
-                out.append(s.lower())
-        return "-".join(out)
-    tags = ["SR-latn-rs", "en-us", "zh-HANT-tw-x-p", "de", "pt-BR-u-nu-arab"]
-    c = canon(tags[i % 5])
-    o = canon(tags[(i + 1) % 5])
-    parts = c.split("-")
-    base = []
-    for s in parts:
-        if len(s) == 1:
-            break
-        base.append(s)
-    lang = base[0]
-    script = next((s for s in base[1:] if len(s) == 4), "")
-    region = next((s for s in base[1:] if len(s) == 2 or (len(s) == 3 and s.isdigit())), "")
-    return (len(lang) + 10 * len(script) + 100 * len(region) + len("-".join(base)) + (1000 if c < o else 2000)
-            + len(canon(tags[(i + 2) % 5])) + len("YYYY-MM-DD") + 10000 * len(parts))
+    # Language, script, region, variants, extlangs and the canonical tag.
+    given = [("sr", "Latn", "RS", 0, 0, "sr-Latn-RS"), ("en", "", "US", 0, 0, "en-US"), ("zh", "Hant", "TW", 0, 0, "zh-Hant-TW-x-p"),
+             ("de", "", "", 1, 0, "de-1996"), ("sgn", "", "BR", 0, 1, "sgn-abc-BR-u-nu-arab")]
+    language, script, region, variants, extlangs, tag = given[i % 5]
+    other = "pt" + ["", "-Latn"][i % 2] + ["-BR", "-PT", "-419"][i % 3]
+    return (len(language) + 10 * len(script) + 100 * len(region) + 1000 * variants + 10000 * extlangs + len(tag) + len(other)
+            + (1 if tag < other else 2) + len("YYYY-MM-DD"))
 
 
-def _w244_locale_filtered(i):
-    """locale-filtered"""
+def _w244_locales_chosen(i):
+    """locales-chosen"""
     available = ["en-US", "en-GB", "de", "de-CH", "fr-CA", "sr-Latn-RS"]
     ranges = ["en", "de-ch", "fr", "sr-latn", "*", "zh"]
     req = [ranges[i % 6], ranges[(i + 2) % 6]]
@@ -1850,7 +1765,7 @@ def _w244_locale_filtered(i):
                 parts.pop()
         return "de"
     looked = lookup(["en-us-x-a", "de-ch-1901", "fr-fr", "zh-hant"][i % 4])
-    return len(out) + 10 * len(out) + (len(out[0]) + 2 * len(out[-1]) if out else 0) + 100 * len(looked)
+    return len(out) + 10 * (len(out[0]) + len(out[-1]) if out else 0) + 100 * len(looked) + len(available)
 
 
 def _w244_locale_number_print(i):
@@ -2078,14 +1993,11 @@ def _w244_locale_cldr_numbers(i):
     return grand + 2 * len(prefix) + (30 if known else 300) + (400 if len(letter) == 1 and letter.isalpha() else 0) + 1000 + 2000
 
 
-def _w244_locale_preferred(i):
-    """locale-preferred"""
-    lists = [["de-DE", "fr", "und"], ["pt-BR"], ["und"], ["und"]]
-    values = lists[i % 4]
-    if i % 5 == 0:
-        values = ["sr-Latn-RS", "en"]
-    # LANGUAGE de_DE:fr:de_DE.UTF-8:C -> de-DE, fr, und (the duplicate dropped); C and POSIX are und.
-    return len(values) + 10 * len(values[0]) + 100 * len(values)
+def _w244_system_locales(i):
+    """system-locales"""
+    # de_DE:fr:de_DE.UTF-8:? is de-DE and fr; C is no language, for which the program takes und; @latin is a script.
+    values = [["de-DE", "fr"], ["pt-BR"], [], ["sr-Latn-RS"]][i % 4]
+    return len(values) + 10 * len((values + ["und"])[0])
 
 
 def _w244_crypto_aead_text(i):
@@ -2513,11 +2425,9 @@ WORK244 = {
     'sqlite-prepared-blob': _w244_sqlite_prepared_blob,
     'sqlite-failures': _w244_sqlite_failures,
     'sqlite-file-pool': _w244_sqlite_file_pool,
-    'locale-subtag-shapes': _w244_locale_subtag_shapes,
-    'locale-subtag-keys': _w244_locale_subtag_keys,
     'locale-extensions': _w244_locale_extensions,
     'locale-fields': _w244_locale_fields,
-    'locale-filtered': _w244_locale_filtered,
+    'locales-chosen': _w244_locales_chosen,
     'locale-number-print': _w244_locale_number_print,
     'locale-number-data': _w244_locale_number_data,
     'locale-number-magnitude': _w244_locale_number_magnitude,
@@ -2529,7 +2439,7 @@ WORK244 = {
     'locale-gmt-offset': _w244_locale_gmt_offset,
     'locale-cldr-gregorian': _w244_locale_cldr_gregorian,
     'locale-cldr-numbers': _w244_locale_cldr_numbers,
-    'locale-preferred': _w244_locale_preferred,
+    'system-locales': _w244_system_locales,
     'crypto-aead-text': _w244_crypto_aead_text,
     'crypto-xchacha': _w244_crypto_xchacha,
     'crypto-ed25519-x25519': _w244_crypto_ed25519_x25519,

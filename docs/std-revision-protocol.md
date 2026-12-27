@@ -81,7 +81,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `i18n` | 4 | 3621 | #1776 | done 2026-12-27 |
 | `io` | 8 | 2645 | #1777 | done 2026-12-27 |
 | `json` | 1 | 2028 | #1778 | done 2026-12-27 |
-| `locale` | 11 | 6724 |  |  |
+| `locale` | 11 | 6724 | #1780 (part 1 of 4: locales) | part 1 done, numbers next |
 | `logging` | 17 | 5080 |  |  |
 | `mail` | 27 | 14582 |  |  |
 | `math` | 4 | 807 |  |  |

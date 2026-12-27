@@ -19394,6 +19394,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.LOCALE",
+   "discrepancies": [],
+   "family": "Standard library: locale",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/locale.ok"
+   ],
+   "status": "mandatory",
+   "title": "std locale public contract (Locale, LocaleDataVersion, LocaleError, Locales)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.LOCALE.CASE",
    "discrepancies": [],
    "family": "Standard library: locale",
@@ -19475,42 +19511,6 @@
    ],
    "status": "mandatory",
    "title": "std locale/currency public contract (Currency, CurrencyDataVersion, CurrencyDisplay, CurrencyFormat, InvalidCurrency, LocalizedCurrency, MissingCurrencyDigits)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOCALE.DATA",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/data.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/data public contract (InvalidLocaleData, LocaleDataKey, LocaleDataVersion, LocaleFallbacks, MissingDataLocale)"
   },
   {
    "aspects": {
@@ -19690,7 +19690,7 @@
     "std/locale/internal/iana.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/internal/iana public contract (IanaLanguageDataVersion, IanaLanguages)"
+   "title": "std locale/internal/iana public contract (IanaLanguages)"
   },
   {
    "aspects": {
@@ -19970,42 +19970,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOCALE.LIKELY",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/likely.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/likely public contract (LikelyLocale)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.LOCALE.LIST",
    "discrepancies": [],
    "family": "Standard library: locale",
@@ -20015,42 +19979,6 @@
    ],
    "status": "mandatory",
    "title": "std locale/list public contract (InvalidLocalizedList, ListKind, ListStyle, LocalizedList)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOCALE.MATCH",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/match.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/match public contract (BasicLanguageRange, FilteredLocales, InvalidLanguageRange, InvalidLocaleSelection, LanguagePrefixes, LocalePreference, LookedUpLocale)"
   },
   {
    "aspects": {
@@ -20122,43 +20050,7 @@
     "std/locale/system.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/system public contract (FixedLanguagePreferences, InvalidPreferredLocales, PreferredLanguageReading, PreferredLocalePolicy, PreferredLocaleUnavailable, PreferredLocales, SystemLanguagePreferences)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOCALE.TAG",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/tag.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/tag public contract (CompleteLanguageTag, InvalidLocale, LanguageExtension, LanguageTagValue, Locale, LocaleExtensions, LocaleFromLanguageTag, LocaleSubtag, MissingLocaleSubtag, TransformedLocaleExtension, UnicodeLocaleExtension, UnicodeLocaleKeyword)"
+   "title": "std locale/system public contract (SystemLocales)"
   },
   {
    "aspects": {
@@ -33191,6 +33083,9 @@
    "STD.IO.STREAM [normal]",
    "STD.IO.STREAM [boundary]",
    "STD.IO.STREAM [invalid]",
+   "STD.LOCALE [normal]",
+   "STD.LOCALE [boundary]",
+   "STD.LOCALE [invalid]",
    "STD.LOCALE.CASE [normal]",
    "STD.LOCALE.CASE [boundary]",
    "STD.LOCALE.CASE [invalid]",
@@ -33200,9 +33095,6 @@
    "STD.LOCALE.CURRENCY [normal]",
    "STD.LOCALE.CURRENCY [boundary]",
    "STD.LOCALE.CURRENCY [invalid]",
-   "STD.LOCALE.DATA [normal]",
-   "STD.LOCALE.DATA [boundary]",
-   "STD.LOCALE.DATA [invalid]",
    "STD.LOCALE.DATE_TIME [normal]",
    "STD.LOCALE.DATE_TIME [boundary]",
    "STD.LOCALE.DATE_TIME [invalid]",
@@ -33239,24 +33131,15 @@
    "STD.LOCALE.INTERNAL.ZONE_NAMES [normal]",
    "STD.LOCALE.INTERNAL.ZONE_NAMES [boundary]",
    "STD.LOCALE.INTERNAL.ZONE_NAMES [invalid]",
-   "STD.LOCALE.LIKELY [normal]",
-   "STD.LOCALE.LIKELY [boundary]",
-   "STD.LOCALE.LIKELY [invalid]",
    "STD.LOCALE.LIST [normal]",
    "STD.LOCALE.LIST [boundary]",
    "STD.LOCALE.LIST [invalid]",
-   "STD.LOCALE.MATCH [normal]",
-   "STD.LOCALE.MATCH [boundary]",
-   "STD.LOCALE.MATCH [invalid]",
    "STD.LOCALE.NUMBER [normal]",
    "STD.LOCALE.NUMBER [boundary]",
    "STD.LOCALE.NUMBER [invalid]",
    "STD.LOCALE.SYSTEM [normal]",
    "STD.LOCALE.SYSTEM [boundary]",
    "STD.LOCALE.SYSTEM [invalid]",
-   "STD.LOCALE.TAG [normal]",
-   "STD.LOCALE.TAG [boundary]",
-   "STD.LOCALE.TAG [invalid]",
    "STD.LOGGING [normal]",
    "STD.LOGGING.ENRICHMENT [normal]",
    "STD.LOGGING.ENRICHMENT [boundary]",
@@ -33784,10 +33667,10 @@
    "STD.I18N.PLURAL",
    "STD.IO",
    "STD.IO.STREAM",
+   "STD.LOCALE",
    "STD.LOCALE.CASE",
    "STD.LOCALE.COLLATION",
    "STD.LOCALE.CURRENCY",
-   "STD.LOCALE.DATA",
    "STD.LOCALE.DATE_TIME",
    "STD.LOCALE.INTERNAL.CURRENCIES",
    "STD.LOCALE.INTERNAL.DAY_PERIODS",
@@ -33800,12 +33683,9 @@
    "STD.LOCALE.INTERNAL.PLURALS",
    "STD.LOCALE.INTERNAL.ZONE_META",
    "STD.LOCALE.INTERNAL.ZONE_NAMES",
-   "STD.LOCALE.LIKELY",
    "STD.LOCALE.LIST",
-   "STD.LOCALE.MATCH",
    "STD.LOCALE.NUMBER",
    "STD.LOCALE.SYSTEM",
-   "STD.LOCALE.TAG",
    "STD.LOGGING",
    "STD.LOGGING.ENRICHMENT",
    "STD.LOGGING.FIELD",
@@ -33937,5 +33817,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "3b342046365c5dbc981346910798312db1cef5d612736158dfcdaf5905510d37"
+ "suite_tree_sha256": "024fdacfe5d9d66f084857a35889bb6ffa0a8a80c642c502a4bc802533cbbf36"
 }

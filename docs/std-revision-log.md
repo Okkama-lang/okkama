@@ -8,6 +8,51 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `locale`, part 1 of 4: #1780. Done 2026-12-27
+
+Locales themselves: `locale/tag`, `locale/data`, `locale/likely`, `locale/match` are now `locale`; `locale/system` stays. Five modules of
+2389 lines, now two of 1113. Numbers and money, dates, and lists with case and sorting are the parts to come.
+
+**What was wrong.** Every question to a locale had an object of its own: its extensions, its likely form, its fallbacks, a range, a choice.
+A script that is not there was an exception. A choice had to name its fallback, which had to be among the choices. The languages of the
+user came through a role, a policy and two lists. Seven error enums. The parser went over each subtag character by character.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- `language()`, `script()` and `region()` are `""` when the tag has none.
+- `Locales.best` gives none when nothing suits; the caller says `else`.
+- `SystemLocales` is empty when nothing is set or the locale is `C`; it was `und`. Under `LC_ALL=C` neither `LANGUAGE` nor `LANG` counts,
+  as in gettext. `@latin` and `@cyrillic` of a POSIX name are the script; they were dropped.
+- The second positional argument of `Locale` is the script, not the region: `Locale("de", "CH")` is refused. Name it.
+- No limit on the number of ranges or locales; a tag and a range have at most 255 characters.
+- The offset of `LocaleError.tag` is that of the first subtag after the longest beginning that is a tag.
+
+**Speed.**
+
+| | Before | After |
+|---|---|---|
+| `Locale("de-CH")` | 1.30 µs | 1.11 µs |
+| `Locale("en")` | 0.79 µs | 0.81 µs |
+| A tag with two keywords | 4.6 µs | 2.9 µs |
+| `string()` | 0.10 µs | 0.001 µs |
+| Likely subtags | 3.1–3.3 µs | 2.2 µs |
+| Fallbacks | 3.2 µs | 0.69 µs |
+| The best of four for two ranges | 2.3 µs | 0.33 µs |
+| All that match | 2.6–2.8 µs | 1.7 µs |
+| The keywords of a locale | 1.0–1.1 µs | 0.41 µs |
+
+**Decided.**
+- `Locale(…)` alone reads a whole tag; there is no second object for reading.
+- `fallbacks()` are texts and not locales, because the last one, `root`, is none.
+- `AcceptedLanguages` of `http/negotiation` stays apart: it weighs qualities, which a range does not have.
+
+**Left for later.** `CurrencyDataVersion` and `CollationDataVersion` repeat `LocaleDataVersion`; they go with parts 2 and 4. The modules of
+numbers, dates and lists only follow here.
+
+**Tests.** Inline. Micro benchmarks `locale-matches`, `locales-chosen`, `system-locales`, `locale-extensions`, `locale-fields`,
+`locale-fallbacks`, `likely-locale`.
+
 ## `json`: #1778. Done 2026-12-27
 
 One module of 2076 lines, the model for the others. The form stays; it got what the others have and it lacked.

@@ -5236,8 +5236,8 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 `DbError`.
 
 `locale` and `i18n` write values the way a language expects, from CLDR data.
-- `LookedUpLocale(requested:, available:, fallback:).locale()` picks the
-  locale.
+- `Locales("en", "de", "fr").best("de-CH", "en") else Locale("en")` picks the
+  locale, and `SystemLocales().items()` is what the user of the computer wants.
 - `LocalizedDecimal`, `LocalizedCurrency`, `LocalizedDate` and
   `LocalizedList` write numbers, money, dates and lists, and
   `LocalizedDecimalFromString` reads a number back. `LocalizedCase` changes

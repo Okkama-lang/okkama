@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 import "locale/number" take LocalizedInteger, LocalizedBigInteger, LocalizedFloat, LocalizedPercent, LocalizedSpecialNumber,
     LocalizedIntegerFromString, LocalizedDecimalFromString, NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision,
     PercentScale, NumberSpecial;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 

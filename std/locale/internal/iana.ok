@@ -77,17 +77,6 @@ object IanaLanguages {
     }
 }
 
-// The registry version.
-object IanaLanguageDataVersion {
-    // The version.
-    IanaLanguageDataVersion();
-
-    // The registry's file date.
-    string() is string {
-        "2026-09-17";
-    }
-}
-
 hidden const IANA_EXTLANG_ALIASES = [
     "aao": "aao",
     "abh": "abh",

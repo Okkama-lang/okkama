@@ -20,7 +20,7 @@ module locale/case v1.0.0;
 //
 // The Greek final sigma follows string.lower(): "ΟΔΟΣ" is "οδος".
 
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "runtime/unicode_character" take category_code, character_combining_class;
 
 // A text and the language whose case rules apply to it.
@@ -497,7 +497,7 @@ test "Turkish and Azeri: dotted and dotless i both ways" {
     test.is(LocalizedCase(text: "IA\u{307}", locale: turkish).lower(), "\u{131}a\u{307}");
     test.is(LocalizedCase(text: "I", locale: Locale("az")).lower(), "\u{131}");
     test.is(LocalizedCase(text: "i", locale: Locale("az")).upper(), "\u{130}");
-    test.is(LocalizedCase(text: "i", locale: Locale("tr", "CY")).upper(), "\u{130}");
+    test.is(LocalizedCase(text: "i", locale: Locale("tr-CY")).upper(), "\u{130}");
     test.is(LocalizedCase(text: "", locale: turkish).lower(), "");
 }
 

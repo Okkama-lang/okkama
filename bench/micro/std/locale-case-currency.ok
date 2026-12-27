@@ -6,7 +6,7 @@ import "compare" take Order;
 import "locale/case" take LocalizedCase;
 import "locale/currency" take Currency, LocalizedCurrency, CurrencyFormat, CurrencyDisplay;
 import "locale/number" take NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 

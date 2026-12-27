@@ -61,8 +61,6 @@ locale/collation/CollationDataVersion
 locale/currency/CurrencyDataVersion
 locale/currency/CurrencyFormat
 locale/currency/LocalizedCurrency
-locale/data/LocaleDataKey
-locale/data/LocaleDataVersion
 locale/date_time/DateTimeStyle
 locale/date_time/GregorianLocaleData
 locale/date_time/LocalizedGmtOffset
@@ -75,7 +73,6 @@ locale/internal/currencies/CldrCurrencies
 locale/internal/currencies/CurrencySymbolLetters
 locale/internal/day_periods/CldrDayPeriods
 locale/internal/gregorian/CldrGregorian
-locale/internal/iana/IanaLanguageDataVersion
 locale/internal/iana/IanaLanguages
 locale/internal/likely/CldrLikely
 locale/internal/lists/CldrLists
@@ -84,8 +81,6 @@ locale/internal/parents/CldrParents
 locale/internal/plurals/CldrPlurals
 locale/internal/zone_meta/CldrZoneMeta
 locale/internal/zone_names/CldrZoneNames
-locale/match/FilteredLocales
-locale/match/LocalePreference
 locale/number/DecimalNumberMagnitude
 locale/number/LocalizedBigInteger
 locale/number/LocalizedFloat
@@ -99,16 +94,6 @@ locale/number/NumberPrinting
 locale/number/NumberRendered
 locale/number/NumberRenderingData
 locale/number/NumberZeroes
-locale/system/PreferredLanguageReading
-locale/system/PreferredLocalePolicy
-locale/system/SystemLanguagePreferences
-locale/tag/CompleteLanguageTag
-locale/tag/LanguageExtension
-locale/tag/LanguageTagValue
-locale/tag/LocaleExtensions
-locale/tag/TransformedLocaleExtension
-locale/tag/UnicodeLocaleExtension
-locale/tag/UnicodeLocaleKeyword
 logging/file/LogFileState
 logging/filter/LogAllowing
 logging/named/LogProcessReading

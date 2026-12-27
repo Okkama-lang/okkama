@@ -5435,8 +5435,9 @@ DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными
 `DbError`.
 
 `locale` и `i18n` пишут значения так, как принято в языке, по данным CLDR.
-- `LookedUpLocale(requested:, available:, fallback:).locale()` выбирает
-  локаль.
+- `Locales("en", "de", "fr").best("de-CH", "en") else Locale("en")` выбирает
+  локаль, а `SystemLocales().items()` — это языки, которые хочет пользователь
+  компьютера.
 - `LocalizedDecimal`, `LocalizedCurrency`, `LocalizedDate` и `LocalizedList`
   пишут числа, деньги, даты и списки, а `LocalizedDecimalFromString` читает
   число обратно. `LocalizedCase` меняет регистр по правилам языка (турецкий,

@@ -3,22 +3,19 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "compare" take Order;
-import "locale/tag" take Locale, MissingLocaleSubtag;
-import "locale/data" take LocaleDataKey, LocaleDataVersion;
-import "locale/match" take LanguagePrefixes;
+import "locale" take Locale, LocaleDataVersion;
 
-// Locales parsed from mixed-case tags: fields (script and region may be missing), base tag, order; a data key; the registry date; the prefixes of a tag.
+// Locales of mixed-case tags and of parts by name: what they are made of, their order; the date of the registry.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let tags is @string = ["SR-latn-rs", "en-us", "zh-HANT-tw-x-p", "de", "pt-BR-u-nu-arab"];
+        let tags is @string = ["SR-latn-rs", "en-us", "zh-HANT-tw-x-p", "de-1996", "sgn-abc-BR-u-nu-arab"];
         let locale = Locale(tags[i % 5]);
-        let other = Locale(tags[(i + 1) % 5]);
-        let total = locale.language().length() + 10 * (try { locale.script().length(); } catch e is MissingLocaleSubtag { 0; })
-            + 100 * (try { locale.region().length(); } catch e is MissingLocaleSubtag { 0; }) + locale.base_tag().length()
-            + (if locale.order(other) == Order.less { 1000; } else { 2000; }) + LocaleDataKey(tags[(i + 2) % 5]).locale().string().length()
-            + LocaleDataVersion().registry().length() + 10000 * LanguagePrefixes(locale).values().size();
+        let other = Locale(language: "PT", script: ["", "latn"][i % 2], region: ["br", "PT", "419"][i % 3]);
+        let total = locale.language().length() + 10 * locale.script().length() + 100 * locale.region().length()
+            + 1000 * locale.variants().size() + 10000 * locale.extlangs().size() + locale.string().length() + other.string().length()
+            + (if locale.order(other) == Order.less { 1; } else { 2; }) + LocaleDataVersion().registry().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

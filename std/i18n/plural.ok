@@ -11,7 +11,7 @@ module i18n/plural v1.0.0;
 
 import "error" take InvalidArgument;
 import "locale/internal/plurals" take CldrPlurals;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "math/decimal" take Decimal;
 import "strings/parse" take Number;
 

@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A locale answers for itself, and a choice has no fallback of its own (#1780, 2026-12-27)
+
+`Locale` of `locale` has the extensions, the likely form and the fallbacks as actions; a part that is not there is `""`. `Locales.best` is a
+`Maybe<Locale>`, so the fallback is the `else` of the caller. `SystemLocales` is empty under `C`. One `LocaleError`.
+
 ## A JSON integer is an `int` of up to 4096 bits, and a document is changed by operators (#1778, 2026-12-27)
 
 `integer()` is gone from `json` and `web/request`: `int()` reads up to 4096 bits (a million digits of a request take seconds), `number()` is the exact `Decimal`, `float()` the nearest float.

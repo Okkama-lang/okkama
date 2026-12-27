@@ -24,6 +24,41 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`locale`: a locale answers for itself, and `Locales` chooses one (#1780).**
+
+  ```okkama
+  import "locale" take Locale, Locales;
+  import "locale/system" take SystemLocales;
+
+  let supported = Locales("en", "de", "fr");
+  let locale = supported.best("de-CH", "en") else Locale("en");     // de
+  supported.best(SystemLocales().items());                          // what the user of the computer wants
+  Locale("th-TH-u-ca-buddhist").keyword("ca") else "gregory";       // "buddhist"
+  Locale(language: "zh", region: "TW").likely();                    // zh-Hant-TW
+  Locale("de-CH").fallbacks();                                      // ["de-CH", "de", "root"]
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `locale/tag`, `locale/data`, `locale/likely`, `locale/match` | `locale` |
+  | `Locale("de", "CH")`, `Locale("sr", "Latn", "RS", [])` | `Locale("de-CH")` or `Locale(language: "de", region: "CH")`; the script, the region and the variants may be left out |
+  | `LocaleFromLanguageTag(tag).locale()`, `CompleteLanguageTag(tag).tag()` | `Locale(tag)` |
+  | `script()`, `region()`, `language()` throwing `MissingLocaleSubtag` | the same, `""` without one |
+  | `LocaleExtensions(locale).unicode()`, `UnicodeLocaleKeyword` | `locale.keyword("ca")`, `locale.keywords()` |
+  | `LocaleExtensions(locale).attributes()`, `transformations()`, `private_use()` | `locale.attributes()`, `locale.extension("t")`, `locale.private_use()` |
+  | `locale.extensions()` of `LanguageExtension` | `locale.extensions()`, the keys, and `locale.extension(key)` |
+  | `locale.base_tag()`, `locale.suffix()` | `locale.base()`, a locale; `suffix()` is gone |
+  | `LikelyLocale(locale).locale()` | `locale.likely()` |
+  | `LocaleFallbacks(locale)` of `LocaleDataKey` | `locale.fallbacks()`, tags |
+  | `LookedUpLocale(requested: […], available: […], fallback: x).locale()` | `Locales(…).best(…) else x` |
+  | `FilteredLocales(requested: […], available: […])` | `Locales(…).matching(…)` |
+  | `BasicLanguageRange(range).matches(locale)` | `locale.matches(range)` |
+  | `PreferredLocales(Environment())` | `SystemLocales()`; `SystemLocales(environment)` reads the variables alone |
+  | `PreferredLanguageReading`, `FixedLanguagePreferences`, `SystemLanguagePreferences`, `PreferredLocalePolicy` | `Locales` and `best` |
+  | `InvalidLocale`, `InvalidLanguageRange`, `InvalidLocaleSelection`, `InvalidPreferredLocales`, `PreferredLocaleUnavailable`, `InvalidLocaleData`, `MissingDataLocale` | `LocaleError.tag(text, offset, reason)`, `range(text)`, `system(reason)` |
+
+  When nothing is set, or `LC_ALL=C`, `SystemLocales` is empty; it was `und`. `sr_RS@latin` is `sr-Latn-RS`. The limits of 128
+  ranges and 512 locales are gone. Choosing one of four locales takes 0.33 µs; it took 2.3 µs.
 - **`http` is one module for the words of every message: requests, responses, methods, statuses, fields, targets, bodies
   (#1739).**
 

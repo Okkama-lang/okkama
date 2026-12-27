@@ -2,20 +2,18 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/tag" take Locale, LocaleExtensions, CompleteLanguageTag;
+import "locale" take Locale;
 
-// Five tags with and without u, t and private-use extensions: extensions read, tags split into base and suffix.
+// Five tags with and without u, t and private-use extensions: what is in them, one keyword, the tag without them.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let tags is @string = ["de-DE-u-attr-ca-buddhist-nu-latn-t-en-h0-hybrid-x-priv", "sr-Latn-RS-u-nu-latn", "en-US-u-co-phonebk-x-a-b", "zh-Hant-TW-t-ja", "fr-CA"];
-        let text = tags[i % 5];
-        let ext = LocaleExtensions(Locale(text));
-        let unicode = ext.unicode();
-        let tag = CompleteLanguageTag(text).tag();
-        let total = ext.attributes().size() + 10 * unicode.size() + (if unicode.size() > 0 { unicode.item(0).string().length(); } else { 0; })
-            + 100 * ext.transformations().size() + tag.base_tag().length() + tag.suffix().length() + tag.string().length();
+        let tags is @string = ["de-DE-t-en-h0-hybrid-u-attr-ca-buddhist-nu-latn-x-priv", "sr-Latn-RS-u-nu-latn", "en-US-u-co-phonebk-x-a-b", "zh-Hant-TW-t-ja", "fr-CA"];
+        let locale = Locale(tags[i % 5]);
+        let total = locale.attributes().size() + 10 * locale.keywords().size() + (locale.keyword("nu") else "").length()
+            + 100 * locale.extension("t").size() + 1000 * locale.extensions().size() + 10000 * locale.private_use().size()
+            + locale.base().string().length() + locale.string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

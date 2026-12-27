@@ -91,6 +91,10 @@
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
    ],
    [
+    "locale",
+    "Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical."
+   ],
+   [
     "logging",
     "Application logging."
    ],
@@ -535,24 +539,12 @@
     "Money in a locale's way: symbol, digits, accounting brackets."
    ],
    [
-    "locale/data",
-    "The locale data shipped with std: its versions, and the fallback chain of a locale."
-   ],
-   [
     "locale/date_time",
     "Dates and times as a locale writes them (CLDR Gregorian styles)."
    ],
    [
-    "locale/likely",
-    "Likely subtags (CLDR): the script and region a language most likely means."
-   ],
-   [
     "locale/list",
     "Lists in words: \"tea, milk and bread\", \"tea, milk ou bread\"."
-   ],
-   [
-    "locale/match",
-    "Choosing a locale from what a user asks for (RFC 4647)."
    ],
    [
     "locale/number",
@@ -560,11 +552,7 @@
    ],
    [
     "locale/system",
-    "The locales a user prefers, from the operating system and the environment."
-   ],
-   [
-    "locale/tag",
-    "Locales: BCP 47 language tags (RFC 5646), checked and canonical."
+    "The languages that the user of this computer wants, best first."
    ]
   ],
   "logging": [

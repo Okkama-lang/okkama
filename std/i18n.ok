@@ -23,7 +23,7 @@ module i18n v1.0.0;
 
 import "error" take InvalidArgument;
 import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 
 // A text that is not to be had.
 enum TranslationError is Error = (

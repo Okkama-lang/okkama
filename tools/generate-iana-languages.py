@@ -103,12 +103,6 @@ object IanaLanguages {
  // The prefix an extended language subtag requires, or "".
  extlang_prefix(tag is string) is string{if IANA_EXTLANG_PREFIXES.has(tag){IANA_EXTLANG_PREFIXES[tag];}else{"";}}
 }
-// The registry version.
-object IanaLanguageDataVersion {
-// The version.
-IanaLanguageDataVersion();
-// The registry's file date.
-string() is string{"@@DATE@@";}}
 @@ALIAS_CONSTS@@
 hidden const IANA_NO_ALIASES is %string:string = [:];
 hidden const IANA_GRANDFATHERED = @@GRANDFATHERED@@;

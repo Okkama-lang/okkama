@@ -145,6 +145,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   Part 15 (#1775): HTTP/2 is `http/internal/http2_{frame,settings,head,stream,output,connection,body,conversation,server}` with
   `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
   client's and `Http2ServerSession` the server's. `http` is done.
+- `locale`, part 1 (#1780): `std/locale.ok` (`Locale`, `Locales`, `LocaleError`, `LocaleDataVersion`; hidden `LanguageTagText` reads a tag with
+  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). `locale/{number,currency,date_time,list,case,collation}` wait
+  for parts 2–4. Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
 - `json` (#1778): `std/json.ok` over `runtime/json`; the parser is `sparrow-core/src/host/native_json/parser.rs`, the cutter of streams
   `okkama-runtime-core/src/native/json_split.rs`.
 - `io` (#1777): `std/io/stream.ok` (roles, `IoError`), `std/io.ok` (`ByteBuffer`, `TextInput`, `TextOutput`, `BufferedReading`,

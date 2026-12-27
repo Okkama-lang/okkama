@@ -10,8 +10,7 @@ module locale/currency v1.0.0;
 // currency_digits rounds to the currency's minor units.
 
 import "locale/internal/currencies" take CldrCurrencies, CurrencySymbolLetters;
-import "locale/tag" take Locale;
-import "locale/data" take LocaleFallbacks;
+import "locale" take Locale;
 import "locale/number" take NumberPrecision, NumberFormat, NumberPattern, NumberLocaleData,
     NumberRenderingData, NumberCompactData, NumberPrinting, DecimalNumberMagnitude, NumberRendered,
     InvalidLocalizedNumber;
@@ -124,19 +123,19 @@ hidden object CurrencyLocaleData {
 
     CurrencyLocaleData(locale is Locale, currency is Currency, numbers is NumberLocaleData) {
         let table = CldrCurrencies();
-        let chain = LocaleFallbacks(locale);
+        let chain = locale.fallbacks();
         let profile = (0..chain.size()).reduce(-1) -> chosen, index {
             if chosen >= 0 {
                 chosen;
             }
             else {
-                table.profile(chain.item(index).string(), numbers.system());
+                table.profile(chain[index], numbers.system());
             }
         };
         confirm profile >= 0
             else throw InvalidLocalizedNumber.because("missing pinned currency root");
         let rows is @@string = (0..chain.size()).map() -> index {
-            table.currency(chain.item(index).string(), currency.code());
+            table.currency(chain[index], currency.code());
         };
         let translations is @string = (0..9).map() -> index {
             rows.reduce("") -> chosen, row {

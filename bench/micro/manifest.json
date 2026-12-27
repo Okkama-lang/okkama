@@ -800,13 +800,13 @@
     "allocation_sensitive": false,
     "targets": [
       "locale/case",
-      "locale/tag"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "locale/case:LocalizedCase.new",
       "locale/case:LocalizedCase.upper",
-      "locale/tag:Locale.new"
+      "locale:Locale.new"
     ]
   },
   "normalize-nfc": {
@@ -1112,14 +1112,14 @@
     "allocation_sensitive": false,
     "targets": [
       "locale/number",
-      "locale/tag",
+      "locale",
       "math/decimal"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "locale/number:LocalizedDecimal.new",
       "locale/number:LocalizedDecimal.string",
-      "locale/tag:Locale.new",
+      "locale:Locale.new",
       "math/decimal:Decimal.new"
     ]
   },
@@ -1234,13 +1234,13 @@
     "allocation_sensitive": false,
     "targets": [
       "locale/list",
-      "locale/tag"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "locale/list:LocalizedList.new",
       "locale/list:LocalizedList.string",
-      "locale/tag:Locale.new"
+      "locale:Locale.new"
     ]
   },
   "joined": {
@@ -4593,27 +4593,26 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/likely"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/likely:LikelyLocale.locale",
-      "locale/likely:LikelyLocale.new"
+      "locale:Locale.likely",
+      "locale:Locale.new"
     ]
   },
-  "basic-language-range": {
-    "path": "std/basic-language-range.ok",
+  "locale-matches": {
+    "path": "std/locale-matches.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/match"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/match:BasicLanguageRange.matches",
-      "locale/match:BasicLanguageRange.new",
-      "locale/match:BasicLanguageRange.string"
+      "locale:Locale.matches",
+      "locale:Locale.string"
     ]
   },
   "localized-date": {
@@ -5200,35 +5199,17 @@
       "logging/stream:JsonStreamLogs.write"
     ]
   },
-  "language-preferences": {
-    "path": "std/language-preferences.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "locale/system"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "locale/system:FixedLanguagePreferences.new",
-      "locale/system:FixedLanguagePreferences.platform_owned",
-      "locale/system:FixedLanguagePreferences.tags"
-    ]
-  },
   "locale-fallbacks": {
     "path": "std/locale-fallbacks.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/data"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/data:LocaleDataKey.new",
-      "locale/data:LocaleDataKey.string",
-      "locale/data:LocaleFallbacks.cursor",
-      "locale/data:LocaleFallbacks.new"
+      "locale:Locale.fallbacks"
     ]
   },
   "verified-chain": {
@@ -8437,62 +8418,23 @@
       "url/query:ParameterParsing.parameters"
     ]
   },
-  "locale-subtag-shapes": {
-    "path": "std/locale-subtag-shapes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "locale/tag"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "locale/tag:LocaleSubtag.extension",
-      "locale/tag:LocaleSubtag.extlang",
-      "locale/tag:LocaleSubtag.language",
-      "locale/tag:LocaleSubtag.region",
-      "locale/tag:LocaleSubtag.script",
-      "locale/tag:LocaleSubtag.title",
-      "locale/tag:LocaleSubtag.variant"
-    ]
-  },
-  "locale-subtag-keys": {
-    "path": "std/locale-subtag-keys.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "locale/tag"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "locale/tag:LocaleSubtag.private_use",
-      "locale/tag:LocaleSubtag.singleton",
-      "locale/tag:LocaleSubtag.transform_key",
-      "locale/tag:LocaleSubtag.unicode_key",
-      "locale/tag:TransformedLocaleExtension.new",
-      "locale/tag:UnicodeLocaleExtension.new",
-      "locale/tag:UnicodeLocaleKeyword.string"
-    ]
-  },
   "locale-extensions": {
     "path": "std/locale-extensions.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/tag"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/tag:CompleteLanguageTag.tag",
-      "locale/tag:LanguageTagValue.base_tag",
-      "locale/tag:LanguageTagValue.string",
-      "locale/tag:LanguageTagValue.suffix",
-      "locale/tag:LocaleExtensions.attributes",
-      "locale/tag:LocaleExtensions.new",
-      "locale/tag:LocaleExtensions.transformations",
-      "locale/tag:LocaleExtensions.unicode"
+      "locale:Locale.attributes",
+      "locale:Locale.base",
+      "locale:Locale.extension",
+      "locale:Locale.extensions",
+      "locale:Locale.keyword",
+      "locale:Locale.keywords",
+      "locale:Locale.private_use"
     ]
   },
   "locale-fields": {
@@ -8501,39 +8443,33 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/data",
-      "locale/match",
-      "locale/tag"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/data:LocaleDataKey.locale",
-      "locale/data:LocaleDataVersion.registry",
-      "locale/match:LanguagePrefixes.new",
-      "locale/tag:Locale.base_tag",
-      "locale/tag:Locale.language",
-      "locale/tag:Locale.order",
-      "locale/tag:Locale.region",
-      "locale/tag:Locale.script"
+      "locale:Locale.extlangs",
+      "locale:Locale.language",
+      "locale:Locale.order",
+      "locale:Locale.region",
+      "locale:Locale.script",
+      "locale:Locale.variants",
+      "locale:LocaleDataVersion.registry"
     ]
   },
-  "locale-filtered": {
-    "path": "std/locale-filtered.ok",
+  "locales-chosen": {
+    "path": "std/locales-chosen.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/match"
+      "locale"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/match:FilteredLocales.cursor",
-      "locale/match:FilteredLocales.first",
-      "locale/match:FilteredLocales.item",
-      "locale/match:FilteredLocales.last",
-      "locale/match:FilteredLocales.size",
-      "locale/match:LookedUpLocale.locale",
-      "locale/match:LookedUpLocale.new"
+      "locale:Locales.best",
+      "locale:Locales.items",
+      "locale:Locales.matching",
+      "locale:Locales.new"
     ]
   },
   "locale-number-print": {
@@ -8747,18 +8683,20 @@
       "locale/internal/numbers:CldrNumbers.profile"
     ]
   },
-  "locale-preferred": {
-    "path": "std/locale-preferred.ok",
+  "system-locales": {
+    "path": "std/system-locales.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
+      "locale",
       "locale/system"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/system:PreferredLocalePolicy.values",
-      "locale/system:PreferredLocales.new"
+      "locale/system:SystemLocales.first",
+      "locale/system:SystemLocales.items",
+      "locale/system:SystemLocales.new"
     ]
   },
   "crypto-aead-text": {

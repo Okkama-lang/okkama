@@ -277,7 +277,7 @@ for name,entries in sorted(zones.items()):
  if not records:raise ValueError('empty metazone intervals '+name)
  zones_data.add('intervals',name,packed(records).split('|'))
 write('zone_meta',MODULE_ZONE_META.splitlines())
-# Sparse timezone-name fields are consulted individually through LocaleFallbacks.
+# Sparse timezone-name fields are consulted individually through Locale.fallbacks().
 zraw=json.loads((folder/'timeZoneNames.json').read_text());name_rows={};gmt_rows={}
 for tag,row in sorted(zraw['main'].items()):
  gmt_rows[tag]=packed([row.get(k,'') for k in ['hourFormat','gmtFormat','gmtZeroFormat']]);entries={}

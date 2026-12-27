@@ -7,7 +7,7 @@ import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 import "math/aggregate" take Numbers;
 import "statistics" take Sample, Pairs;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "locale/number" take NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision;
 import "locale/currency" take Currency, CurrencyFormat, CurrencyDisplay, LocalizedCurrency;
 import "io/stdout" take Stdout;

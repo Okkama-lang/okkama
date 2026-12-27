@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "locale/date_time" take GregorianLocaleData, DateStyle, TimeStyle, DateTimeStyle;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "time/date" take Date, Weekday;
 import "time/day" take TimeOfDay;
 import "locale/date_time" take LocalizedTime, LocalizedLocalDateTime, LocalizedInstant, LocalizedZoneObservation, LocalizedZoneName;

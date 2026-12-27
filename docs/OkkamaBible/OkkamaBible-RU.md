@@ -24014,7 +24014,7 @@ import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 import "math/aggregate" take Numbers;
 import "statistics" take Sample, Pairs;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "locale/number" take NumberFormat, NumberNotation, NumberGrouping, NumberSign, NumberPrecision;
 import "locale/currency" take Currency, CurrencyFormat, CurrencyDisplay, LocalizedCurrency;
 import "io/stdout" take Stdout;
@@ -24224,7 +24224,7 @@ module bible/locale v1.0.0;
 // What a user reads depends on their language: plural forms come from the
 // locale's rules, lists are joined the way the language joins them, dates
 // are written in its words.
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
@@ -30161,14 +30161,10 @@ is a role`, раздел 4.7).
 | `locale/case` | Text in the case a language writes it. |
 | `locale/collation` | Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings). |
 | `locale/currency` | Money in a locale's way: symbol, digits, accounting brackets. |
-| `locale/data` | The locale data shipped with std: its versions, and the fallback chain of a locale. |
 | `locale/date_time` | Dates and times as a locale writes them (CLDR Gregorian styles). |
-| `locale/likely` | Likely subtags (CLDR): the script and region a language most likely means. |
 | `locale/list` | Lists in words: "tea, milk and bread", "tea, milk ou bread". |
-| `locale/match` | Choosing a locale from what a user asks for (RFC 4647). |
 | `locale/number` | Numbers as a locale writes them, and read back (CLDR 46.1). |
-| `locale/system` | The locales a user prefers, from the operating system and the environment. |
-| `locale/tag` | Locales: BCP 47 language tags (RFC 5646), checked and canonical. |
+| `locale/system` | The languages that the user of this computer wants, best first. |
 
 ### `logging`
 
@@ -30553,6 +30549,7 @@ is a role`, раздел 4.7).
 | `i18n` | What a program says in the languages of those who use it. |
 | `io` | What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
+| `locale` | Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |
 | `representation` | A recursive, synchronous description independent of its consumer. |

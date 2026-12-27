@@ -5,8 +5,7 @@ module locale/list v1.0.0;
 //     LocalizedList(values: ["tea", "milk", "bread"], locale: Locale("en"), kind: ListKind.conjunction, style: ListStyle.long).string();
 //     // "tea, milk, and bread"
 
-import "locale/tag" take Locale;
-import "locale/data" take LocaleFallbacks;
+import "locale" take Locale;
 import "locale/internal/lists" take CldrLists;
 import "collections/sequence" take Sequencing;
 
@@ -125,9 +124,9 @@ hidden object LocalizedListPattern {
     values() is @string {
         confirm style >= 0 && style < 9 else throw InvalidLocalizedList.because("pattern style");
         let table = CldrLists();
-        let chain = LocaleFallbacks(locale);
+        let chain = locale.fallbacks();
         for (0..chain.size()) -> index {
-            let found = table.lookup(chain.item(index).string(), style);
+            let found = table.lookup(chain[index], style);
             if found.size() != 0 {
                 return found;
             }

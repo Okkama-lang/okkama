@@ -357,6 +357,22 @@
       }
     },
     {
+      "id": "STD.LOCALE",
+      "title": "std locale public contract (Locale, LocaleDataVersion, LocaleError, Locales)",
+      "family": "Standard library: locale",
+      "spec_refs": [
+        "std/locale.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.LOGGING",
       "title": "std logging public contract (no public declarations)",
       "family": "Standard library: logging",
@@ -2853,22 +2869,6 @@
       }
     },
     {
-      "id": "STD.LOCALE.DATA",
-      "title": "std locale/data public contract (InvalidLocaleData, LocaleDataKey, LocaleDataVersion, LocaleFallbacks, MissingDataLocale)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/data.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.LOCALE.DATE_TIME",
       "title": "std locale/date_time public contract (DateStyle, DateTimeStyle, GregorianLocaleData, InvalidLocalizedDateTime, LocalizedDate, LocalizedGmtOffset, LocalizedInstant, LocalizedLocalDateTime, LocalizedTime, LocalizedZoneName, LocalizedZoneObservation, TimeStyle)",
       "family": "Standard library: locale",
@@ -2885,43 +2885,11 @@
       }
     },
     {
-      "id": "STD.LOCALE.LIKELY",
-      "title": "std locale/likely public contract (LikelyLocale)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/likely.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.LOCALE.LIST",
       "title": "std locale/list public contract (InvalidLocalizedList, ListKind, ListStyle, LocalizedList)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/list.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOCALE.MATCH",
-      "title": "std locale/match public contract (BasicLanguageRange, FilteredLocales, InvalidLanguageRange, InvalidLocaleSelection, LanguagePrefixes, LocalePreference, LookedUpLocale)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/match.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2950,26 +2918,10 @@
     },
     {
       "id": "STD.LOCALE.SYSTEM",
-      "title": "std locale/system public contract (FixedLanguagePreferences, InvalidPreferredLocales, PreferredLanguageReading, PreferredLocalePolicy, PreferredLocaleUnavailable, PreferredLocales, SystemLanguagePreferences)",
+      "title": "std locale/system public contract (SystemLocales)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/system.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOCALE.TAG",
-      "title": "std locale/tag public contract (CompleteLanguageTag, InvalidLocale, LanguageExtension, LanguageTagValue, Locale, LocaleExtensions, LocaleFromLanguageTag, LocaleSubtag, MissingLocaleSubtag, TransformedLocaleExtension, UnicodeLocaleExtension, UnicodeLocaleKeyword)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/tag.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -3030,7 +2982,7 @@
     },
     {
       "id": "STD.LOCALE.INTERNAL.IANA",
-      "title": "std locale/internal/iana public contract (IanaLanguageDataVersion, IanaLanguages)",
+      "title": "std locale/internal/iana public contract (IanaLanguages)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/internal/iana.ok"
