@@ -746,8 +746,8 @@ Portable builtin behaviors are available on every string (Chapter 10):
 ```
 
 Case that depends on the language, such as the Turkish dotted and dotless i,
-is `LocalizedCase(text:, locale:)` from `locale/case`, with `lower()`,
-`upper()` and `title()`.
+is `LocaleCase("tr")` from `locale/case`, with `lower(text)`, `upper(text)` and
+`title(text)`.
 
 A `char` is one code point. `"Жук".characters()` is the `@char` of a string,
 `letter.code()` its code point, `letter.string()` (or `string(letter)`) its
@@ -5245,8 +5245,10 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 - `LocaleDates("de").text(day)` writes a date, a time, both, or an instant in a
   zone, `month(8)` and `weekday(day)` give the names, and `DateStyle` says how
   much is written.
-- `LocalizedList` writes a list. `LocalizedCase` changes case by the language's
-  rules (Turkish, Azeri, Lithuanian).
+- `LocaleLists("en").text(names)` writes a list, `tea, milk, and bread`.
+  `LocaleCase("tr").upper(text)` changes case by the language's rules (Turkish,
+  Azeri, Lithuanian). `LocaleSorting("de").sorted(names)` puts texts in the
+  order of the language; it needs ICU 76.1.
 - `Translations("ru", Message("Open", "Открыть"), …)` holds the messages of a
   language, and `texts.text("unread", 5)` gives one in the form that `5` takes.
   A message with a number has `PluralForms(one:, few:, many:, other:)`.

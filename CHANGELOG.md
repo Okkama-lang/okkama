@@ -24,6 +24,35 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Lists, case and sorting in a language: `LocaleLists`, `LocaleCase`, `LocaleSorting` (#1784).**
+
+  ```okkama
+  import "locale/list" take LocaleLists, ListKind;
+  import "locale/case" take LocaleCase;
+  import "locale/sorting" take LocaleSorting, SortKey, SortStrength;
+
+  LocaleLists("en").text(["tea", "milk", "bread"]);                  // "tea, milk, and bread"
+  LocaleCase("tr").upper("istanbul");                                // "İSTANBUL"
+  LocaleSorting("de").sorted(["Zebra", "Äpfel", "Birne"]);           // ["Äpfel", "Birne", "Zebra"]
+  LocaleSorting("de", SortStrength.letters).same("ÄPFEL", "apfel");  // true
+  SortedBy(people, (person is Person) is SortKey { german.key(person.name()); });
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `LocalizedList(values: xs, locale: l, kind: ListKind.conjunction, style: ListStyle.long).string()` | `LocaleLists(l).text(xs)`; the kind and the style may be given |
+  | `LocalizedCase(text: t, locale: l).upper()`, `lower()`, `title()` | `LocaleCase(l).upper(t)`, `lower(t)`, `title(t)` |
+  | `locale/collation` | `locale/sorting` |
+  | `CollatedString(origin: a, locale: l, options: o).order(CollatedString(origin: b, …))` | `LocaleSorting(l).order(a, b)`; `sorted(texts)`, `same(a, b)` |
+  | `CollatedString(…).key()` | `LocaleSorting(l).key(t)`, a `SortKey` that compares; `key(t).bytes()` |
+  | `CollationOptions(strength:, case_first:, numeric:, normalization:)` | the same words of `LocaleSorting`, when they are not the usual ones |
+  | `CollationStrength.primary`, `secondary`, `tertiary`, `quaternary`, `identical` | `SortStrength.letters`, `accents`, `cases`, `punctuation`, `everything` |
+  | `CollationCaseFirst.locale_default` | `SortCase.automatic` |
+  | `CollationDataVersion` | gone; `SortKey.rules()` has the version |
+  | `InvalidLocalizedList`, `InvalidCollation`, `UnavailableCollation`, `IncompatibleCollation` | `LocaleError.sorting(reason)`, `LocaleError.unavailable(reason)`, `InvalidArgument` |
+
+  Sorting 1000 names takes 1.0 ms instead of 2.0, a list 0.18 µs instead of 2.4, 1200 characters to title case 104 µs instead of 931 and
+  to lower case 0.3 instead of 92.
 - **Dates and times in a language: `LocaleDates` (#1783).**
 
   ```okkama

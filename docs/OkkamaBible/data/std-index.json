@@ -528,11 +528,7 @@
   "locale": [
    [
     "locale/case",
-    "Text in the case a language writes it."
-   ],
-   [
-    "locale/collation",
-    "Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings)."
+    "Upper, lower and title case as a language writes them."
    ],
    [
     "locale/date",
@@ -540,11 +536,15 @@
    ],
    [
     "locale/list",
-    "Lists in words: \"tea, milk and bread\", \"tea, milk ou bread\"."
+    "Lists as a language writes them."
    ],
    [
     "locale/number",
     "Numbers and money as a language writes them, and numbers as people type them."
+   ],
+   [
+    "locale/sorting",
+    "Texts in the order of a language: `Äpfel` before `Zebra` in German, `z` before `ä` in Swedish."
    ],
    [
     "locale/system",
@@ -1020,7 +1020,7 @@
    ],
    [
     "runtime/collation",
-    "The native layer under locale/collation: the calls those modules make into the host runtime."
+    "The native layer under locale/sorting: the calls those modules make into the host runtime."
    ],
    [
     "runtime/collections",

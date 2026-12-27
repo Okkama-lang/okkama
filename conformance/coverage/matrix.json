@@ -19438,43 +19438,7 @@
     "std/locale/case.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/case public contract (LocalizedCase)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOCALE.COLLATION",
-   "discrepancies": [],
-   "family": "Standard library: locale",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/locale/collation.ok"
-   ],
-   "status": "mandatory",
-   "title": "std locale/collation public contract (CollatedString, CollationCaseFirst, CollationDataVersion, CollationOptions, CollationStrength, IncompatibleCollation, InvalidCollation, UnavailableCollation)"
+   "title": "std locale/case public contract (LocaleCase)"
   },
   {
    "aspects": {
@@ -19978,7 +19942,7 @@
     "std/locale/list.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/list public contract (InvalidLocalizedList, ListKind, ListStyle, LocalizedList)"
+   "title": "std locale/list public contract (ListKind, ListStyle, LocaleLists)"
   },
   {
    "aspects": {
@@ -20015,6 +19979,42 @@
    ],
    "status": "mandatory",
    "title": "std locale/number public contract (Currency, CurrencyDisplay, LocaleMoney, LocaleNumbers, NumberFormat, NumberGrouping, NumberNotation, NumberSign, NumberSpecial)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.LOCALE.SORTING",
+   "discrepancies": [],
+   "family": "Standard library: locale",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/locale/sorting.ok"
+   ],
+   "status": "mandatory",
+   "title": "std locale/sorting public contract (LocaleSorting, SortCase, SortKey, SortStrength)"
   },
   {
    "aspects": {
@@ -33089,9 +33089,6 @@
    "STD.LOCALE.CASE [normal]",
    "STD.LOCALE.CASE [boundary]",
    "STD.LOCALE.CASE [invalid]",
-   "STD.LOCALE.COLLATION [normal]",
-   "STD.LOCALE.COLLATION [boundary]",
-   "STD.LOCALE.COLLATION [invalid]",
    "STD.LOCALE.DATE [normal]",
    "STD.LOCALE.DATE [boundary]",
    "STD.LOCALE.DATE [invalid]",
@@ -33137,6 +33134,9 @@
    "STD.LOCALE.NUMBER [normal]",
    "STD.LOCALE.NUMBER [boundary]",
    "STD.LOCALE.NUMBER [invalid]",
+   "STD.LOCALE.SORTING [normal]",
+   "STD.LOCALE.SORTING [boundary]",
+   "STD.LOCALE.SORTING [invalid]",
    "STD.LOCALE.SYSTEM [normal]",
    "STD.LOCALE.SYSTEM [boundary]",
    "STD.LOCALE.SYSTEM [invalid]",
@@ -33669,7 +33669,6 @@
    "STD.IO.STREAM",
    "STD.LOCALE",
    "STD.LOCALE.CASE",
-   "STD.LOCALE.COLLATION",
    "STD.LOCALE.DATE",
    "STD.LOCALE.INTERNAL.CURRENCIES",
    "STD.LOCALE.INTERNAL.DAY_PERIODS",
@@ -33685,6 +33684,7 @@
    "STD.LOCALE.INTERNAL.ZONE_NAMES",
    "STD.LOCALE.LIST",
    "STD.LOCALE.NUMBER",
+   "STD.LOCALE.SORTING",
    "STD.LOCALE.SYSTEM",
    "STD.LOGGING",
    "STD.LOGGING.ENRICHMENT",
@@ -33817,5 +33817,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ef9de7483e78417fd6965db5639235fe973ad7603930273b18c83a7af0a98912"
+ "suite_tree_sha256": "ad471e78af249ac446294a8cda24fc8f77684d97d563a9f1fb7d61362281e6f5"
 }

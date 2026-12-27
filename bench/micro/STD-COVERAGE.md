@@ -175,9 +175,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `io/stdout` | — |
 | `io/stream` | imap-exchange-perform |
 | `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, json-changes, config-document-work |
-| `locale` | locale-case, locale-list, likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
+| `locale` | likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
 | `locale/case` | locale-case, locale-case-currency |
-| `locale/collation` | — |
 | `locale/date` | localized-date, locale-gregorian-names, locale-localized-times, locale-dates-kept, locale-gmt-offset |
 | `locale/internal/currencies` | cldr-tables, locale-cldr-numbers |
 | `locale/internal/day_periods` | — |
@@ -193,6 +192,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/internal/zone_names` | — |
 | `locale/list` | locale-list |
 | `locale/number` | locale-decimal, currency-digits, locale-number-print, locale-numbers-kept, locale-money, locale-case-currency |
+| `locale/sorting` | — |
 | `locale/system` | system-locales |
 | `logging` | — |
 | `logging/enrichment` | log-pipeline |

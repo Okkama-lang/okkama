@@ -9,7 +9,7 @@
   "http/server": "listens on sockets",
   "io/stdin": "reads the process's standard input",
   "io/stdout": "writes the protocol's own standard output",
-  "locale/collation": "needs the pinned ICU library",
+  "locale/sorting": "needs the pinned ICU library",
   "logging/syslog": "sends to a syslog socket",
   "net/dns": "asks the system resolver",
   "net/tcp": "opens sockets",

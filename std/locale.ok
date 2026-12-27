@@ -34,7 +34,11 @@ enum LocaleError is Error = (
     // The code is no currency of ISO 4217.
     currency(code is string),
     // The system does not tell which languages the user wants.
-    system(reason is string)
+    system(reason is string),
+    // The text or the order cannot be sorted by.
+    sorting(reason is string),
+    // The library that sorts is not there.
+    unavailable(reason is string)
 );
 
 // A language, with a script, a region and more when they matter: `de`, `de-CH`, `zh-Hant-TW`.

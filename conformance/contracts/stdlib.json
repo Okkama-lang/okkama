@@ -2822,26 +2822,10 @@
     },
     {
       "id": "STD.LOCALE.CASE",
-      "title": "std locale/case public contract (LocalizedCase)",
+      "title": "std locale/case public contract (LocaleCase)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/case.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOCALE.COLLATION",
-      "title": "std locale/collation public contract (CollatedString, CollationCaseFirst, CollationDataVersion, CollationOptions, CollationStrength, IncompatibleCollation, InvalidCollation, UnavailableCollation)",
-      "family": "Standard library: locale",
-      "spec_refs": [
-        "std/locale/collation.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2870,7 +2854,7 @@
     },
     {
       "id": "STD.LOCALE.LIST",
-      "title": "std locale/list public contract (InvalidLocalizedList, ListKind, ListStyle, LocalizedList)",
+      "title": "std locale/list public contract (ListKind, ListStyle, LocaleLists)",
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/list.ok"
@@ -2890,6 +2874,22 @@
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/number.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.LOCALE.SORTING",
+      "title": "std locale/sorting public contract (LocaleSorting, SortCase, SortKey, SortStrength)",
+      "family": "Standard library: locale",
+      "spec_refs": [
+        "std/locale/sorting.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

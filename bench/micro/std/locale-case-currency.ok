@@ -3,9 +3,8 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "compare" take Order;
-import "locale/case" take LocalizedCase;
+import "locale/case" take LocaleCase;
 import "locale/number" take Currency, LocaleMoney;
-import "locale" take Locale;
 import "math/decimal" take Decimal;
 
 // The sum of the code points of a text.
@@ -23,12 +22,12 @@ object Bench {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let tr = Locale("tr");
+        let tr = LocaleCase("tr");
         let c = Codes();
         let pairs is @string = ["en USD", "de EUR", "fr EUR", "en JPY"];
         let pair = pairs[i % 4].split(" ");
-        let total = c.of(LocalizedCase(text: "ISTANBUL " + x + "\u{130}", locale: tr).lower())
-            + c.of(LocalizedCase(text: "istanbul ilçe" + x, locale: tr).title())
+        let total = c.of(tr.lower("ISTANBUL " + x + "\u{130}"))
+            + c.of(tr.title("istanbul ilçe" + x))
             + (if Currency(pair[1]).order(Currency("GBP")) == Order.less { 1; } else { 2; })
             + c.of(LocaleMoney(pair[0], pair[1]).text(Decimal(x + "234.567")));
         self.run(i + 1, n, acc + total % 7);

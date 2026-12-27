@@ -146,10 +146,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
   client's and `Http2ServerSession` the server's. `http` is done.
 - `locale`, part 1 (#1780): `std/locale.ok` (`Locale`, `Locales`, `LocaleError`, `LocaleDataVersion`; hidden `LanguageTagText` reads a tag with
-  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). `locale/{list,case,collation}` wait for
-  part 4. Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
+  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
   `NumberReader`, `MoneyWriting`). Part 3 (#1783): `locale/date` (`LocaleDates`; hidden `DateData`, `DatePattern`, `ZoneNames`); both take the
-  digits from `locale/internal/digits`. Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
+  digits from `locale/internal/digits`. Part 4 (#1784): `locale/list`, `locale/case`, `locale/sorting` (`LocaleSorting`, `SortKey`). Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
 - `json` (#1778): `std/json.ok` over `runtime/json`; the parser is `sparrow-core/src/host/native_json/parser.rs`, the cutter of streams
   `okkama-runtime-core/src/native/json_split.rs`.
 - `io` (#1777): `std/io/stream.ok` (roles, `IoError`), `std/io.ok` (`ByteBuffer`, `TextInput`, `TextOutput`, `BufferedReading`,

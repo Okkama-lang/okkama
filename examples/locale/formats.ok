@@ -3,7 +3,7 @@ module examples/locale/formats v1.0.0;
 import "locale" take Locale, Locales;
 import "locale/number" take LocaleNumbers, LocaleMoney, NumberFormat;
 import "locale/date" take LocaleDates, DateStyle;
-import "locale/list" take LocalizedList, ListKind, ListStyle;
+import "locale/list" take LocaleLists;
 import "i18n/plural" take PluralCategory, PluralRules;
 import "math/decimal" take Decimal;
 import "time/date" take Date;
@@ -63,12 +63,7 @@ main() is int {
             " | ",
             LocaleDates(locale, DateStyle.long).text(day),
             " | ",
-            LocalizedList(
-                values: ["tea", "milk", "bread"],
-                locale: locale,
-                kind: ListKind.conjunction,
-                style: ListStyle.long
-            )
+            LocaleLists(locale).text(["tea", "milk", "bread"])
         );
     }
 

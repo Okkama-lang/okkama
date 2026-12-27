@@ -9,7 +9,9 @@
 use super::support::{byte_array, failure, int, string, string_array};
 use super::Error;
 use crate::{Value, abi::Native};
+use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 const COLLATION: &str = "runtime/collation@1::collation_key/7";
@@ -169,84 +171,144 @@ fn collation_key(native: Native, args: &[Value]) -> Result<Value, Error> {
     if numeric && long_digit_run(text) {
         return Err(collation_failure(native, "invalid_data", "Numeric runs exceed ICU limit of 254 digits"));
     }
-    let api = icu(native)?;
-    let mut id = if locale == "und" { "root".to_string() } else { locale.replace('-', "_") };
-    let keyword = CString::new("collation").expect("no NUL");
-    let mut status: Status = 0;
-    if !collation.is_empty() {
-        let value = CString::new(collation).expect("checked");
-        // SAFETY: обе строки с завершающим нулём.
-        let Some(kind) = c_text(unsafe { (api.legacy_type)(keyword.as_ptr(), value.as_ptr()) }) else {
-            return Err(collation_failure(native, "invalid_data", "Unknown Unicode collation type"));
-        };
-        let locale_id = CString::new(id.as_str()).expect("checked");
-        // SAFETY: строки с нулём, status — действительный указатель.
-        let values = unsafe { (api.keyword_values)(keyword.as_ptr(), locale_id.as_ptr(), 0, &mut status) };
-        if status > 0 || values.is_null() {
-            return Err(collation_failure(native, "invalid_data", "Cannot enumerate locale collations"));
+    let rules = Rules {
+        locale: locale.to_string(),
+        collation: collation.to_string(),
+        strength,
+        case_first,
+        numeric,
+        normalization,
+    };
+    let collator = LAST.with_borrow_mut(|last| -> Result<Rc<Collator>, Error> {
+        if let Some((known, open)) = last
+            && *known == rules
+        {
+            return Ok(Rc::clone(open));
         }
-        let mut found = false;
-        let mut length = 0;
-        // SAFETY: перечисление ICU открыто.
-        while let Some(value) = c_text(unsafe { (api.next)(values, &mut length, &mut status) }) {
-            found |= value == kind;
-        }
-        unsafe { (api.enum_close)(values) };
-        if status > 0 || !found {
-            return Err(collation_failure(native, "invalid_data", "Unsupported collation for locale"));
-        }
-        id = format!("{id}@collation={kind}");
+        let open = Rc::new(rules.open(native)?);
+        *last = Some((rules, Rc::clone(&open)));
+        Ok(open)
+    })?;
+    collator.key(native, text)
+}
+
+/// Чем задан порядок.
+#[derive(PartialEq)]
+struct Rules {
+    locale: String,
+    collation: String,
+    strength: i32,
+    case_first: i32,
+    numeric: bool,
+    normalization: bool,
+}
+
+/// Открытый коллатор ICU. Он не для двух потоков сразу, поэтому живёт в `LAST` своего потока.
+struct Collator {
+    api: &'static Icu,
+    handle: *mut c_void,
+}
+
+impl Drop for Collator {
+    fn drop(&mut self) {
+        // SAFETY: коллатор открыт и закрывается один раз; библиотека не выгружается.
+        unsafe { (self.api.close)(self.handle) };
     }
-    status = 0;
-    let locale_id = CString::new(id).expect("checked");
-    // SAFETY: строка с нулём, status — действительный указатель.
-    let collator = unsafe { (api.open)(locale_id.as_ptr(), &mut status) };
-    if status > 0 || collator.is_null() {
-        if !collator.is_null() {
-            unsafe { (api.close)(collator) };
+}
+
+thread_local! {
+    /// Последний порядок потока: сортировка спрашивает ключи одного порядка подряд, а открыть его дороже, чем сделать ключ.
+    static LAST: RefCell<Option<(Rules, Rc<Collator>)>> = const { RefCell::new(None) };
+}
+
+impl Rules {
+    fn open(&self, native: Native) -> Result<Collator, Error> {
+        let Self { locale, collation, .. } = self;
+        let (strength, case_first, numeric, normalization) =
+            (self.strength, self.case_first, self.numeric, self.normalization);
+        let api = icu(native)?;
+        let mut id = if locale == "und" { "root".to_string() } else { locale.replace('-', "_") };
+        let keyword = CString::new("collation").expect("no NUL");
+        let mut status: Status = 0;
+        if !collation.is_empty() {
+            let value = CString::new(collation.as_str()).expect("checked");
+            // SAFETY: обе строки с завершающим нулём.
+            let Some(kind) = c_text(unsafe { (api.legacy_type)(keyword.as_ptr(), value.as_ptr()) }) else {
+                return Err(collation_failure(native, "invalid_data", "Unknown Unicode collation type"));
+            };
+            let locale_id = CString::new(id.as_str()).expect("checked");
+            // SAFETY: строки с нулём, status — действительный указатель.
+            let values = unsafe { (api.keyword_values)(keyword.as_ptr(), locale_id.as_ptr(), 0, &mut status) };
+            if status > 0 || values.is_null() {
+                return Err(collation_failure(native, "invalid_data", "Cannot enumerate locale collations"));
+            }
+            let mut found = false;
+            let mut length = 0;
+            // SAFETY: перечисление ICU открыто.
+            while let Some(value) = c_text(unsafe { (api.next)(values, &mut length, &mut status) }) {
+                found |= value == kind;
+            }
+            unsafe { (api.enum_close)(values) };
+            if status > 0 || !found {
+                return Err(collation_failure(native, "invalid_data", "Unsupported collation for locale"));
+            }
+            id = format!("{id}@collation={kind}");
         }
-        return Err(collation_failure(native, "invalid_data", "Cannot open requested collation"));
-    }
-    struct Close(&'static Icu, *mut c_void);
-    impl Drop for Close {
-        fn drop(&mut self) {
-            // SAFETY: коллатор открыт и закрывается один раз.
-            unsafe { (self.0.close)(self.1) };
-        }
-    }
-    let _guard = Close(api, collator);
-    let mut version = [0u8; 4];
-    unsafe { (api.uca_version)(collator, version.as_mut_ptr()) };
-    if version != [16, 0, 0, 0] {
-        return Err(collation_failure(native, "unsupported", "UCA data version mismatch"));
-    }
-    let settings = [
-        (5, strength),
-        (2, case_first),
-        (7, if numeric { 17 } else { 16 }),
-        (4, if normalization { 17 } else { 16 }),
-    ];
-    for (attribute, value) in settings {
         status = 0;
-        unsafe { (api.set_attribute)(collator, attribute, value, &mut status) };
-        if status > 0 {
-            return Err(collation_failure(native, "invalid_data", "Invalid collation attribute"));
+        let locale_id = CString::new(id).expect("checked");
+        // SAFETY: строка с нулём, status — действительный указатель.
+        let collator = unsafe { (api.open)(locale_id.as_ptr(), &mut status) };
+        if status > 0 || collator.is_null() {
+            if !collator.is_null() {
+                unsafe { (api.close)(collator) };
+            }
+            return Err(collation_failure(native, "invalid_data", "Cannot open requested collation"));
         }
+        let open = Collator { api, handle: collator };
+        let mut version = [0u8; 4];
+        unsafe { (api.uca_version)(collator, version.as_mut_ptr()) };
+        if version != [16, 0, 0, 0] {
+            return Err(collation_failure(native, "unsupported", "UCA data version mismatch"));
+        }
+        let settings = [
+            (5, strength),
+            (2, case_first),
+            (7, if numeric { 17 } else { 16 }),
+            (4, if normalization { 17 } else { 16 }),
+        ];
+        for (attribute, value) in settings {
+            status = 0;
+            unsafe { (api.set_attribute)(collator, attribute, value, &mut status) };
+            if status > 0 {
+                return Err(collation_failure(native, "invalid_data", "Invalid collation attribute"));
+            }
+        }
+        Ok(open)
     }
-    let input: Vec<u16> = text.encode_utf16().collect();
-    let units = input.len() as i32;
-    let pointer = if input.is_empty() { [0u16].as_ptr() } else { input.as_ptr() };
-    // SAFETY: длина совпадает с буфером UTF-16.
-    let size = unsafe { (api.sort_key)(collator, pointer, units, std::ptr::null_mut(), 0) };
-    if size <= 0 || size > 262_144 {
-        return Err(collation_failure(native, "resource_exhausted", "Collation key exceeds 262144 bytes"));
+}
+
+impl Collator {
+    fn key(&self, native: Native, text: &str) -> Result<Value, Error> {
+        let input: Vec<u16> = text.encode_utf16().collect();
+        let units = input.len() as i32;
+        let pointer = if input.is_empty() { [0u16].as_ptr() } else { input.as_ptr() };
+        // Ключ обычного текста короче: второй вызов нужен редко.
+        let mut key = vec![0u8; input.len() * 4 + 32];
+        // SAFETY: длины совпадают с буферами.
+        let ask = |key: &mut Vec<u8>| unsafe {
+            (self.api.sort_key)(self.handle, pointer, units, key.as_mut_ptr(), key.len() as i32)
+        };
+        let size = ask(&mut key);
+        if size <= 0 || size > 262_144 {
+            return Err(collation_failure(native, "resource_exhausted", "Collation key exceeds 262144 bytes"));
+        }
+        let fits = size as usize <= key.len();
+        key.resize(size as usize, 0);
+        if (!fits && ask(&mut key) != size) || key.last() != Some(&0) {
+            return Err(collation_failure(native, "invalid_data", "Inconsistent ICU sort key"));
+        }
+        Ok(byte_array(key))
     }
-    let mut key = vec![0u8; size as usize];
-    let actual = unsafe { (api.sort_key)(collator, pointer, units, key.as_mut_ptr(), size) };
-    if actual != size || key[key.len() - 1] != 0 {
-        return Err(collation_failure(native, "invalid_data", "Inconsistent ICU sort key"));
-    }
-    Ok(byte_array(key))
 }
 
 #[cfg(target_os = "macos")]

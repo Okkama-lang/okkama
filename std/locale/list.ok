@@ -1,151 +1,124 @@
 module locale/list v1.0.0;
 
-// Lists in words: "tea, milk and bread", "tea, milk ou bread".
+// Lists as a language writes them.
 //
-//     LocalizedList(values: ["tea", "milk", "bread"], locale: Locale("en"), kind: ListKind.conjunction, style: ListStyle.long).string();
-//     // "tea, milk, and bread"
+//     LocaleLists("en").text(["tea", "milk", "bread"]);                         // "tea, milk, and bread"
+//     LocaleLists("fr", ListKind.disjunction).text(["thé", "lait"]);            // "thé ou lait"
+//     LocaleLists("en", ListKind.unit, ListStyle.short).text(["3 ft", "7 in"]);   // "3 ft, 7 in"
+//
+// The data is that of CLDR. An object takes it once and writes many lists.
 
 import "locale" take Locale;
 import "locale/internal/lists" take CldrLists;
 import "collections/sequence" take Sequencing;
 
-// And, or, or units ("3 ft, 7 in").
+// How the items belong together: all of them, one of them, or the parts of a measure.
 enum ListKind = (conjunction, disjunction, unit);
 
-// Long, short or narrow.
+// How the words are written. In English: `a, b, and c`, `a, b, & c`, `a, b, c`.
 enum ListStyle = (long, short, narrow);
 
-// A list in words.
-object LocalizedList {
-    has values, patterns is @string;
+// The lists of a language.
+object LocaleLists {
+    has patterns is @string;
 
-    // values joined as locale writes a list of kind in style.
-    LocalizedList(
-        values is Sequencing<string>,
+    // Lists of a kind as locale writes them.
+    LocaleLists(
         locale is Locale,
-        kind is ListKind,
-        style is ListStyle
+        kind is ListKind = ListKind.conjunction,
+        style is ListStyle = ListStyle.long
     ) {
-        let count = values.size();
-        confirm count >= 0 && count <= 4096
-            else throw InvalidLocalizedList.because("item count must be 0..4096");
-        let items is @string = (0..count).map() -> index {
-            let text = values.item(index);
-            confirm text.length() <= 65536
-                else throw InvalidLocalizedList.because("item length exceeds 65536 scalars");
-            text;
-        };
-        let length = items.reduce(0) -> total, text {
-            total + text.length();
-        };
-        confirm length <= 1048576
-            else throw InvalidLocalizedList.because("aggregate input exceeds 1048576 scalars");
-        self.values = items;
-        let base = match kind {
-            case ListKind.conjunction {
-                0;
-            }
-            case ListKind.disjunction {
-                3;
-            }
-            else {
-                6;
-            }
-        };
-        let selected = base + match style {
-            case ListStyle.long {
-                0;
-            }
-            case ListStyle.short {
-                1;
-            }
-            else {
-                2;
-            }
-        };
-        patterns = if count < 2 {
-            [];
-        }
-        else {
-            LocalizedListPattern(locale: locale, style: selected).values();
-        };
+        patterns = ListPatterns(locale, kind, style).found();
     }
 
-    // The text.
-    string() is string {
-        let count = values.size();
+    // The same, by the tag of the locale, such as "pt-BR".
+    LocaleLists(
+        locale is string,
+        kind is ListKind = ListKind.conjunction,
+        style is ListStyle = ListStyle.long
+    ) {
+        patterns = ListPatterns(Locale(locale), kind, style).found();
+    }
+
+    // The items as one text; `""` without items.
+    text(items is Sequencing<string>) is string {
+        let count = items.size();
         if count == 0 {
             return "";
         }
         if count == 1 {
-            return values[0];
+            return items.item(0);
         }
-        let pattern = patterns;
         if count == 2 {
-            return pattern[0] + values[0] + pattern[1] + values[1] + pattern[2];
+            return patterns[0] + items.item(0) + patterns[1] + items.item(1) + patterns[2];
         }
-        // Expanding the nested CLDR composition into fragments avoids copying
-        // the complete accumulated list for each item. Placeholder text in an
-        // item is never reinterpreted as a pattern.
-        let prefixes is @string = (0..count - 3).map() -> index {
-            pattern[6];
-        };
+        // CLDR builds a list from its end: the last two items, then each one before them, then the first. The texts around an item are
+        // therefore those of its place.
         let parts is @string = (0..count).map() -> index {
-            if index == 0 {
-                pattern[9] + prefixes.join("") + pattern[3] + values[0];
-            }
-            else {
-                if index == 1 {
-                    pattern[4] + values[1] + pattern[5];
-                }
-                else {
-                    if index == count - 1 {
-                        pattern[10] + values[index] + pattern[11];
-                    }
-                    else {
-                        pattern[7] + values[index] + pattern[8];
-                    }
-                }
-            }
+            if index == 0: patterns[9] + patterns[6]
+                .repeat(count - 3) + patterns[3] + items.item(0) else: if index == 1: patterns[4] +
+                items.item(1) + patterns[5] else: if index == count - 1: patterns[10] + items.item(
+                    index
+                ) +
+                patterns[11] else: patterns[7] + items.item(index) + patterns[8];
         };
         parts.join("");
     }
 }
 
-hidden object LocalizedListPattern {
+// The texts around the items, for two of them, and for the start, the middle and the end of more: before the first of a pair, between
+// the two and after the second.
+hidden object ListPatterns {
     has locale is Locale;
-    has style is int;
+    has kind is ListKind;
+    has style is ListStyle;
 
-    LocalizedListPattern(locale is Locale, style is int) {
+    ListPatterns(locale is Locale, kind is ListKind, style is ListStyle) {
         self.locale = locale;
+        self.kind = kind;
         self.style = style;
     }
 
-    values() is @string {
-        confirm style >= 0 && style < 9 else throw InvalidLocalizedList.because("pattern style");
+    found() is @string {
+        let row = match kind {
+            case ListKind.conjunction: 0;
+            case ListKind.disjunction: 3;
+            case ListKind.unit: 6;
+        };
+        let index = row + match style {
+            case ListStyle.long: 0;
+            case ListStyle.short: 1;
+            case ListStyle.narrow: 2;
+        };
         let table = CldrLists();
-        let chain = locale.fallbacks();
-        for (0..chain.size()) -> index {
-            let found = table.lookup(chain[index], style);
-            if found.size() != 0 {
-                return found;
-            }
-        }
-        throw InvalidLocalizedList.because("missing pinned root data");
+        let nothing is @string = [];
+        locale.fallbacks().reduce(nothing) -> found, tag {
+            if found.size() > 0: found else: table.lookup(tag, index);
+        };
     }
 }
 
-// A list that cannot be written; reason says why.
-enum InvalidLocalizedList is Error = (because(reason is string));
+test "a list has the words of the language" {
+    let english = LocaleLists("en");
+    test.is(english.text(["tea", "milk", "bread"]), "tea, milk, and bread");
+    test.is(english.text(["tea", "milk"]), "tea and milk");
+    test.is(english.text(["tea"]), "tea");
+    let nothing is @string = [];
+    test.is(english.text(nothing), "");
+    test.is(LocaleLists("de").text(["a", "b", "c", "d", "e"]), "a, b, c, d und e");
+    test.is(LocaleLists("ja").text(["茶", "乳", "麺"]), "茶、乳、麺");
+    test.is(LocaleLists("xx").text(["a", "b", "c"]), LocaleLists("root").text(["a", "b", "c"]));
+}
 
-test "list item placeholders remain literal" {
-    test.is(
-        LocalizedList(
-            values: ["{1}", "{0}"],
-            locale: Locale("en"),
-            kind: ListKind.conjunction,
-            style: ListStyle.long
-        ).string(),
-        "{1} and {0}"
-    );
+test "a list may offer a choice or be a measure" {
+    test.is(LocaleLists("fr", ListKind.disjunction).text(["thé", "lait"]), "thé ou lait");
+    test.is(LocaleLists("en", ListKind.disjunction).text(["a", "b", "c"]), "a, b, or c");
+    test.is(LocaleLists("en", ListKind.unit, ListStyle.short).text(["3 ft", "7 in"]), "3 ft, 7 in");
+    test.is(LocaleLists("en", ListKind.unit, ListStyle.narrow).text(["3′", "7″"]), "3′ 7″");
+    test.is(LocaleLists(locale: "en", style: ListStyle.short).text(["a", "b", "c"]), "a, b, & c");
+}
+
+test "an item may have the marks of a pattern" {
+    test.is(LocaleLists("en").text(["{1}", "{0}"]), "{1} and {0}");
+    test.is(LocaleLists("en").text(["{1}", "{0}", "{1}"]), "{1}, {0}, and {1}");
 }

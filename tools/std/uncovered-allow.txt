@@ -57,7 +57,6 @@ compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
 crypto/key/PublicKey
 crypto/key/VerifyingKey
-locale/collation/CollationDataVersion
 locale/internal/currencies/CldrCurrencies
 locale/internal/currencies/CurrencySymbolLetters
 locale/internal/day_periods/CldrDayPeriods

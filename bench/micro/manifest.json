@@ -799,14 +799,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/case",
-      "locale"
+      "locale/case"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/case:LocalizedCase.new",
-      "locale/case:LocalizedCase.upper",
-      "locale:Locale.new"
+      "locale/case:LocaleCase.new",
+      "locale/case:LocaleCase.upper"
     ]
   },
   "normalize-nfc": {
@@ -1232,14 +1230,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/list",
-      "locale"
+      "locale/list"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/list:LocalizedList.new",
-      "locale/list:LocalizedList.string",
-      "locale:Locale.new"
+      "locale/list:LocaleLists.new",
+      "locale/list:LocaleLists.text"
     ]
   },
   "joined": {
@@ -8528,8 +8524,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/case:LocalizedCase.lower",
-      "locale/case:LocalizedCase.title",
+      "locale/case:LocaleCase.lower",
+      "locale/case:LocaleCase.title",
       "locale/number:Currency.order",
       "locale/number:LocaleMoney.new",
       "locale/number:LocaleMoney.text"

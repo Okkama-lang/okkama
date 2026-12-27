@@ -3,10 +3,9 @@ module bible/locale v1.0.0;
 // What a user reads depends on their language: plural forms come from the
 // locale's rules, lists are joined the way the language joins them, dates
 // are written in its words.
-import "locale" take Locale;
 import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
-import "locale/list" take LocalizedList, ListKind, ListStyle;
+import "locale/list" take LocaleLists;
 import "locale/date" take LocaleDates, DateStyle;
 import "time/date" take Date;
 import "io/stdout" take Stdout;
@@ -26,8 +25,7 @@ main() is int {
     }
     out.writeln("1.5 " + russian.text("unread", PluralNumber("1.5")));
     for ["en", "ru", "ja"] -> tag {
-        out.writeln(LocalizedList(values: ["tea", "milk", "bread"], locale: Locale(tag),
-            kind: ListKind.conjunction, style: ListStyle.long).string());
+        out.writeln(LocaleLists(tag).text(["tea", "milk", "bread"]));
     }
     let day = Date(year: 2026, month: 11, day: 17);
     for ["en", "fr", "ru"] -> tag {

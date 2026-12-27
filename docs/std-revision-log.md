@@ -8,6 +8,45 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `locale`, part 4 of 4: #1784. Done 2026-12-27
+
+Lists, case and sorting: `locale/list`, `locale/case`, and `locale/collation`, which is `locale/sorting` now. `locale` is done.
+
+**What was wrong.** Objects of one text, though a program has a language and many texts. To sort names it had to wrap each with four
+options without a default and take the texts out again. The strengths had the words of the algorithm. The case of every language went
+character by character, though only three have rules of their own. Four error enums.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- `numeric` is off unless asked for; the strength is `cases` (tertiary) and normalization is on.
+- No limit on the number of items in a list or on their length.
+- Keys of different orders are `InvalidArgument`; a `SortKey` says with `rules()` what it was made with, the version of ICU too.
+
+**Speed.** An object that is kept:
+
+| | Before | After |
+|---|---|---|
+| A list of three | 2.4 µs | 0.18 µs |
+| A word to capitals | 0.6–0.7 µs | 0.16 µs |
+| 1200 characters to lower case, German | 92 µs | 0.33 µs |
+| The same in Turkish | 57 µs | 1.2 µs |
+| 1200 characters to title case | 919–931 µs | 104–122 µs |
+| The order of two names | 3.0 µs | 0.9 µs |
+| 1000 names sorted | 2.0 ms | 1.0 ms |
+
+The runtime keeps the last order of ICU open in each thread (`native/collation.rs`); it opened one for each text.
+
+**Checked.** The old and the new case agree on 36,000 random texts of letters, marks and joiners in six languages. Sorting was tested with
+a local ICU 76.1; the cloud has none, and there its test passes without doing anything.
+
+**Decided.**
+- `title` is split with one regular expression. Its mark is `␟`; a text that has it, or a mark that changes the letter before it, goes the
+  long way by characters.
+- `LocaleSorting` sorts texts; everything else is sorted with `SortedBy` of `collections/ordering` by its `SortKey`.
+
+**Tests.** Inline. Micro benchmarks `locale-list`, `locale-case`, `locale-case-currency`.
+
 ## `locale`, part 3 of 4: #1783. Done 2026-12-27
 
 Dates and times: `locale/date_time` is now `locale/date`.

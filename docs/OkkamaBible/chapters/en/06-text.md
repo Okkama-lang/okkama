@@ -148,8 +148,7 @@ Case conversion is the one place where "no guessing" needs a qualification.
 same everywhere and needs no locale — but Turkish, Azeri and Lithuanian have
 their own rules (in Turkish, `"I".lower()` should be the dotless `"ı"`). Those
 rules live in the library, where the locale is an argument the reader can see:
-`LocalizedCase(text: "istanbul", locale: Locale("tr")).upper()` from
-`locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
+`LocaleCase("tr").upper("istanbul")` from `locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
 The builtins stay locale-free, so `"I".lower()` is `"i"` on every machine.
 
 ## 6.5 Equality and normalisation
@@ -410,4 +409,4 @@ is a few lines. The cost of a catastrophic pattern is an outage.
 - **Text assembly.** Extending a chain with `text + piece` costs the appended text rather than a copy of everything so far. A `TextBuffer` makes the intention to build one result explicit.
 - **Case conversion in the builtins has no locale.** `lower()` and `upper()`
   follow the Unicode default; Turkish, Azeri and Lithuanian rules are a
-  library call, `LocalizedCase` (issue #261).
+  library call, `LocaleCase` (issue #261).

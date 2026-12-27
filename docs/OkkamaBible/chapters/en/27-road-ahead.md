@@ -113,7 +113,7 @@ after it left open.
 
 - **Closed in 0.6.2.** Five items this section used to list are done: the
   library calls the string builtins instead of its old workarounds (#260),
-  `LocalizedCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
+  `LocaleCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
   decorators have asynchronous forms (#131), nine cleanup guards are
   `async destroy` objects (#329), and `okkama run -t` has report formats,
   seeds, workers and deadlines (#339).

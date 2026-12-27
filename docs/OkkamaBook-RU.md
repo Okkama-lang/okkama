@@ -771,8 +771,8 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 ```
 
 Регистр, который зависит от языка, например турецкие i с точкой и без,
-даёт `LocalizedCase(text:, locale:)` из `locale/case`: `lower()`, `upper()` и
-`title()`.
+даёт `LocaleCase("tr")` из `locale/case`: `lower(text)`, `upper(text)` и
+`title(text)`.
 
 `char` — одна кодовая точка. `"Жук".characters()` — `@char` строки,
 `letter.code()` — его кодовая точка, `letter.string()` (или `string(letter)`) —
@@ -5445,8 +5445,10 @@ DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными
 - `LocaleDates("de").text(day)` пишет дату, время, дату со временем и момент в
   часовом поясе, `month(8)` и `weekday(day)` — названия, а `DateStyle` говорит,
   насколько подробно.
-- `LocalizedList` пишет список. `LocalizedCase` меняет регистр по правилам языка
-  (турецкий, азербайджанский, литовский).
+- `LocaleLists("ru").text(names)` пишет список: `чай, молоко и хлеб`.
+  `LocaleCase("tr").upper(text)` меняет регистр по правилам языка (турецкий,
+  азербайджанский, литовский). `LocaleSorting("de").sorted(names)` ставит тексты
+  в порядке языка; ему нужна ICU 76.1.
 - `Translations("ru", Message("Open", "Открыть"), …)` хранит сообщения одного
   языка, а `texts.text("unread", 5)` даёт сообщение в той форме, которую
   требует `5`. У сообщения с числом есть

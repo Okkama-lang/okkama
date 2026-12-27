@@ -767,8 +767,8 @@ in the library, so the output does not depend on the host: a list is joined
 as the language joins it (an Oxford comma in English, `и` in Russian, `、`
 in Japanese), and a date is written in its words. Two things do come from the
 host: the system's locale, which the program asks for explicitly, and
-locale-aware sorting (`CollatedString`), which needs the pinned ICU library
-and says so with `UnavailableCollation` when it is missing. The words of the
+locale-aware sorting (`LocaleSorting`), which needs the pinned ICU library
+and says so with `LocaleError.unavailable` when it is missing. The words of the
 list are not translated: the program translates them, as its messages.
 
 ### Settings and logs: `config`, `logging`

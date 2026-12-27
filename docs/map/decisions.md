@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Texts are sorted by an order of a language (#1784, 2026-12-27)
+
+`LocaleSorting` of `locale/sorting` sorts texts itself and gives a `SortKey` for `SortedBy`. The strengths are named by what counts. ICU 76.1
+stays optional: without it the actions are `LocaleError.unavailable`. `LocaleLists` and `LocaleCase` are objects of a language too.
+
 ## A writer of dates belongs to a language and two styles (#1783, 2026-12-27)
 
 `LocaleDates(locale, date, time)` of `locale/date` writes every value of `time` and gives the names; an instant comes with its zone as a

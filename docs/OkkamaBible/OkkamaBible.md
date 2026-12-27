@@ -3593,8 +3593,7 @@ Case conversion is the one place where "no guessing" needs a qualification.
 same everywhere and needs no locale — but Turkish, Azeri and Lithuanian have
 their own rules (in Turkish, `"I".lower()` should be the dotless `"ı"`). Those
 rules live in the library, where the locale is an argument the reader can see:
-`LocalizedCase(text: "istanbul", locale: Locale("tr")).upper()` from
-`locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
+`LocaleCase("tr").upper("istanbul")` from `locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
 The builtins stay locale-free, so `"I".lower()` is `"i"` on every machine.
 
 ## 6.5 Equality and normalisation
@@ -4047,7 +4046,7 @@ is a few lines. The cost of a catastrophic pattern is an outage.
 - **Text assembly.** Extending a chain with `text + piece` costs the appended text rather than a copy of everything so far. A `TextBuffer` makes the intention to build one result explicit.
 - **Case conversion in the builtins has no locale.** `lower()` and `upper()`
   follow the Unicode default; Turkish, Azeri and Lithuanian rules are a
-  library call, `LocalizedCase` (issue #261).
+  library call, `LocaleCase` (issue #261).
 
 # Chapter 7. Absence Without Null
 
@@ -23981,10 +23980,9 @@ module bible/locale v1.0.0;
 // What a user reads depends on their language: plural forms come from the
 // locale's rules, lists are joined the way the language joins them, dates
 // are written in its words.
-import "locale" take Locale;
 import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
-import "locale/list" take LocalizedList, ListKind, ListStyle;
+import "locale/list" take LocaleLists;
 import "locale/date" take LocaleDates, DateStyle;
 import "time/date" take Date;
 import "io/stdout" take Stdout;
@@ -24004,8 +24002,7 @@ main() is int {
     }
     out.writeln("1.5 " + russian.text("unread", PluralNumber("1.5")));
     for ["en", "ru", "ja"] -> tag {
-        out.writeln(LocalizedList(values: ["tea", "milk", "bread"], locale: Locale(tag),
-            kind: ListKind.conjunction, style: ListStyle.long).string());
+        out.writeln(LocaleLists(tag).text(["tea", "milk", "bread"]));
     }
     let day = Date(year: 2026, month: 11, day: 17);
     for ["en", "fr", "ru"] -> tag {
@@ -24043,8 +24040,8 @@ in the library, so the output does not depend on the host: a list is joined
 as the language joins it (an Oxford comma in English, `и` in Russian, `、`
 in Japanese), and a date is written in its words. Two things do come from the
 host: the system's locale, which the program asks for explicitly, and
-locale-aware sorting (`CollatedString`), which needs the pinned ICU library
-and says so with `UnavailableCollation` when it is missing. The words of the
+locale-aware sorting (`LocaleSorting`), which needs the pinned ICU library
+and says so with `LocaleError.unavailable` when it is missing. The words of the
 list are not translated: the program translates them, as its messages.
 
 ### Settings and logs: `config`, `logging`
@@ -28843,7 +28840,7 @@ after it left open.
 
 - **Closed in 0.6.2.** Five items this section used to list are done: the
   library calls the string builtins instead of its old workarounds (#260),
-  `LocalizedCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
+  `LocaleCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
   decorators have asynchronous forms (#131), nine cleanup guards are
   `async destroy` objects (#329), and `okkama run -t` has report formats,
   seeds, workers and deadlines (#339).
@@ -29877,11 +29874,11 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `locale/case` | Text in the case a language writes it. |
-| `locale/collation` | Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings). |
+| `locale/case` | Upper, lower and title case as a language writes them. |
 | `locale/date` | Dates and times as a language writes them, and the names it has for months, days and zones. |
-| `locale/list` | Lists in words: "tea, milk and bread", "tea, milk ou bread". |
+| `locale/list` | Lists as a language writes them. |
 | `locale/number` | Numbers and money as a language writes them, and numbers as people type them. |
+| `locale/sorting` | Texts in the order of a language: `Äpfel` before `Zebra` in German, `z` before `ä` in Swedish. |
 | `locale/system` | The languages that the user of this computer wants, best first. |
 
 ### `logging`
@@ -30063,7 +30060,7 @@ documented.
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
-| `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
+| `runtime/collation` | The native layer under locale/sorting: the calls those modules make into the host runtime. |
 | `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |

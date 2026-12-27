@@ -2020,7 +2020,7 @@ USAGE:
     okkama env
 
 Prints the version, the executable, the std directory and the pinned ICU
-used by locale/collation. Host cryptography is built into Sparrow.
+used by locale/sorting. Host cryptography is built into Sparrow.
 OKKAMA_STDLIB_DIR and
 OKKAMA_ICU_LIBDIR override the installed locations.
 
