@@ -5428,10 +5428,10 @@
     "actions": [
       "web/request:RequestJson.at",
       "web/request:RequestJson.boolean",
+      "web/request:RequestJson.float",
       "web/request:RequestJson.get",
       "web/request:RequestJson.has",
       "web/request:RequestJson.int",
-      "web/request:RequestJson.integer",
       "web/request:RequestJson.items",
       "web/request:RequestJson.list",
       "web/request:RequestJson.names",
@@ -8036,7 +8036,7 @@
     "actions": [
       "json:Json.boolean",
       "json:Json.get",
-      "json:Json.integer",
+      "json:Json.int",
       "json:Json.list",
       "json:Json.names",
       "json:Json.number",
@@ -8076,7 +8076,6 @@
       "json:Json.maybe",
       "json:JsonMaybeReader.boolean",
       "json:JsonMaybeReader.int",
-      "json:JsonMaybeReader.integer",
       "json:JsonMaybeReader.list",
       "json:JsonMaybeReader.maybe",
       "json:JsonMaybeReader.node",
@@ -8098,8 +8097,7 @@
       "json:JsonMaybeReader.present",
       "json:JsonMaybeReader.text",
       "json:JsonPresenceReader.boolean",
-      "json:JsonPresenceReader.int",
-      "json:JsonPresenceReader.integer"
+      "json:JsonPresenceReader.int"
     ]
   },
   "json-presence-reader": {
@@ -8133,6 +8131,28 @@
       "json:JsonItems.new",
       "json:JsonItems.next",
       "json:JsonLines.write"
+    ]
+  },
+  "json-changes": {
+    "path": "std/json-changes.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "json"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "json:Json.bytes",
+      "json:Json.fields",
+      "json:Json.float",
+      "json:Json.merged",
+      "json:Json.minus",
+      "json:Json.new",
+      "json:Json.plus",
+      "json:JsonField.new",
+      "json:JsonItems.batch",
+      "json:JsonMaybeReader.float"
     ]
   },
   "plist-xml-source": {

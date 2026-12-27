@@ -13,7 +13,7 @@ object Bench {
         let x = v.string();
         let j = RequestJson(ParsedJson("{\"n\":"+x+",\"s\":\"a"+x+"\",\"b\":true,\"a\":["+x+"]}").root());
         let a = j.get("a");
-        let contribution = j.int("n") + j.integer("n") + j.number("n").rat().int() + j.text("s").length()
+        let contribution = j.int("n") + j.float("n").int() + j.number("n").rat().int() + j.text("s").length()
             + (if j.boolean("b") && j.has("n") { 1; } else { 0; }) + j.names().size()
             + a.size() + a.items().size() + a.at(0).int() + j.list("a").size();
         self.run(i + 1, n, acc + contribution);

@@ -4191,10 +4191,9 @@ total > Money(cents: 300);                           // order() == Order.greater
   (`+ Duration`, `- Duration`, `- Instant`, сравнения), `Decimal` (сравнения).
 
 Обычные целочисленные величины std используют произвольный `int` (#511):
-`Json.integer()` и `Row.integer(name)` возвращают `int`, их необязательные
-читатели — `Maybe<int>` или `Presence<int>`, а `Duration.nanoseconds()` —
-`int`. `Json.int()` и `Row.int(name)` по-прежнему требуют диапазон знакового
-64-битного числа. `Decimal.coefficient()`, `BigRational.numerator()` /
+`Row.int(name)` возвращает целое любого размера, `Json.int()` — до 4096 бит,
+потому что документ может прислать кто угодно; их необязательные читатели — `Maybe<int>` или `Presence<int>`, а `Duration.nanoseconds()` —
+`int`. `Decimal.coefficient()`, `BigRational.numerator()` /
 `denominator()`, длины HTTP-тел, целые plist и UID, размеры и счётчики тоже
 используют `int`. Доменные объекты и явная числовая обёртка `BigInt` остаются.
 

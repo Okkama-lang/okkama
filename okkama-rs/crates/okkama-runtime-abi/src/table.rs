@@ -442,10 +442,6 @@ natives! {
     TextBufferText = 649, "runtime/buffer@1::text_buffer_text/1", "(runtime.buffer::TextBufferState) -> string";
     JsonJsonParseBytesState = 650, "runtime/json@1::json_parse_bytes_state/2", "(@byte, int) -> runtime.json::JsonParseState";
     JsonJsonSplitState = 651, "runtime/json@1::json_split_state/1", "(int) -> runtime.json::JsonSplitState";
-    JsonJsonSplitFeed = 652, "runtime/json@1::json_split_feed/2", "(runtime.json::JsonSplitState, @byte) -> bool";
-    JsonJsonSplitFinish = 653, "runtime/json@1::json_split_finish/1", "(runtime.json::JsonSplitState) -> bool";
-    JsonJsonSplitNext = 654, "runtime/json@1::json_split_next/1", "(runtime.json::JsonSplitState) -> string";
-    JsonJsonSplitItem = 655, "runtime/json@1::json_split_item/1", "(runtime.json::JsonSplitState) -> @byte";
     JsonJsonSplitError = 656, "runtime/json@1::json_split_error/1", "(runtime.json::JsonSplitState) -> string";
     JsonJsonSplitOffset = 657, "runtime/json@1::json_split_offset/1", "(runtime.json::JsonSplitState) -> int";
     ProcessProcessStateOutputReadAsync = 669, "runtime/process@1::process_state_output_read_async/2", "async (runtime.process::ProcessState, int) -> @byte";
@@ -590,5 +586,12 @@ natives! {
     FsDirectoryKinds = 808, "runtime/fs@1::directory_kinds/1", "(string) -> %string:int";
     FsRootRootedEntryFacts = 809, "runtime/fs_root@1::rooted_entry_facts/1", "(runtime.fs_root::RootedEntryState) -> @int";
     HtmlHtmlEscaped = 810, "runtime/html@1::html_escaped/2", "(string, bool) -> string";
+    JsonJsonNodeFloat = 811, "runtime/json@1::json_node_float/1", "(runtime.json::JsonNodeState) -> float";
+    JsonJsonMemberFloat = 812, "runtime/json@1::json_member_float/2", "(runtime.json::JsonNodeState, string) -> float";
+    JsonJsonMemberKind = 813, "runtime/json@1::json_member_kind/2", "(runtime.json::JsonNodeState, string) -> int";
+    JsonJsonObjectMerged = 814, "runtime/json@1::json_object_merged/2", "(runtime.json::JsonNodeState, runtime.json::JsonNodeState) -> runtime.json::JsonNodeState";
+    JsonJsonObjectWithout = 815, "runtime/json@1::json_object_without/2", "(runtime.json::JsonNodeState, string) -> runtime.json::JsonNodeState";
+    JsonJsonSplitItems = 816, "runtime/json@1::json_split_items/2", "(runtime.json::JsonSplitState, @byte) -> @@byte";
+    JsonJsonSplitRest = 817, "runtime/json@1::json_split_rest/1", "(runtime.json::JsonSplitState) -> @@byte";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

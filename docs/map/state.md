@@ -145,6 +145,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   Part 15 (#1775): HTTP/2 is `http/internal/http2_{frame,settings,head,stream,output,connection,body,conversation,server}` with
   `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
   client's and `Http2ServerSession` the server's. `http` is done.
+- `json` (#1778): `std/json.ok` over `runtime/json`; the parser is `sparrow-core/src/host/native_json/parser.rs`, the cutter of streams
+  `okkama-runtime-core/src/native/json_split.rs`.
 - `io` (#1777): `std/io/stream.ok` (roles, `IoError`), `std/io.ok` (`ByteBuffer`, `TextInput`, `TextOutput`, `BufferedReading`,
   `LimitedReading`, `ChainedReading`, `Chunks`, `TeeWriting`, `ReadUntilEnd`, `Copy`, the asynchronous wrappers, `ByteInput`),
   `io/stdin`, `io/stdout`. The natives `runtime/input_state` and `runtime/io_decorators` are gone. Benchmarks `io-*`,

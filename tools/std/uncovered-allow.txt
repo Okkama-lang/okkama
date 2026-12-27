@@ -57,10 +57,6 @@ compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
 crypto/key/PublicKey
 crypto/key/VerifyingKey
-json/JsonLocation
-json/JsonMaybeReader
-json/JsonPointerToken
-json/JsonPresenceReader
 locale/collation/CollationDataVersion
 locale/currency/CurrencyDataVersion
 locale/currency/CurrencyFormat

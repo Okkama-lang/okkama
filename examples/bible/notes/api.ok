@@ -103,7 +103,7 @@ object NotesApi {
         confirm limit >= 1 && limit <= 100 else throw Exception.status(400, "limit must be from 1 to 100");
         let found = await store.after(after, limit + 1);
         let shown = found.take(limit);
-        let items = JsonField("items", Json(items: shown.map() -> note { note.json(); }));
+        let items = JsonField("items", shown.map() -> note { note.json(); });
         if found.size() > limit {
             let onward = "/api/notes?after=" + shown[limit - 1].id().string() + "&limit=" + limit.string();
             JsonReply(value: Json(items, JsonField("next", onward)));

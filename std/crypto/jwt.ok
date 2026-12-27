@@ -168,7 +168,7 @@ object JwtToken {
             plain;
         }
         else {
-            plain.merged(Json(JsonField("kid", key.id())));
+            plain + JsonField("kid", key.id());
         }
     }
 
@@ -176,12 +176,8 @@ object JwtToken {
         match lifetime {
             case Maybe.some(lifetime) {
                 let now = JwtNow(clock).seconds();
-                claims.merged(
-                    Json(
-                        JsonField("iat", now),
-                        JsonField("exp", now + lifetime::Span::seconds.int())
-                    )
-                );
+                claims + JsonField("iat", now) +
+                    JsonField("exp", now + lifetime::Span::seconds.int());
             }
             case Maybe.none: claims;
         };

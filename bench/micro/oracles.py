@@ -1467,6 +1467,17 @@ def _w244_json_streaming(i):
     return v + 2 + len(json.dumps({'k': v, 't': [True]}, separators=(',', ':')) + '\n')
 
 
+def _json_changes(i):
+    """json-changes: the document with a member more and one less, and its lines read again (#1778)."""
+    v = i % 9 + 1
+    order = {'id': v, 'price': v + 0.5, 'tags': ['new', 'vip'], 'counts': [v, 2, 3], 'rates': [0.5], 'flags': [True, False]}
+    paid = {name: value for name, value in {**order, 'state': 'paid'}.items() if name != 'rates'}
+    line = lambda value: len(json.dumps(value, separators=(',', ':')))
+    names = sum(len(name) + line(value) for name, value in paid.items())
+    read = sum(doc['id'] + 2 * v + 1 + v + line(doc) for doc in (paid, {**order, 'id': 2 * v}))
+    return names + read
+
+
 def _w244_plist_xml_source(i):
     """plist-xml-source"""
     v = i % 9 + 1
@@ -2475,6 +2486,7 @@ WORK244 = {
     'json-maybe-presence': _w244_json_maybe_presence,
     'json-presence-reader': _w244_json_presence_reader,
     'json-streaming': _w244_json_streaming,
+    'json-changes': _json_changes,
     'plist-xml-source': _w244_plist_xml_source,
     'plist-xml-text': _w244_plist_xml_text,
     'plist-dictionary-reads': _w244_plist_dictionary_reads,

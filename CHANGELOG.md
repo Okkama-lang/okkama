@@ -239,6 +239,35 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **`json`: arrays of scalars as they are, `+` and `-` for members, `float()`, and streams read by `for` (#1778).**
+
+  ```okkama
+  import "json" take Json, JsonField, JsonItems;
+
+  let order = Json(JsonField("id", 4711), JsonField("price", 12.5), JsonField("tags", ["new", "vip"]));
+  let paid = order + JsonField("state", "paid") - "tags";
+  paid.float("price");
+  for paid.fields() -> field { field::Member::name; }
+  for JsonItems(file) -> item { item.int("id"); }     // for await over a stream that is waited for
+  log <- paid <- "\n";
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Json(items: [Json("new"), Json("vip")])` | `Json(["new", "vip"])`; strings, ints, floats, `Decimal`s and bools, in `JsonField(name, …)` too |
+  | `json.integer()`, `integer(name)`; `int()` up to 64 bits | `int()`, `int(name)`, of up to 4096 bits, and `number()` for more; the readers of `maybe` and `presence` and `RequestJson` follow |
+  | `json.number(name).float()` | `json.float(name)`, also `float()`, in the readers of `maybe` and `presence`, and in `RequestJson` |
+  | `json.merged(Json(JsonField("state", "paid")))` | `json + JsonField("state", "paid")`; `json - "tags"` takes one out; `merged(other)` joins two objects |
+  | `names()`, then `get(name)` for each | `fields()` |
+  | `file <- json.string()` | `file <- json`; `Json` is a `ByteSource` |
+  | `pretty(2)` | `pretty()`; another indentation is `pretty(4)` |
+  | `JsonItems` of an `AsyncReading` | of a `Reading` too |
+  | `JsonItems(…, maximum_item: 0)`, `ParsedJson(text, 0)`: `JsonError.invalid`; `JsonError.invalid_indentation` | `InvalidArgument` of `error` |
+
+  `cbor` takes arrays of scalars in the same way: `Cbor(["new", "vip"])`.
+
+  137 KB are parsed in 0.54 ms instead of 0.93, a thousand lines of NDJSON are read in 1.1 ms instead of 2.5, `float(name)` takes
+  0.04 µs instead of 0.77, and one more member 0.39 µs instead of 2.5.
 - **`io`: bytes in memory are one object, a line at the end of the input is `none`, and one module has all that wraps a stream (#1777).**
 
   ```okkama

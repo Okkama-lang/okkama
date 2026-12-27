@@ -1021,9 +1021,7 @@ hidden object PortScript {
         ^steps = steps + [PortScriptBytes(PortJsonFrame(Json(
             JsonField("kind", "hello"),
             JsonField("protocol", protocol),
-            JsonField("codecs", Json(items: codecs.map() -> codec {
-                Json(codec);
-            })),
+            JsonField("codecs", codecs)
         )).bytes()).line()];
     }
 

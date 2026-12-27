@@ -525,10 +525,6 @@ fn push_line(out: &mut String, indentation: Option<usize>, level: usize) -> Resu
     Ok(())
 }
 
-/// The JSON spelling of an exact decimal (as `json.Json` writes it):
-/// positional while that stays short — integers up to 21 digits, fractions
-/// down to 1e-6, the thresholds of JavaScript's `Number#toString` — and the
-/// canonical scientific form beyond them, so the value is never expanded.
 /// An integer already in the form `push_number` writes: `0`, or an optional `-` and up to 21
 /// digits without a leading zero. Written as it is, without reading it as a decimal (#1180).
 fn plain_integer(text: &str) -> bool {
@@ -540,6 +536,15 @@ fn plain_integer(text: &str) -> bool {
             && digits.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// The float nearest to a JSON number; one past the range is the largest float, as a literal of the language is (#986).
+fn nearest(text: &str) -> f64 {
+    text.parse::<f64>().unwrap_or(0.0).clamp(f64::MIN, f64::MAX)
+}
+
+/// The JSON spelling of an exact decimal (as `json.Json` writes it):
+/// positional while that stays short — integers up to 21 digits, fractions
+/// down to 1e-6, the thresholds of JavaScript's `Number#toString` — and the
+/// canonical scientific form beyond them, so the value is never expanded.
 fn push_number(out: &mut String, parts: &crate::host::native_numbers::Decimal) {
     let digits = parts.digits.as_str();
     let length = digits.len() as i128;
@@ -651,6 +656,55 @@ impl Heap {
                     _ => return Err(invalid("JSON node has the wrong kind")),
                 };
                 self.json_text(text)?
+            }
+            JsonJsonNodeFloat | JsonJsonMemberFloat => {
+                let node = match native {
+                    JsonJsonNodeFloat => Some(self.json_id(args[0])?),
+                    _ => self.json_member(args[0], args[1])?,
+                };
+                match node.map(|id| self.json_nodes.get(id)).transpose()? {
+                    Some(Node::Number(text)) => Slot { tag: FLOAT, bits: nearest(text).to_bits() },
+                    _ => return Err(invalid("JSON node or member is missing or not a number")),
+                }
+            }
+            JsonJsonMemberKind => {
+                let Node::Object(names, values) = self.json_node(args[0])? else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let kind = match names.position(self.text(args[1])?) {
+                    Some(at) => self.json_nodes.get(values[at])?.kind(),
+                    None => -1,
+                };
+                Slot::small(kind)
+            }
+            JsonJsonObjectMerged => {
+                let (Node::Object(names, values), Node::Object(added, others)) =
+                    (self.json_node(args[0])?, self.json_node(args[1])?)
+                else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let (mut list, mut children) = (names.to_vec(), values.clone());
+                for (name, &value) in added.iter().zip(others) {
+                    match names.position(name) {
+                        Some(at) => children[at] = value,
+                        None => {
+                            list.push(name.clone());
+                            children.push(value);
+                        }
+                    }
+                }
+                self.json_new(Node::Object(list.into(), children))?
+            }
+            JsonJsonObjectWithout => {
+                let Node::Object(names, values) = self.json_node(args[0])? else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let (mut list, mut children) = (names.to_vec(), values.clone());
+                if let Some(at) = names.position(self.text(args[1])?) {
+                    list.remove(at);
+                    children.remove(at);
+                }
+                self.json_new(Node::Object(list.into(), children))?
             }
             JsonJsonNodeSize => match self.json_node(args[0])? {
                 Node::Array(values) | Node::Object(_, values) => Slot::small(values.len() as i64),
@@ -876,6 +930,39 @@ mod source_tests {
             _ => None,
         }).collect();
         assert_eq!(texts, ["дом 🏠", "-1.5e3"]);
+    }
+
+    /// #1778: names are shared between objects and compared without a set while they are few; the repeated one is
+    /// found on both sides of the limit.
+    #[test]
+    fn repeated_names_are_found_in_small_and_big_objects() {
+        use num_bigint::BigInt;
+        for count in [1usize, 2, 15, 16, 17, 40] {
+            let members: Vec<String> = (0..count).map(|i| format!("\"k{i}\":{i}")).collect();
+            let object = format!("{{{}}}", members.join(","));
+            assert!(super::parser::parse(&format!("[{object},{object}]"), &BigInt::from(9)).is_ok());
+            for again in [0, count - 1] {
+                // The same name spelled with an escape is the same name.
+                let text = format!("{{{},\"\\u006b{again}\":0}}", members.join(","));
+                let error = super::parser::parse(&text, &BigInt::from(9)).unwrap_err();
+                assert_eq!(error.duplicate.as_deref(), Some(format!("k{again}").as_str()), "{count}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_exponent_out_of_range_is_refused_and_a_long_spelling_is_not() {
+        let parse = |text: &str| super::parser::parse(text, &num_bigint::BigInt::from(9)).map(|_| ());
+        assert!(parse("1e999999999999").is_ok());
+        assert!(parse("1e000000000000000000000000000007").is_ok());
+        assert!(parse("0.001e9223372036854775807").is_ok());
+        assert!(parse("1e9223372036854775807").is_ok());
+        assert!(parse("1e9223372036854775808").is_err());
+        assert!(parse("1000e9223372036854775807").is_err());
+        assert!(parse("1.5e-9223372036854775808").is_err());
+        assert_eq!(super::nearest("1e999"), f64::MAX);
+        assert_eq!(super::nearest("-1e999"), f64::MIN);
+        assert_eq!(super::nearest("1e-999"), 0.0);
     }
 
     /// #1012: the member fast paths (`text(name)` and the like) find the

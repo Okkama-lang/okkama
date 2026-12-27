@@ -666,17 +666,17 @@ object RequestJson {
         }
     }
 
-    // This integer of any size.
-    integer() is int {
+    // This number as the nearest float.
+    float() is float {
         try {
-            origin.integer();
+            origin.float();
         }
         catch failure is JsonError {
             throw JsonProblem().failure(failure);
         }
     }
 
-    // This int.
+    // This integer.
     int() is int {
         try {
             origin.int();
@@ -771,12 +771,12 @@ object RequestJson {
         self.get(name).number();
     }
 
-    // The member as an integer of any size.
-    integer(name is string) is int {
-        self.get(name).integer();
+    // The member as the nearest float.
+    float(name is string) is float {
+        self.get(name).float();
     }
 
-    // The member as an int.
+    // The member as an integer.
     int(name is string) is int {
         self.get(name).int();
     }
@@ -860,6 +860,16 @@ object RequestJsonOptional {
         }
     }
 
+    // The member as the nearest float, or fallback.
+    float(fallback is float) is float {
+        try {
+            origin.float() else fallback;
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
     // The member's items, or none.
     items() is @RequestJson {
         let values is @Json = try {
@@ -911,12 +921,15 @@ hidden object JsonProblem {
     }
 
     number(location is string, spelling is string, reason is string) is string {
-        "JSON number " + spelling + " at " + JsonLocation(location).string() + ": " + reason;
+        let shown = if spelling.length() > 64: spelling.slice(0, 64) + "…" else: spelling;
+        "JSON number " + shown + " at " + JsonLocation(location).string() + ": " + reason;
     }
 }
 
 test "request JSON reading failures are 422 exceptions at the pointer" {
-    let body = RequestJson(ParsedJson("{\"name\":\"Ada\",\"age\":\"x\",\"nick\":null}").root());
+    let body = RequestJson(
+        ParsedJson("{\"name\":\"Ada\",\"age\":\"x\",\"nick\":null,\"height\":1.75}").root()
+    );
     test.is(body.text("name"), "Ada");
     test.is(
         try {
@@ -939,6 +952,20 @@ test "request JSON reading failures are 422 exceptions at the pointer" {
         "JSON value at /missing is missing"
     );
     test.is(body.optional("nick").text("anonymous"), "anonymous");
+    let long = (10.pow(5000) - 1).string();
+    test.is(
+        try {
+            RequestJson(ParsedJson("{\"n\":" + long + "}").root()).int("n");
+            "no";
+        }
+        catch Exception.status(code, detail) {
+            code.string() + " " + detail.length().string();
+        },
+        "422 110"
+    );
+    test.is(body.float("height"), 1.75);
+    test.is(body.optional("height").float(0.0), 1.75);
+    test.is(body.optional("weight").float(70.5), 70.5);
     test.is(
         try {
             body.optional("age").int(0);

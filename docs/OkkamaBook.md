@@ -4031,9 +4031,10 @@ total > Money(cents: 300);                           // order() == Order.greater
   (`+ Duration`, `- Duration`, `- Instant`, ordering), `Decimal` (ordering).
 
 Ordinary std integer quantities use arbitrary-precision `int` (#511):
-`Json.integer()` and `Row.integer(name)` return `int`, their optional readers
+`Row.int(name)` returns an integer of any size and `Json.int()` one of up to
+4096 bits, since a document may come from anybody; their optional readers
 return `Maybe<int>` or `Presence<int>`, and `Duration.nanoseconds()` returns
-`int`. `Json.int()` and `Row.int(name)` still require the signed 64-bit range.
+`int`.
 `Decimal.coefficient()`, `BigRational.numerator()` / `denominator()`, HTTP body
 lengths, plist integers and UIDs, sizes and counters also use `int`. Domain
 objects and the explicit `BigInt` numeric wrapper remain available.

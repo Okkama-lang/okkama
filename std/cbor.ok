@@ -19,14 +19,14 @@ import "runtime/cbor" take CborParseState, CborNodeState, cbor_decode, cbor_deco
 //
 // ```okkama,run
 // import "io/stdout" take Stdout;
-// let reply = Cbor(CborEntry("id", 4711), CborEntry("tags", Cbor(items: [Cbor("new"), Cbor(7)])));
+// let reply = Cbor(CborEntry("id", 4711), CborEntry("tags", Cbor(["new", "vip"])));
 // let bytes = reply.encoding();
 // let read = ParsedCbor(bytes).root();
 // Stdout().writeln(bytes.size().string(), " bytes: ", read.string());
 // Stdout().writeln(read.int("id").string());
 // ```
 // ```output
-// 18 bytes: {"id": 4711, "tags": ["new", 7]}
+// 21 bytes: {"id": 4711, "tags": ["new", "vip"]}
 // 4711
 // ```
 //
@@ -155,6 +155,38 @@ object Cbor {
             item::Node::state;
         };
         node = cbor_array_node(nodes);
+        root = self.node;
+    }
+
+    // An array of text strings: Cbor(["new", "vip"]).
+    Cbor(strings is @string) {
+        node = cbor_array_node(strings.map() -> value {
+            cbor_text_node(value);
+        });
+        root = self.node;
+    }
+
+    // An array of integers.
+    Cbor(ints is @int) {
+        node = cbor_array_node(ints.map() -> value {
+            cbor_int_node(value);
+        });
+        root = self.node;
+    }
+
+    // An array of floats.
+    Cbor(floats is @float) {
+        node = cbor_array_node(floats.map() -> value {
+            cbor_float_node(value);
+        });
+        root = self.node;
+    }
+
+    // An array of true and false.
+    Cbor(booleans is @bool) {
+        node = cbor_array_node(booleans.map() -> value {
+            cbor_boolean_node(value);
+        });
         root = self.node;
     }
 
@@ -1382,7 +1414,7 @@ test "members are read by their key in one step" {
         CborEntry("name", "Ada"),
         CborEntry("paid", true),
         CborEntry("blob", [byte(1), byte(2)]),
-        CborEntry("lines", Cbor(items: [Cbor("a"), Cbor("b")]))
+        CborEntry("lines", Cbor(["a", "b"]))
     ).encoding();
     let order = ParsedCbor(bytes).root();
     test.is(order.int("id"), 7);
@@ -1744,4 +1776,13 @@ hidden object CborTestUpload does AsyncReading {
         position.replace(end);
         content.slice(at, end);
     }
+}
+
+test "arrays of scalars need no Cbor around each (#1778)" {
+    test.is(HexEncoded(Cbor(["a", "b"]).encoding()).string(), "8261616162");
+    test.is(HexEncoded(Cbor([1, -7]).encoding()).string(), "820126");
+    test.is(HexEncoded(Cbor([1.5]).encoding()).string(), "81f93e00");
+    test.is(HexEncoded(Cbor([true, false]).encoding()).string(), "82f5f4");
+    test.is(HexEncoded(Cbor([byte(1), byte(2)]).encoding()).string(), "420102");
+    test.is(HexEncoded(Cbor(items: []).encoding()).string(), "80");
 }

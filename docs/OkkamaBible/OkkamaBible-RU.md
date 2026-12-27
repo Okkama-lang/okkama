@@ -23081,14 +23081,14 @@ wrong kind at /id
 отвечающий `Maybe` для каждого вида, поэтому значение по умолчанию пишется
 там, где значение используется: `order.maybe("note").text() else "none"`.
 
-Для записи используется тот же объект, собранный кодом: `Json(JsonField("id", 4711), …)` хранит члены по порядку; `string()` возвращает компактный текст, а `pretty(2)` добавляет отступы. Числа читаются точно, без `float`: `int()` требует знаковое 64-битное целое, `integer()` возвращает точный `int` любого размера в пределах ограничений преобразования, а `number()` — `Decimal`.
+Для записи используется тот же объект, собранный кодом: `Json(JsonField("id", 4711), …)` хранит члены по порядку; массив скаляров пишется как есть, `JsonField("tags", ["new", "vip"])`; `string()` возвращает компактный текст, а `pretty()` добавляет отступы. Изменённая копия получается операторами, как у словаря: `order + JsonField("state", "paid") - "tags"`. Число хранится так, как было написано, а выбирает читающий: `int()` возвращает целое до 4096 бит, `number()` — точный `Decimal`, `float()` — ближайший `float`.
 
 Ошибки модуля — значения `JsonError`. Ошибки чтения называют значение
 указателем RFC 6901 [[RFC 6901](#ref-rfc6901)]; ошибки разбора вместо этого несут смещение,
-строку и столбец исходника, а ошибки форматирования — неверный отступ.
+строку и столбец исходника.
 Попросить текст там, где
 в документе число, — `JsonError.wrong_kind("/id", …)`; отсутствующий член —
-`JsonError.missing`; число, не помещающееся в запрошенное целое, —
+`JsonError.missing`; дробь там, где просят целое, —
 `JsonError.invalid_number`. Разбор строгий, по RFC 8259 [[RFC 8259](#ref-rfc8259)]: порядок
 членов сохраняется, повторённое имя — ошибка, а не тихая перезапись, а
 вложенность останавливается на 128 уровнях, если вызывающий не разрешил
@@ -23408,11 +23408,11 @@ std.
 ничего, о чём его не просили.
 
 **Структурированные данные по частям.** `json` читает поток элемент за
-элементом в ограниченной памяти (#136): `for await JsonItems(origin:
-upload) -> item` обходит элементы одного массива верхнего уровня или
+элементом в ограниченной памяти (#136): `for JsonItems(file)
+-> item`, а для источника, которого ждут, `for await`, обходит элементы одного массива верхнего уровня или
 последовательность значений (NDJSON), каждый элемент разобран целиком и
-читается, как в разделе 22.10, а `JsonLines` пишет значения по одному на
-строку. Сломанный поток — это `JsonError` с байтовым смещением места
+читается, как в разделе 22.10, а строка пишется
+как `file <- item <- "\n"`. Сломанный поток — это `JsonError` с байтовым смещением места
 поломки, так что журнал из миллиона записей падает на той, что неверна, а
 не на смещении, которое никто не найдёт.
 
@@ -25304,8 +25304,7 @@ object Report {
     }
 
     json() is string {
-        let words_json = top.map() -> word { Json(word); };
-        Json(JsonField("lines", lines), JsonField("words", words), JsonField("top", Json(items: words_json))).string();
+        Json(JsonField("lines", lines), JsonField("words", words), JsonField("top", top)).string();
     }
 }
 
@@ -25875,7 +25874,7 @@ object NotesApi {
         confirm limit >= 1 && limit <= 100 else throw Exception.status(400, "limit must be from 1 to 100");
         let found = await store.after(after, limit + 1);
         let shown = found.take(limit);
-        let items = JsonField("items", Json(items: shown.map() -> note { note.json(); }));
+        let items = JsonField("items", shown.map() -> note { note.json(); });
         if found.size() > limit {
             let onward = "/api/notes?after=" + shown[limit - 1].id().string() + "&limit=" + limit.string();
             JsonReply(value: Json(items, JsonField("next", onward)));

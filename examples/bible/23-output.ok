@@ -21,8 +21,7 @@ object Report {
     }
 
     json() is string {
-        let words_json = top.map() -> word { Json(word); };
-        Json(JsonField("lines", lines), JsonField("words", words), JsonField("top", Json(items: words_json))).string();
+        Json(JsonField("lines", lines), JsonField("words", words), JsonField("top", top)).string();
     }
 }
 

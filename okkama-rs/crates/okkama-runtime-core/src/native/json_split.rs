@@ -49,7 +49,7 @@ pub struct Splitter {
 
 /// What `next` found.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Step {
+enum Step {
     Item,
     More,
     End,
@@ -73,17 +73,30 @@ impl Splitter {
         }
     }
 
+    /// The next piece of the stream. What was read is dropped here, once for a piece, so memory stays bounded.
     pub fn feed(&mut self, bytes: &[u8]) {
+        let read = self.value.map_or(self.cursor, |value| value.start);
+        self.pending.drain(..read);
+        self.offset += read as u64;
+        self.cursor -= read;
+        if let Some(value) = &mut self.value {
+            value.start = 0;
+        }
         self.pending.extend_from_slice(bytes);
+    }
+
+    /// Every item that ends in what has been fed; a mistake after them is in `error`.
+    pub fn items(&mut self) -> Vec<Vec<u8>> {
+        let mut items = Vec::new();
+        while self.advance() == Step::Item {
+            items.push(std::mem::take(&mut self.item));
+        }
+        items
     }
 
     /// The stream has ended: a scalar at the very end is complete.
     pub fn finish(&mut self) {
         self.finished = true;
-    }
-
-    pub fn item(&self) -> &[u8] {
-        &self.item
     }
 
     pub fn error(&self) -> Option<&(u64, String)> {
@@ -95,22 +108,13 @@ impl Splitter {
         Step::Error
     }
 
-    /// Drop what has been consumed, so memory stays bounded.
-    fn consume(&mut self, upto: usize) {
-        self.pending.drain(..upto);
-        self.offset += upto as u64;
-        self.cursor -= upto;
-    }
-
     fn skip_whitespace(&mut self) {
         while self.cursor < self.pending.len() && matches!(self.pending[self.cursor], b' ' | b'\t' | b'\n' | b'\r') {
             self.cursor += 1;
         }
-        let upto = self.cursor;
-        self.consume(upto);
     }
 
-    pub fn advance(&mut self) -> Step {
+    fn advance(&mut self) -> Step {
         if self.error.is_some() {
             return Step::Error;
         }
@@ -130,8 +134,6 @@ impl Splitter {
                 Mode::Unknown if byte == b'[' => {
                     self.mode = Mode::Array;
                     self.cursor += 1;
-                    let upto = self.cursor;
-                    self.consume(upto);
                 }
                 Mode::Unknown => self.mode = Mode::Sequence,
                 Mode::Done => return self.fail(self.cursor, "data after the array"),
@@ -145,8 +147,6 @@ impl Splitter {
                         _ => return self.fail(self.cursor, "expected , or ] between items"),
                     }
                     self.cursor += 1;
-                    let upto = self.cursor;
-                    self.consume(upto);
                 }
                 Mode::Array if byte == b']' => {
                     if self.required {
@@ -154,8 +154,6 @@ impl Splitter {
                     }
                     self.mode = Mode::Done;
                     self.cursor += 1;
-                    let upto = self.cursor;
-                    self.consume(upto);
                 }
                 Mode::Array | Mode::Sequence => {
                     if self.mode == Mode::Array && byte == b',' {
@@ -236,7 +234,6 @@ impl Splitter {
         self.item = self.pending[value.start..end].to_vec();
         self.value = None;
         self.cursor = end;
-        self.consume(end);
         if self.mode == Mode::Array {
             self.separator = true;
             self.required = false;
@@ -256,17 +253,15 @@ mod tests {
     fn items(pieces: &[&str]) -> Result<Vec<String>, String> {
         let mut splitter = Splitter::new(1024);
         let mut out = Vec::new();
-        let mut rest = pieces.iter();
-        loop {
-            match splitter.advance() {
-                Step::Item => out.push(String::from_utf8(splitter.item().to_vec()).unwrap()),
-                Step::End => return Ok(out),
-                Step::Error => return Err(splitter.error().unwrap().1.clone()),
-                Step::More => match rest.next() {
-                    Some(piece) => splitter.feed(piece.as_bytes()),
-                    None => splitter.finish(),
-                },
-            }
+        for piece in pieces {
+            splitter.feed(piece.as_bytes());
+            out.extend(splitter.items());
+        }
+        splitter.finish();
+        out.extend(splitter.items());
+        match splitter.error() {
+            Some(error) => Err(error.1.clone()),
+            None => Ok(out.into_iter().map(|item| String::from_utf8(item).unwrap()).collect()),
         }
     }
 
@@ -289,6 +284,28 @@ mod tests {
         let mut long = Splitter::new(4);
         long.feed(b"[\"abcdef\"]");
         long.finish();
-        assert_eq!(long.advance(), Step::Error);
+        assert!(long.items().is_empty() && long.error().is_some());
+    }
+
+    /// #1778: the items before a mistake come out first; its place counts from the start of the stream, and a stream
+    /// cut at any byte gives the same.
+    #[test]
+    fn every_cut_gives_the_same_items_and_the_same_place() {
+        for (text, count, place) in
+            [("  [ {\"a\": \"x,\\\"]\"} , [1, 2],\n 34 ]\n", 3, None), ("[1, 22, {\"a\":1} x]", 3, Some(16)), ("1 [2]\n{}", 3, None)]
+        {
+            for cut in 0..=text.len() {
+                let mut splitter = Splitter::new(1024);
+                let mut out = Vec::new();
+                for piece in [&text[..cut], &text[cut..]] {
+                    splitter.feed(piece.as_bytes());
+                    out.extend(splitter.items());
+                }
+                splitter.finish();
+                out.extend(splitter.items());
+                assert_eq!(out.len(), count, "{text:?} at {cut}");
+                assert_eq!(splitter.error().map(|error| error.0), place, "{text:?} at {cut}");
+            }
+        }
     }
 }

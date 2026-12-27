@@ -54,14 +54,14 @@ no intermediate "node" object to unwrap. An optional member is read with
 `maybe(name)`, which answers a `Maybe` for each kind, so the default is
 written where the value is used: `order.maybe("note").text() else "none"`.
 
-Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; `string()` returns compact text and `pretty(2)` indents it. Numbers read exactly, without a `float`: `int()` requires a signed 64-bit integer, `integer()` returns an exact `int` of any size within its conversion limits, and `number()` returns a `Decimal`.
+Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; an array of scalars is written as one, `JsonField("tags", ["new", "vip"])`; `string()` returns compact text and `pretty()` indents it. A changed copy is made by operators, as with a map: `order + JsonField("state", "paid") - "tags"`. A number is kept as it was written, and the reader chooses: `int()` returns an integer of up to 4096 bits, `number()` an exact `Decimal`, `float()` the nearest `float`.
 
 The module's errors are `JsonError` values. Read failures name the value
 by its RFC 6901 pointer [@rfc6901]; parse failures instead carry a source
-offset, line and column, and formatting errors name the invalid indentation.
+offset, line and column.
 Asking for text where the
 document has a number is `JsonError.wrong_kind("/id", …)`, a missing member
-is `JsonError.missing`, a number that does not fit the integer asked for is
+is `JsonError.missing`, a fraction where an integer is asked for is
 `JsonError.invalid_number`. Parsing is strict RFC 8259 [@rfc8259]: member
 order is kept, a repeated name is an error rather than a silent overwrite,
 and nesting stops at 128 levels unless the caller allows more.
@@ -368,10 +368,11 @@ or an asynchronous source; neither flushes nor closes anything it was not
 asked to.
 
 **Structured data in pieces.** `json` reads a stream item by item with
-bounded memory (#136): `for await JsonItems(origin: upload) -> item` walks
+bounded memory (#136): `for JsonItems(file) -> item`, or `for await` over a source that
+is waited for, walks
 the elements of one top-level array or a sequence of values (NDJSON), each
-item parsed whole and read as in Section 22.10, and `JsonLines` writes
-values one per line. A broken stream is a `JsonError` at the byte offset
+item parsed whole and read as in Section 22.10, and a line is
+written with `file <- item <- "\n"`. A broken stream is a `JsonError` at the byte offset
 where it broke, so a log of a million records fails at the one that is
 wrong, not at an offset nobody can find.
 

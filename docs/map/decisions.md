@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A JSON integer is an `int` of up to 4096 bits, and a document is changed by operators (#1778, 2026-12-27)
+
+`integer()` is gone from `json` and `web/request`: `int()` reads up to 4096 bits (a million digits of a request take seconds), `number()` is the exact `Decimal`, `float()` the nearest float.
+`json + JsonField(…)` and `json - "name"` give a changed copy, as with `Headers`. Arrays of scalars are taken as they are, in `cbor` too.
+
 ## The end of an input is `none`, and a buffer is a stream itself (#1777, 2026-12-27)
 
 `line()` of every text source is a `Maybe<string>` and `text()` is empty at the end; nothing throws for the end of an input. `ByteBuffer`

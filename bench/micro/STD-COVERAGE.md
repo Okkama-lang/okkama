@@ -174,7 +174,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `io/stdin` | — |
 | `io/stdout` | — |
 | `io/stream` | imap-exchange-perform |
-| `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, config-document-work |
+| `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, json-changes, config-document-work |
 | `locale/case` | locale-case, locale-case-currency |
 | `locale/collation` | — |
 | `locale/currency` | currency-digits, locale-case-currency |

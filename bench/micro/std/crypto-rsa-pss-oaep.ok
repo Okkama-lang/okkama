@@ -39,7 +39,7 @@ object Bench {
         let claims = JwtVerified(token: token, key: JwtKey(RsaPkcs1Verifying(public)), clock: StillClock()).claims();
         let total = (if checks.verified(message, signature) { 1; } else { 0; }) + (if pss.public_key().bytes() == public.bytes() { 2; } else { 0; })
             + 10 * secret.size() + (if back.matches(message) { 4; } else { 0; }) + 10000 * jws.size()
-            + (if jwt.verified(message, jws) { 8; } else { 0; }) + 10000000 * claims.integer("n");
+            + (if jwt.verified(message, jws) { 8; } else { 0; }) + 10000000 * claims.int("n");
         self.run(i + 1, n, acc + total % 7);
     }
 }

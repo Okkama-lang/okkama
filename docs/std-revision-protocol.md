@@ -38,7 +38,8 @@ native is reviewed with the public module that uses it. The generated `locale/in
    Nothing is removed from std: a capability stays, its form may change.
 6. **Measure again** and write the numbers into the ticket. A module does not get slower. The old build, the new one and
    Python run in turn, three times, in one sitting: figures of different hours differ by the load of the machine.
-7. **Everything that belongs to it** in the same change: users in std, examples and packages; Book, Bible and `/man/`
+7. **Everything that belongs to it** in the same change: users in std, examples, packages and
+   `okkama-rs/tools/playground/smoke.mjs` (only the CI of develop runs it); Book, Bible and `/man/`
    comments; CHANGELOG with before/after; the std inventory; the maps.
 8. **Write the entry in the [log](std-revision-log.md)**: what was wrong, the old and the new API name by name, the numbers,
    the decisions (the owner, 2026-12-25: so that nothing is redone twice). Start it with the work, not after it. A module is
@@ -79,7 +80,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `http` | 105 | 52784 | #1739 (part 1: messages), #1741 (part 2: content), #1742 (part 3: client), #1745 (part 4: credentials, proxies), #1747 (part 5: cookies), #1755 (part 6: conditions, ranges), #1756 (part 7: cache), #1757 (part 8: handlers, server), #1759 (part 9: forms, routes, files), #1761 (part 10: WebSocket), #1764 (part 11: server-sent events), #1767 (part 12: robots.txt, redirects), #1768 (part 13: XML-RPC), #1771 (part 14: HTTP/1.1), #1775 (part 15: HTTP/2) | done 2026-12-27 |
 | `i18n` | 4 | 3621 | #1776 | done 2026-12-27 |
 | `io` | 8 | 2645 | #1777 | done 2026-12-27 |
-| `json` | 1 | 2028 |  |  |
+| `json` | 1 | 2028 | #1778 | done 2026-12-27 |
 | `locale` | 11 | 6724 |  |  |
 | `logging` | 17 | 5080 |  |  |
 | `mail` | 27 | 14582 |  |  |

@@ -8,6 +8,51 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `json`: #1778. Done 2026-12-27
+
+One module of 2076 lines, the model for the others. The form stays; it got what the others have and it lacked.
+
+**What was wrong.** An array of scalars wrapped each of them. A float could be written and not read. `int()` and `integer()` came from the
+time when `int` had 64 bits. A document could not be changed by a member, nor walked with its names. Streams were asynchronous only.
+Wrong limits looked like wrong text. The parser made a hash set for each object, a big integer for each number, and copied strings
+character by character; an item of a stream was cut out by moving the rest of the piece.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- `int()` reads an integer of up to 4096 bits. A program that relied on the refusal over 64 bits has to compare. The limit is there
+  because a million digits, which fit into a request body, take 4.6 s to read; `integer()` had none. `number()` reads any.
+- `JsonItems` gives the items before a mistake, then throws the mistake each time it is asked.
+- `float()` past the range is the largest float, as a literal of the language is.
+- `maybe(name)` and `presence(name)` look at the member when they are asked, not when they are made. The errors are the same.
+
+**Speed.** 1000 orders, 137 KB; Python 3 beside it.
+
+| | Before | After | Python |
+|---|---|---|---|
+| Parse | 927 µs | 540 µs | 887 µs |
+| A small document | 0.91 µs | 0.56–0.64 µs | 0.87 µs |
+| Write | 280 µs | 279 µs | 721 µs |
+| Pretty | 323 µs | 322 µs | 767 µs |
+| NDJSON, 1000 lines | 2460–2630 µs | 1100 µs | 1496 µs |
+| Array from a stream, 1000 items | 2450–2600 µs | 1090 µs | |
+| `float(name)`, was `number(name).float()` | 0.77 µs | 0.044 µs | 0.028 µs |
+| `maybe(name).text()` | 0.22 µs | 0.13 µs | |
+| `maybe(name)` of a null | 0.16 µs | 0.08 µs | |
+| `merged` with one member | 2.55 µs | 0.56 µs | |
+| `+` one member | | 0.39 µs | |
+
+**Decided.**
+- `Json(items: …)` stays for arrays of `Json`. An empty array has to say what it is: `Json(items: [])`, `Json(fields: [])`.
+- `JsonLines` stays for an `AsyncWriting`, which has no `<-` chain; a `Writing` needs none: `file <- item <- "\n"`.
+- `JsonKindName`, `JsonLocation` and `JsonPointerToken` stay public: `web/request` says them in its replies.
+- Integers over 21 digits are still written with an exponent, as before.
+- `cbor` got the arrays of scalars at the same time. `CborEntry` did not: its keys are of three kinds already.
+
+**Left for later.** `RequestJson` of `web/request` only follows; its revision comes with `web`.
+
+**Tests.** Inline, and Rust tests of the parser and the splitter (a stream cut at every byte). Micro benchmark `json-changes`.
+
 ## `io`: #1777. Done 2026-12-27
 
 Eight modules of 2555 lines. Now four of 2240: `io`, `io/stream`, `io/stdin`, `io/stdout`.
@@ -2007,7 +2052,7 @@ of 0.12.3 too).
 - The pointer is found when an error or `pointer()` asks for it, never at a read. A key that is no text stands in it in
   diagnostic notation; a tag is no step.
 - `missing` carries no size: the place says it.
-- No `Cbor([1, 2, 3])` of scalars: `json` has none either, and `Cbor(@byte)` is a byte string.
+- `Cbor([1, 2, 3])` of scalars came with #1778, as in `json`; `Cbor(@byte)` is a byte string.
 
 ## `calendar`: #1685. Done 2026-12-25
 

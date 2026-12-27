@@ -30,7 +30,7 @@ object Bench {
         let fields = CombinedLogFields(base: LogFields(JsonField("a", 1), JsonField("b", v)), added: LogFields(JsonField("b", 2), JsonField("c", 3))).fields();
         let thresholds = LevelThresholds(fallback: LogLevel.warning, overrides: [LevelOverride(name: LogName("app", "db"), level: LogLevel.debug)]);
         let total = (if name.order(LogName("app", "m")) == Order.less { 1; } else { 2; }) + 10 * child.string().length()
-            + 100 * fields.members().size() + 1000 * fields.value("b").integer() + (if thresholds.allowed(child, level) { 10000; } else { 0; })
+            + 100 * fields.members().size() + 1000 * fields.value("b").int() + (if thresholds.allowed(child, level) { 10000; } else { 0; })
             + (if LevelThresholds(fallback: LogLevel.error).allowed(name, level) { 100000; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
