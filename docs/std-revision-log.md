@@ -47,6 +47,8 @@ of the wrappers were objects of the runtime with fifteen natives.
   asked, a writer that failed before.
 - The state of the wrappers is in `Atomic` fields of the objects. `runtime/input_state` and `runtime/io_decorators` are gone.
 
+**Found on the way:** the REPL failed on an error enum with data in two cases, `JsonError` among them (#1779, a patch of 0.12.7 too).
+
 **Tests.** Inline; the cases of the old tests are there. Standard input was also checked by hand with piped input.
 
 ## `i18n`: #1776. Done 2026-12-27

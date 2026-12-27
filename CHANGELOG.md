@@ -1184,6 +1184,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- The REPL goes on after an error enum with data in two or more cases, such as `JsonError`. Every input after `import "json"`
+  with a use of it failed: "the session program repeats the object name" (#1779).
 - A `.gz` file made of several streams (`cat a.gz b.gz`, `pigz`, `bgzip`) and a `.zst` file of several frames were
   "damaged": what followed the first one was an error. They are read as one, as RFC 1952 and RFC 8878 have it (#1708).
 - A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
