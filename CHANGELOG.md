@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.6] — 2026-12-27
+
+A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of
+any length are read and written to their end, forms and events come through as browsers and servers send them, a WebSocket that
+is refused gets an answer, and `robots.txt` and redirects follow what sites do. A value made by one argument of a call is no
+longer destroyed by another.
+
 ### Fixed
 
 - `FormText` reads a field of a multipart form that names no charset as UTF-8, which is what browsers send. A field with any
@@ -11748,7 +11755,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...HEAD
+[0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...v0.12.3
