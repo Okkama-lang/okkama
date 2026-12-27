@@ -105,7 +105,7 @@ fn the_full_guide_the_checklists_and_each_id_agree() {
     assert!(last.contains("### When to end the review") && last.contains("probabilistic"), "{last}");
 }
 
-/// #1732: design v0.6. Every section names its idioms, the nine together all the accepted ones and no other.
+/// #1732, #1789: design v0.7. Every section names its idioms, the nine together all the accepted ones and no other.
 #[test]
 fn the_design_guide_names_every_accepted_idiom() {
     const ACCEPTED: [&str; 18] = [
@@ -120,7 +120,7 @@ fn the_design_guide_names_every_accepted_idiom() {
     let accepted: std::collections::BTreeSet<&str> = ACCEPTED.into();
     let (code, full, _) = agents(&["design"]);
     assert_eq!(code, Some(0));
-    assert!(full.starts_with("# Okkama application design (v0.6)\n"), "{full}");
+    assert!(full.starts_with("# Okkama application design (v0.7)\n"), "{full}");
     assert_eq!(idioms(&full), accepted, "the guide names the accepted idioms and no other");
     for command in ["okkama agents idioms`", "okkama agents idioms OI-013`", "okkama agents idioms --checklist`"] {
         assert!(full.contains(command), "{command}");
@@ -164,7 +164,7 @@ fn the_design_guide_names_every_accepted_idiom() {
     assert_eq!(json(&["design", "--checklist"])["markdown"], lists.as_str());
 }
 
-/// #1733: Project Layout v0.4. Eight checklists with 31 items, each section with its own one and with references to
+/// #1733, #1789: Project Layout v0.5. Eight checklists with 31 items, each section with its own one and with references to
 /// idioms and design checklists that exist.
 #[test]
 fn the_layout_guide_has_eight_checklists_31_items_and_real_references() {
@@ -182,7 +182,7 @@ fn the_layout_guide_has_eight_checklists_31_items_and_real_references() {
     let items = |text: &str| text.lines().filter(|line| line.starts_with("- [ ] ")).map(str::to_string).collect::<Vec<_>>();
     let design = ids("AD", 9);
     let (_, full, _) = agents(&["layout"]);
-    assert!(full.starts_with("# Okkama project layout (v0.4)\n"), "{full}");
+    assert!(full.starts_with("# Okkama project layout (v0.5)\n"), "{full}");
     let (_, lists, _) = agents(&["layout", "--checklist"]);
     let headings = |text: &str| {
         let lines = text.lines().filter_map(|line| line.strip_prefix("### Checklist "));
@@ -581,13 +581,13 @@ fn table_rows(text: &str) -> Vec<Vec<&str>> {
 
 const EVALUATE_PARTS: [&str; 7] = ["protocol", "evidence", "idioms", "design", "scoring", "calibration", "report"];
 
-/// #1734: Design Evaluation v0.2. Every card is whole: a mark for each of 0, 1, 2, N/A and missing evidence, or the
+/// #1734, #1789: Design Evaluation v0.3. Every card is whole: a mark for each of 0, 1, 2, N/A and missing evidence, or the
 /// eleven levels, 110 in all, no two alike.
 #[test]
 fn the_evaluation_guide_has_18_idiom_cards_and_ten_properties_of_11_levels() {
     let full = evaluate(&[]);
     assert_eq!(full, include_str!("../../../../docs/agents/evaluate.md"), "the guide is embedded whole");
-    assert!(full.starts_with("# Okkama design evaluation (v0.2)\n"), "{full}");
+    assert!(full.starts_with("# Okkama design evaluation (v0.3)\n"), "{full}");
     assert!(full.contains("awaits independent validation"));
     let cards: Vec<&str> = full
         .lines()
@@ -646,7 +646,7 @@ fn the_views_of_the_evaluation_guide_agree() {
     for (number, args) in EVALUATE_PARTS.iter().map(|part| [*part]).chain([["--checklist"]]).enumerate() {
         let view = evaluate(&args);
         let body = evaluate_body(&view);
-        assert!(view.starts_with("# Okkama design evaluation (v0.2)\n\n"), "{args:?}: {view}");
+        assert!(view.starts_with("# Okkama design evaluation (v0.3)\n\n"), "{args:?}: {view}");
         assert!(body.starts_with(&format!("## {}. ", number + 1)) && full.contains(body.trim_end()), "{args:?}: {view}");
         assert_eq!(body.matches("\n## ").count(), 0, "{args:?} is one section");
         assert!(full.contains(&format!("`okkama agents evaluate {}`", args[0])), "{args:?} is in the index");
@@ -663,7 +663,7 @@ fn the_views_of_the_evaluation_guide_agree() {
     {
         let found = json(&[&["evaluate"], &args[..]].concat());
         assert_eq!((found["section"].as_str(), found["view"].as_str()), (Some("evaluate"), Some(name)), "{args:?}");
-        assert_eq!(found["version"], "0.2");
+        assert_eq!(found["version"], "0.3");
         assert_eq!(found["ids"], serde_json::json!(expected));
         assert_eq!(found["markdown"], evaluate(&args).as_str(), "{args:?}");
         assert_eq!(found["id"].is_null(), name != "card", "{args:?}");
@@ -671,7 +671,7 @@ fn the_views_of_the_evaluation_guide_agree() {
     let named = json(&["evaluate"])["references"].clone();
     assert_eq!((&named["idioms"], &named["properties"]), (&serde_json::json!(IDIOMS), &serde_json::json!(ids("D", 10))));
     let entry = json(&[]);
-    assert_eq!((&entry["evaluate"]["version"], &entry["evaluate"]["ids"]), (&"0.2".into(), &serde_json::json!(expected)));
+    assert_eq!((&entry["evaluate"]["version"], &entry["evaluate"]["ids"]), (&"0.3".into(), &serde_json::json!(expected)));
     for part in entry["evaluate"]["parts"].as_array().unwrap() {
         assert!(part == "checklist" || EVALUATE_PARTS.contains(&part.as_str().unwrap()), "{part}");
     }
@@ -1145,7 +1145,143 @@ fn the_evaluation_says_how_to_settle_a_tie_and_how_to_score_one_file() {
     assert!(!evaluate(&["D-10"]).contains("One file"), "D-10 stays about the participants");
     // The revision is in the guide, in the JSON and in the report; the version and the scales stay.
     let found = json(&["evaluate", "report"]);
-    assert_eq!((found["version"].as_str(), found["revision"].as_str()), (Some("0.2"), Some("0.2.1")));
-    assert_eq!(json(&[])["evaluate"]["revision"], "0.2.1");
-    assert!(evaluate(&["report"]).contains("(v0.2, revision 0.2.1)") && flat(&["0"]).contains("- **0.2.1** (2026-12-26)."));
+    assert_eq!((found["version"].as_str(), found["revision"].as_str()), (Some("0.3"), Some("0.3.0")));
+    assert_eq!(json(&[])["evaluate"]["revision"], "0.3.0");
+    assert!(evaluate(&["report"]).contains("(v0.3, revision 0.3.0)") && flat(&["0"]).contains("- **0.3.0** (2026-12-27)."));
+}
+
+/// #1789: what the short views themselves say, without the rest of the guide: a claim about authority names its path and
+/// its promise, a claim about scattered maintenance names one edit and two places.
+#[test]
+fn the_short_views_hold_the_rules_for_authority_and_for_file_boundaries() {
+    let flat = |args: &[&str]| {
+        let (code, text, err) = agents(args);
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for (args, parts) in [
+        (
+            &["evaluate", "OI-013"][..],
+            &["Name the consumer, the call path and the promise", "even if the reader never calls it", "an independent path. Count it only when the promise covers that path",
+              "the substitution is systematic and supports 0", "state the missing fact and use insufficient evidence"][..],
+        ),
+        (&["evaluate", "OI-007"], &["no material timing choice is N/A", "is unknown, use insufficient evidence", "`once let` is optional"]),
+        (
+            &["evaluate", "D-08"],
+            &["For 7, name one requested edit, two production sites that must change together", "only to find the owner can justify 8", "For 4, identify the forced export"],
+        ),
+        (&["evaluate", "--checklist"], &["through which path and under which promise?", "distinguish lookup costs, coordinated edits and forced exports"]),
+        (&["design", "AD-03"], &["**Trace the authority to its source.**", "Does the promise cover an independent path?"]),
+        (&["design", "AD-05"], &["**Try removal first.**", "Can you remove the step before adding a boundary?"]),
+        (&["design", "AD-09"], &["**Match the evidence to the claim.**", "mark any proposed check as unrun"]),
+        (&["layout", "PL-02"], &["Two copies of one rule risk disagreement", "moving it inside the same build module and crossing an import"]),
+        (&["layout", "PL-06"], &["need not let a client install it in an existing resource", "Which test modules does the selected command reach?"]),
+    ] {
+        let text = flat(args);
+        for part in parts {
+            assert!(text.contains(part), "{args:?}: {part}: {text}");
+        }
+    }
+    // The questions of a section are those of `--checklist`.
+    for (guide, id) in [("design", "AD-03"), ("design", "AD-05"), ("design", "AD-09"), ("layout", "PL-02"), ("layout", "PL-06")] {
+        let (_, lists, _) = agents(&[guide, "--checklist"]);
+        assert!(agents(&[guide, id]).1.lines().filter(|line| line.starts_with("- [ ] ")).all(|line| lists.contains(line)), "{id}");
+    }
+    // The accepted idiom stays as it was: the scope is guidance for its assessment.
+    assert!(!flat(&["idioms", "OI-013", "--accepted"]).contains("independent path"));
+}
+
+/// The files of a small program in a directory of its own, and one command on them: its exit status and its output.
+fn program(files: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("okkama-agents-program-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let output = tree::okkama().args(args).current_dir(&dir).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (output.status.code(), format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
+}
+
+/// #1789: the contrast of AD-03 and of the card of OI-013, in the language: a reader of drafts and their registrar.
+#[test]
+fn a_view_narrows_one_draft_and_a_public_constructor_is_another_path() {
+    const DRAFTS: &str = r#"
+module drafts;
+
+role Reading { text() is string; }
+
+object Draft does Reading {
+    has words is string;
+
+    Draft(:words);
+
+    text() is string { words; }
+    withdrawn() is string { "withdrawn: " + words; }
+}
+
+object Registrar {
+    Registrar();
+
+    view() is Reading { Draft(words: "charter"); }
+    whole() is Draft { Draft(words: "charter"); }
+}
+"#;
+    let reader = |body: &str| format!("module reader;\n\nimport \"drafts\" take {body}");
+    let check = |drafts: &str, reader: &str| program(&[("drafts.ok", drafts), ("reader.ok", reader)], &["check", "reader.ok"]);
+    // The narrow result: the draft behind the view cannot be withdrawn through it.
+    let (code, refused) = check(DRAFTS, &reader("Registrar;\n\nmain() is int { Registrar().view().withdrawn().length(); }\n"));
+    assert!(code == Some(1) && refused.contains("Role \"Reading\" has no action \"withdrawn\""), "{refused}");
+    // The wider result permits it: a leak, whether or not a reader calls it.
+    assert_eq!(check(DRAFTS, &reader("Registrar;\n\nmain() is int { Registrar().whole().withdrawn().length(); }\n")).0, Some(0));
+    // Another draft is an independent path. It is open here, and nothing in this module reserves creation.
+    let own = reader("Draft;\n\nmain() is int { Draft(words: \"mine\").withdrawn().length(); }\n");
+    assert_eq!(check(DRAFTS, &own).0, Some(0));
+    // With creation promised to the registrar alone, a hidden object keeps the promise and the view still works.
+    let reserved = DRAFTS.replace("object Draft does", "hidden object Draft does").replace("    whole() is Draft { Draft(words: \"charter\"); }\n", "");
+    let (code, refused) = check(&reserved, &own);
+    assert!(code == Some(1) && refused.contains("cannot take hidden declaration \"Draft\""), "{refused}");
+    assert_eq!(check(&reserved, &reader("Registrar;\n\nmain() is int { Registrar().view().text().length(); }\n")).0, Some(0));
+}
+
+/// #1789: the contrast of PL-02 and D-08: a file of the same build module keeps a name hidden and its tests in the run, an
+/// import needs the name public and leaves the tests to another run; two places that hold one rule can disagree.
+#[test]
+fn a_file_split_a_module_export_and_a_second_copy_have_different_prices() {
+    const PARCEL: &str = "module parcels;\n\nmain() is int { Zone(weight: 2).rate() - 7; }\n";
+    const ZONE: &str = r#"module parcels;
+
+hidden object Zone {
+    has weight is int;
+
+    Zone(:weight);
+
+    rate() is int { if weight > 10 { 9; } else { 7; } }
+}
+
+test "a light parcel" { test.is(Zone(weight: 2).rate(), 7); }
+"#;
+    let files = |main: &str, zones: &str, args: &[&str]| program(&[("main.ok", main), ("zones.ok", zones)], args);
+    // Split inside one build module.
+    assert_eq!(files(PARCEL, ZONE, &["run", "main.ok", "zones.ok"]).0, Some(0));
+    let (code, tests) = files(PARCEL, ZONE, &["run", "-t", "main.ok", "zones.ok"]);
+    assert!(code == Some(0) && tests.contains("PASS: a light parcel"), "{tests}");
+    // The same split across an import: refused while hidden, accepted once the name and its constructor are public.
+    let importing = PARCEL.replace("module parcels;", "module parcels;\n\nimport \"zones\" take Zone;");
+    let imported = ZONE.replace("module parcels;", "module zones;");
+    let (code, refused) = files(&importing, &imported, &["check", "main.ok"]);
+    assert!(code == Some(1) && refused.contains("cannot take hidden declaration \"Zone\""), "{refused}");
+    let public = imported.replace("hidden object", "object");
+    assert_eq!(files(&importing, &public, &["run", "main.ok"]).0, Some(0));
+    let (code, tests) = files(&importing, &public, &["run", "-t", "main.ok"]);
+    assert!(code == Some(4) && !tests.contains("a light parcel"), "{tests}");
+    // One edit, a new rate. With one owner it is one place, wherever the file is; a label with a copy of the rate is wrong
+    // when only the owner changes.
+    let label = |rate: &str| format!("module parcels;\n\nmain() is int {{ Zone(weight: 2).rate() - {rate}; }}\n");
+    let changed = ZONE.replace("7;", "8;");
+    assert_eq!(files(&label("Zone(weight: 3).rate()"), &changed, &["run", "main.ok", "zones.ok"]).0, Some(0));
+    assert_eq!(files(&label("7"), &changed, &["run", "main.ok", "zones.ok"]).0, Some(1));
 }

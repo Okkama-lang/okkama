@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A claim about authority names its path and its promise (#1789, 2026-12-27; owner's texts)
+
+- The three guides are the owner's texts, taken byte for byte from the ticket. What we add goes into the tests, not into them.
+- A reference is judged by what it permits, used or not. Creating another object is an independent path; it counts only when the
+  promise covers it, for example reserved creation. Evaluation 0.3.0 keeps the criteria, scales and denominators of 0.2.
+- The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
+  rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
+
 ## Texts are sorted by an order of a language (#1784, 2026-12-27)
 
 `LocaleSorting` of `locale/sorting` sorts texts itself and gives a `SortKey` for `SortedBy`. The strengths are named by what counts. ICU 76.1

@@ -1,6 +1,6 @@
-# Okkama application design (v0.6)
+# Okkama application design (v0.7)
 
-**This guide is 40 KB, more than many tools show of one command.** Read it in
+**This guide is 42 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents design 0-5`, each step ends with the command of the next one.
 `okkama agents design --index` lists the steps and every section with its size;
@@ -209,6 +209,14 @@ result type is fine when its variants have a common meaning and the contract
 says which of them are open to each side. A difference in the abilities of
 particular implementations does not by itself call for separate types.
 
+**Trace the authority to its source.** Name the consumer, the promise and the
+path through an input, result or successor. A reader given a view of a draft
+cannot withdraw it through that view. If the result also offers withdrawal,
+the extra action is available even when unused. Constructing a different draft
+is a separate path. Examine it when the promise reserves creation or withdrawal
+across the application. A role alone establishes no such authorisation rule.
+Do not charge the code for a defect that requires rewriting the provider.
+
 ### Representation independence of caps
 
 For each cap, name its consumers and what they may rely on as stable. Two
@@ -245,9 +253,13 @@ on the same conditions and each chooses its outward form itself, the shared cap
 may stay. Compare the benefit of the split with the price of keeping two
 descriptions of one fact in step.
 
+A value may use a peer's cap to answer a question it owns. Two weights can
+compare exact quantities in a shared unit. Keep the comparison in the weight
+object. A rounded shipping label has a different contract.
+
 ### Checklist AD-03 · The authority of client and producer
 
-- [ ] Which extra action or information can the client reach? If the contract were narrowed, which real scenario would stop working?
+- [ ] Through which path does this client obtain the extra action or fact? Does the promise cover an independent path? What would narrowing actually prevent?
 - [ ] Which events may each participant declare? Can it declare, in its own name, that someone else's work is complete?
 - [ ] What can the producer base each permitted outcome on at the moment of the answer? Which fact appears only at the next step?
 - [ ] In a thought experiment, change the permitted format or precision of another consumer's representation. Do order, selection, equality and the decisions of independent consumers hold, `fake` included?
@@ -336,7 +348,9 @@ Introduce own state, identity and storage only when they are needed to keep a
 promise. Taking part in an operation together does not by itself mean a shared
 transaction.
 
-**Before you introduce an abstraction**, compare two variants on one real client.
+**Try removal first.** Can the disputed step disappear without moving a duty
+or losing a guarantee? Before adding a role, callback or wrapper, compare the
+simpler collaboration with the proposed one on the same client.
 For a new object, role, cap, result variant or intermediary, name at least one
 concrete gain. Which rule gets an owner, which authority disappears, which
 guarantee can now be expressed or which dependency can be isolated? Count the
@@ -360,11 +374,13 @@ Then check each delegating action. Direct delegation through `uses` is right
 when it expresses part of the object's promise, keeps access narrow or spares
 the client from knowing about an inner participant. If an action opens another
 object's operation for no reason, remove it within the permitted changes of the
-API. That an object has a rule of its own does not justify all its actions.
+API. A short action that replaces an inner value with its successor can preserve
+the identity and remaining state of the whole. Removing it may force the client
+to rebuild the whole. Check each action on its own merits.
 
 ### Checklist AD-05 · Objects too many and too few
 
-- [ ] What becomes possible or guaranteed once the abstraction is introduced? What is the simplest variant without it, and how much does the client have to know in each variant?
+- [ ] Can you remove the step before adding a boundary? Which decision, transition or guarantee would the client then have to preserve?
 - [ ] What does the client lose if the whole object is removed? What changes if the object is kept and only one delegating action is removed? Compare the knowledge and authority the client needs in each case.
 - [ ] Do the reverse check. Do independent clients repeat the same sequence with the same conditions of stopping and recovery? Establish whether that sequence has a meaning of its own.
 - [ ] If one object makes decisions for several participants, whom does each decision belong to? Check that the coordination leaves the participants their own rules.
@@ -585,6 +601,14 @@ In Okkama, `okkama run -t FILE.ok` runs only the tests of the files named on the
 command line. Tests of imported modules need a run of their own; `okkama agents
 workflow` shows the project-wide loop.
 
+**Match the evidence to the claim.** Rejection of one call proves that this
+call is unavailable through this type in this build. Another path may exist.
+An accepted call shows what a client can request. An execution trace can show
+that it ran. A receipt for a queued write proves acceptance. To claim a durable
+change, identify the commit guarantee or a check after reopening the resource.
+In a read-only review, cite existing evidence and mark any proposed check as
+unrun.
+
 ### Checklist AD-09 · Checking your own conclusions
 
 - [ ] Which concrete wrong result could pass the check before? Which data and which assertion now tell it apart from the right one?
@@ -592,7 +616,7 @@ workflow` shows the project-wide loop.
 - [ ] For every new boundary, find in the final code the gain promised under AD-05. Which duty was taken off the client, and what had to be added?
 - [ ] After a fixture changed or tests moved, which check still detects each significant earlier breakage?
 - [ ] If the order of events matters, what confirms that each point was reached? How does the test behave when one participant is slow to start? If a wait is seen only through a timeout, is the check declared probabilistic?
-- [ ] Which conclusions were confirmed by running, which only follow from the code and which remain assumptions? Correct the wording if a claim is stronger than its check.
+- [ ] Which call was rejected or permitted, which action actually ran, and which outcome was confirmed? State what remains an assumption.
 
 ### When to end the review
 

@@ -11,7 +11,7 @@ pub(super) const EVALUATE: &str = include_str!("../../../../../docs/agents/evalu
 /// The numbered sections of the guide, in order, by the names the command line takes. The last one is `--checklist`.
 const PARTS: [&str; 8] = ["protocol", "evidence", "idioms", "design", "scoring", "calibration", "report", "checklist"];
 
-/// The guide's version, from its title: `# Okkama design evaluation (v0.2)`.
+/// The guide's version, from its title: `# Okkama design evaluation (v0.3)`.
 fn version() -> &'static str {
     title(EVALUATE).rsplit_once("(v").map_or("", |(_, version)| version.trim_end_matches(')'))
 }

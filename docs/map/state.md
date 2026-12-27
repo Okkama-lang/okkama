@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
+
+`docs/agents/{design,layout,evaluate}.md` have the SHA-256 the ticket gives; no code of the command changed. Tests in
+`okkama-cli/tests/agents.rs`: what the short views say, and the contrasts compiled and run. When #1676 lands, look again at the
+sentences about `blade test` in `workflow.md` 6-7, in `design.md` section 9 and in `layout.md` section 7. Experiments with models
+are the owner's.
+
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
 
 Branch `release/0126` from main; the defects were found by the std revision in develop.

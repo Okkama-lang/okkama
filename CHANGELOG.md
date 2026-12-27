@@ -1271,6 +1271,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- The guides of `okkama agents` are at Application Design v0.7, Project Layout v0.5 and Design Evaluation v0.3 (#1789), with
+  the same idioms, criteria, scales, IDs and commands. A claim about excess authority names the consumer, the path and the
+  promise: a permitted call counts even when nobody makes it, and creating another object is an independent path that counts only
+  if the promise covers it (`design AD-03`, `evaluate OI-013`). `design AD-05` tries removal before a new boundary, `design
+  AD-09` matches the evidence to the claim. `layout PL-02` and `PL-06` compare a file of the same build module with an import and
+  ask which tests the command reaches. `evaluate D-08` tells a longer search from two places that must change together.
 - The long guides of `okkama agents` can be read in pieces, by a tool that shows only so much of an output (#1736):
   `okkama agents language --index` lists the sections with their sizes and the steps to read the guide in, each at most
   24 KiB and ending with the command of the next one. `okkama agents language 3.5`, `style 1.2` or `design 0-5` prints a

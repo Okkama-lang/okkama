@@ -1,6 +1,6 @@
-# Okkama project layout (v0.4)
+# Okkama project layout (v0.5)
 
-**This guide is 34 KB, more than many tools show of one command.** Read it in
+**This guide is 35 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents layout 0-6`, each step ends with the command of the next one.
 `okkama agents layout --index` lists the steps and every section with its size;
@@ -152,10 +152,15 @@ the intermediate states of parsing would have to be opened, try to leave them
 together and offer only the finished action. If there is no consumer of its own,
 it is reasonable to keep the former place.
 
+For the requested edit, record the path a maintainer would open first, the
+production sites that must change together and the guarantees a move would
+alter. A detour costs a lookup. Two copies of one rule risk disagreement.
+Record changes to test expectations separately.
+
 ### Checklist PL-02 · The price of a boundary
 
 - [ ] What does the new file give the reader? What more does a separate module give the consumer? Which ambiguity will disappear thanks to the directory?
-- [ ] How exactly will the new file get into the build? Will the visibility boundary change? What can be hidden, and which names that were internal will have to be opened?
+- [ ] Which entries or imports include this file? Compare keeping it in place, moving it inside the same build module and crossing an import. Which names must become public?
 - [ ] Does every new public name have a consumer with a need of its own? If the name is needed only to connect the parts of one decision that were moved apart, compare a joint build with keeping one file.
 
 ## 3. Group by meaning and reasons to change
@@ -339,11 +344,16 @@ hidden object that a public action returns as a public role) or keeping the
 former boundary. That a constructor is called from outside does not yet justify a
 right to choose its arguments freely.
 
+Trace new construction rights to a specific client. Being able to construct
+a value need not let a client install it in an existing resource. Report the
+exposure itself if the contract forbids it. To claim a forbidden update, show
+the public operation that accepts the value and makes the update effective.
+
 ### Checklist PL-06 · Visibility and build
 
 - [ ] Compare the changed paths with the `module` declarations, the imports and the manifests. Can a consumer still get the same type by the promised public path?
 - [ ] Which declarations became more visible? Find a concrete consumer of each new public contract. If one is needed only to get around a cycle, reconsider the direction of the dependency.
-- [ ] Which ways to create an object, change a state or announce a result became available after the move? Which guarantee protects each new path?
+- [ ] Can a new consumer construct a value, submit it, or commit a change? Which promise covers each path? Which test modules does the selected command reach?
 - [ ] Are the links between arguments that closed assembly used to ensure still there? Can the needed action be offered with less authority?
 
 ## 7. Keep tests runnable and meaningful
@@ -422,13 +432,13 @@ choice may go unnoticed. If the test checked which result came out, asserting
 only that there is a result is weaker. For the riskiest replacement, check that
 the former breakage is still detected. When you apply both guides, use AD-09.
 
-Establish which modules the test tool really visits in the installed version.
-In Okkama, `okkama run -t FILE.ok` runs only the tests of the files named on
-the command line, and `blade test` runs those of the package's entry: neither
-runs the tests of an imported module. Run every file that holds tests, check
-nested directories and all entry points, and put that into the project's normal
-command and CI so that a developer does not have to remember extra steps
-(`okkama agents workflow`).
+Establish which modules the installed test tool visits. A file named in
+`okkama run -t` and a module imported by it have different test scopes. For
+`blade test`, check the installed version, selected applications and actual
+test list. Compare that list with the project suites, including imported and
+standalone modules. Cover any missing modules in the normal project command
+and CI, grouping the files of each build module together. Avoid duplicate runs
+when discovery already covers them. See `okkama agents workflow`.
 
 ### Checklist PL-07 · The boundary of test code
 

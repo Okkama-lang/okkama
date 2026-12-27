@@ -1,6 +1,6 @@
-# Okkama design evaluation (v0.2)
+# Okkama design evaluation (v0.3)
 
-**This guide is 82 KB, more than many tools show of one command.** Read it in
+**This guide is 84 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents evaluate 0-2`, each step ends with the command of the next one.
 `okkama agents evaluate --index` lists the steps and every section with its size;
@@ -29,9 +29,9 @@ readiness for release or the author's qualification from them.
 
 | Parameter | Value |
 |---|---|
-| Revision | 0.2.1, a clarification of v0.2: the same criteria, scales and denominators (see History) |
+| Revision | 0.3.0, evidence for authority and file boundaries (see History) |
 | Object of evaluation | One fixed version of an application, a library or an explicitly bounded part of a system |
-| Grounds | The 18 accepted Okkama idioms (`okkama agents idioms`), Application Design v0.6 (`okkama agents design`), Project Layout v0.4 (`okkama agents layout`) |
+| Grounds | The 18 accepted Okkama idioms (`okkama agents idioms`), Application Design v0.7 (`okkama agents design`), Project Layout v0.5 (`okkama agents layout`) |
 | Two results | A profile of adherence to the idioms, OI, and an independent evaluation of ten design properties, D |
 | Default mode | A static, read-only review: reading the sources, the contracts, the build description and the behavioural tests |
 | Purpose | Self-check, blind review, comparison of implementations and analysis of design changes |
@@ -44,6 +44,8 @@ written against the
 at commit `def8999`.
 
 ## History
+
+- **0.3.0** (2026-12-27). Requires a named path for a claim about authority and a concrete edit for a claim about dispersed maintenance. The criteria, scales and denominators are unchanged. Preserve earlier observations with their original revision. Compare wording on the same code before attributing a difference to the guide.
 
 - **0.2.1** (2026-12-26). Clarifies how to choose a mark, and changes no criterion, anchor, scale or denominator. The OI scale states the order of the decision and what to do when two neighbouring marks fit the same facts: the lower one, as the D scale already had it. D-08 has a worked example of a project in one file. The protocol says that a request for an evaluation is no permission to edit or to run the project.
 - **0.2.** The first edition in the toolchain.
@@ -142,6 +144,14 @@ thought experiment**. Do not present the result of a thought experiment as a
 check that was carried out. To prove that a path does not exist, analyse the
 available entry points and dependencies. One successful call that you found does
 not prove consistency across the whole project.
+
+**Use the smallest witness.** For a claimed excess, give the existing client
+type, the call it permits, the action or result in question and the promise
+that rules it out. A possible call can establish exposure. Claims of actual
+use or commitment need their own evidence. If the example works only after
+changing the provider, explain which defect already exists in the submitted
+code or drop the finding. Prefer removal when it preserves the promise without
+moving a duty to the client.
 
 ### Scope, impact and confidence
 
@@ -335,9 +345,11 @@ of the data.
 - **N/A** — There is no choice of strategy of any substance.
 - **Insufficient evidence** — If the conclusion depends on an unknown frequency or price, record insufficient evidence instead of an assumption about speed.
 
-**Keep in mind.** `once let` is not mandatory. An empty constructor does not by
+**Keep in mind.** A trivial conversion with no material timing choice is N/A.
+If repeated retrieval matters but its cost or frequency would decide the mark
+and is unknown, use insufficient evidence. An empty constructor does not by
 itself justify 2. Compare a deferred action, a repeated computation and a saved
-result on a real path where this choice is substantial.
+result on a real path where this choice is substantial. `once let` is optional.
 
 ### OI-009 · Minimal Representation Contracts
 
@@ -378,6 +390,22 @@ reliably restricts the senders.
 - **0** — The main interaction requires a universal performer or a choice by its internal construction, or systematically lets a participant assume someone else's authority contrary to the promise.
 - **N/A** — There is no consumer of another participant's behaviour.
 - **Insufficient evidence** — By the general rule: the question is significant and the missing evidence could change the mark.
+
+**Scope of authority.** Name the consumer, the call path and the promise it
+would violate. A reader that receives a read-only view cannot withdraw the
+draft through that view. If the result also permits withdrawal, that is a
+specific leak even if the reader never calls it. Creating another draft is
+an independent path. Count it only when the promise covers that path, for
+example when only a registrar may create drafts. Role narrowing alone does
+not guarantee application-wide authorisation.
+
+**Choose the mark.** A single unintended action on an otherwise restricted
+result supports 1. If the ordinary contract lets every participant issue
+the registrar's decisions as its own, the substitution is systematic and
+supports 0. A visible constructor alone does not prove either case. If the
+promised scope is unclear and the two readings would change the mark, state
+the missing fact and use insufficient evidence. Keep a justified score when
+the ambiguity concerns only a separate interaction.
 
 **Keep in mind.** A concrete type may be narrow enough. A role with one
 implementation may restrict authority.
@@ -853,6 +881,12 @@ to open a constructor in the second. Check the real way of building. For a
 separate reduction of D-08, show which consequence is caused by the location of
 the code.
 
+For 7, name one requested edit, two production sites that must change together
+and the consequence of updating only one. A second file visited only to find
+the owner can justify 8. Updating a test expectation does not duplicate the
+rule. For 4, identify the forced export, the missing independent consumer and
+the guarantee lost. A different hypothetical redesign supplies no evidence.
+
 | Score | Observable grounds |
 |---:|---|
 | 0 | Location and dependencies systematically hide the owners of the main rules. |
@@ -1115,7 +1149,7 @@ omissions.
 
 ### 7.1. Scope and conclusion
 
-- The snapshot, the scope, the mode, the version and the revision of the methodology (v0.2, revision 0.2.1), the versions of the catalogue and the guides. For a comparative series, add the anonymised ID of the run.
+- The snapshot, the scope, the mode, the version and the revision of the methodology (v0.3, revision 0.3.0), the versions of the catalogue and the guides. For a comparative series, add the anonymised ID of the run.
 - The available sources, the exclusions and the limitations.
 - The strongest decision, and the most significant limitation if one was established.
 
@@ -1196,7 +1230,7 @@ conclusions.
 - [ ] Are scope, impact and confidence told apart? Is there a separate consequence for every additional row that the same cause changes?
 - [ ] Have all 18 OI received grounds for 0, 1, 2, N/A or insufficient evidence? Is there positive evidence for every two, and are both sides of partial adherence shown for every one?
 - [ ] Do all 10 properties D have an integer from 0 to 10 or a justified insufficient evidence? Is the border with the neighbouring score shown?
-- [ ] Were both sides of authority, the ownership of the order of actions, the actual build and the price of splitting or removing a participant checked?
+- [ ] Who can request or confirm each action, through which path and under which promise? Who orders the actions? For the actual build, distinguish lookup costs, coordinated edits and forced exports. What would removal cost?
 - [ ] Do the sums and the available maximums add up? Are omissions excluded from the numeric calculations and stated explicitly?
 - [ ] In a comparison, are the original profiles kept, is the common intersection used and is later calibration kept separate?
 - [ ] Are substantial violations of the main promise reported separately from the sum? Is it stated what should be kept, and why?
