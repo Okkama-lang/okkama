@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-302 of 355 non-runtime module files have an explicitly declared measured action.
+302 of 356 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -178,9 +178,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale` | locale-case, locale-list, likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
 | `locale/case` | locale-case, locale-case-currency |
 | `locale/collation` | — |
-| `locale/date_time` | localized-date, locale-gregorian-names, locale-localized-times, locale-gmt-offset |
+| `locale/date` | localized-date, locale-gregorian-names, locale-localized-times, locale-dates-kept, locale-gmt-offset |
 | `locale/internal/currencies` | cldr-tables, locale-cldr-numbers |
 | `locale/internal/day_periods` | — |
+| `locale/internal/digits` | — |
 | `locale/internal/gregorian` | locale-cldr-gregorian |
 | `locale/internal/iana` | cldr-tables, locale-cldr-gregorian, locale-cldr-numbers |
 | `locale/internal/likely` | cldr-tables |

@@ -18,6 +18,7 @@ module locale/number v1.0.0;
 import "error" take InvalidArgument;
 import "locale" take Locale, LocaleError;
 import "locale/internal/numbers" take CldrNumbers;
+import "locale/internal/digits" take LocaleDigits;
 import "locale/internal/currencies" take CldrCurrencies, CurrencySymbolLetters;
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
@@ -656,36 +657,17 @@ hidden object CurrencyNames {
 // The symbols and the digits of a locale.
 hidden object NumberData {
     has symbols, patterns is @string;
-    has digits is string;
-    has profile, threshold is int;
-    has system is string;
+    has digits is LocaleDigits;
 
-    // Those of locale. The digits are of its keyword `nu`, or its own when std cannot write those.
     NumberData(locale is Locale) {
         let table = CldrNumbers();
-        let rows is @NumberRow = locale.fallbacks().map() -> tag {
-            NumberRow(table.row(tag));
-        };
-        let known is @NumberRow = rows.filter() -> row {
-            row.available();
-        };
-        let first = known[0];
-        let wanted = first.system(locale.keyword("nu") else "default");
-        let own = first.system("default");
-        let asked = table.digits(wanted);
-        let system = if asked.length() == 10: wanted else: own;
-        let found = known.reduce(-1) -> found, row {
-            if found >= 0: found else: row.profile(system);
-        };
-        let local = first.profile(system);
-        let profile = if local >= 0: local else: first.profile(own);
-        let signs = table.profile(found);
+        let own = LocaleDigits(locale);
+        let signs = table.profile(own::Keys::signs);
         symbols = signs;
-        patterns = if profile == found: signs else: table.profile(profile);
-        digits = if system == wanted: asked else: table.digits(system);
-        threshold = first.threshold();
-        self.profile = profile;
-        self.system = system;
+        patterns = if own::Keys::patterns == own::Keys::signs: signs else: table.profile(
+            own::Keys::patterns
+        );
+        digits = own;
     }
 
     // The signs, the separators and how many digits stand before the first separator at least.
@@ -727,11 +709,11 @@ hidden object NumberData {
         }
 
         threshold is int {
-            threshold;
+            digits::Keys::threshold;
         }
 
         system is string {
-            system;
+            digits::Keys::system;
         }
     }
 
@@ -747,70 +729,22 @@ hidden object NumberData {
 
     // The patterns of compact numbers, by the power of ten and the plural category, as in `3:one`.
     compact(long is bool) is %string:string {
-        CldrNumbers().compact(profile, long);
+        CldrNumbers().compact(digits::Keys::patterns, long);
     }
 
     // The text with its digits 0 to 9 in the digits of the locale.
     localized(text is string) is string {
-        if digits == "0123456789" {
-            return text;
-        }
-        let local = digits.characters();
-        let written is @string = text.characters().map() -> character {
-            let code = character.code();
-            if code >= 48 && code <= 57: local[code - 48].string() else: character.string();
-        };
-        written.join("");
+        digits.localized(text);
     }
 
     // The text with the digits of the locale as 0 to 9.
     plain(text is string) is string {
-        if digits == "0123456789" {
-            return text;
-        }
-        (0..10).reduce(text) -> read, digit {
-            read.replace(digits.slice(digit, digit + 1), digit.string());
-        };
+        digits.plain(text);
     }
 }
 
 // The kinds of patterns that a locale has for numbers.
 hidden enum NumberKind = (plain, scientific, percent);
-
-// What CLDR says of a tag: its systems of digits and their profiles.
-hidden object NumberRow {
-    has values is @string;
-
-    NumberRow(values is @string) {
-        self.values = values;
-    }
-
-    available() is bool {
-        values.size() > 0;
-    }
-
-    // The system that a word of the keyword `nu` means.
-    system(word is string) is string {
-        let named = match word {
-            case "default": values[0];
-            case "native": values[1];
-            case "traditio": values[2];
-            case "finance": values[3];
-            case _: word;
-        };
-        if named == "": values[0] else: named;
-    }
-
-    threshold() is int {
-        Number(values[4]).int();
-    }
-
-    // The number of the profile of a system, or -1.
-    profile(system is string) is int {
-        let place = values[5].split(",").index_of(system) else -1;
-        if place < 0: -1 else: Number(values[6].split(",")[place]).int();
-    }
-}
 
 // A pattern of CLDR: what stands around a positive and a negative number, how its digits are grouped, how many digits an
 // exponent has, and how many zeros a compact number.

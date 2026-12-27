@@ -1849,10 +1849,8 @@ def _w244_locale_gregorian_names(i):
             "de": "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag",
             "fr": "lundi mardi mercredi jeudi vendredi samedi dimanche"}
 
-    v = i % 9 + 1
     era = {"en": "AD", "de": "n. Chr.", "fr": "ap. J.-C."}[loc]
-    return (code(MONTHS[loc].split()[i % 12]) + code(DAYS[loc].split()[i % 7]) + code(era) + code("AM" if i % 24 < 12 else "PM")
-            + code("%02d" % v) + 1 + 1)
+    return (code(MONTHS[loc].split()[i % 12]) + code(DAYS[loc].split()[i % 7]) + code(era) + code("AM" if i % 24 < 12 else "PM"))
 
 
 def _w244_locale_localized_times(i):
@@ -1894,9 +1892,17 @@ def _w244_locale_localized_times(i):
     names = {"en": ("Central European Standard Time", "Central European Summer Time"),
              "de": ("Mitteleurop\u00e4ische Normalzeit", "Mitteleurop\u00e4ische Sommerzeit"),
              "fr": ("heure normale d\u2019Europe centrale", "heure d\u2019\u00e9t\u00e9 d\u2019Europe centrale")}[loc]
-    combination = "{1} {0}" if loc == "fr" else "{1}, {0}"
     return (code(short_time(h, m)) + code(short_both(local, h, m)) + code(short_both(plus3.date(), plus3.hour, plus3.minute))
-            + code(short_both(there.date(), there.hour, there.minute)) + code(names[1 if summer else 0]) + code(combination))
+            + code(short_both(there.date(), there.hour, there.minute)) + code(names[1 if summer else 0]))
+
+
+def _w244_locale_dates_kept(i):
+    """locale-dates-kept"""
+    months = "January February March April May June July August September October November December".split()
+    y, m, d = 2000 + i % 30, 1 + i % 12, 1 + i % 28
+    # CLDR 46: the medium date and time of de, the long date of en.
+    text = "%02d.%02d.%d" % (d, m, y) + "%s %d, %d" % (months[m - 1], d, y) + "%02d:%02d:%02d" % (i % 24, i * 7 % 60, i % 60)
+    return sum(ord(c) for c in text)
 
 
 def _w244_locale_gmt_offset(i):
@@ -2395,6 +2401,7 @@ WORK244 = {
     'locale-case-currency': _w244_locale_case_currency,
     'locale-gregorian-names': _w244_locale_gregorian_names,
     'locale-localized-times': _w244_locale_localized_times,
+    'locale-dates-kept': _w244_locale_dates_kept,
     'locale-gmt-offset': _w244_locale_gmt_offset,
     'locale-cldr-gregorian': _w244_locale_cldr_gregorian,
     'locale-cldr-numbers': _w244_locale_cldr_numbers,

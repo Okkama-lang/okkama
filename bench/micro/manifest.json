@@ -4620,12 +4620,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/date_time"
+      "locale/date"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/date_time:LocalizedDate.new",
-      "locale/date_time:LocalizedDate.string"
+      "locale/date:LocaleDates.new",
+      "locale/date:LocaleDates.text"
     ]
   },
   "json-log-line": {
@@ -8541,18 +8541,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/date_time"
+      "locale/date"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/date_time:GregorianLocaleData.date",
-      "locale/date_time:GregorianLocaleData.era",
-      "locale/date_time:GregorianLocaleData.month",
-      "locale/date_time:GregorianLocaleData.new",
-      "locale/date_time:GregorianLocaleData.number",
-      "locale/date_time:GregorianLocaleData.period",
-      "locale/date_time:GregorianLocaleData.time",
-      "locale/date_time:GregorianLocaleData.weekday"
+      "locale/date:LocaleDates.era",
+      "locale/date:LocaleDates.month",
+      "locale/date:LocaleDates.new",
+      "locale/date:LocaleDates.period",
+      "locale/date:LocaleDates.weekday"
     ]
   },
   "locale-localized-times": {
@@ -8561,18 +8558,26 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/date_time"
+      "locale/date"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/date_time:GregorianLocaleData.combination",
-      "locale/date_time:LocalizedInstant.new",
-      "locale/date_time:LocalizedInstant.string",
-      "locale/date_time:LocalizedLocalDateTime.string",
-      "locale/date_time:LocalizedTime.string",
-      "locale/date_time:LocalizedZoneName.string",
-      "locale/date_time:LocalizedZoneObservation.local",
-      "locale/date_time:LocalizedZoneObservation.new"
+      "locale/date:LocaleDates.new",
+      "locale/date:LocaleDates.text",
+      "locale/date:LocaleDates.zone"
+    ]
+  },
+  "locale-dates-kept": {
+    "path": "std/locale-dates-kept.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "locale/date"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "locale/date:LocaleDates.text"
     ]
   },
   "locale-gmt-offset": {
@@ -8581,12 +8586,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "locale/date_time"
+      "locale/date"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "locale/date_time:LocalizedGmtOffset.new",
-      "locale/date_time:LocalizedGmtOffset.string"
+      "locale/date:LocaleDates.new",
+      "locale/date:LocaleDates.offset"
     ]
   },
   "locale-cldr-gregorian": {

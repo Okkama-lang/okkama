@@ -32,7 +32,7 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
         Native::CldrCldrField => {
             let index = int(&args[2])?.to_i64();
             let at = index.and_then(|index| usize::try_from(index).ok());
-            let field = at.and_then(|at| row.and_then(|row| row.split('\t').nth(at)));
+            let field = at.and_then(|at| row.and_then(|row| field(row, at)));
             match field {
                 Some(field) => Ok(text(field.to_string())),
                 None => Err(failure(
@@ -49,6 +49,28 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             None => string_array(std::iter::empty::<&str>()),
         }),
     }
+}
+
+/// The field at `at` of a row. The tabs before it are counted by the piece, which the compiler does with vectors: a field far in
+/// a row of dates costs a tenth of cutting the row up to it.
+fn field(row: &str, at: usize) -> Option<&str> {
+    const PIECE: usize = 64;
+    let bytes = row.as_bytes();
+    let (mut start, mut left) = (0, at);
+    while left > 0 {
+        let piece = &bytes[start..bytes.len().min(start + PIECE)];
+        if piece.is_empty() {
+            return None;
+        }
+        let tabs = piece.iter().map(|byte| u8::from(*byte == b'\t')).sum::<u8>() as usize;
+        if tabs < left {
+            (start, left) = (start + piece.len(), left - tabs);
+            continue;
+        }
+        let tab = piece.iter().enumerate().filter(|(_, byte)| **byte == b'\t').nth(left - 1)?.0;
+        (start, left) = (start + tab + 1, 0);
+    }
+    row[start..].split('\t').next()
 }
 
 /// The fields text of `key` in `table`; `None` without such a key.
@@ -195,9 +217,9 @@ mod tests {
         };
         let Ok(size) = call(Native::CldrCldrSize, None) else { panic!("size") };
         assert_eq!(size.as_int().ok().and_then(|n| n.to_i64()), Some(whole.len() as i64));
-        for at in [0, 1, whole.len() - 1] {
+        for (at, expected) in whole.iter().enumerate() {
             let Ok(field) = call(Native::CldrCldrField, Some(at as i64)) else { panic!("field {at}") };
-            assert_eq!(field.as_string().ok(), Some(whole[at]));
+            assert_eq!(field.as_string().ok(), Some(*expected));
         }
         assert!(call(Native::CldrCldrField, Some(whole.len() as i64)).is_err());
         assert!(call(Native::CldrCldrField, Some(-1)).is_err());

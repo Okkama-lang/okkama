@@ -8,6 +8,46 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `locale`, part 3 of 4: #1783. Done 2026-12-27
+
+Dates and times: `locale/date_time` is now `locale/date`.
+
+**What was wrong.** An object for each kind of value, each of which looked up the data of the language again. Two enums with the same four
+words, and a third object to say both. The names of months and days were behind an object of the insides, with widths in numbers: 4 was
+"wide". The name of a zone took three objects.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- A locale that asks for another calendar gets the Gregorian one, as unknown digits give way to the usual ones; it was an error.
+- An offset with seconds has the mark of direction of Hebrew after the seconds and not before them: `-03:01:01`.
+- The name of a `TimeZone` may be of any length.
+
+**Speed.** Swiss German; an object that is kept, and one made for each text:
+
+| | Before | Kept | Made each time |
+|---|---|---|---|
+| A long date | 16.8 µs | 0.65 µs | 5.0 µs |
+| A short time | 16.5 µs | 0.45 µs | 4.5 µs |
+| Both | 21.3 µs | 1.2 µs | 7.3 µs |
+| An instant with the name of its zone | 30.7 µs | 10.3 µs | 16.9 µs |
+
+One field of the table of dates takes 0.24 µs instead of 0.90: the runtime finds it by counting tabs (`native/cldr.rs`).
+
+**Checked.** The old and the new code wrote every style of twelve dates, nine times and four instants in eleven zones, in all locales. Only
+the offset with seconds in Hebrew differs.
+
+**Decided.**
+- An instant comes as a `ZonedDateTime` of `time/zone`: a date of an instant needs a zone, and that object is both.
+- The full and the long style of a time name the zone; without one the medium style is written, as before.
+- `month` and `weekday` give the names as they stand alone, for the head of a calendar; `in_date: true` gives the form inside a date.
+- `locale/internal/digits` has the digits for `locale/number` and `locale/date`.
+
+**Left for later.** `ZonedDateTime.local_datetime()` takes 3 µs, a third of writing an instant: look at it with `time`.
+
+**Tests.** Inline. Micro benchmarks `localized-date`, `locale-dates-kept`, `locale-localized-times`, `locale-gregorian-names`,
+`locale-gmt-offset`.
+
 ## `locale`, part 2 of 4: #1781. Done 2026-12-27
 
 Numbers and money: `locale/number` and `locale/currency` are now `locale/number`; 2375 lines, now 1650.

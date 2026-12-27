@@ -23985,7 +23985,7 @@ import "locale" take Locale;
 import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
-import "locale/date_time" take LocalizedDate, DateStyle;
+import "locale/date" take LocaleDates, DateStyle;
 import "time/date" take Date;
 import "io/stdout" take Stdout;
 
@@ -24009,7 +24009,7 @@ main() is int {
     }
     let day = Date(year: 2026, month: 11, day: 17);
     for ["en", "fr", "ru"] -> tag {
-        out.writeln(LocalizedDate(origin: day, locale: Locale(tag), style: DateStyle.long).string());
+        out.writeln(LocaleDates(tag, DateStyle.long).text(day));
     }
     0;
 }
@@ -29879,7 +29879,7 @@ documented.
 |---|---|
 | `locale/case` | Text in the case a language writes it. |
 | `locale/collation` | Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings). |
-| `locale/date_time` | Dates and times as a locale writes them (CLDR Gregorian styles). |
+| `locale/date` | Dates and times as a language writes them, and the names it has for months, days and zones. |
 | `locale/list` | Lists in words: "tea, milk and bread", "tea, milk ou bread". |
 | `locale/number` | Numbers and money as a language writes them, and numbers as people type them. |
 | `locale/system` | The languages that the user of this computer wants, best first. |

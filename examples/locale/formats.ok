@@ -2,7 +2,7 @@ module examples/locale/formats v1.0.0;
 
 import "locale" take Locale, Locales;
 import "locale/number" take LocaleNumbers, LocaleMoney, NumberFormat;
-import "locale/date_time" take LocalizedDate, DateStyle;
+import "locale/date" take LocaleDates, DateStyle;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
 import "i18n/plural" take PluralCategory, PluralRules;
 import "math/decimal" take Decimal;
@@ -61,7 +61,7 @@ main() is int {
             " | ",
             LocaleMoney(locale, "EUR").text(Decimal("-1234.5")),
             " | ",
-            LocalizedDate(origin: day, locale: locale, style: DateStyle.long),
+            LocaleDates(locale, DateStyle.long).text(day),
             " | ",
             LocalizedList(
                 values: ["tea", "milk", "bread"],

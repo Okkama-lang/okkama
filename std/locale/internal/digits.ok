@@ -1,0 +1,131 @@
+module locale/internal/digits v1.0.0;
+
+// The digits of a locale: those of its keyword `nu`, or its own when std cannot write the ones asked for.
+
+import "locale" take Locale;
+import "locale/internal/numbers" take CldrNumbers;
+import "strings/parse" take Number;
+
+// The digits of a locale, and where its signs and its patterns are.
+object LocaleDigits {
+    has digits, system is string;
+    has signs, patterns, threshold is int;
+
+    // Those of locale.
+    LocaleDigits(locale is Locale) {
+        let table = CldrNumbers();
+        let chain = locale.fallbacks();
+        let nothing is @string = [];
+        // The nearest tag that CLDR has numbers for.
+        let nearest is @string = chain.reduce(nothing) -> found, tag {
+            if found.size() > 0: found else: table.row(tag);
+        };
+        let first = NumberRow(nearest);
+        let wanted = first.system(locale.keyword("nu") else "default");
+        let own = first.system("default");
+        let asked = table.digits(wanted);
+        let system = if asked.length() == 10: wanted else: own;
+        let near = first.profile(system);
+        signs = if near >= 0: near else: chain.reduce(-1) -> found, tag {
+            if found >= 0 {
+                found;
+            }
+            else {
+                let row = table.row(tag);
+                if row.size() > 0: NumberRow(row).profile(system) else: -1;
+            }
+        };
+        patterns = if near >= 0: near else: first.profile(own);
+        digits = if system == wanted: asked else: table.digits(system);
+        threshold = first.threshold();
+        self.system = system;
+    }
+
+    // What the tables of CLDR are asked with: the system of digits, the profiles of the signs and of the patterns, and how many
+    // digits stand before the first separator at least.
+    cap Keys {
+        system is string {
+            system;
+        }
+
+        signs is int {
+            signs;
+        }
+
+        patterns is int {
+            patterns;
+        }
+
+        threshold is int {
+            threshold;
+        }
+    }
+
+    // The text with its digits 0 to 9 in the digits of the locale.
+    localized(text is string) is string {
+        if digits == "0123456789" {
+            return text;
+        }
+        let local = digits.characters();
+        let written is @string = text.characters().map() -> character {
+            let code = character.code();
+            if code >= 48 && code <= 57: local[code - 48].string() else: character.string();
+        };
+        written.join("");
+    }
+
+    // The text with the digits of the locale as 0 to 9.
+    plain(text is string) is string {
+        if digits == "0123456789" {
+            return text;
+        }
+        (0..10).reduce(text) -> read, digit {
+            read.replace(digits.slice(digit, digit + 1), digit.string());
+        };
+    }
+}
+
+// What CLDR says of a tag: its systems of digits and their profiles.
+hidden object NumberRow {
+    has values is @string;
+
+    NumberRow(values is @string) {
+        self.values = values;
+    }
+
+    available() is bool {
+        values.size() > 0;
+    }
+
+    // The system that a word of the keyword `nu` means.
+    system(word is string) is string {
+        let named = match word {
+            case "default": values[0];
+            case "native": values[1];
+            case "traditio": values[2];
+            case "finance": values[3];
+            case _: word;
+        };
+        if named == "": values[0] else: named;
+    }
+
+    threshold() is int {
+        Number(values[4]).int();
+    }
+
+    // The number of the profile of a system, or -1.
+    profile(system is string) is int {
+        let place = values[5].split(",").index_of(system) else -1;
+        if place < 0: -1 else: Number(values[6].split(",")[place]).int();
+    }
+}
+
+test "the digits are those of the keyword, or the usual ones of the language" {
+    test.is(LocaleDigits(Locale("ar-EG")).localized("a 12"), "a ١٢");
+    test.is(LocaleDigits(Locale("ar-EG")).plain("١٢"), "12");
+    test.is(LocaleDigits(Locale("ar-EG-u-nu-latn")).localized("12"), "12");
+    test.is(LocaleDigits(Locale("en-u-nu-native")).localized("12"), "12");
+    test.is(LocaleDigits(Locale("hi-u-nu-native")).localized("12"), "१२");
+    test.is(LocaleDigits(Locale("en-u-nu-roman"))::Keys::system, "latn");
+    test.ok(LocaleDigits(Locale("en-u-nu-deva"))::Keys::signs >= 0);
+}

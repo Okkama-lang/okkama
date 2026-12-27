@@ -7,7 +7,7 @@ import "locale" take Locale;
 import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
-import "locale/date_time" take LocalizedDate, DateStyle;
+import "locale/date" take LocaleDates, DateStyle;
 import "time/date" take Date;
 import "io/stdout" take Stdout;
 
@@ -31,7 +31,7 @@ main() is int {
     }
     let day = Date(year: 2026, month: 11, day: 17);
     for ["en", "fr", "ru"] -> tag {
-        out.writeln(LocalizedDate(origin: day, locale: Locale(tag), style: DateStyle.long).string());
+        out.writeln(LocaleDates(tag, DateStyle.long).text(day));
     }
     0;
 }

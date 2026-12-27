@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A writer of dates belongs to a language and two styles (#1783, 2026-12-27)
+
+`LocaleDates(locale, date, time)` of `locale/date` writes every value of `time` and gives the names; an instant comes with its zone as a
+`ZonedDateTime`. One `DateStyle` for dates and times. The keyword `ca` is passed over: the calendar is Gregorian.
+
 ## A writer of numbers belongs to a language and a format (#1781, 2026-12-27)
 
 `LocaleNumbers(locale, format)` and `LocaleMoney(locale, currency)` of `locale/number` take the data once and write many numbers; the format has

@@ -19502,15 +19502,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOCALE.DATE_TIME",
+   "contract": "STD.LOCALE.DATE",
    "discrepancies": [],
    "family": "Standard library: locale",
    "scope": "stdlib",
    "spec_refs": [
-    "std/locale/date_time.ok"
+    "std/locale/date.ok"
    ],
    "status": "mandatory",
-   "title": "std locale/date_time public contract (DateStyle, DateTimeStyle, GregorianLocaleData, InvalidLocalizedDateTime, LocalizedDate, LocalizedGmtOffset, LocalizedInstant, LocalizedLocalDateTime, LocalizedTime, LocalizedZoneName, LocalizedZoneObservation, TimeStyle)"
+   "title": "std locale/date public contract (DateStyle, LocaleDates, NameWidth)"
   },
   {
    "aspects": {
@@ -19583,6 +19583,42 @@
    ],
    "status": "mandatory",
    "title": "std locale/internal/day_periods public contract (CldrDayPeriods)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.LOCALE.INTERNAL.DIGITS",
+   "discrepancies": [],
+   "family": "Standard library: locale",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/locale/internal/digits.ok"
+   ],
+   "status": "mandatory",
+   "title": "std locale/internal/digits public contract (LocaleDigits)"
   },
   {
    "aspects": {
@@ -33056,15 +33092,18 @@
    "STD.LOCALE.COLLATION [normal]",
    "STD.LOCALE.COLLATION [boundary]",
    "STD.LOCALE.COLLATION [invalid]",
-   "STD.LOCALE.DATE_TIME [normal]",
-   "STD.LOCALE.DATE_TIME [boundary]",
-   "STD.LOCALE.DATE_TIME [invalid]",
+   "STD.LOCALE.DATE [normal]",
+   "STD.LOCALE.DATE [boundary]",
+   "STD.LOCALE.DATE [invalid]",
    "STD.LOCALE.INTERNAL.CURRENCIES [normal]",
    "STD.LOCALE.INTERNAL.CURRENCIES [boundary]",
    "STD.LOCALE.INTERNAL.CURRENCIES [invalid]",
    "STD.LOCALE.INTERNAL.DAY_PERIODS [normal]",
    "STD.LOCALE.INTERNAL.DAY_PERIODS [boundary]",
    "STD.LOCALE.INTERNAL.DAY_PERIODS [invalid]",
+   "STD.LOCALE.INTERNAL.DIGITS [normal]",
+   "STD.LOCALE.INTERNAL.DIGITS [boundary]",
+   "STD.LOCALE.INTERNAL.DIGITS [invalid]",
    "STD.LOCALE.INTERNAL.GREGORIAN [normal]",
    "STD.LOCALE.INTERNAL.GREGORIAN [boundary]",
    "STD.LOCALE.INTERNAL.GREGORIAN [invalid]",
@@ -33631,9 +33670,10 @@
    "STD.LOCALE",
    "STD.LOCALE.CASE",
    "STD.LOCALE.COLLATION",
-   "STD.LOCALE.DATE_TIME",
+   "STD.LOCALE.DATE",
    "STD.LOCALE.INTERNAL.CURRENCIES",
    "STD.LOCALE.INTERNAL.DAY_PERIODS",
+   "STD.LOCALE.INTERNAL.DIGITS",
    "STD.LOCALE.INTERNAL.GREGORIAN",
    "STD.LOCALE.INTERNAL.IANA",
    "STD.LOCALE.INTERNAL.LIKELY",
@@ -33777,5 +33817,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "0d6bf25baf2489acd18b03c4cf75a1398f4416f32deb7d30f5186c5a2492f4a3"
+ "suite_tree_sha256": "ef9de7483e78417fd6965db5639235fe973ad7603930273b18c83a7af0a98912"
 }

@@ -58,14 +58,6 @@ compression/internal/codec/NativeDecompressor
 crypto/key/PublicKey
 crypto/key/VerifyingKey
 locale/collation/CollationDataVersion
-locale/date_time/DateTimeStyle
-locale/date_time/GregorianLocaleData
-locale/date_time/LocalizedGmtOffset
-locale/date_time/LocalizedInstant
-locale/date_time/LocalizedLocalDateTime
-locale/date_time/LocalizedTime
-locale/date_time/LocalizedZoneName
-locale/date_time/LocalizedZoneObservation
 locale/internal/currencies/CldrCurrencies
 locale/internal/currencies/CurrencySymbolLetters
 locale/internal/day_periods/CldrDayPeriods

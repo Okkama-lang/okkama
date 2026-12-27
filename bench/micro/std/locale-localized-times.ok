@@ -2,13 +2,11 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/date_time" take GregorianLocaleData, DateStyle, TimeStyle, DateTimeStyle;
-import "locale" take Locale;
-import "time/date" take Date, Weekday;
+import "locale/date" take LocaleDates, DateStyle;
+import "time/date" take Date;
 import "time/day" take TimeOfDay;
-import "locale/date_time" take LocalizedTime, LocalizedLocalDateTime, LocalizedInstant, LocalizedZoneObservation, LocalizedZoneName;
 import "time/local_datetime" take LocalDateTime;
-import "time/zone" take Zone, FixedZone;
+import "time/zone" take Zone, FixedZone, ZonedDateTime;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 
@@ -20,25 +18,18 @@ hidden object Codes {
     }
 }
 
-// Short times and date-times of en, de and fr, local and at an instant in a fixed zone; an instant observed in Europe/Berlin and its wide zone name.
+// Short times and date-times of en, de and fr, local and at an instant in a fixed zone and in Europe/Berlin, with the wide name of that zone.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let locale = Locale(["en", "de", "fr"][i % 3]);
-        let data = GregorianLocaleData(locale);
-        let short = DateTimeStyle(date: DateStyle.short, time: TimeStyle.short);
-        let time = TimeOfDay(hour: i % 24, minute: i * 7 % 60, second: 0, nanosecond: 0);
-        let local = LocalDateTime(date: Date(year: 2026, month: i % 12 + 1, day: i % 28 + 1), time: time);
+        let dates = LocaleDates(["en", "de", "fr"][i % 3], DateStyle.short, DateStyle.short);
+        let time = TimeOfDay(i % 24, i * 7 % 60, 0, 0);
         let instant = Instant(origin: Duration(seconds: (1767600000 + i * 1234567).rat()));
-        let observed = LocalizedZoneObservation(zone: Zone("Europe/Berlin"), instant: instant);
+        let berlin = ZonedDateTime(instant, Zone("Europe/Berlin"));
         let c = Codes();
-        let total = c.of(LocalizedTime(origin: time, locale: locale, style: TimeStyle.short).string())
-            + c.of(LocalizedLocalDateTime(origin: local, locale: locale, style: short).string())
-            + c.of(LocalizedInstant(origin: instant, zone: FixedZone("X", Duration(seconds: (3 * 3600).rat())), locale: locale, style: short).string())
-            + c.of(LocalizedLocalDateTime(origin: observed.local(), locale: locale, style: short).string())
-            + c.of(LocalizedZoneName(origin: observed, data: data, wide: true).string())
-            + c.of(data.combination(DateStyle.short));
+        let total = c.of(dates.text(time)) + c.of(dates.text(LocalDateTime(Date(2026, i % 12 + 1, i % 28 + 1), time)))
+            + c.of(dates.text(ZonedDateTime(instant, FixedZone("X", Duration(seconds: 10800.rat()))))) + c.of(dates.text(berlin)) + c.of(dates.zone(berlin));
         self.run(i + 1, n, acc + total % 7);
     }
 }

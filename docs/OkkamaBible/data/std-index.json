@@ -535,8 +535,8 @@
     "Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings)."
    ],
    [
-    "locale/date_time",
-    "Dates and times as a locale writes them (CLDR Gregorian styles)."
+    "locale/date",
+    "Dates and times as a language writes them, and the names it has for months, days and zones."
    ],
    [
     "locale/list",

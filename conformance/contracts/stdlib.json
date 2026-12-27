@@ -2853,11 +2853,11 @@
       }
     },
     {
-      "id": "STD.LOCALE.DATE_TIME",
-      "title": "std locale/date_time public contract (DateStyle, DateTimeStyle, GregorianLocaleData, InvalidLocalizedDateTime, LocalizedDate, LocalizedGmtOffset, LocalizedInstant, LocalizedLocalDateTime, LocalizedTime, LocalizedZoneName, LocalizedZoneObservation, TimeStyle)",
+      "id": "STD.LOCALE.DATE",
+      "title": "std locale/date public contract (DateStyle, LocaleDates, NameWidth)",
       "family": "Standard library: locale",
       "spec_refs": [
-        "std/locale/date_time.ok"
+        "std/locale/date.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -2938,6 +2938,22 @@
       "family": "Standard library: locale",
       "spec_refs": [
         "std/locale/internal/day_periods.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.LOCALE.INTERNAL.DIGITS",
+      "title": "std locale/internal/digits public contract (LocaleDigits)",
+      "family": "Standard library: locale",
+      "spec_refs": [
+        "std/locale/internal/digits.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

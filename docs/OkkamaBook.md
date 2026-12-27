@@ -5242,8 +5242,11 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
   and `number("1.234,5")` reads the number that a person typed.
   `LocaleMoney("de", "EUR").text(amount)` writes an amount. `NumberFormat` says
   how many digits there are, how to round, and a short form such as `1,2 Mio.`.
-- `LocalizedDate` and `LocalizedList` write dates and lists. `LocalizedCase`
-  changes case by the language's rules (Turkish, Azeri, Lithuanian).
+- `LocaleDates("de").text(day)` writes a date, a time, both, or an instant in a
+  zone, `month(8)` and `weekday(day)` give the names, and `DateStyle` says how
+  much is written.
+- `LocalizedList` writes a list. `LocalizedCase` changes case by the language's
+  rules (Turkish, Azeri, Lithuanian).
 - `Translations("ru", Message("Open", "Открыть"), …)` holds the messages of a
   language, and `texts.text("unread", 5)` gives one in the form that `5` takes.
   A message with a number has `PluralForms(one:, few:, many:, other:)`.

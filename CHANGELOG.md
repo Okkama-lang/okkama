@@ -24,6 +24,33 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Dates and times in a language: `LocaleDates` (#1783).**
+
+  ```okkama
+  import "locale/date" take LocaleDates, DateStyle, NameWidth;
+
+  let german = LocaleDates("de");
+  german.text(Date(2026, 11, 12));                          // "12.11.2026"
+  german.text(TimeOfDay(9, 30, 0, 0));                      // "09:30:00"
+  german.text(ZonedDateTime(now, Zone("Europe/Berlin")));   // "12.11.2026, 09:30:00"
+  LocaleDates("fr", DateStyle.long).text(day);              // "12 novembre 2026"
+  german.month(8);                                          // "August"
+  german.weekday(Weekday.monday, NameWidth.narrow);         // "M"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `locale/date_time` | `locale/date` |
+  | `LocalizedDate(origin: d, locale: l, style: DateStyle.long).string()`, `LocalizedTime`, `LocalizedLocalDateTime` | `LocaleDates(l, DateStyle.long).text(d)`; the styles are medium unless given |
+  | `LocalizedInstant(origin: i, zone: z, locale: l, style: s).string()` | `LocaleDates(l, …).text(ZonedDateTime(i, z))` |
+  | `TimeStyle`, `DateTimeStyle(date: DateStyle.long, time: TimeStyle.short)` | `LocaleDates(l, DateStyle.long, DateStyle.short)` |
+  | `GregorianLocaleData(l).month(8, 4, true)`, `weekday(day, 4, true)`, `era(4)`, `period(time, 3, false)` | `LocaleDates(l).month(8)`, `weekday(day)`, `era()`, `period(time)`; the width is a `NameWidth`, `in_date: true` for the form inside a date |
+  | `LocalizedZoneName(origin: LocalizedZoneObservation(zone: z, instant: i), data: …, wide: true).string()` | `LocaleDates(l).zone(ZonedDateTime(i, z))` |
+  | `LocalizedGmtOffset(offset: o, data: …, table: …, wide: true).string()` | `LocaleDates(l).offset(o)` |
+  | `InvalidLocalizedDateTime` | `InvalidArgument` for a month that is none or an offset of a day |
+
+  A locale that asks for another calendar, as `th-u-ca-buddhist`, gets the Gregorian one; it was an error. A date takes 0.7 µs from an
+  object that is kept and 6 µs with a new one, instead of 16.8.
 - **Numbers and money in a language: `LocaleNumbers` and `LocaleMoney` (#1781).**
 
   ```okkama
