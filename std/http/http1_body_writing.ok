@@ -3,11 +3,11 @@ module http/http1_body_writing v1.0.0;
 // Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks
 // with trailers for chunked.
 
-import "http" take BodyOpening, BodyReading, Headers, HttpError;
+import "http" take BodyOpening, BodyReading, Headers, HttpError, OneShotBody, StreamBodyReading;
 import "http/http1_framing" take Http1BodyPlan, Http1BodyKind;
 import "http/http1_chunk" take ParsedHttp1Trailers;
 import "http/http1_head" take Http1Limits, Http1LimitExceeded;
-import "io/stream" take AsyncWriting, ByteSource;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "io/decorators" take ByteSnapshot, InvalidReading;
 import "io/buffer" take ByteBuffer;
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
@@ -132,7 +132,6 @@ hidden object Http1BodyWriteOperation {
         let reader = body.reading();
         defer reader.close();
         let used = Atomic(0);
-        let metadata = Atomic(0);
         let required = if kind == Http1BodyKind.fixed {
             plan.length();
         }
@@ -167,8 +166,6 @@ hidden object Http1BodyWriteOperation {
                 let end = reader.trailers();
                 if kind == Http1BodyKind.chunked {
                     let wire = Http1TrailerWire(origin: end, head: head, limits: limits).bytes();
-                    confirm wire.size() <= limits::Limits::head_bytes - metadata.value()
-                        else throw Http1LimitExceeded.kind("chunk_metadata_bytes");
                     let sent = await self.writing(ByteSnapshot(wire));
                     destination.replace(sent);
                 }
@@ -194,12 +191,6 @@ hidden object Http1BodyWriteOperation {
             else {
                 chunk;
             };
-            if kind == Http1BodyKind.chunked {
-                let overhead = wire.size() - chunk.size();
-                confirm overhead <= limits::Limits::head_bytes - metadata.value()
-                    else throw Http1LimitExceeded.kind("chunk_metadata_bytes");
-                metadata.replace(metadata.value() + overhead);
-            }
             let sent = await self.writing(ByteSnapshot(wire));
             destination.replace(sent);
         }
@@ -376,4 +367,62 @@ hidden object Http1TrailerWire {
 test "output chunk sizes use exact lowercase hex" {
     test.is(Http1HexSize(65536).string(), "10000");
     test.is(Http1HexSize(15).string(), "f");
+}
+
+// One byte at a time, count times.
+hidden object Http1Drops does AsyncReading, Closing {
+    has left is Atomic<int>;
+
+    Http1Drops(count is int) {
+        left = Atomic(count);
+    }
+
+    async bytes(limit is int) is @byte {
+        let rest = left.value();
+        if rest == 0 {
+            return [];
+        }
+        left.replace(rest - 1);
+        [65.byte()];
+    }
+
+    closed() is bool {
+        false;
+    }
+
+    close() is void {}
+}
+
+// Counts the writes and forgets the bytes.
+hidden object Http1WriteCount does AsyncWriting {
+    has count is Atomic<int>;
+
+    Http1WriteCount() {
+        count = Atomic(0);
+    }
+
+    total() is int {
+        count.value();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        count.replace(count.value() + 1);
+        self;
+    }
+}
+
+async test "a stream is written to its end, whatever its number of chunks (#1772)" {
+    let drops = Http1Drops(15000);
+    let output = Http1WriteCount();
+    await Http1BodyWriting(
+        output,
+        OneShotBody(StreamBodyReading(drops, drops, Headers())),
+        Http1BodyPlan(Http1BodyKind.chunked, 0, true),
+        Headers()
+    ).output();
+    test.is(output.total(), 15001);
 }

@@ -1,0 +1,233 @@
+module t v1.0.0;
+
+// t/lang: a value that a call made has an owner while the operands after it
+// are computed (#1753). An operand that reads an Atomic, and finds the value
+// there, does not take it for its own and destroy it: in an argument, a
+// variadic one, a constructor's or an enum case's, in the receiver, in an array
+// and in a map, before an await. The one that takes the operands gets the value
+// as before: it dies when the call is over, once, also when a later operand
+// throws or leaves the action.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Refused is Error = (now);
+
+object Thing {
+    has log is Atomic<string>;
+    has name is string;
+
+    Thing(log is Atomic<string>, name is string) {
+        self.log = log;
+        self.name = name;
+    }
+
+    // What has been destroyed so far, and number.
+    seen(number is int) is string {
+        log.value() + number.string();
+    }
+
+    destroy {
+        log.replace(log.value() + name + " ");
+    }
+}
+
+object Pair {
+    has thing is Thing;
+    has number is int;
+
+    Pair(thing is Thing, number is int) {
+        self.thing = thing;
+        self.number = number;
+    }
+
+    seen() is string {
+        thing.seen(number);
+    }
+}
+
+enum Held = (one(thing is Thing, number is int));
+
+object Board {
+    has named is Atomic<@Thing>;
+
+    Board() {
+        let empty is @Thing = [];
+        named = Atomic(empty);
+    }
+
+    put(thing is Thing) is void {
+        named.replace([thing]);
+    }
+
+    size() is int {
+        named.value().size();
+    }
+
+    refuse() is int {
+        self.size();
+        throw Refused.now;
+    }
+
+    async later() is int {
+        self.size();
+    }
+}
+
+object Maker {
+    has log is Atomic<string>;
+    has board is Board;
+
+    Maker(log is Atomic<string>) {
+        self.log = log;
+        board = Board();
+    }
+
+    made(name is string) is Thing {
+        let thing = Thing(log, name);
+        board.put(thing);
+        thing;
+    }
+
+    async made_later(name is string) is Thing {
+        self.made(name);
+    }
+
+    // Looks at the Board, then makes a Thing that is not on it.
+    other() is Thing {
+        board.size();
+        Thing(log, "other");
+    }
+
+    given(thing is Thing, number is int) is string {
+        thing.seen(number);
+    }
+
+    all(things is ...Thing) is string {
+        let listed is @Thing = things...;
+        listed[0].seen(listed.size());
+    }
+
+    listed(things is @Thing, number is int) is string {
+        things[0].seen(number);
+    }
+
+    argument() is string {
+        self.given(self.made("argument"), board.size());
+    }
+
+    // The second operand is a call with operands of its own.
+    nested() is string {
+        self.given(self.made("outer"), self.given(self.made("inner"), board.size()).length());
+    }
+
+    variadic() is string {
+        self.all(self.made("variadic"), self.other());
+    }
+
+    constructed() is string {
+        Pair(self.made("constructed"), board.size()).seen();
+    }
+
+    held() is string {
+        match Held.one(self.made("held"), board.size()) {
+            case Held.one(thing, number): thing.seen(number);
+        }
+    }
+
+    receiver() is string {
+        self.made("receiver").seen(board.size());
+    }
+
+    in_array() is string {
+        let things is @Thing = [self.made("array"), self.other()];
+        things[0].seen(things.size());
+    }
+
+    in_list() is string {
+        self.listed([self.made("list")], board.size());
+    }
+
+    in_map() is string {
+        let things is %string:Thing = ["a": self.made("map"), "b": self.other()];
+        things["a"].seen(things.size());
+    }
+
+    branch(yes is bool) is string {
+        self.given(
+            if yes {
+                self.made("yes");
+            }
+            else {
+                self.made("no");
+            },
+            board.size()
+        );
+    }
+
+    async awaited() is string {
+        self.given(self.made("awaited"), await board.later());
+    }
+
+    async both_awaited() is string {
+        self.given(await self.made_later("both"), await board.later());
+    }
+
+    refused() is string {
+        try {
+            self.given(self.made("refused"), board.refuse());
+        }
+        catch Refused.now {
+            "caught";
+        }
+    }
+
+    leaves(yes is bool) is string {
+        self.given(self.made("left"), if yes {
+            board.size();
+            return "gone";
+        }
+        else {
+            board.size();
+        });
+    }
+}
+
+async main() is int {
+    let t = Tap(16);
+    let log = Atomic("");
+    let maker = Maker(log);
+    t = t.is(maker.argument(), "1", "an argument");
+    t = t.is(log.value(), "argument ", "it dies with its call");
+    log.replace("");
+    t = t.is(maker.nested(), "inner 1", "an argument before a call with arguments");
+    log.replace("");
+    t = t.is(maker.variadic(), "2", "a variadic argument");
+    log.replace("");
+    t = t.is(maker.constructed(), "1", "an argument of a constructor");
+    log.replace("");
+    t = t.is(maker.held(), "1", "a value of an enum case");
+    log.replace("");
+    t = t.is(maker.receiver(), "1", "a receiver");
+    log.replace("");
+    t = t.is(maker.in_array(), "2", "an item of an array");
+    log.replace("");
+    t = t.is(maker.in_list(), "1", "an array as an argument");
+    log.replace("");
+    t = t.is(maker.in_map(), "2", "a value of a map");
+    log.replace("");
+    t = t.is(maker.branch(true) + maker.branch(false), "1yes 1", "a value of a branch");
+    log.replace("");
+    t = t.is(await maker.awaited(), "1", "before an await");
+    log.replace("");
+    t = t.is(await maker.both_awaited(), "1", "made by an await before an await");
+    log.replace("");
+    t = t.is(maker.refused(), "caught", "a later operand throws");
+    t = t.is(log.value(), "refused ", "the value dies once");
+    log.replace("");
+    t = t.is(
+        maker.leaves(true) + " " + log.value() + maker.leaves(false),
+        "gone left left 1",
+        "a later operand leaves"
+    );
+    t.done();
+}

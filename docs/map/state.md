@@ -1,10 +1,18 @@
 # State (update at the end of every task)
 
+## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
+
+Branch `release/0126` from main; the defects were found by the std revision in develop.
+
+- #1753: `lowering/body/calls.rs` `waiting`, `wait`, `wait_over`; test `t/lang/computed-operands.ok`.
+- #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770: `std/http/{form,static,websocket_server,sse,robots,redirect,xmlrpc}.ok`.
+  In develop these modules are rewritten (#1757–#1768) and have the fixes: a merge keeps develop's files.
+- #1772: `std/http/http1_body.ok` and `http1_body_writing.ok`. Develop has the same two files: a merge takes the fix.
+
 ## 0.12.5: fix release (2026-12-27; #1738, #1740, #1743, #1744, #1746, #1748–#1752)
 
 Branch `release/0125` from main; the defects were found by the std revision of `http`, and `std/http` of develop is another
-module: a merge keeps develop's files. #1752 is in the compiler: a `defer` and a returned value with `destroy`. The next patch
-milestone is v0.12.6, its fixes collect on branch `fix/form-utf8` from main (#1758, #1760, #1762).
+module: a merge keeps develop's files. #1752 is in the compiler: a `defer` and a returned value with `destroy`.
 
 ## 0.12.4: fix release (2026-12-26; #1710, #1713, #1716, #1718, #1722–#1724, #1726–#1729)
 

@@ -20,7 +20,6 @@ http/exchange/Exchanging
 http/handler/Handling
 http/handler/WebSocketHandling
 http/http1_body/Http1IncomingBody
-http/http1_body_writing/Http1BodyWriting
 http/http1_continue/Http1RequestStart
 http/http1_framing/Http1BodyPlan
 http/http1_framing/Http1ResponseFraming

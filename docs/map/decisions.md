@@ -198,14 +198,27 @@ native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats.
 - `Stage::Between` (gzip) and `between` (zstd) wait for a next stream; bytes too few to tell are held and go to the
   remainder at the end.
 
+## A computed operand has an owner until the instruction that takes it (#1753, 2026-12-27; 0.12.6)
+
+- An operand that a call made is free: the callee adopts it, and dies with it. While later operands were computed nobody
+  owned it, so one that read it from an `Atomic` adopted it and destroyed it. `BodyLowerer::waiting`, `wait` and `wait_over`
+  (lowering/body/calls.rs) give it a region of its own, whose close keeps the value and sets it free just before the call.
+  The time of its end does not change.
+- Only where it can matter: a temporary of a type that may own something, before an operand that calls something. A
+  constructor or a native without arguments reaches nothing. In the bench programs 1 of 14 changes.
+- `Cleanup::argument` marks the region: call results and temporaries of the later operands belong to the scope around it.
+
+## The framing of a chunked body is bounded by its data (#1772, 2026-12-27; 0.12.6)
+
+A chunk may cost 16 bytes and twice its data; what is over that adds up to `head_bytes` at most (the rule of Go's `net/http`).
+A sum over the whole body ended every long stream. The writer has no bound: its chunk lines are its own.
+
 ## A scope owns its result while its defers run (#1752, 2026-12-27; 0.12.5)
 
 - `return made();` binds nothing, so its value was only tracked (free) while the defers of the scope ran. A deferred call
   that reached it through an `Atomic` adopted it and destroyed it. `exit_from` (lowering/body/scopes.rs) now adopts the
   payload into the scope's region before the first defer, as a `let` would; the close keeps it and sets it free, and the
   next scope out adopts it again if it has defers. It is the lowering's half of #1253, which covers the destroys of a close.
-- An argument computed before another argument has the same hole (#1753, open): there the callee has to adopt it, so
-  owning it in the caller would change when it is destroyed.
 - `Caching` (#1749): one flight for a request, and whoever needs the body reads it on, in a spawned step that a cancelled
   waiter does not cancel (it waits for an `Event`, not for the step). A `FutureGroup` kept for the steps would hold each
   finished one until it closes; `spawn` does not.

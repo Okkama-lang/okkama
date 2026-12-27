@@ -1097,6 +1097,41 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A quota of one CPU on a machine with several is treated the same way (#1706): a program that sends SQLite one query
   after another takes about a fifth less time than without spins, and a busy server answers as many requests.
 
+## [0.12.6] — 2026-12-27
+
+A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of
+any length are read and written to their end, forms and events come through as browsers and servers send them, a WebSocket that
+is refused gets an answer, and `robots.txt` and redirects follow what sites do. A value made by one argument of a call is no
+longer destroyed by another.
+
+### Fixed
+
+- `FormText` reads a field of a multipart form that names no charset as UTF-8, which is what browsers send. A field with any
+  letter beyond ASCII failed with `InvalidAsciiByte` (#1758).
+- `FileReply` sends its file on a route that ends with a slash too. The answer to `GET /report/` was 404 (#1760).
+- A server answers a request that opens no WebSocket: 403 for an `Origin` that it does not take, 426 for a plain GET or another
+  version of the protocol, 400 for a malformed one. It closed the connection without a word (#1762).
+- A WebSocket may be closed with any code from 3000 to 3999. A client that closed with 3001 was answered with 1002, a violation
+  (#1762).
+- `ServerEvents` reads an event whose data is one line of up to 1 MiB, which is what `EventBody` writes. A line longer than 8 KB
+  ended the stream with `EventStreamLimit` (#1763).
+- `RobotsPolicy` keeps the rules of a crawler whose name has a digit or a version, such as `MJ12bot` or `Bad/1.0`, to that
+  crawler. They went to the group before, so that a site which shuts out one of them was closed to everybody. A `Crawl-delay` ends
+  the list of names as a rule does. A page in place of `robots.txt`, and a line that is not UTF-8, no longer fail the whole
+  file (#1765).
+- `Redirecting` and `HttpClient(redirects: …)` follow a redirect to a URL seen before, up to the limit. A site that checks for
+  cookies sends its visitors away and back, and that was `RedirectLoop` (#1766).
+- `http/xmlrpc` reads a double with an exponent, such as `1e-05`. The specification has none, but Python writes every small and
+  every large float that way, and the whole call or response was refused (#1769).
+- `http/xmlrpc` keeps the carriage returns of a string, of the name of a member and of a fault. They were written as they are,
+  and a reader of XML turns `\r\n` into `\n` (#1770).
+- A chunked body of HTTP/1.1 is read and written to its end. The sizes of the chunks were counted against the limit for a head,
+  64 KiB, so that a stream of events ended with an error after some thirteen thousand of them, and a download in chunks of
+  4 KiB after 32 MiB (#1772).
+- A value that a call made is not destroyed before the call that takes it. In `gone(inner(board), board.busy())` the action `busy`
+  could reach the value of `inner` through an `Atomic`, took it for its own and destroyed it, and `gone` got a destroyed object.
+  The same for the operands of a constructor, an enum case, an array and a map, and for a receiver (#1753).
+
 ## [0.12.5] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.4 compiles with 0.12.5 and needs no change. The fixes are
@@ -12807,7 +12842,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...HEAD
+[0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...v0.12.3
