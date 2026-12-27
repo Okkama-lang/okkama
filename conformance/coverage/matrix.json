@@ -19039,15 +19039,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.I18N.CATALOG",
+   "contract": "STD.I18N",
    "discrepancies": [],
    "family": "Standard library: i18n",
    "scope": "stdlib",
    "spec_refs": [
-    "std/i18n/catalog.ok"
+    "std/i18n.ok"
    ],
    "status": "mandatory",
-   "title": "std i18n/catalog public contract (FallbackTranslation, InvalidMessageCatalog, InvalidMessageKey, MessageCatalog, MessageEntry, MessageKey, MissingMessage, PluralForm, PluralMessage, SingularMessage, Translating, WrongMessageEntry)"
+   "title": "std i18n public contract (Message, PluralForms, Translating, TranslationError, Translations)"
   },
   {
    "aspects": {
@@ -19083,43 +19083,7 @@
     "std/i18n/gettext.ok"
    ],
    "status": "mandatory",
-   "title": "std i18n/gettext public contract (GettextCatalog, GettextCharset, GettextExpression, GettextHeader, GettextMetadata, GettextPluralRule, InvalidCatalog, ParsedMo, ParsedPo, PoComment, PoCommentKind, PoComments, PoDocument, PoEntry, PoString)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.I18N.OPERANDS",
-   "discrepancies": [],
-   "family": "Standard library: i18n",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/i18n/operands.ok"
-   ],
-   "status": "mandatory",
-   "title": "std i18n/operands public contract (PluralOperands)"
+   "title": "std i18n/gettext public contract (GettextCatalog, GettextComment, GettextCommentKind, GettextEntry, GettextError, GettextPluralRule)"
   },
   {
    "aspects": {
@@ -19155,7 +19119,7 @@
     "std/i18n/plural.ok"
    ],
    "status": "mandatory",
-   "title": "std i18n/plural public contract (InvalidPluralNumber, PluralCategory, PluralCategoryOf, PluralKind, PluralNumber)"
+   "title": "std i18n/plural public contract (PluralCategory, PluralNumber, PluralRules)"
   },
   {
    "aspects": {
@@ -33420,15 +33384,12 @@
    "STD.HTTP.XMLRPC [normal]",
    "STD.HTTP.XMLRPC [boundary]",
    "STD.HTTP.XMLRPC [invalid]",
-   "STD.I18N.CATALOG [normal]",
-   "STD.I18N.CATALOG [boundary]",
-   "STD.I18N.CATALOG [invalid]",
+   "STD.I18N [normal]",
+   "STD.I18N [boundary]",
+   "STD.I18N [invalid]",
    "STD.I18N.GETTEXT [normal]",
    "STD.I18N.GETTEXT [boundary]",
    "STD.I18N.GETTEXT [invalid]",
-   "STD.I18N.OPERANDS [normal]",
-   "STD.I18N.OPERANDS [boundary]",
-   "STD.I18N.OPERANDS [invalid]",
    "STD.I18N.PLURAL [normal]",
    "STD.I18N.PLURAL [boundary]",
    "STD.I18N.PLURAL [invalid]",
@@ -34040,9 +34001,8 @@
    "STD.HTTP.WEBSOCKET_ORIGIN",
    "STD.HTTP.WEBSOCKET_SERVER",
    "STD.HTTP.XMLRPC",
-   "STD.I18N.CATALOG",
+   "STD.I18N",
    "STD.I18N.GETTEXT",
-   "STD.I18N.OPERANDS",
    "STD.I18N.PLURAL",
    "STD.IO.BUFFER",
    "STD.IO.DECORATORS",
@@ -34203,5 +34163,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "590ddae465ae822b80c12385d935d92e56536899c9014e826b031b340fee6199"
+ "suite_tree_sha256": "a217ec68a3a6ac757e39b4f70d0fdba208541af1778af11a73b70e96be3380af"
 }

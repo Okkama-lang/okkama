@@ -1,19 +1,11 @@
-// #244: deterministic small work scenario; independent oracle in oracles.py.
+// Two messages, one of them with a form for each count, made and asked.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "i18n/catalog" take MessageCatalog, MessageKey, SingularMessage, PluralMessage, PluralForm,
-    MessageEntry;
-import "i18n/plural" take PluralCategory;
-import "locale/tag" take Locale;
-import "compare" take Order;
+import "i18n" take Message, PluralForms, Translations;
 
 object Bench {
-    has locale is Locale;
-
-    Bench() {
-        locale = Locale("en");
-    }
+    Bench();
 
     run(i is int, n is int, acc is int) is int {
         if i == n {
@@ -21,28 +13,15 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let key = MessageKey("", x);
-        let other = MessageKey("z", x);
-        let entries is @MessageEntry = [
-            SingularMessage(key, x),
-            PluralMessage(
-                other,
-                [PluralForm(PluralCategory.one, "one"), PluralForm(PluralCategory.other, "many")]
-            )
-        ];
-        let catalog = MessageCatalog(locale, entries);
-        let result = catalog.text(key).length() + (if catalog.membership(key) {
-            1;
-        }
-        else {
-            0;
-        }) + (if key.order(other) == Order.less {
-            1;
-        }
-        else {
-            0;
-        });
-        self.run(i + 1, n, acc + result);
+        let texts = Translations(
+            "en",
+            Message(x, x),
+            Message(x, PluralForms(one: "one", other: "many"), "z")
+        );
+        let contribution = texts.text(x).length() + texts.text(x, 1, "z").length() + (if texts.has(
+            x
+        ): 1 else: 0);
+        self.run(i + 1, n, acc + contribution);
     }
 }
 

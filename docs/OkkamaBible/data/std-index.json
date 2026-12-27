@@ -79,6 +79,10 @@
     "HTTP messages: requests and responses, and what they are made of."
    ],
    [
+    "i18n",
+    "What a program says in the languages of those who use it."
+   ],
+   [
     "json",
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
    ],
@@ -491,20 +495,12 @@
   ],
   "i18n": [
    [
-    "i18n/catalog",
-    "Message catalogs: translated text looked up by key, with plural forms."
-   ],
-   [
     "i18n/gettext",
-    "GNU gettext catalogs: PO text and compiled MO files."
-   ],
-   [
-    "i18n/operands",
-    "The operands CLDR plural rules ask about a number (n, i, v, w, f, t, e)."
+    "The files of GNU gettext: .po, which translators edit, and .mo, which msgfmt makes of it."
    ],
    [
     "i18n/plural",
-    "Plural categories CLDR: which form of a word a number takes in a language."
+    "Which form of a word a number takes in a language, by the plural rules of CLDR."
    ]
   ],
   "io": [
@@ -1084,7 +1080,7 @@
    ],
    [
     "runtime/decimal",
-    "The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime."
+    "The native layer under math/decimal: the calls that module makes into the host runtime."
    ],
    [
     "runtime/diff",

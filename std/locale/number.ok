@@ -21,7 +21,7 @@ import "math/rounding" take Rounding;
 import "numbers/float" take ShortestFloat;
 import "strings/parse" take Number;
 import "compare" take Order;
-import "i18n/plural" take PluralNumber, PluralCategoryOf, PluralKind, PluralCategory;
+import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
 
 // Standard, scientific, engineering, or compact short or long.
 enum NumberNotation = (standard, scientific, engineering, compact_short, compact_long);
@@ -1136,11 +1136,7 @@ object NumberPrinting {
             "1";
         }
         else {
-            match PluralCategoryOf(
-                origin: PluralNumber(spelling),
-                locale: locale,
-                kind: PluralKind.cardinal
-            ).category() {
+            match PluralRules(locale).category(PluralNumber(spelling)) {
                 case PluralCategory.zero {
                     "zero";
                 }

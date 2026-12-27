@@ -23989,8 +23989,8 @@ module bible/locale v1.0.0;
 // locale's rules, lists are joined the way the language joins them, dates
 // are written in its words.
 import "locale/tag" take Locale;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "i18n/catalog" take MessageKey, MessageCatalog, PluralMessage, PluralForm;
+import "i18n" take Translations, Message, PluralForms;
+import "i18n/plural" take PluralNumber;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
 import "locale/date_time" take LocalizedDate, DateStyle;
 import "time/date" take Date;
@@ -23998,18 +23998,18 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let unread = MessageKey(context: "", identity: "unread");
-    let russian = MessageCatalog(locale: Locale("ru"), entries: [
-        PluralMessage(key: unread, forms: [
-            PluralForm(category: PluralCategory.one, text: "непрочитанное письмо"),
-            PluralForm(category: PluralCategory.few, text: "непрочитанных письма"),
-            PluralForm(category: PluralCategory.many, text: "непрочитанных писем"),
-            PluralForm(category: PluralCategory.other, text: "непрочитанного письма")
-        ])
-    ]);
-    for ["1", "3", "5", "21", "1.5"] -> count {
-        out.writeln(count + " " + russian.plural(unread, PluralNumber(count)));
+    let russian = Translations("ru",
+        Message("unread", PluralForms(
+            one: "непрочитанное письмо",
+            few: "непрочитанных письма",
+            many: "непрочитанных писем",
+            other: "непрочитанного письма"
+        ))
+    );
+    for [1, 3, 5, 21] -> count {
+        out.writeln(count.string() + " " + russian.text("unread", count));
     }
+    out.writeln("1.5 " + russian.text("unread", PluralNumber("1.5")));
     for ["en", "ru", "ja"] -> tag {
         out.writeln(LocalizedList(values: ["tea", "milk", "bread"], locale: Locale(tag),
             kind: ListKind.conjunction, style: ListStyle.long).string());
@@ -24041,16 +24041,18 @@ November 17, 2026
 A message with a number in it has as many forms as the language has plural
 categories: English has two, Russian has four, and which one a number takes
 is a rule of the locale, not of the program (`21` takes the same form as
-`1` in Russian, and `1.5` takes a form of its own). A `MessageCatalog` holds
-the forms by category, and `plural` picks one from the number given as text,
-so `1.5` is not first rounded to an int. The locale data is CLDR's, pinned
+`1` in Russian, and `1.5` takes a form of its own). `Translations`
+holds the messages of a language, `PluralForms` the forms of one of them, and
+the count given to `text` picks the form; `PluralNumber("1.5")` is a count that
+keeps its fraction. Several `Translations` make one, in which the later wins,
+and a `GettextCatalog` read from a `.po` or `.mo` file can be one of them. The locale data is CLDR's, pinned
 in the library, so the output does not depend on the host: a list is joined
 as the language joins it (an Oxford comma in English, `и` in Russian, `、`
 in Japanese), and a date is written in its words. Two things do come from the
 host: the system's locale, which the program asks for explicitly, and
 locale-aware sorting (`CollatedString`), which needs the pinned ICU library
 and says so with `UnavailableCollation` when it is missing. The words of the
-list are not translated: the program translates them, through the catalog.
+list are not translated: the program translates them, as its messages.
 
 ### Settings and logs: `config`, `logging`
 
@@ -29873,10 +29875,8 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `i18n/catalog` | Message catalogs: translated text looked up by key, with plural forms. |
-| `i18n/gettext` | GNU gettext catalogs: PO text and compiled MO files. |
-| `i18n/operands` | The operands CLDR plural rules ask about a number (n, i, v, w, f, t, e). |
-| `i18n/plural` | Plural categories CLDR: which form of a word a number takes in a language. |
+| `i18n/gettext` | The files of GNU gettext: .po, which translators edit, and .mo, which msgfmt makes of it. |
+| `i18n/plural` | Which form of a word a number takes in a language, by the plural rules of CLDR. |
 
 ### `io`
 
@@ -30093,7 +30093,7 @@ documented.
 | `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
 | `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |
 | `runtime/debug` | The native layer under debug and testing/check: the calls those modules make into the host runtime. |
-| `runtime/decimal` | The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime. |
+| `runtime/decimal` | The native layer under math/decimal: the calls that module makes into the host runtime. |
 | `runtime/diff` | The native layer under diff (#1719): the calls that module makes into the host runtime. |
 | `runtime/digest` | The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
@@ -30289,6 +30289,7 @@ documented.
 | `fs` | Files and directories by their path. |
 | `html` | HTML text: escaped, unescaped, and read tag by tag. |
 | `http` | HTTP messages: requests and responses, and what they are made of. |
+| `i18n` | What a program says in the languages of those who use it. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

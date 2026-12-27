@@ -2581,8 +2581,8 @@ def work244_contribution(name, i):
 # documented delimiters of Probe/@int/%string:int plus each decimal value.
 # time-zone-work uses Berlin in January 2024 (CET, +3600 seconds, no DST);
 # fixed-clock cases derive all dates from the Unix epoch. No host zone is read.
-# i18n-mo-membership uses a hand-built little-endian GNU MO revision-0 layout:
-# two records, metadata and key; its one-byte translation is ASCII 65+v.
+# i18n-mo-membership counts the bytes of a GNU MO file of two messages: 28 of the
+# head, 16 for each message, and the ids and texts with a zero after each.
 # Continuous results are reduced to coarse integers away from rounding borders.
 # Pearson correlation of an exactly fitted line is rounded before reduction,
 # because IEEE floating-point evaluation can produce a value just below 1.
@@ -2648,14 +2648,13 @@ TAIL244_ORACLES = {
     'cli-invocation-values': lambda i, v, x: len(x)+v+7,
     'cli-command-help': lambda i, v, x: len("Usage: tool\n\nA tool\n\nOptions:\n  -h, --help  Show this help\n")+len("complete -c 'tool' -f -l 'help'\ncomplete -c 'tool' -f -s 'h'\n"),
     'csv-stream-row': lambda i, v, x: len(x)+3,
-    'i18n-catalog-entries': lambda i, v, x: len(x)+2,
+    'i18n-catalog-entries': lambda i, v, x: len(x)+len("one")+1,
     'i18n-fallback-plural': lambda i, v, x: (3 if v==1 else 4)+1,
-    'i18n-plural-operands': lambda i, v, x: v+58+int(2<=v%10<=4),
-    'i18n-gettext-charset': lambda i, v, x: 1+len(x)+sum(("é"+x).encode("utf-8" if v%2==0 else "latin1")),
-    'i18n-gettext-metadata': lambda i, v, x: 6+len(x),
+    'i18n-plural-operands': lambda i, v, x: v+2+50+5+100+int(v%10==2 and v%100!=12),
+    'i18n-gettext-metadata': lambda i, v, x: len(x)+1,
     'i18n-gettext-rule': lambda i, v, x: int(v!=1),
     'i18n-po-build': lambda i, v, x: len('# '+x+'\nmsgid "key"\nmsgstr "'+x+'"\n'),
-    'i18n-mo-membership': lambda i, v, x: 65+v+int(v%2==0),
+    'i18n-mo-membership': lambda i, v, x: 28+32+1+4+len("Language: en\n")+1+len(x)+1+len(x),
     'statistics-sample-work': lambda i, v, x: 8+int(statistics.mean([v,v+1,v+2,v+4]))+int(statistics.geometric_mean([v,v+1,v+2,v+4]))+int(statistics.harmonic_mean([v,v+1,v+2,v+4]))+2*v+3+sum(map(int,statistics.quantiles([v,v+1,v+2,v+4],n=4))),
     'statistics-spread-work': lambda i, v, x: int(statistics.variance([v,v+1,v+4])*1000)+int(statistics.stdev([v,v+1,v+4])*1000)+int(statistics.pvariance([v,v+1,v+4])*1000)+int(statistics.pstdev([v,v+1,v+4])*1000),
     'statistics-pairs-work': lambda i, v, x: v+5,

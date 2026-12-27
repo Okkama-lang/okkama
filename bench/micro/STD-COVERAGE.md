@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-310 of 364 non-runtime module files have an explicitly declared measured action.
+310 of 363 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -167,10 +167,9 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/websocket_origin` | websocket-origin-allowed, websocket-server-protocols |
 | `http/websocket_server` | websocket-server-protocols, websocket-server-memory |
 | `http/xmlrpc` | http-xmlrpc-bytes, http-xmlrpc-containers, http-xmlrpc-exchange, xmlrpc-float-print |
-| `i18n/catalog` | message-catalog, i18n-catalog-entries, i18n-fallback-plural, i18n-mo-membership |
-| `i18n/gettext` | gettext-catalog, i18n-gettext-charset, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
-| `i18n/operands` | — |
-| `i18n/plural` | plural-ru, i18n-catalog-entries, i18n-fallback-plural, i18n-plural-operands |
+| `i18n` | message-catalog, i18n-catalog-entries, i18n-fallback-plural |
+| `i18n/gettext` | gettext-catalog, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
+| `i18n/plural` | plural-ru, i18n-plural-operands |
 | `io/buffer` | read-until-end, read-digest, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
 | `io/decorators` | mime-transfer, io-reading-work, io-buffer-writing, io-async-reading, io-async-writing, io-timed-reading |
 | `io/input` | byte-input-lines, io-input-work |
@@ -201,7 +200,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/match` | basic-language-range, locale-fields, locale-filtered |
 | `locale/number` | locale-decimal, locale-number-print, locale-number-data, locale-number-magnitude, locale-number-printing, locale-number-zeroes |
 | `locale/system` | language-preferences, locale-preferred |
-| `locale/tag` | locale-case, plural-ru, locale-decimal, locale-list, locale-subtag-shapes, locale-subtag-keys, locale-extensions, locale-fields |
+| `locale/tag` | locale-case, locale-decimal, locale-list, locale-subtag-shapes, locale-subtag-keys, locale-extensions, locale-fields |
 | `logging` | — |
 | `logging/enrichment` | log-pipeline |
 | `logging/field` | json-log-line, logging-names-fields |
@@ -248,7 +247,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/smtp_session` | smtp-session-response, smtp-session-submit, smtp-client-settings |
 | `math/aggregate` | aggregate-extremes, math-aggregate-work |
 | `math/constants` | — |
-| `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic, i18n-gettext-rule |
+| `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic |
 | `math/rounding` | math-decimal-arithmetic |
 | `message/header` | message-header, message-header-work |
 | `mime/disposition` | mime-disposition |

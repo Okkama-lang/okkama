@@ -8,6 +8,55 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `i18n`: #1776. Done 2026-12-27
+
+Four modules of 3621 lines, `i18n/{catalog,gettext,operands,plural}`. Now three of 2292: `i18n`, `i18n/plural`, `i18n/gettext`.
+
+**What was wrong.** A message took four wrappers and a literal array. A count was a text. A `.po` file could be read and written but not
+asked. Files that every translator has were refused: with `#~` entries, or with more than 4097 messages. Nothing knew that a fuzzy or an
+empty translation is not shown. Six error enums. A `.po` file was read character by character through lists that were turned round, a
+rule of plurals was a tree of 600 lines, and the rules of CLDR compared operands by their names.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- Of several translations the later wins, as with `Settings`; the first argument of `FallbackTranslation` won.
+- A count for a message with one text gives that text; it was `WrongMessageEntry`. A message with forms and no count is
+  `TranslationError.uncounted`.
+- A place in a `.po` file is its line, in a `.mo` file its byte.
+- The numbers of `msgstr[N]` go up from 0, as msgfmt wants them; any order was taken. `msgid"a"` without a space is taken.
+- Without `Plural-Forms` the rule is that of English, as in gettext. A form that an entry lacks counts as no translation.
+- `PluralNumber(-1)` has the category of 1.
+- A text of several lines is written as `""` and a line for each.
+
+**Speed.** 1000 messages, a quarter with plurals.
+
+| | Before | After |
+|---|---|---|
+| Read `.po` | 20.9–21.8 ms | 4.5–4.6 ms |
+| Write `.po` | 3.7–3.9 ms | 1.0–1.1 ms |
+| Read `.mo` (Python: 0.85 ms) | 2.1–2.3 ms | 0.73–0.77 ms |
+| Write `.mo` | — | 0.9–1.0 ms |
+| A text | 0.32–0.34 µs | 0.18–0.19 µs |
+| A text with a count | 1.16–1.18 µs | 0.24–0.25 µs |
+| A category, the locale or the rules at hand | 12.1 µs | 0.017 µs |
+| A category, all made from the tag each time | 13.0 µs | 1.06 µs |
+
+**Decided.**
+- A message is asked by its id and context as strings; there is no key object. `PluralForms` is an object, so that a `Message` has one
+  constructor for a text and one for forms.
+- `Translating` is what a source of one's own does: two actions. The verbs `text`, `maybe` and `has` with their defaults are
+  `Translations`', and a catalog has `maybe` and `has` for itself.
+- A `.po` and a `.mo` file are one `GettextCatalog`; the bytes say which it is. Lookups go through a map in both.
+- A fraction as a count of a gettext catalog is `InvalidArgument`: its rules are for whole numbers, and any form would be a guess.
+- `#=` flags are read as `#,`.
+- `tools/generate-cldr.py` writes the rules as comparisons of ints: `CldrPlurals().rule(locale, ordinal)` and `category(rule, …)`.
+  They were compared with the old ones for 225 locales and 162 numbers, both kinds: the same.
+- The tables of the rules are constants of their module. A map written in an action is made at each call, which was 12 µs.
+
+**Tests.** Inline; every case of the old tests is there. By hand: `msgfmt -c` takes what `string()` writes, `mo()` gives the bytes of
+`msgfmt --no-hash`, Python's `gettext` reads them to the same catalog.
+
 ## `http`, part 15, HTTP/2: #1775. Done 2026-12-27
 
 21 modules `http/http2_*`, `http/internal/http2_*` and `http/internal/hpack*`: 11205 lines. Now eleven, `http/internal/hpack`, `hpack_static`

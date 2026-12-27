@@ -6,7 +6,7 @@ import "locale/number" take LocalizedDecimal, LocalizedDecimalFromString, Number
 import "locale/currency" take Currency, CurrencyFormat, CurrencyDisplay, LocalizedCurrency;
 import "locale/date_time" take LocalizedDate, DateStyle;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
-import "i18n/plural" take PluralCategoryOf, PluralNumber, PluralKind, PluralCategory;
+import "i18n/plural" take PluralCategory, PluralRules;
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 import "time/date" take Date;
@@ -62,8 +62,8 @@ main() is int {
 
     // Plural categories decide which message form to use.
     for [1, 2, 5, 21] -> count {
-        let russian = PluralCategoryOf(origin: PluralNumber(count.string()), locale: Locale("ru"), kind: PluralKind.cardinal).category();
-        let english = PluralCategoryOf(origin: PluralNumber(count.string()), locale: Locale("en"), kind: PluralKind.cardinal).category();
+        let russian = PluralRules("ru").category(count);
+        let english = PluralRules("en").category(count);
         out.writeln(count, ": en ", CategoryName(english), ", ru ", CategoryName(russian));
     }
     0;

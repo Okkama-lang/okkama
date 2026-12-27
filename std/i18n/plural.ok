@@ -1,252 +1,257 @@
 module i18n/plural v1.0.0;
 
-import "strings/parse" take Number;
-// Plural categories CLDR: which form of a word a number takes in a language.
+// Which form of a word a number takes in a language, by the plural rules of CLDR.
 //
-//     PluralCategoryOf(origin: PluralNumber("21"), locale: Locale("ru"), kind: PluralKind.cardinal).category();   // one
-//     PluralCategoryOf(origin: PluralNumber("1.5"), locale: Locale("en"), kind: PluralKind.cardinal).category();  // other
-//     PluralCategoryOf(origin: PluralNumber("2"), locale: Locale("en"), kind: PluralKind.ordinal).category();     // two (2nd)
+//     let russian = PluralRules("ru");
+//     russian.category(21);                       // PluralCategory.one: 21 письмо
+//     russian.category(PluralNumber("1.5"));      // PluralCategory.other: 1,5 письма
+//     PluralRules("en").ordinal(2);               // PluralCategory.two: 2nd
 //
-// A PluralNumber keeps its visible decimals: "1" and "1.0" differ, as CLDR says
-// they do.
+// What a program shows goes through i18n: a message has its forms, and a count chooses one.
 
+import "error" take InvalidArgument;
+import "locale/internal/plurals" take CldrPlurals;
 import "locale/tag" take Locale;
 import "math/decimal" take Decimal;
-import "compare" take Order;
-import "encoding/utf" take Utf8Encoded;
-import "i18n/operands" take PluralOperands;
-import "locale/internal/plurals" take CldrPlurals;
+import "strings/parse" take Number;
 
-// The CLDR plural categories.
+// The categories. Each language uses some of them, and every one has other.
 enum PluralCategory = (zero, one, two, few, many, other);
 
-// Cardinal (1 book) or ordinal (1st).
-enum PluralKind = (cardinal, ordinal);
+// A number as it is written. The digits after the point count, also zeros at the end: in English it is 1 star and 1.0 stars.
+object PluralNumber {
+    has whole, visible, fraction, significant is int;
 
-// Preserve the spelling's visible fraction precision, unlike Decimal's numeric
-// identity. Plain ASCII decimal only, no exponent/compact notation; 1024 scalars.
-object PluralNumber does PluralOperands {
-    has origin is string;
-    has integer, fraction, trimmed_fraction is int;
-    has visible, trimmed is int;
-
-    // A plain decimal such as `21` or `1.50`; InvalidPluralNumber otherwise.
-    PluralNumber(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 1024
-            else throw InvalidPluralNumber.because("number length");
-        let absolute = if origin.starts_with("-") {
-            origin.slice(1, origin.length());
-        }
-        else {
-            origin;
-        };
-        let parts = absolute.split(".");
-        confirm parts.size() >= 1 && parts.size() <= 2
-            else throw InvalidPluralNumber.because("plain decimal required");
-        for parts -> part {
-            let valid = Utf8Encoded(part).bytes().reduce(true) -> previous, octet {
-                previous && octet.int() >= 48 && octet.int() <= 57;
-            };
-            confirm part.length() > 0 && valid
-                else throw InvalidPluralNumber.because("ASCII decimal digits required");
-        }
-        let digits = if parts.size() == 2 {
-            parts[1];
-        }
-        else {
-            "";
-        };
-        let width = (0..digits.length()).reduce(0) -> previous, index {
-            if digits.slice(index, index + 1) != "0" {
-                index + 1;
-            }
-            else {
-                previous;
-            }
-        };
-        self.origin = origin;
-        integer = Number(parts[0]).int();
-        visible = digits.length();
-        trimmed = width;
-        fraction = Number((if digits == "" {
-            "0";
-        }
-        else {
-            digits;
-        })).int();
-        trimmed_fraction = Number((if width == 0 {
-            "0";
-        }
-        else {
-            digits.slice(0, width);
-        })).int();
+    // An int; its sign does not matter.
+    PluralNumber(value is int) {
+        whole = value.abs();
+        visible = 0;
+        fraction = 0;
+        significant = 0;
     }
 
-    // The number as written.
-    string() is string {
-        origin;
+    // Digits, with a point and more digits or without, such as "21" or "1.50". InvalidArgument for anything else.
+    PluralNumber(text is string) {
+        let digits = if text.starts_with("-"): text.slice(1, text.length()) else: text;
+        let point = digits.find(".") else digits.length();
+        let after = if point < digits.length(): digits.slice(point + 1, digits.length()) else: "0";
+        confirm text.length() <= 1024
+            && PluralDigits(digits.slice(0, point)).valid()
+            && PluralDigits(after).valid()
+            else throw InvalidArgument.because(
+                "a number is digits with at most one point: " + text
+            );
+        whole = Number(digits.slice(0, point)).int();
+        visible = if point < digits.length(): after.length() else: 0;
+        fraction = Number(after).int();
+        significant = Number(PluralDigits(after).significant()).int();
     }
 
-    // Its value.
-    number() is Decimal {
-        Decimal(origin);
+    // A decimal, written without an exponent: 1.50 has one digit after the point. PluralNumber("1.50") keeps both.
+    PluralNumber(value is Decimal) {
+        let digits = value.coefficient().abs();
+        let shift = value.exponent();
+        confirm shift >= -1024 && shift <= 1024
+            else throw InvalidArgument.because(
+                "a number of more than 1024 digits: " + value.string()
+            );
+        let unit = if shift < 0: (10).pow(0 - shift) else: 1;
+        whole = if shift < 0: ((digits - digits % unit) / unit)
+            .int() else: digits * (10).pow(shift);
+        visible = if shift < 0: 0 - shift else: 0;
+        fraction = digits % unit;
+        significant = digits % unit;
     }
 
-    // A CLDR operand: n, i, v, w, f, t, c or e.
-    operand(name is string) is int {
-        match name {
-            case "i" {
-                integer;
-            }
-            case "f" {
-                fraction;
-            }
-            case "t" {
-                trimmed_fraction;
-            }
-            case "v" {
-                visible;
-            }
-            case "w" {
-                trimmed;
-            }
-            case "c" {
-                0;
-            }
-            case "e" {
-                0;
-            }
-            else {
-                throw InvalidPluralNumber.because("unknown integer operand: " + name);
-            }
+    // The number in the words of the rules of CLDR.
+    cap Operands {
+        // The digits before the point, as an int.
+        whole is int {
+            whole;
         }
-    }
 
-    // Whether operand name, modulo modulus when not 0, lies in
-    // minimum..maximum.
-    relation(name is string, modulus is int, minimum is int, maximum is int) is bool {
-        // CLDR '=' / '!=' relations range over integers. A nonintegral n is not
-        // a member even of 0..1; its negated relation is compiled by the table.
-        if name == "n" && fraction.sign() != 0 {
-            return false;
+        // How many digits are after the point.
+        visible is int {
+            visible;
         }
-        let value = if name == "n" {
-            integer;
+
+        // Those digits as an int.
+        fraction is int {
+            fraction;
         }
-        else {
-            self.operand(name);
-        };
-        let selected = if modulus == 0 {
-            value;
+
+        // The same without the zeros at the end.
+        significant is int {
+            significant;
         }
-        else {
-            (value % modulus);
-        };
-        selected.order((minimum)) != Order.less
-            && selected.order((maximum)) != Order.greater;
     }
 }
 
-hidden object CanonicalPluralNumber {
-    has origin is Decimal;
+// Digits of ASCII.
+hidden object PluralDigits {
+    has text is string;
 
-    CanonicalPluralNumber(origin is Decimal) {
-        self.origin = origin;
+    PluralDigits(text is string) {
+        self.text = text;
     }
 
-    number() is PluralNumber {
-        let coefficient = origin.coefficient().string();
-        let negative = coefficient.starts_with("-");
-        let digits = if negative {
-            coefficient.slice(1, coefficient.length());
-        }
-        else {
-            coefficient;
-        };
-        let exponent = origin.exponent();
-        confirm exponent >= -1024 && exponent <= 1024 && digits.length() <= 1024
-            else throw InvalidPluralNumber.because("expanded Decimal length");
-        let point = digits.length() + exponent;
-        let spelling = if exponent >= 0 {
-            let zeros is @string = (0..exponent).map() -> index {
-                "0";
-            };
-            digits + zeros.join("");
-        }
-        else {
-            if point > 0 {
-                digits.slice(0, point) + "." + digits.slice(point, digits.length());
-            }
-            else {
-                let zeros is @string = (0..0 - point).map() -> index {
-                    "0";
-                };
-                "0." + zeros.join("") + digits;
-            }
-        };
-        PluralNumber((if negative {
-            "-";
-        }
-        else {
-            "";
-        }) + spelling);
+    valid() is bool {
+        text =~ m/^[0-9]+$/;
+    }
+
+    // Without the zeros at the end; at least one digit.
+    significant() is string {
+        let rest = text.replace("0", " ").trim_end().length();
+        if rest == 0: "0" else: text.slice(0, rest);
     }
 }
 
-// The plural category of a number in a locale.
-object PluralCategoryOf {
-    has origin is PluralNumber;
+// The plural rules of a language.
+object PluralRules {
     has locale is Locale;
-    has kind is PluralKind;
 
-    // origin in locale, counted as kind.
-    PluralCategoryOf(origin is PluralNumber, locale is Locale, kind is PluralKind) {
-        self.origin = origin;
+    // Of locale, or of the nearest of its parents that has rules. Without any every number is other.
+    PluralRules(locale is Locale) {
         self.locale = locale;
-        self.kind = kind;
     }
 
-    // The category.
-    category() is PluralCategory {
-        let index = CldrPlurals().category(origin, locale.string(), kind == PluralKind.ordinal);
+    // The same, by the tag, such as "pt-PT".
+    PluralRules(locale is string) {
+        self.locale = Locale(locale);
+    }
+
+    // The category of a count: 1 book, 2 books.
+    category(count is int) is PluralCategory {
+        self.named(CldrPlurals().category(self.cardinals(), count.abs(), 0, 0, 0, true));
+    }
+
+    // The same of a count that may have a fraction.
+    category(count is PluralNumber) is PluralCategory {
+        self.chosen(self.cardinals(), count);
+    }
+
+    // The category of a place: 1st, 2nd.
+    ordinal(place is int) is PluralCategory {
+        self.named(CldrPlurals().category(self.ordinals(), place.abs(), 0, 0, 0, true));
+    }
+
+    // The same of a place that may have a fraction.
+    ordinal(place is PluralNumber) is PluralCategory {
+        self.chosen(self.ordinals(), place);
+    }
+
+    hidden cardinals() is int {
+        once let rule = CldrPlurals().rule(locale.string(), false);
+        rule;
+    }
+
+    hidden ordinals() is int {
+        once let rule = CldrPlurals().rule(locale.string(), true);
+        rule;
+    }
+
+    hidden chosen(rule is int, number is PluralNumber) is PluralCategory {
+        let significant = number::Operands::significant;
+        self.named(CldrPlurals().category(
+            rule,
+            number::Operands::whole,
+            number::Operands::visible,
+            number::Operands::fraction,
+            significant,
+            significant == 0
+        ));
+    }
+
+    hidden named(index is int) is PluralCategory {
         match index {
-            case 0 {
-                PluralCategory.zero;
-            }
-            case 1 {
-                PluralCategory.one;
-            }
-            case 2 {
-                PluralCategory.two;
-            }
-            case 3 {
-                PluralCategory.few;
-            }
-            case 4 {
-                PluralCategory.many;
-            }
-            else {
-                PluralCategory.other;
-            }
+            case 0: PluralCategory.zero;
+            case 1: PluralCategory.one;
+            case 2: PluralCategory.two;
+            case 3: PluralCategory.few;
+            case 4: PluralCategory.many;
+            case _: PluralCategory.other;
         }
     }
 }
 
-// Text that is not a plain decimal number; reason says why.
-enum InvalidPluralNumber is Error = (because(reason is string));
+test "a count takes the form of its language" {
+    let russian = PluralRules("ru");
+    let forms is @PluralCategory = [0, 1, 2, 5, 11, 12, 21, 22, 101, -1].map() -> count {
+        russian.category(count);
+    };
+    test.is(
+        forms,
+        [
+            PluralCategory.many,
+            PluralCategory.one,
+            PluralCategory.few,
+            PluralCategory.many,
+            PluralCategory.many,
+            PluralCategory.many,
+            PluralCategory.one,
+            PluralCategory.few,
+            PluralCategory.one,
+            PluralCategory.one
+        ]
+    );
+    test.is(PluralRules("ja").category(1), PluralCategory.other);
+    test.is(PluralRules("ar").category(0), PluralCategory.zero);
+}
 
-test "visible decimal precision affects English cardinal category" {
+test "a locale without rules has those of its nearest parent" {
+    test.is(PluralRules("ru-UA").category(3), PluralCategory.few);
+    test.is(PluralRules(Locale("pt-PT")).category(0), PluralCategory.other);
+    test.is(PluralRules("pt-BR").category(0), PluralCategory.one);
+    test.is(PluralRules("tlh").category(1), PluralCategory.other);
+}
+
+test "the digits after the point count" {
+    let english = PluralRules("en");
+    test.is(english.category(PluralNumber("1")), PluralCategory.one);
+    test.is(english.category(PluralNumber("1.0")), PluralCategory.other);
+    test.is(PluralRules("ru").category(PluralNumber("1.5")), PluralCategory.other);
+    test.is(PluralRules("lt").category(PluralNumber("0.5")), PluralCategory.many);
+    test.is(PluralRules("fr").category(PluralNumber("1.99")), PluralCategory.one);
+}
+
+test "places have forms of their own" {
+    let english = PluralRules("en");
+    let forms is @PluralCategory = [1, 2, 3, 4, 11, 22].map() -> place {
+        english.ordinal(place);
+    };
     test.is(
-        PluralCategoryOf(origin: PluralNumber("1"), locale: Locale("en"), kind: PluralKind.cardinal)
-            .category(),
-        PluralCategory.one
+        forms,
+        [
+            PluralCategory.one,
+            PluralCategory.two,
+            PluralCategory.few,
+            PluralCategory.other,
+            PluralCategory.other,
+            PluralCategory.two
+        ]
     );
-    test.is(
-        PluralCategoryOf(
-            origin: PluralNumber("1.0"),
-            locale: Locale("en"),
-            kind: PluralKind.cardinal
-        ).category(),
-        PluralCategory.other
-    );
+    test.is(english.ordinal(PluralNumber("3")), PluralCategory.few);
+}
+
+test "a number is what is written" {
+    let written = (number is PluralNumber) is @int {
+        [
+            number::Operands::whole,
+            number::Operands::visible,
+            number::Operands::fraction,
+            number::Operands::significant
+        ];
+    };
+    test.is(written(PluralNumber("-12.0340")), [12, 4, 340, 34]);
+    test.is(written(PluralNumber("7.00")), [7, 2, 0, 0]);
+    test.is(written(PluralNumber("007")), [7, 0, 0, 0]);
+    test.is(written(PluralNumber(-3)), [3, 0, 0, 0]);
+    test.is(written(PluralNumber(Decimal("12.50"))), [12, 1, 5, 5]);
+    test.is(written(PluralNumber(Decimal("-0.05"))), [0, 2, 5, 5]);
+    test.is(written(PluralNumber(Decimal("3e2"))), [300, 0, 0, 0]);
+    for ["", "-", ".5", "1.", "1.2.3", "1e3", "+1", " 1", "\u{661}", "1,5"] -> text {
+        test.throws(InvalidArgument) {
+            PluralNumber(text);
+        };
+    }
 }

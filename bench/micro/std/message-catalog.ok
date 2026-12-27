@@ -2,36 +2,24 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "i18n/catalog" take MessageCatalog, MessageKey, SingularMessage, PluralMessage, PluralForm, FallbackTranslation, MessageEntry;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "locale/tag" take Locale;
+import "i18n" take Message, PluralForms, Translations;
 
 object Bench {
-    has catalog is MessageCatalog;
-    has fallback is FallbackTranslation;
-    has hello is MessageKey;
-    has files is MessageKey;
-    has missing is MessageKey;
+    has german is Translations;
+    has both is Translations;
     Bench() {
-        let greeting = MessageKey(context: "", identity: "hello");
-        let counted = MessageKey(context: "", identity: "files");
-        let quitting = MessageKey(context: "menu", identity: "quit");
-        let entries is @MessageEntry = [
-            SingularMessage(key: greeting, text: "Hallo"),
-            PluralMessage(key: counted, forms: [PluralForm(category: PluralCategory.one, text: "eine Datei"), PluralForm(category: PluralCategory.other, text: "viele Dateien")])
-        ];
-        let german = MessageCatalog(locale: Locale("de"), entries: entries);
-        let base is @MessageEntry = [SingularMessage(key: quitting, text: "Beenden")];
-        hello = greeting;
-        files = counted;
-        missing = quitting;
-        catalog = german;
-        fallback = FallbackTranslation(primary: german, fallback: MessageCatalog(locale: Locale("de"), entries: base));
+        let menu = Translations("de", Message("quit", "Beenden", "menu"));
+        german = Translations(
+            "de",
+            Message("hello", "Hallo"),
+            Message("files", PluralForms(one: "eine Datei", other: "viele Dateien"))
+        );
+        both = Translations(menu, self.german);
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let plural = catalog.plural(files, PluralNumber((i % 3).string()));
-        self.run(i + 1, n, acc + (catalog.text(hello).length() + plural.length() + fallback.text(missing).length()) % 7);
+        let plural = german.text("files", i % 3);
+        self.run(i + 1, n, acc + (german.text("hello").length() + plural.length() + both.text("quit", "menu").length()) % 7);
     }
 }
 

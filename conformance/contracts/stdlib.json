@@ -309,6 +309,22 @@
       }
     },
     {
+      "id": "STD.I18N",
+      "title": "std i18n public contract (Message, PluralForms, Translating, TranslationError, Translations)",
+      "family": "Standard library: i18n",
+      "spec_refs": [
+        "std/i18n.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.JSON",
       "title": "std json public contract (Json, JsonError, JsonField, JsonItems, JsonKind, JsonKindName, JsonLines, JsonLocation, JsonMaybeReader, JsonPointerToken, JsonPresenceReader, ParsedJson)",
       "family": "Standard library: json",
@@ -2693,24 +2709,8 @@
       }
     },
     {
-      "id": "STD.I18N.CATALOG",
-      "title": "std i18n/catalog public contract (FallbackTranslation, InvalidMessageCatalog, InvalidMessageKey, MessageCatalog, MessageEntry, MessageKey, MissingMessage, PluralForm, PluralMessage, SingularMessage, Translating, WrongMessageEntry)",
-      "family": "Standard library: i18n",
-      "spec_refs": [
-        "std/i18n/catalog.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.I18N.GETTEXT",
-      "title": "std i18n/gettext public contract (GettextCatalog, GettextCharset, GettextExpression, GettextHeader, GettextMetadata, GettextPluralRule, InvalidCatalog, ParsedMo, ParsedPo, PoComment, PoCommentKind, PoComments, PoDocument, PoEntry, PoString)",
+      "title": "std i18n/gettext public contract (GettextCatalog, GettextComment, GettextCommentKind, GettextEntry, GettextError, GettextPluralRule)",
       "family": "Standard library: i18n",
       "spec_refs": [
         "std/i18n/gettext.ok"
@@ -2725,24 +2725,8 @@
       }
     },
     {
-      "id": "STD.I18N.OPERANDS",
-      "title": "std i18n/operands public contract (PluralOperands)",
-      "family": "Standard library: i18n",
-      "spec_refs": [
-        "std/i18n/operands.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.I18N.PLURAL",
-      "title": "std i18n/plural public contract (InvalidPluralNumber, PluralCategory, PluralCategoryOf, PluralKind, PluralNumber)",
+      "title": "std i18n/plural public contract (PluralCategory, PluralNumber, PluralRules)",
       "family": "Standard library: i18n",
       "spec_refs": [
         "std/i18n/plural.ok"

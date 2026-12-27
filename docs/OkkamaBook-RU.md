@@ -5442,9 +5442,14 @@ DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными
   пишут числа, деньги, даты и списки, а `LocalizedDecimalFromString` читает
   число обратно. `LocalizedCase` меняет регистр по правилам языка (турецкий,
   азербайджанский, литовский).
-- `PluralCategoryOf` выбирает категорию множественного числа.
-  `MessageCatalog` отвечает сообщениями по `MessageKey(context:, identity:)`,
-  с формами множественного числа, а `ParsedPo` читает файлы gettext.
+- `Translations("ru", Message("Open", "Открыть"), …)` хранит сообщения одного
+  языка, а `texts.text("unread", 5)` даёт сообщение в той форме, которую
+  требует `5`. У сообщения с числом есть
+  `PluralForms(one:, few:, many:, other:)`. `Translations(english, russian)` —
+  оба языка сразу, и побеждает последний.
+- `GettextCatalog(bytes)` читает файл `.po` или `.mo`, отвечает по нему и
+  пишет его обратно. `PluralRules("ru").category(21)` даёт категорию
+  множественного числа.
 
 В `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/`
 и `i18n/` есть пример на каждую область.

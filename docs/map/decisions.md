@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A message is asked by its id, and the later translation wins (#1776, 2026-12-27)
+
+`Translations` of `i18n` is the one object that a program asks; its layers do `Translating`, and `GettextCatalog` is one of them. A fuzzy
+or empty translation of gettext counts as missing. The plural rules of CLDR are generated as comparisons of ints
+(`std/locale/internal/plurals.ok`), those of gettext are closures made by `GettextFormula`.
+
 ## An HTTP/2 connection is one object for both sides (#1775, 2026-12-27)
 
 `Http2Connection` has the frames, the streams and the windows; what a head means is for its side (`Http2Side`): `Http2Conversation` of the

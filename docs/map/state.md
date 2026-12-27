@@ -145,6 +145,10 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   Part 15 (#1775): HTTP/2 is `http/internal/http2_{frame,settings,head,stream,output,connection,body,conversation,server}` with
   `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
   client's and `Http2ServerSession` the server's. `http` is done.
+- `i18n` (#1776): `std/i18n.ok` (`Translations`, `Message`, `PluralForms`, role `Translating`, `TranslationError`), `i18n/plural`
+  (`PluralRules`, `PluralNumber`) over `locale/internal/plurals` (`tools/generate-cldr.py`), `i18n/gettext` (`GettextCatalog`,
+  `GettextEntry`, `GettextPluralRule`; hidden `PoReading`, `MoFile`, `MoBytes`). `locale/number` and `locale/currency` use `PluralRules`.
+  Benchmarks `i18n-*`, `gettext-catalog`, `message-catalog`, `plural-ru`.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
   `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
   first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.

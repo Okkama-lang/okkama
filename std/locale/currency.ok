@@ -12,13 +12,13 @@ module locale/currency v1.0.0;
 import "locale/internal/currencies" take CldrCurrencies, CurrencySymbolLetters;
 import "locale/tag" take Locale;
 import "locale/data" take LocaleFallbacks;
-import "locale/number" take NumberPrecision, NumberFormat, NumberNotation, NumberGrouping,
-    NumberSign, NumberPattern, NumberLocaleData, NumberRenderingData, NumberCompactData,
-    NumberPrinting, DecimalNumberMagnitude, NumberRendered, InvalidLocalizedNumber;
+import "locale/number" take NumberPrecision, NumberFormat, NumberPattern, NumberLocaleData,
+    NumberRenderingData, NumberCompactData, NumberPrinting, DecimalNumberMagnitude, NumberRendered,
+    InvalidLocalizedNumber;
 import "math/decimal" take Decimal;
 import "strings/parse" take Number;
 import "compare" take Comparing, Order;
-import "i18n/plural" take PluralNumber, PluralCategory, PluralCategoryOf, PluralKind;
+import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
 
 // How a currency is shown: symbol, narrow symbol, code or name.
 enum CurrencyDisplay = (symbol, narrow_symbol, code, name);
@@ -439,11 +439,7 @@ hidden object CurrencyPluralCategory {
             else throw InvalidLocalizedNumber.because(
                 "currency plural operand exceeds 1024 scalars"
             );
-        value = match PluralCategoryOf(
-            origin: PluralNumber(spelling),
-            locale: locale,
-            kind: PluralKind.cardinal
-        ).category() {
+        value = match PluralRules(locale).category(PluralNumber(spelling)) {
             case PluralCategory.zero {
                 0;
             }

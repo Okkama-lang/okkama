@@ -4,8 +4,8 @@ module bible/locale v1.0.0;
 // locale's rules, lists are joined the way the language joins them, dates
 // are written in its words.
 import "locale/tag" take Locale;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "i18n/catalog" take MessageKey, MessageCatalog, PluralMessage, PluralForm;
+import "i18n" take Translations, Message, PluralForms;
+import "i18n/plural" take PluralNumber;
 import "locale/list" take LocalizedList, ListKind, ListStyle;
 import "locale/date_time" take LocalizedDate, DateStyle;
 import "time/date" take Date;
@@ -13,18 +13,18 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let unread = MessageKey(context: "", identity: "unread");
-    let russian = MessageCatalog(locale: Locale("ru"), entries: [
-        PluralMessage(key: unread, forms: [
-            PluralForm(category: PluralCategory.one, text: "непрочитанное письмо"),
-            PluralForm(category: PluralCategory.few, text: "непрочитанных письма"),
-            PluralForm(category: PluralCategory.many, text: "непрочитанных писем"),
-            PluralForm(category: PluralCategory.other, text: "непрочитанного письма")
-        ])
-    ]);
-    for ["1", "3", "5", "21", "1.5"] -> count {
-        out.writeln(count + " " + russian.plural(unread, PluralNumber(count)));
+    let russian = Translations("ru",
+        Message("unread", PluralForms(
+            one: "непрочитанное письмо",
+            few: "непрочитанных письма",
+            many: "непрочитанных писем",
+            other: "непрочитанного письма"
+        ))
+    );
+    for [1, 3, 5, 21] -> count {
+        out.writeln(count.string() + " " + russian.text("unread", count));
     }
+    out.writeln("1.5 " + russian.text("unread", PluralNumber("1.5")));
     for ["en", "ru", "ja"] -> tag {
         out.writeln(LocalizedList(values: ["tea", "milk", "bread"], locale: Locale(tag),
             kind: ListKind.conjunction, style: ListStyle.long).string());

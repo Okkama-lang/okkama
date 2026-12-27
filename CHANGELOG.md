@@ -239,6 +239,47 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **`i18n`: a message is an id and a text, a count is an int, and a `.po` file is a catalog too (#1776).**
+
+  ```okkama
+  import "i18n" take Message, PluralForms, Translations;
+  import "i18n/gettext" take GettextCatalog;
+
+  let english = Translations("en",
+      Message("unread", PluralForms(one: "letter", other: "letters"))
+  );
+  let texts = Translations(english, GettextCatalog(File("ru.po").bytes()));    // the later wins
+  texts.text("unread", 21);                       // письмо
+  texts.text("Open", "menu");                     // Open of a menu, not of a door
+  texts.maybe("Save") else "Save";
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `i18n/catalog` | `i18n` |
+  | `MessageCatalog(locale: Locale("ru"), entries: [SingularMessage(key: MessageKey(context: "menu", identity: "Open"), text: "Открыть")])` | `Translations("ru", Message("Open", "Открыть", "menu"))` |
+  | `PluralMessage(key: k, forms: [PluralForm(category: PluralCategory.one, text: "…"), …])` | `Message("unread", PluralForms(one: "…", other: "…"))`; `ordinal: true` for places |
+  | `catalog.text(MessageKey(context: "", identity: "Save"))` | `texts.text("Save")` |
+  | `catalog.plural(key, PluralNumber("21"))` | `texts.text("unread", 21)`, or `PluralNumber("1.5")` as the count |
+  | `catalog.membership(key)`; no way to ask without an error | `texts.has("Save")`; `texts.maybe("Save") else "Save"` |
+  | `FallbackTranslation(primary: a, fallback: b)` | `Translations(b, a)`, of any number |
+  | the role `Translating` with `membership`, `text`, `plural` | `Translating` with `has(id, context)` and `translation(id, context, count)` |
+  | `PluralCategoryOf(origin: PluralNumber("21"), locale: Locale("ru"), kind: PluralKind.cardinal).category()` | `PluralRules("ru").category(21)`, `ordinal(2)` |
+  | `i18n/operands`, `number.operand("i")`, `number.relation(…)` | the cap `Operands` of `PluralNumber`: `whole`, `visible`, `fraction`, `significant` |
+  | `ParsedPo(text).document()`, `ParsedPo(origin:, charset:)`, `ParsedMo(bytes).document()`, `GettextCatalog(origin: bytes, locale: l)` | `GettextCatalog(text)`, `GettextCatalog(bytes)` for `.po` and `.mo` alike |
+  | `PoDocument`, `document.entries()`, `trailing_comments()`, `PoString(document).string()` | `GettextCatalog`, `items()`, `ending()`, `string()`; `mo()` writes a `.mo` file, `catalog + entry` changes one |
+  | `PoEntry`, `PoComments`, `PoComment`, `PoCommentKind` | `GettextEntry` with `comments(kind)`, `flagged("fuzzy")`; `GettextComment`, `GettextCommentKind` |
+  | `GettextMetadata`, `GettextHeader`, `GettextCharset` | `catalog.header("Language")`; `Charset` of `encoding/charset` |
+  | `rule.index(Decimal("5"))` | `rule.index(5)` |
+  | `MissingMessage`, `WrongMessageEntry` | `TranslationError.missing(id, context)`, `uncounted(id, context)` |
+  | `InvalidCatalog.located(offset, reason)` | `GettextError.po(line, reason)`, `mo(offset, reason)`, `rule(reason)` |
+  | `InvalidPluralNumber`, `InvalidMessageCatalog` | `InvalidArgument` of `error` |
+
+  A fuzzy or empty translation is not shown. Obsolete entries (`#~`) are read and kept, a `.po` file is decoded by the charset of its
+  header, and the limits of 4097 messages and 1 MiB are gone. A catalog of 1000 messages is read in 4.5 ms from `.po` (was 21)
+  and in 0.74 from `.mo` (was 2.1), and written in 1.1 (was 3.8); a text is found in 0.19 µs (was 0.33), one with a count in 0.24
+  (was 1.17). The category of a number takes 0.02 µs with the rules at hand (was 12), and 1.1 with
+  the locale read first (was 13).
 - **HTTP/2 is two to three times as fast, and what it is made of belongs to the client and the server alone (#1775).**
 
   | Was | Is |

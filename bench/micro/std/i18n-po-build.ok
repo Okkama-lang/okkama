@@ -1,8 +1,8 @@
-// #244: deterministic small work scenario; independent oracle in oracles.py.
+// An entry with a comment, as the text of a .po file.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "i18n/gettext" take PoComment, PoCommentKind, PoComments, PoEntry, PoDocument, PoString;
+import "i18n/gettext" take GettextCatalog, GettextComment, GettextCommentKind, GettextEntry;
 
 object Bench {
     Bench();
@@ -13,11 +13,9 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let comments = PoComments([PoComment(PoCommentKind.translator, x)]);
-        let entry = PoEntry("", "key", "", [x], comments);
-        let document = PoDocument([entry]);
-        let result = PoString(document).string().length();
-        self.run(i + 1, n, acc + result);
+        let entry = GettextEntry("key", x) + GettextComment(GettextCommentKind.translator, x);
+        let contribution = GettextCatalog(entry).string().length();
+        self.run(i + 1, n, acc + contribution);
     }
 }
 

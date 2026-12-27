@@ -5241,9 +5241,12 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
   `LocalizedList` write numbers, money, dates and lists, and
   `LocalizedDecimalFromString` reads a number back. `LocalizedCase` changes
   case by the language's rules (Turkish, Azeri, Lithuanian).
-- `PluralCategoryOf` picks the plural category. `MessageCatalog` answers
-  messages by `MessageKey(context:, identity:)`, with plural forms, and
-  `ParsedPo` reads gettext files.
+- `Translations("ru", Message("Open", "Открыть"), …)` holds the messages of a
+  language, and `texts.text("unread", 5)` gives one in the form that `5` takes.
+  A message with a number has `PluralForms(one:, few:, many:, other:)`.
+  `Translations(english, russian)` is both, and the later wins.
+- `GettextCatalog(bytes)` reads a `.po` or `.mo` file, answers from it, and
+  writes it back. `PluralRules("ru").category(21)` gives the plural category.
 
 `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/` and
 `i18n/` show each area.

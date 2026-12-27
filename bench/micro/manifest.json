@@ -1080,15 +1080,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "i18n/plural",
-      "locale/tag"
+      "i18n/plural"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "i18n/plural:PluralCategoryOf.category",
-      "i18n/plural:PluralCategoryOf.new",
-      "i18n/plural:PluralNumber.new",
-      "locale/tag:Locale.new"
+      "i18n/plural:PluralRules.category",
+      "i18n/plural:PluralRules.new"
     ]
   },
   "date-format": {
@@ -4583,13 +4580,11 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "i18n/catalog"
+      "i18n"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "i18n/catalog:FallbackTranslation.text",
-      "i18n/catalog:MessageCatalog.plural",
-      "i18n/catalog:MessageCatalog.text"
+      "i18n:Translations.text"
     ]
   },
   "likely-locale": {
@@ -5268,12 +5263,9 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "i18n/gettext:GettextCatalog.new",
-      "i18n/gettext:GettextCatalog.plural",
-      "i18n/gettext:GettextCatalog.text",
-      "i18n/gettext:ParsedPo.document",
-      "i18n/gettext:ParsedPo.new",
-      "i18n/gettext:PoDocument.entries"
+      "i18n/gettext:GettextCatalog.items",
+      "i18n/gettext:GettextCatalog.maybe",
+      "i18n/gettext:GettextCatalog.new"
     ]
   },
   "command-string": {
@@ -8714,7 +8706,8 @@
       "locale/internal/gregorian:CldrGregorian.size",
       "locale/internal/iana:IanaLanguages.preferred_tag",
       "locale/internal/lists:CldrLists.lookup",
-      "locale/internal/plurals:CldrPlurals.category"
+      "locale/internal/plurals:CldrPlurals.category",
+      "locale/internal/plurals:CldrPlurals.rule"
     ]
   },
   "locale-cldr-numbers": {
@@ -10605,17 +10598,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "i18n/catalog",
-      "i18n/plural"
+      "i18n"
     ],
     "actions": [
-      "i18n/catalog:MessageKey.new",
-      "i18n/catalog:MessageKey.order",
-      "i18n/catalog:SingularMessage.new",
-      "i18n/catalog:PluralForm.new",
-      "i18n/catalog:PluralMessage.new",
-      "i18n/catalog:MessageCatalog.new",
-      "i18n/catalog:MessageCatalog.membership"
+      "i18n:Message.new",
+      "i18n:PluralForms.new",
+      "i18n:Translations.has",
+      "i18n:Translations.new",
+      "i18n:Translations.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10625,12 +10615,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "i18n/catalog",
-      "i18n/plural"
+      "i18n"
     ],
     "actions": [
-      "i18n/catalog:FallbackTranslation.membership",
-      "i18n/catalog:FallbackTranslation.plural"
+      "i18n:Translations.has",
+      "i18n:Translations.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10643,23 +10632,10 @@
       "i18n/plural"
     ],
     "actions": [
-      "i18n/plural:PluralNumber.operand",
-      "i18n/plural:PluralNumber.relation"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "i18n-gettext-charset": {
-    "path": "std/i18n-gettext-charset.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "i18n/gettext"
-    ],
-    "actions": [
-      "i18n/gettext:GettextCharset.new",
-      "i18n/gettext:GettextCharset.encoded",
-      "i18n/gettext:GettextCharset.decoded"
+      "i18n/plural:PluralNumber.new",
+      "i18n/plural:PluralRules.category",
+      "i18n/plural:PluralRules.new",
+      "i18n/plural:PluralRules.ordinal"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10672,10 +10648,10 @@
       "i18n/gettext"
     ],
     "actions": [
-      "i18n/gettext:GettextMetadata.new",
-      "i18n/gettext:GettextMetadata.charset",
-      "i18n/gettext:GettextMetadata.text",
-      "i18n/gettext:GettextMetadata.membership"
+      "i18n/gettext:GettextCatalog.header",
+      "i18n/gettext:GettextCatalog.items",
+      "i18n/gettext:GettextCatalog.new",
+      "i18n/gettext:GettextEntry.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10685,12 +10661,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "i18n/gettext",
-      "math/decimal"
+      "i18n/gettext"
     ],
     "actions": [
-      "i18n/gettext:GettextPluralRule.new",
-      "i18n/gettext:GettextPluralRule.index"
+      "i18n/gettext:GettextPluralRule.index",
+      "i18n/gettext:GettextPluralRule.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10703,11 +10678,11 @@
       "i18n/gettext"
     ],
     "actions": [
-      "i18n/gettext:PoComment.new",
-      "i18n/gettext:PoComments.new",
-      "i18n/gettext:PoEntry.new",
-      "i18n/gettext:PoDocument.new",
-      "i18n/gettext:PoString.new"
+      "i18n/gettext:GettextCatalog.new",
+      "i18n/gettext:GettextCatalog.string",
+      "i18n/gettext:GettextComment.new",
+      "i18n/gettext:GettextEntry.new",
+      "i18n/gettext:GettextEntry.plus"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10717,12 +10692,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "i18n/catalog",
       "i18n/gettext"
     ],
     "actions": [
-      "i18n/gettext:ParsedMo.new",
-      "i18n/gettext:GettextCatalog.membership"
+      "i18n/gettext:GettextCatalog.has",
+      "i18n/gettext:GettextCatalog.maybe",
+      "i18n/gettext:GettextCatalog.mo",
+      "i18n/gettext:GettextCatalog.new",
+      "i18n/gettext:GettextEntry.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

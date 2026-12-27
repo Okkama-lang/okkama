@@ -1,9 +1,8 @@
-// #244: deterministic small work scenario; independent oracle in oracles.py.
+// A rule of plurals, read and asked.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "i18n/gettext" take GettextPluralRule;
-import "math/decimal" take Decimal;
 
 object Bench {
     Bench();
@@ -13,9 +12,9 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let rule = GettextPluralRule("nplurals=2; plural=(n != 1);");
-        let result = rule.index(Decimal(v));
-        self.run(i + 1, n, acc + result);
+        let x = v.string();
+        let contribution = GettextPluralRule("nplurals=2; plural=(n != 1);").index(v);
+        self.run(i + 1, n, acc + contribution);
     }
 }
 
