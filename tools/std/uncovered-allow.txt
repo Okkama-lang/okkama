@@ -62,7 +62,6 @@ http/exchange/Exchanging
 http/exchange/HttpClientKey
 http/form/FormDraining
 http/form/FormPart
-http/form/FormText
 http/form/MultipartParts
 http/form/ParsedUrlEncodedForm
 http/handler/Handling
@@ -76,7 +75,6 @@ http/header/Http2Headers
 http/header/HttpAsciiLowercase
 http/header/ReplacedHeader
 http/http1_body/Http1IncomingBody
-http/http1_body_writing/Http1BodyWriting
 http/http1_continue/Http1RequestStart
 http/http1_framing/Http1BodyPlan
 http/http1_framing/Http1ResponseFraming
@@ -151,15 +149,12 @@ http/negotiation/NegotiationLimits
 http/negotiation/WeightedLanguageRange
 http/proxy_connection/HttpProxyRouting
 http/redirect/RedirectResponseCleanup
-http/redirect/Redirecting
 http/request_context/ExchangeWatching
 http/request_context/HttpRequestContext
-http/robots/FetchedRobots
 http/routing/RouteMatch
 http/routing/RouteRejecting
 http/routing/RouteSegment
 http/server/ServerDrain
-http/sse/EventBody
 http/sse/EventDraining
 http/sse/EventStreamHeaders
 http/static/StaticIndexFile
@@ -170,7 +165,6 @@ http/target/AuthorityTarget
 http/target/OriginTarget
 http/target/RequestTarget
 http/target/RequestTargetSnapshot
-http/websocket/WebSocketClose
 http/websocket/WebSocketConnection
 http/websocket/WebSocketLimits
 http/websocket/WebSocketMessage
@@ -182,8 +176,6 @@ http/websocket_origin/WebSocketAllowing
 http/websocket_session/WebSocketSession
 http/xmlrpc/XmlRpcCalling
 http/xmlrpc/XmlRpcClient
-http/xmlrpc/XmlRpcFailure
-http/xmlrpc/XmlRpcFault
 http/xmlrpc/XmlRpcHandling
 http/xmlrpc/XmlRpcResult
 http/xmlrpc/XmlRpcSuccess

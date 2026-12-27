@@ -74,6 +74,9 @@ pub(super) struct Cleanup<'r> {
     /// current cursor or batch only, so call results and values of the body
     /// are tracked by the scope around the loop, not here.
     traversal: bool,
+    /// The region that owns one computed argument while the arguments after it are computed (#1753): nothing else
+    /// belongs to it.
+    argument: bool,
 }
 
 impl<'r> BodyLowerer<'_, 'r, '_> {
@@ -95,7 +98,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// a scope's defers, the scopes deeper than it are closed although still
     /// on the stack.
     pub(super) fn home_cleanup(&self) -> CleanupId {
-        self.cleanups.iter().rev().find(|cleanup| !cleanup.left).expect("the root is never left while code runs").id
+        let open = |cleanup: &&Cleanup<'r>| !cleanup.left && !cleanup.argument;
+        self.cleanups.iter().rev().find(open).expect("the root is never left while code runs").id
     }
 
     /// Where cleanup `id` is on the stack now.
@@ -120,6 +124,31 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         closed
     }
 
+    /// Own a computed argument while the arguments after it are computed (#1753): what they call may reach it through an
+    /// `Atomic`, and would take a free value for its own and destroy it.
+    pub(super) fn hold_argument(&mut self, value: &Typed, span: Span) -> CleanupId {
+        self.push_scope();
+        let index = self.cleanups.len() - 1;
+        self.cleanups[index].argument = true;
+        self.open_cleanup(span);
+        if let Some(region) = self.cleanups[index].region {
+            self.adopt(region, value, span);
+        }
+        self.cleanups[index].id
+    }
+
+    /// The held argument is free again: its call takes it.
+    pub(super) fn release_argument(&mut self, id: CleanupId, value: &Typed, span: Span) -> Result<()> {
+        if self.b.is_open() {
+            self.exit_scopes(self.position(id), Some(value), span)?;
+        }
+        self.close_traversal(span)?;
+        if self.b.is_open() {
+            self.track(value, span);
+        }
+        Ok(())
+    }
+
     /// The region of traversal scope `id`, if the module has ownership.
     pub(super) fn traversal_region(&self, id: CleanupId) -> Option<ValueId> {
         self.cleanups[self.position(id)].region
@@ -131,7 +160,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups[..=scope.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
-            .filter(|cleanup| !cleanup.traversal && !cleanup.left)
+            .filter(|cleanup| !cleanup.traversal && !cleanup.argument && !cleanup.left)
             .find_map(|cleanup| cleanup.region)
     }
 
@@ -204,7 +233,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups[..=index.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
-            .filter(|cleanup| !cleanup.left)
+            .filter(|cleanup| !cleanup.left && !cleanup.argument)
             .find_map(|cleanup| cleanup.region)
     }
 
@@ -531,6 +560,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             defers: std::mem::take(&mut self.cleanups[index].defers),
             fails: std::mem::take(&mut self.cleanups[index].fails),
             traversal: self.cleanups[index].traversal,
+            argument: self.cleanups[index].argument,
         };
         let outer = self.exiting.replace(cleanup.id);
         let lowered = self.close_failure_paths(&cleanup, slot, span);

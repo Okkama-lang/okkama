@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
+
+Branch `release/0126` from main; the defects were found by the std revision in develop.
+
+- #1753: `lowering/body/calls.rs` `waiting`, `wait`, `wait_over`; test `t/lang/computed-operands.ok`.
+- #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770: `std/http/{form,static,websocket_server,sse,robots,redirect,xmlrpc}.ok`.
+  In develop these modules are rewritten (#1757–#1768) and have the fixes: a merge keeps develop's files.
+- #1772: `std/http/http1_body.ok` and `http1_body_writing.ok`. Develop has the same two files: a merge takes the fix.
+
 ## 0.12.4: fix release (2026-12-26; #1710, #1713, #1716, #1718, #1722–#1724, #1726–#1729)
 
 Branch `release/0124` from main; the defects were found by the std revision in develop.

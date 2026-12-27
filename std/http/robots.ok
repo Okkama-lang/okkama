@@ -10,16 +10,17 @@ module http/robots v1.0.0;
 // allows everything; a server error (5xx) allows nothing. Files are bounded to
 // 512 KiB.
 
-import "http/status" take StatusCode, StatusClass;
+import "http/status" take Status, StatusCode, StatusClass;
 import "url/value" take UrlParts, ParsedUrl, UrlComponentText;
 import "url/percent" take UrlComponent;
-import "http/exchange" take ClientResponse, Exchanging;
-import "http/message" take Request;
+import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
+import "http/message" take Request, Response;
+import "http/body" take ByteBody;
 import "http/target" take AbsoluteTarget;
 import "http/method" take Method;
 import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
 import "time/duration" take Duration;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
 import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
 import "strings/parse" take Number;
 import "collections/list" take List, EmptyList;
@@ -27,6 +28,10 @@ import "collections/sequence" take Sequencing;
 import "collections/ordering" take LowerBound;
 import "runtime/collections" take string_star_match;
 import "async/atomic" take Atomic;
+import "http/version" take HttpVersion;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
 import "io/decorators" take InvalidReading;
 
 // A robots.txt that cannot be read; reason says why.
@@ -164,8 +169,10 @@ object RobotsPolicy {
         let group = Atomic(-1);
         let has_rules = Atomic(false);
         for lines -> raw {
-            confirm Utf8Encoded(raw).bytes().size() <= 8192
-                else throw RobotsLimitExceeded.kind("line_bytes");
+            // No rule is that long: the site answers with a page.
+            if raw.length() > 8192 {
+                next;
+            }
             let line = RobotsTrim(raw.split("#")[0]).string();
             let fields = line.split(":");
             if fields.size() < 2 {
@@ -199,20 +206,16 @@ object RobotsPolicy {
                 next;
             }
             if name == "user-agent" {
-                let token = try {
-                    RobotsAgent(value).string();
-                }
-                catch e is InvalidRobots {
-                    "";
-                };
-                if token == "" {
-                    next;
-                }
+                // The line begins a group whatever its name is: rules under a name that cannot be read are not for others.
+                let token = RobotsAgent(value).string();
                 if group.value() < 0 || has_rules.value() {
                     group.replace(group.value() + 1);
                     has_rules.replace(false);
                 }
                 confirm group.value() < 256 else throw RobotsLimitExceeded.kind("groups");
+                if token == "" {
+                    next;
+                }
                 confirm records.value().size() < 4096
                     else throw RobotsLimitExceeded.kind("records");
                 records.replace(
@@ -252,6 +255,7 @@ object RobotsPolicy {
                 }
             }
             if name == "crawl-delay" {
+                has_rules.replace(true);
                 let parsed is @Duration = try {
                     [RobotsDelay(value).duration()];
                 }
@@ -424,23 +428,13 @@ object RobotsPolicy {
     }
 }
 
+// The name in a User-agent line, without a version: `Bad/1.0 (spam)` is for `bad`. "" when there is none.
 hidden object RobotsAgent {
     has value is string;
 
     RobotsAgent(origin is string) {
-        confirm origin != "" && origin.length() <= 128
-            else throw InvalidRobots.because("agent token");
-        if origin != "*" {
-            for Utf8Encoded(origin).bytes() -> octet {
-                let code = octet.int();
-                confirm (code >= 65 && code <= 90)
-                    || (code >= 97 && code <= 122)
-                    || code == 45
-                    || code == 95
-                    else throw InvalidRobots.because("agent token grammar");
-            }
-        }
-        value = HttpAsciiLowercase(origin).string();
+        let name = RobotsTrim(origin.split("/")[0]).string();
+        value = if name.length() <= 128: name.lower() else: "";
     }
 
     string() is string {
@@ -669,13 +663,16 @@ object FetchedRobots {
             }
             text.replace(text.value() + Latin1Decoded(bytes).string());
         }
-        let decoded = try {
-            Utf8Decoded(Latin1Encoded(text.value()).bytes()).string();
-        }
-        catch e is Error {
-            throw InvalidRobots.because("UTF8 body required");
+        // A line that is not UTF-8 says nothing; the others hold.
+        let lines is @string = text.value().split("\n").map() -> line {
+            try {
+                Utf8Decoded(Latin1Encoded(line).bytes()).string();
+            }
+            catch e is InvalidUtf8 {
+                "";
+            }
         };
-        RobotsPolicy(decoded);
+        RobotsPolicy(lines.join("\n"));
     }
 
     hidden operation() is Future<RobotsPolicy> {
@@ -694,4 +691,71 @@ object FetchedRobots {
 test "wildcard fallback and implicit robots path" {
     let policy = RobotsPolicy("User-agent: *\nDisallow: /\n");
     test.ok(policy.allowed("Bot", ParsedUrl("https://example.test/robots.txt").parts()));
+}
+
+hidden object RobotsAsking {
+    RobotsAsking();
+
+    allowed(text is string, agent is string, path is string) is bool {
+        RobotsPolicy(text).allowed(agent, ParsedUrl("https://example.test" + path).parts());
+    }
+}
+
+test "a group whose name is odd keeps its rules to itself (#1765)" {
+    let asking = RobotsAsking();
+    for ["MJ12bot", "Bad/1.0", "Bad bot (x)", "008", "/", "é"] -> name {
+        let text = "User-agent: *\nDisallow: /private\n\nUser-agent: " + name + "\nDisallow: /\n";
+        test.ok(asking.allowed(text, "okkabot", "/"));
+        test.ok(!asking.allowed(text, "okkabot", "/private"));
+    }
+    let named = "User-agent: MJ12bot/1.4\nDisallow: /\n";
+    test.ok(!asking.allowed(named, "mj12bot", "/"));
+    test.ok(asking.allowed(named, "okkabot", "/"));
+}
+
+test "a delay is a rule of its group (#1765)" {
+    let asking = RobotsAsking();
+    let text = "User-agent: *\nCrawl-delay: 5\n\nUser-agent: Bad\nDisallow: /\n";
+    test.ok(asking.allowed(text, "okkabot", "/"));
+    test.ok(!asking.allowed(text, "bad", "/"));
+    test.is(RobotsPolicy(text).delay("okkabot")::Span::seconds, 5.rat());
+}
+
+test "a page in place of robots.txt has no rules (#1765)" {
+    let page = "<html>" + (0..9000).map() -> _index {
+        "x";
+    }.join("") + "</html>\n";
+    test.ok(RobotsAsking().allowed(page, "okkabot", "/"));
+    test.ok(!RobotsAsking().allowed(page + "User-agent: *\nDisallow: /", "okkabot", "/"));
+}
+
+// Answers every request with one body.
+hidden object RobotsSite does Exchanging {
+    has body is @byte;
+
+    RobotsSite(body is @byte) {
+        self.body = body;
+    }
+
+    async response(request is Request) is ClientResponse {
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
+            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
+        );
+        ClientResponse(
+            request: request,
+            response: Response(status: Status.ok, body: ByteBody(body)),
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+        );
+    }
+}
+
+async test "a line of another charset does not spoil the file (#1765)" {
+    let body = Utf8Encoded("# caf").bytes() + [233.byte()] +
+        Utf8Encoded("\nUser-agent: *\nDisallow: /private\n").bytes();
+    let site = ParsedUrl("https://example.test/").parts();
+    let policy = await FetchedRobots(origin: RobotsSite(body), site: site, agent: "okkabot")
+        .policy();
+    test.ok(policy.allowed("okkabot", site));
+    test.ok(!policy.allowed("okkabot", ParsedUrl("https://example.test/private").parts()));
 }

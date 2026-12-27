@@ -140,13 +140,13 @@ object WebSocketLimits {
 }
 
 // Wire close values. 1005/1006/1015 remain reporting outcomes, never emissions.
-// Registered application codes 3000/3003/3008 are pinned from IANA 2026-10-12;
-// private application codes 4000..4999 require no registration.
+// Codes 3000..3999 are registered with IANA by libraries and frameworks, and an
+// endpoint need not know them; codes 4000..4999 are private to applications.
 object WebSocketClose {
     has code is int;
     has reason is string;
 
-    // code (1000-1003, 1007-1014, 3000, 3003, 3008 or 4000-4999) with a reason
+    // code (1000-1003, 1007-1014 or 3000-4999) with a reason
     // of at most 123 bytes; WebSocketFailure otherwise.
     WebSocketClose(code is int, reason is string) {
         let standard = code == 1000
@@ -154,9 +154,7 @@ object WebSocketClose {
             || code == 1002
             || code == 1003
             || (code >= 1007 && code <= 1014);
-        let registered = code == 3000 || code == 3003 || code == 3008;
-        let application = code >= 4000 && code <= 4999;
-        confirm standard || registered || application
+        confirm standard || (code >= 3000 && code <= 4999)
             else throw WebSocketFailure.because("invalid wire close code");
         confirm Utf8Encoded(reason).bytes().size() <= 123
             else throw WebSocketFailure.because("close reason byte limit");
@@ -234,4 +232,15 @@ test "a text message reads as JSON and a binary one does not" {
     test.throws(WebSocketMessageIsNotText) {
         BinaryWebSocketMessage([1.byte()]).json();
     };
+}
+
+test "a close code of a library or of an application is accepted, a reserved one is not" {
+    for [3000, 3001, 3999, 4000, 4999] -> code {
+        test.is(WebSocketClose(code: code, reason: "")::Close::code, code);
+    }
+    for [999, 1005, 1006, 1015, 2999, 5000] -> code {
+        test.throws(WebSocketFailure) {
+            WebSocketClose(code: code, reason: "");
+        };
+    }
 }
