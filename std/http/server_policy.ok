@@ -106,6 +106,9 @@ object ServerPolicy {
     }
 }
 
+// A request body paused longer than ServerTimeouts allow; a server answers it with 408.
+enum HttpServerBodyTimedOut is Error = (elapsed);
+
 test "a policy has a default for every part" {
     let policy = ServerPolicy();
     test.is(policy::Policy::protocols, HttpProtocols.both);

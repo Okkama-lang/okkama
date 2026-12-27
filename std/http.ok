@@ -2044,18 +2044,20 @@ object EmptyBody does BodyOpening {
 // A body that is read once, such as one arriving on a socket.
 object OneShotBody does BodyOpening {
     has origin is BodyReading;
+    has size is Maybe<int>;
     has opened is Atomic<bool>;
 
-    // The body origin reads.
-    OneShotBody(origin is BodyReading) {
+    // The body origin reads, of length bytes when that is known.
+    OneShotBody(origin is BodyReading, length is Maybe<int> = Maybe<int>.none) {
         confirm !origin.closed() else throw InvalidState.because("the body is closed");
         self.origin = origin;
+        size = length;
         opened = Atomic(false);
     }
 
-    // None: it is known at the end only.
+    // The length when it was told.
     length() is Maybe<int> {
-        Maybe<int>.none;
+        size;
     }
 
     // false.
@@ -2423,6 +2425,11 @@ object Request does Adding<Header, Request> {
         }
     }
 
+    // The head apart from the body, to go on with another one: Request(head: request.head(), body: …).
+    head() is RequestHead {
+        head;
+    }
+
     // The body, unread.
     body() is BodyOpening {
         body;
@@ -2685,6 +2692,11 @@ object Response does Responding, Answering {
         version is HttpVersion {
             head::Head::version;
         }
+    }
+
+    // The head apart from the body, to go on with another one: Response(head: response.head(), body: …).
+    head() is ResponseHead {
+        head;
     }
 
     // The body, unread.

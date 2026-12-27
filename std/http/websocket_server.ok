@@ -27,14 +27,13 @@ import "async/timeout" take Within;
 import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
-import "http" take Answering, EmptyBody, HttpVersion, Request, Response, Status, UpgradedConnection,
+import "http" take Answering, HttpVersion, Request, Response, Status, UpgradedConnection,
     Upgrading;
 import "http/exchange" take ExchangeDetails;
 import "http/handler" take WebSocketHandling;
-import "http/http1_head" take Http1ResponseHead;
-import "http/http1_message_writing" take Http1ResponseWriting;
-import "http/http1_reading" take Http1RequestHeadReading;
-import "http/http1_writing" take Http1ResponseHeadWriting;
+import "http/internal/http1_head" take Http1HeadText;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/http1_output" take Http1Message;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "http/internal/websocket_handshake" take WebSocketRefusal, WebSocketServerHandshake;
 import "http/internal/websocket_session" take WebSocketSession;
@@ -156,26 +155,15 @@ object WebSocketUpgrade does Answering, Upgrading {
         ));
     }
 
+    // Writes response within the time for an opening.
     hidden async answered(response is Response, connection is UpgradedConnection) is void {
-        let writing = Http1ResponseHeadWriting(
-            origin: connection::Connection::output,
-            head: Http1ResponseHead(
-                status: response::Head::status,
-                headers: response::Head::headers,
-                version: response::Head::version
-            ),
-            method: connection::Connection::request::Head::method
-        );
-        await Within(origin: writing.output(), limit: opening, clock: clock).outcome();
+        let writing = Http1Message(response, connection::Connection::request::Head::method)
+            .write(connection::Connection::output);
+        await Within(origin: writing, limit: opening, clock: clock).outcome();
     }
 
     hidden async refused(response is Response, connection is UpgradedConnection) is void {
-        let writing = Http1ResponseWriting(
-            origin: connection::Connection::output,
-            response: response,
-            method: connection::Connection::request::Head::method
-        );
-        await Within(origin: writing.output(), limit: opening, clock: clock).outcome();
+        await self.answered(response, connection);
         context.report(ExchangeEnd.answered(response::Head::status));
     }
 }
@@ -309,7 +297,8 @@ hidden object UpgradeTestExchange {
     }
 
     async run(protocols is WebSocketProtocols) is void {
-        let read = await Http1RequestHeadReading(input).head();
+        let arriving = Http1Input(input);
+        let head = Http1HeadText(await arriving.head(65536)).request();
         let upgrade = WebSocketUpgrade(
             application: application,
             context: self.context(),
@@ -317,9 +306,9 @@ hidden object UpgradeTestExchange {
             closing: Duration(seconds: rat(1, 5))
         );
         await upgrade.upgraded(UpgradedConnection(
-            request: read.head().request(EmptyBody()),
+            request: Request(head: head),
             site: ParsedUrl("http://example.test/").parts(),
-            input: WebSocketPrefixedInput(input, read.remainder()),
+            input: WebSocketPrefixedInput(input, arriving.kept()),
             output: output,
             owner: input
         ));

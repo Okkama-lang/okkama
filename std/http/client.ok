@@ -62,8 +62,7 @@ import "http/exchange" take ClientError, ClientResponse, Exchanging;
 import "http/internal/client_pool" take ClientDeadline, ClientPool, ClientRouting, PoolStart,
     PooledBody;
 import "http/internal/client_protocols" take HttpClientProtocols;
-import "http/internal/conversation" take HttpConversationExchange;
-import "http/internal/transport_observation" take HttpPeerGoneBeforeResponse;
+import "http/internal/conversation" take HttpConversationExchange, HttpPeerGoneBeforeResponse;
 import "http/internal/url_origin" take UrlOrigin;
 import "http/proxy" take EnvironmentProxy, NoProxy, Proxy, Proxying;
 import "http/redirect" take Redirecting;
@@ -442,7 +441,12 @@ object HttpTransport does Exchanging, Closing {
         confirm !pool.closed() else throw InvalidState.because("the client is closed");
         let original = exchange.response();
         let source = original.body();
-        let body is BodyOpening = if source.length() == Maybe.some(0) {
+        // A body that came with its head leaves the connection to the next request.
+        let body is BodyOpening = if source.contained() != Maybe<@byte>.none {
+            operation.finish();
+            source;
+        }
+        else if source.length() == Maybe.some(0) {
             operation.finish();
             EmptyBody();
         }

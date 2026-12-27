@@ -2797,20 +2797,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http-client-policy-http1": {
-    "path": "std/http-client-policy-http1.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/client_policy"
-    ],
-    "actions": [
-      "http/client_policy:HttpLimits.http1",
-      "http/client_policy:HttpLimits.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-client-request": {
     "path": "std/http-client-request.ok",
     "unit": "iteration",
@@ -2893,11 +2879,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_chunk"
+      "http/internal/http1_body"
     ],
     "actions": [
-      "http/http1_chunk:ParsedHttp1ChunkLine.size",
-      "http/http1_chunk:ParsedHttp1ChunkLine.new"
+      "http/internal/http1_body:Http1ChunkLine.new",
+      "http/internal/http1_body:Http1ChunkLine.size"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2907,14 +2893,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_head",
+      "http/internal/http1_head",
       "http"
     ],
     "actions": [
-      "http/http1_head:ParsedHttp1RequestHead.head",
-      "http/http1_head:ParsedHttp1RequestHead.new",
-      "http/http1_head:Http1RequestHead.target",
-      "http:RequestTarget.path"
+      "http/internal/http1_head:Http1HeadText.new",
+      "http/internal/http1_head:Http1HeadText.request",
+      "http:RequestTarget.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -2924,15 +2909,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_framing",
-      "http/http1_head"
+      "http/internal/http1_head",
+      "http/internal/http1_framing"
     ],
     "actions": [
-      "http/http1_framing:Http1RequestFraming.plan",
-      "http/http1_framing:Http1RequestFraming.new",
-      "http/http1_framing:Http1BodyPlan.length",
-      "http/http1_head:ParsedHttp1RequestHead.new",
-      "http/http1_head:ParsedHttp1RequestHead.head"
+      "http/internal/http1_head:Http1HeadText.request",
+      "http/internal/http1_framing:Http1Framing.new",
+      "http/internal/http1_framing:Http1Framing.length"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3245,22 +3228,6 @@
     "actions": [
       "http:HttpToken.new",
       "http:HttpToken.valid"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http-transport-observation-begin": {
-    "path": "std/http-transport-observation-begin.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/internal/transport_observation"
-    ],
-    "actions": [
-      "http/internal/transport_observation:HttpResponseObservation.begin",
-      "http/internal/transport_observation:HttpResponseObservation.new",
-      "http/internal/transport_observation:HttpResponseObservation.receive",
-      "http/internal/transport_observation:HttpResponseObservation.received"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3798,42 +3765,17 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http1-body-check-known": {
-    "path": "std/http1-body-check-known.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http1_body_check",
-      "http",
-      "http/http1_framing",
-      "http/http1_head"
-    ],
-    "actions": [
-      "http/http1_body_check:Http1BodyCheck.known",
-      "http/http1_body_check:Http1BodyCheck.new",
-      "http:TextBody.new",
-      "http:TextBody.opening",
-      "http/http1_framing:Http1BodyPlan.new",
-      "http/http1_head:Http1Limits.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http1-writing-bytes": {
     "path": "std/http1-writing-bytes.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_writing",
-      "http/http1_head"
+      "http/internal/http1_head"
     ],
     "actions": [
-      "http/http1_writing:Http1RequestHeadWire.bytes",
-      "http/http1_writing:Http1RequestHeadWire.new",
-      "http/http1_head:ParsedHttp1RequestHead.new",
-      "http/http1_head:ParsedHttp1RequestHead.head",
-      "http/http1_head:Http1Limits.new"
+      "http/internal/http1_head:Http1HeadBytes.new",
+      "http/internal/http1_head:Http1HeadBytes.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3985,18 +3927,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_reading",
-      "http",
-      "encoding/utf"
+      "http/internal/http1_input"
     ],
     "actions": [
-      "http/http1_reading:Http1RequestHeadReading.head",
-      "http/http1_reading:Http1RequestHeadReading.new",
-      "http/http1_reading:Http1HeadRead.consumed",
-      "http:ByteBodyInput.close",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
+      "http/internal/http1_input:Http1Input.new",
+      "http/internal/http1_input:Http1Input.head"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4353,46 +4288,20 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "http1-continue-begun": {
-    "path": "std/http1-continue-begun.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http1_continue",
-      "time/duration"
-    ],
-    "actions": [
-      "http/http1_continue:Http1ContinueState.begun",
-      "http/http1_continue:Http1ContinueState.new",
-      "http/http1_continue:Http1ContinueState.body_sent",
-      "time/duration:Duration.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http1-body-writing-output": {
     "path": "std/http1-body-writing-output.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_body_writing",
-      "http",
-      "http/http1_framing",
-      "async/atomic",
-      "io/stream"
+      "http/internal/http1_output",
+      "http"
     ],
     "actions": [
-      "http/http1_body_writing:Http1BodyWriting.output",
-      "http/http1_body_writing:Http1BodyWriting.new",
-      "http:TextBody.new",
-      "http:TextBody.opening",
-      "http:Headers.new",
-      "http/http1_framing:Http1BodyPlan.new",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
+      "http/internal/http1_output:Http1Message.new",
+      "http/internal/http1_output:Http1Message.write_body",
+      "http:StreamBodyReading.new",
+      "http:OneShotBody.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4402,20 +4311,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_message_writing",
-      "http",
-      "async/atomic",
-      "io/stream"
+      "http/internal/http1_output"
     ],
     "actions": [
-      "http/http1_message_writing:Http1ResponseWriting.output",
-      "http/http1_message_writing:Http1ResponseWriting.new",
-      "http:Response.new",
-      "http:TextBody.new",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
+      "http/internal/http1_output:Http1Message.new",
+      "http/internal/http1_output:Http1Message.write"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4425,20 +4325,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_body",
-      "http",
-      "http/http1_framing",
-      "encoding/utf"
+      "http/internal/http1_body"
     ],
     "actions": [
-      "http/http1_body:Http1BodyReading.bytes",
-      "http/http1_body:Http1BodyReading.new",
-      "http/http1_body:Http1BodyReading.close",
-      "http:ByteBodyInput.new",
-      "http/http1_framing:Http1BodyPlan.new",
-      "http:Headers.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
+      "http/internal/http1_body:Http1Body.new",
+      "http/internal/http1_body:Http1Body.bytes",
+      "http/internal/http1_body:Http1Body.close"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4464,25 +4356,6 @@
       "net/ip:IpAddress.new",
       "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "http1-session-response": {
-    "path": "std/http1-session-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http1_session",
-      "http"
-    ],
-    "actions": [
-      "http/http1_session:Http1Exchange.response",
-      "http/http1_session:Http1Exchange.new",
-      "http:Request.new",
-      "http:Response.new",
-      "http:StatusCode.new",
-      "http:StatusCode.status"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -7081,39 +6954,29 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_framing",
-      "http/http1_head"
+      "http/internal/http1_framing"
     ],
     "actions": [
-      "http/http1_framing:Http1BodyPlan.length",
-      "http/http1_framing:Http1BodyPlan.new",
-      "http/http1_framing:Http1FramingFields.codings",
-      "http/http1_framing:Http1FramingFields.fixed",
-      "http/http1_framing:Http1FramingFields.length",
-      "http/http1_framing:Http1FramingFields.list",
-      "http/http1_framing:Http1FramingFields.new",
-      "http/http1_framing:Http1FramingFields.reusable",
-      "http/http1_framing:Http1FramingFields.supported",
-      "http/http1_framing:Http1ResponseFraming.new",
-      "http/http1_framing:Http1ResponseFraming.plan",
-      "http/http1_head:Http1Limits.new",
-      "http/http1_head:Http1ResponseHead.new"
+      "http/internal/http1_framing:Http1Framing.new",
+      "http/internal/http1_framing:Http1Framing.length",
+      "http/internal/http1_framing:Http1Framing.persistent",
+      "http/internal/http1_framing:Http1Framing.ending"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http1-head-objects": {
-    "path": "std/http1-head-objects.ok",
+  "http1-response-head": {
+    "path": "std/http1-response-head.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_head"
+      "http/internal/http1_head",
+      "http"
     ],
     "actions": [
-      "http/http1_head:Http1RequestHead.host",
-      "http/http1_head:Http1RequestHead.new",
-      "http/http1_head:Http1RequestHead.request",
-      "http/http1_head:Http1ResponseHead.response"
+      "http/internal/http1_head:Http1HeadText.new",
+      "http/internal/http1_head:Http1HeadText.response",
+      "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7123,12 +6986,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_chunk"
+      "http/internal/http1_body",
+      "http/internal/http1_head"
     ],
     "actions": [
-      "http/http1_chunk:ParsedHttp1ChunkLine.new",
-      "http/http1_chunk:ParsedHttp1Trailers.new",
-      "http/http1_chunk:ParsedHttp1Trailers.trailers"
+      "http/internal/http1_body:Http1Trailers.new",
+      "http/internal/http1_body:Http1Trailers.checked",
+      "http/internal/http1_head:Http1FieldLine.new",
+      "http/internal/http1_head:Http1FieldLine.header",
+      "http/internal/http1_body:Http1ChunkLine.size"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7138,13 +7004,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_body"
+      "http/internal/http1_body",
+      "http/internal/http1_input"
     ],
     "actions": [
-      "http/http1_body:Http1BodyReading.remainder",
-      "http/http1_body:Http1BodyReading.trailers",
-      "http/http1_body:Http1IncomingBody.new",
-      "http/http1_body:Http1IncomingBody.reading"
+      "http/internal/http1_body:Http1Body.new",
+      "http/internal/http1_body:Http1Body.bytes",
+      "http/internal/http1_body:Http1Body.trailers",
+      "http/internal/http1_input:Http1Input.kept",
+      "http/internal/http1_input:Http1Input.line"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7154,16 +7022,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/http1_message_writing",
-      "http/http1_writing"
+      "http/internal/http1_output"
     ],
     "actions": [
-      "http/http1_message_writing:Http1ResponseWriting.plan",
-      "http/http1_writing:Http1RequestHeadWire.plan",
-      "http/http1_writing:Http1RequestHeadWriting.new",
-      "http/http1_writing:Http1ResponseHeadWire.bytes",
-      "http/http1_writing:Http1ResponseHeadWire.plan",
-      "http/http1_writing:Http1ResponseHeadWriting.new"
+      "http/internal/http1_output:Http1Message.new",
+      "http/internal/http1_output:Http1Message.write",
+      "http/internal/http1_output:Http1Message.write_head",
+      "http/internal/http1_output:Http1Message.framing"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7173,13 +7038,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/conversation",
-      "http/http1_session"
+      "http/internal/http1_conversation",
+      "http"
     ],
     "actions": [
-      "http/internal/conversation:Http1Conversation.exchange",
-      "http/http1_session:Http1Session.close",
-      "http/http1_session:Http1Session.new"
+      "http/internal/http1_conversation:Http1Conversation.new",
+      "http/internal/http1_conversation:Http1Conversation.exchange",
+      "http/internal/http1_conversation:Http1Conversation.close",
+      "http:Request.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7866,41 +7732,31 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http1-request-progress": {
-    "path": "std/http1-request-progress.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http/http1_continue",
-      "http/http1_head",
-      "http/http1_message_writing",
-      "http/http1_reading"
-    ],
-    "actions": [
-      "http/http1_continue:Http1ContinueState.reading",
-      "http/http1_continue:Http1RequestStart.new",
-      "http/http1_head:ParsedHttp1ResponseHead.head",
-      "http/http1_head:ParsedHttp1ResponseHead.new",
-      "http/http1_message_writing:Http1RequestWriting.new",
-      "http/http1_reading:Http1ResponseHeadReading.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "http1-direct-exchange": {
     "path": "std/http1-direct-exchange.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/acquisition",
-      "http/internal/conversation",
-      "http/http1_session"
+      "http/internal/http1_conversation"
     ],
     "actions": [
-      "http/internal/conversation:HttpConversationAcquisitionDisposal.release",
-      "http/http1_session:Http1Session.closed",
-      "http/http1_session:Http1Session.exchange"
+      "http/internal/http1_conversation:Http1Conversation.exchange",
+      "http/internal/http1_conversation:Http1Conversation.closed",
+      "http/internal/http1_conversation:Http1Conversation.close"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "http1-continue": {
+    "path": "std/http1-continue.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http/internal/http1_conversation"
+    ],
+    "actions": [
+      "http/internal/http1_conversation:Http1Conversation.exchange"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

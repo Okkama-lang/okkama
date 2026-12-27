@@ -1,20 +1,21 @@
-// #244: Преобразование лимитов HTTP/1.
+// The head of a response from its text.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/client_policy" take HttpLimits;
-
-
+import "http/internal/http1_head" take Http1HeadText;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = HttpLimits(1024 + v, 512, 4096).http1();
-        let contribution = value::Limits::head_bytes;
+        let text = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-N: " + x + "\r\n\r\n";
+        let head = Http1HeadText(text).response();
+        let contribution = head::Head::code + head::Head::headers.int("X-N");
         self.run(i + 1, n, acc + contribution);
     }
 }

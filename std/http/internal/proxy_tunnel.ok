@@ -4,11 +4,12 @@ module http/internal/proxy_tunnel v1.0.0;
 
 import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
-import "http" take ByteBodyInput, Header, Headers, HttpError, Status, StatusClass, StatusCode;
+import "http" take ByteBodyInput, Header, Headers, HttpError, Status, StatusClass;
+import "http/client_policy" take HttpLimits;
 import "http/exchange" take ClientError;
-import "http/http1_head" take Http1Limits;
-import "http/http1_message_writing" take Http1RequestWriting;
-import "http/http1_reading" take Http1ResponseHeadReading;
+import "http/internal/http1_head" take Http1HeadText;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/http1_output" take Http1Message;
 import "http/internal/proxy_request" take HttpConnectRequest;
 import "io/buffer" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
@@ -20,7 +21,7 @@ object HttpProxyTunnel {
     has output is AsyncWriting;
     has url is UrlParts;
     has fields is Headers;
-    has limits is Http1Limits;
+    has limits is HttpLimits;
 
     // To the host and port of url, over input and output, with the fields of the proxy.
     HttpProxyTunnel(
@@ -28,7 +29,7 @@ object HttpProxyTunnel {
         output is AsyncWriting,
         url is UrlParts,
         fields is Headers = Headers(),
-        limits is Http1Limits = Http1Limits()
+        limits is HttpLimits = HttpLimits()
     ) {
         self.input = input;
         self.output = output;
@@ -39,20 +40,13 @@ object HttpProxyTunnel {
 
     // Sends CONNECT and waits for a 2xx; ClientError.proxy for another status.
     async ready() is bool {
-        await Http1RequestWriting(
-            origin: output,
-            request: HttpConnectRequest(url, fields).request(),
-            limits: limits
-        ).output();
-        for 0..=16 -> index {
-            let received = await Http1ResponseHeadReading(
-                origin: input,
-                prefix: [],
-                limits: limits,
-                chunk_bytes: 1
-            ).head();
-            let status = received.head()::Head::status;
-            let class = StatusCode(status).class();
+        await Http1Message(HttpConnectRequest(url, fields).request(), limits).write(output);
+        // Byte by byte: what follows the head is no longer HTTP.
+        let answers = Http1Input(origin: input, step: 1);
+        for 0..=16 -> _count {
+            let head = Http1HeadText(await answers.head(limits::Limits::header_bytes), limits).response();
+            let status = head::Head::status;
+            let class = head::Head::class;
             if class == StatusClass.successful {
                 return true;
             }

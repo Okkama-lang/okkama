@@ -1,28 +1,46 @@
-// #244: Чтение fixed body из памяти.
+// A body of known length from memory.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/http1_body" take Http1BodyReading;
-import "http" take ByteBodyInput, Headers;
-import "http/http1_framing" take Http1BodyKind, Http1BodyPlan;
 import "encoding/utf" take Utf8Encoded;
+import "http" take ByteBodyInput, Headers;
+import "http/client_policy" take HttpLimits;
+import "http/internal/http1_body" take Http1Body;
+import "http/internal/http1_framing" take Http1Ending;
+import "http/internal/http1_input" take Http1Input;
 
+object Sum {
+    has total is int;
 
+    Sum(:total);
 
-object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
+    add(value is int) is ^Sum {
+        ^total = total + value;
+    }
+
+    total() is int {
+        total;
+    }
+}
 
 object Bench {
     Bench();
+
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let input = ByteBodyInput(Utf8Encoded(x).bytes());
-            let body = Http1BodyReading(input,input,Http1BodyPlan(Http1BodyKind.fixed,x.length(),true),[],Headers());
+            let body = Http1Body(
+                input: Http1Input(ByteBodyInput(Utf8Encoded(x).bytes())),
+                ending: Http1Ending.fixed(x.length()),
+                head: Headers(),
+                limits: HttpLimits()
+            );
             let data = await body.bytes(32);
-            let contribution = data.reduce(0) -> s,b { s+b.int(); };
+            let contribution = data.reduce(0) -> s, b {
+                s + b.int();
+            };
             body.close();
             sum = sum.add(contribution);
         }

@@ -13,9 +13,9 @@ import "http/client" take HttpClient;
 import "http/client_policy" take HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/handler" take Handling, WebSocketHandling;
-import "http/http1_head" take Http1LimitExceeded;
 import "http/request_context" take HttpRequestContext;
-import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "http/server" take HttpServer;
+import "http/server_policy" take HttpServerBodyTimedOut;
 import "http/server_policy" take ServerPolicy;
 import "http/websocket" take WebSocketConnection;
 import "http/websocket_client" take WebSocketConnecting;
@@ -660,11 +660,11 @@ hidden object WireFailures {
     }
 
     async large(request is WebRequest) is Responding {
-        throw Http1LimitExceeded.kind("body_bytes");
+        throw HttpError.body_limit(9);
     }
 
     async wide(request is WebRequest) is Responding {
-        throw Http1LimitExceeded.kind("header_bytes");
+        throw HttpError.too_many("trailers");
     }
 
     async broken(request is WebRequest) is Responding {

@@ -16,19 +16,18 @@ import "http" take Header, Headers, HttpVersion, Method, Request, TextBody;
 import "http/client_policy" take ClientPolicy, HttpLimits, HttpProtocols;
 import "http/endpoint" take AllEndpoints, HttpEndpointSelection, LoopbackEndpoints;
 import "http/exchange" take ClientError, ExchangeDetails;
-import "http/http1_session" take Http1Session;
 import "http/http2_session" take Http2Session;
 import "http/http2_settings" take Http2Settings;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
     HttpUnpublishedTcp, HttpUnpublishedTls;
 import "http/internal/client_protocols" take HttpClientProtocols;
-import "http/internal/conversation" take Http1Conversation, Http2Conversation, HttpConversation,
+import "http/internal/conversation" take Http2Conversation, HttpConversation,
     HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting,
     HttpConversationExchange;
+import "http/internal/http1_conversation" take Http1Conversation;
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
 import "http/internal/http2_preface" take Http2ClientPreface;
 import "http/internal/proxy_tunnel" take HttpProxyTunnel;
-import "http/internal/transport_observation" take HttpResponseObservation;
 import "http/proxy" take Proxy;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take FixedResolution, Resolving;
@@ -130,7 +129,7 @@ object HttpSelectedConnecting does HttpConversationConnecting {
                     output: tcp.output(),
                     url: url,
                     fields: through.fields(),
-                    limits: client::Policy::limits.http1()
+                    limits: client::Policy::limits
                 ).ready();
             }
             else {}
@@ -163,18 +162,14 @@ object HttpSelectedConnecting does HttpConversationConnecting {
 
     // A connection to a proxy that gets the requests whole.
     hidden forwarding(tcp is TcpConnection, through is Proxy) is HttpConversationAcquisition {
-        let observation = HttpResponseObservation();
         HttpConversationAcquisition(
             session: Http1Conversation(
-                origin: Http1Session(
-                    input: observation.reading(tcp.input()),
-                    output: observation.writing(tcp.output()),
-                    owner: tcp,
-                    limits: client::Policy::limits.http1(),
-                    clock: clock
-                ),
-                observation: observation,
-                fields: through.fields()
+                input: tcp.input(),
+                output: tcp.output(),
+                owner: tcp,
+                limits: client::Policy::limits,
+                forward: Maybe.some(through.fields()),
+                clock: clock
             ),
             details: ExchangeDetails(tcp.endpoints(), HttpVersion.http_1_1)
         );
@@ -289,16 +284,12 @@ object HttpConversationAdopting does HttpConversationConnecting {
         version is HttpVersion
     ) is HttpConversation {
         if version == HttpVersion.http_1_1 {
-            let observation = HttpResponseObservation();
             return Http1Conversation(
-                origin: Http1Session(
-                    input: observation.reading(input),
-                    output: observation.writing(output),
-                    owner: owner,
-                    limits: limits.http1(),
-                    clock: clock
-                ),
-                observation: observation
+                input: input,
+                output: output,
+                owner: owner,
+                limits: limits,
+                clock: clock
             );
         }
         let local = Http2Settings();

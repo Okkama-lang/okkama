@@ -6,9 +6,10 @@ module http/internal/websocket_upgrade v1.0.0;
 
 import "async/atomic" take Atomic;
 import "encoding/charset" take AsciiDecoded, AsciiEncoded;
-import "http" take ByteBodyInput, EmptyBody, Headers, Status, StatusClass, StatusCode;
-import "http/http1_message_writing" take Http1RequestWriting;
-import "http/http1_reading" take Http1ResponseHeadReading;
+import "http" take ByteBodyInput, Headers, Response, Status, StatusClass;
+import "http/internal/http1_head" take Http1HeadText;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/http1_output" take Http1Message;
 import "http/internal/websocket_handshake" take WebSocketClientHandshake;
 import "http/websocket" take WebSocketError, WebSocketProtocols;
 import "io/buffer" take ByteBuffer;
@@ -49,22 +50,17 @@ object WebSocketOpening {
     // Sends the request to output and reads the answer from input. WebSocketError when it is another than 101. At most 16
     // answers on the way, such as 103, are passed over.
     async answer(input is AsyncReading, output is AsyncWriting) is WebSocketOpened {
-        await Http1RequestWriting(origin: output, request: handshake.request()).output();
-        let empty is @byte = [];
-        let rest = Atomic(empty);
+        await Http1Message(handshake.request()).write(output);
+        let answers = Http1Input(input);
         for 0..17 -> _count {
-            let received = await Http1ResponseHeadReading(origin: input, prefix: rest.value())
-                .head();
-            let status = received.head()::Head::status;
-            if status == Status.switching_protocols
-                || StatusCode(status).class() != StatusClass.informational {
-                let response = received.head().response(EmptyBody());
+            let head = Http1HeadText(await answers.head(65536)).response();
+            if head::Head::status == Status.switching_protocols
+                || head::Head::class != StatusClass.informational {
                 return WebSocketOpened(
-                    protocol: handshake.protocol(response),
-                    rest: received.remainder()
+                    protocol: handshake.protocol(Response(head: head)),
+                    rest: answers.kept()
                 );
             }
-            rest.replace(received.remainder());
         }
         throw WebSocketError.handshake("the server does not come to its answer");
     }

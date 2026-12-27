@@ -13,7 +13,6 @@ module http/client_policy v1.0.0;
 
 import "error" take InvalidArgument;
 import "http/endpoint" take EndpointAllowing, PublicEndpoints;
-import "http/http1_head" take Http1Limits;
 import "time/duration" take Duration;
 
 // How much of a message is read, by a client and by a server.
@@ -52,18 +51,6 @@ object HttpLimits {
         body_bytes is int {
             body_bytes;
         }
-    }
-
-    // The same for an HTTP/1 head and body.
-    http1() is Http1Limits {
-        // Once per limits (#503): a server asks for them on every request.
-        once let limits = Http1Limits(
-            head_bytes: header_bytes,
-            line_bytes: line_bytes,
-            fields: 128,
-            body_bytes: body_bytes
-        );
-        limits;
     }
 }
 
@@ -160,7 +147,7 @@ test "a policy has a default for every part" {
     let policy = ClientPolicy();
     test.is(policy::Policy::protocols, HttpProtocols.http_1_1);
     test.is(policy::Policy::connections, 8);
-    test.is(policy::Policy::limits.http1()::Limits::body_bytes, 1073741824);
+    test.is(policy::Policy::limits::Limits::body_bytes, 1073741824);
     let limits = HttpLimits(body_bytes: 1000);
     test.is(limits::Limits::body_bytes, 1000);
     test.is(limits::Limits::header_bytes, 65536);

@@ -1,20 +1,20 @@
-// #244: Парсинг request line и Host.
+// The head of a request from its text.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/http1_head" take Http1RequestHead, ParsedHttp1RequestHead;
-
-
+import "http/internal/http1_head" take Http1HeadText;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = ParsedHttp1RequestHead("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n").head();
-        let contribution = value.target().path().length();
+        let head = Http1HeadText("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n").request();
+        let contribution = head::Head::target::Target::path.length();
         self.run(i + 1, n, acc + contribution);
     }
 }

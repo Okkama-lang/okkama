@@ -14,7 +14,7 @@ module http/internal/failure_response v1.0.0;
 // Internal to the http and web modules; programs do not import it.
 
 import "http" take Header, Headers, HttpError, Response, Status;
-import "http/http1_head" take Http1LimitExceeded;
+import "http/server_policy" take HttpServerBodyTimedOut;
 import "async/timeout" take TimedOut;
 
 // A failure the server answers and then closes the connection.
@@ -42,9 +42,7 @@ object FailureResponse {
 
 // The status an HTTP/1 server answers failure with, by the phase the request
 // failed in: 0 reading its head, 1 handling it, 2 writing the response.
-// Cancelled is not answered, and HttpServerBodyTimedOut (408) is http/server's
-// own error, which this module cannot name: run() answers it before asking
-// here, and the request log repeats that arm (#1270).
+// Cancelled is not answered.
 object Http1FailureStatus {
     has failure is Error;
     has phase is int;
@@ -55,35 +53,68 @@ object Http1FailureStatus {
         self.phase = phase;
     }
 
-    // The status code: TimedOut 408 for the head, else 503; HttpError.message
-    // 400 before writing; Http1LimitExceeded 413 for the body, 431 for the head
-    // before writing; anything else 400 for the head, else 500.
+    // The status code. Of a head: 408 when it did not come in time, 431 when it is too long, 400 for the rest. Of a body, which
+    // is read while the request is handled: 408, 413, 400 when it breaks off or is malformed. 503 for TimedOut then and
+    // later, 500 for anything else.
     code() is int {
+        if phase == 0 {
+            return self.head();
+        }
+        if phase > 1 {
+            return try {
+                throw failure;
+            }
+            catch e is TimedOut {
+                503;
+            }
+            catch e is Error {
+                500;
+            };
+        }
         try {
             throw failure;
         }
         catch e is TimedOut {
-            if phase == 0: 408 else: 503;
+            503;
+        }
+        catch e is HttpServerBodyTimedOut {
+            408;
         }
         catch HttpError.message(_) {
-            if phase < 2: 400 else: 500;
+            400;
         }
-        catch Http1LimitExceeded.kind(kind) {
-            if phase >= 2 {
-                500;
-            }
-            else {
-                if kind == "body_bytes": 413 else: 431;
-            }
+        catch HttpError.body_limit(_) {
+            413;
+        }
+        catch HttpError.too_many(_) {
+            413;
         }
         catch e is Error {
-            if phase == 0: 400 else: 500;
+            500;
+        }
+    }
+
+    hidden head() is int {
+        try {
+            throw failure;
+        }
+        catch e is TimedOut {
+            408;
+        }
+        catch HttpError.too_many(_) {
+            431;
+        }
+        catch HttpError.body_limit(_) {
+            413;
+        }
+        catch e is Error {
+            400;
         }
     }
 }
 
 // The status an HTTP/2 server answers handling that failed with failure:
-// TimedOut 503, anything else 500. Cancelled and a stream fault are not
+// TimedOut 503, a body over its limit 413, anything else 500. Cancelled and a stream fault are not
 // answered with a status.
 object Http2FailureStatus {
     has failure is Error;
@@ -101,6 +132,9 @@ object Http2FailureStatus {
         catch e is TimedOut {
             503;
         }
+        catch HttpError.body_limit(_) {
+            413;
+        }
         catch e is Error {
             500;
         }
@@ -117,20 +151,26 @@ test "the HTTP/1 table answers each failure by its phase (#1270)" {
             if phase < 2: 400 else: 500
         );
         test.is(
-            Http1FailureStatus(Http1LimitExceeded.kind("body_bytes"), phase).code(),
+            Http1FailureStatus(HttpError.body_limit(9), phase).code(),
             if phase < 2: 413 else: 500
         );
         test.is(
-            Http1FailureStatus(Http1LimitExceeded.kind("header_bytes"), phase).code(),
-            if phase < 2: 431 else: 500
+            Http1FailureStatus(HttpError.too_many("fields"), phase).code(),
+            match phase {
+                case 0: 431;
+                case 1: 413;
+                case _: 500;
+            }
         );
         test.is(
             Http1FailureStatus(FailureProbe.broken, phase).code(),
             if phase == 0: 400 else: 500
         );
     }
+    test.is(Http1FailureStatus(HttpServerBodyTimedOut.elapsed, 1).code(), 408);
     test.is(Http2FailureStatus(TimedOut.elapsed).code(), 503);
     test.is(Http2FailureStatus(HttpError.message("x")).code(), 500);
+    test.is(Http2FailureStatus(HttpError.body_limit(9)).code(), 413);
     test.is(Http2FailureStatus(FailureProbe.broken).code(), 500);
 }
 

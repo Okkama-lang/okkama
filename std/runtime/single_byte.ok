@@ -1,6 +1,6 @@
 module runtime/single_byte v1.0.0;
 
-// The native layer under encoding/charset, http/http1_chunk and http/http1_head: the calls those modules make into the
+// The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the
 // host runtime. Programs use those modules instead; these declarations may change with the runtime.
 //
 // ASCII and ISO-8859-1. What the other side cannot hold is a NativeFailure with the code invalid_data; the prefix names

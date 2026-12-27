@@ -43,11 +43,8 @@ module web/testing v1.0.0;
 // failures sees the error, not a 500 reply. A WebApplication's logger logs it
 // at error with its cause and the status the server answers (#1270): the
 // client tells the request's context what an HTTP/1.1 server would have
-// written, as a server does (#1281). Five errors reach the test instead,
-// because the server answers them from the state of its connection, which a
-// test client has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
-// (408), HttpError.message (400) and Http1LimitExceeded (413 or 431). A test
-// that wants the error itself calls handling() of the table directly.
+// written, as a server does (#1281). Cancelled reaches the test. A test that
+// wants the error itself calls handling() of the table directly.
 
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
@@ -63,10 +60,10 @@ import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails;
 import "http/handler" take Handling;
-import "http/http1_head" take Http1LimitExceeded;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "http/request_context" take ExchangeEnd, HttpRequestContext;
-import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "http/server" take HttpServer;
+import "http/server_policy" take HttpServerBodyTimedOut;
 import "json" take Json, JsonField;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -121,9 +118,7 @@ object WebTestClient {
             details: details,
             cancellation: Cancellation().cancelling()
         );
-        // The catch set of HttpServer (#1269): it answers these five itself,
-        // from the state of its connection, so they reach the test. The
-        // context is told what the server would have written (#1281).
+        // A failure is answered as HttpServer answers it (#1269).
         let answered is Response = try {
             (await routes.handling(sent, context)).response();
         }
@@ -131,28 +126,8 @@ object WebTestClient {
             context.report(ExchangeEnd.dropped);
             throw;
         }
-        catch e is TimedOut {
-            context.report(
-                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
-            );
-            throw;
-        }
-        catch e is HttpServerBodyTimedOut {
-            context.report(ExchangeEnd.answered(Status.request_timeout));
-            throw;
-        }
-        catch HttpError.message(_) {
-            context.report(ExchangeEnd.answered(Status.bad_request));
-            throw;
-        }
-        catch e is Http1LimitExceeded {
-            context.report(
-                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
-            );
-            throw;
-        }
         catch e is Error {
-            FailureResponse().response();
+            FailureResponse(StatusCode(Http1FailureStatus(e, 1).code()).status()).response();
         };
         context.report(ExchangeEnd.answered(answered::Head::status));
         if pathed {
@@ -556,7 +531,7 @@ hidden object TestFailures {
     }
 
     async large(request is WebRequest) is Responding {
-        throw Http1LimitExceeded.kind("body_bytes");
+        throw HttpError.body_limit(9);
     }
 }
 
@@ -614,7 +589,7 @@ async test "an error that is not an Exception is the server's 500 (#1269)" {
     );
 }
 
-async test "the five errors the server answers itself reach the test (#1269)" {
+async test "an error has the status that a server gives it, and a cancellation reaches the test (#1269)" {
     let failures = TestFailures();
     let client = WebTestClient(
         WebRoutes(
@@ -633,38 +608,11 @@ async test "the five errors the server answers itself reach the test (#1269)" {
         true;
     };
     test.ok(cancelled);
-    let late = try {
-        await client.get("/late");
-        false;
+    for {"/late": 503, "/paused": 408, "/invalid": 400, "/large": 413} -> path, code {
+        let answer = await client.get(path);
+        test.is(answer::Head::code, code);
+        test.is(answer::Head::headers.text("Connection"), "close");
     }
-    catch e is TimedOut {
-        true;
-    };
-    test.ok(late);
-    let paused = try {
-        await client.get("/paused");
-        false;
-    }
-    catch e is HttpServerBodyTimedOut {
-        true;
-    };
-    test.ok(paused);
-    let invalid = try {
-        await client.get("/invalid");
-        false;
-    }
-    catch e is HttpError {
-        true;
-    };
-    test.ok(invalid);
-    let large = try {
-        await client.get("/large");
-        false;
-    }
-    catch e is Http1LimitExceeded {
-        true;
-    };
-    test.ok(large);
 }
 
 async test "a test client answers a failure as an HTTP server does (#1269)" {

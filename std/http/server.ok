@@ -24,8 +24,11 @@ module http/server v1.0.0;
 //
 // - InvalidArgument: a server URL of another scheme, a negative limit of a drain.
 // - InvalidState: a server that serves already, or is closed.
-// - BadRequest: a request the server answered with 400 itself.
 // - HttpServerBodyTimedOut: a request body paused longer than the policy allows.
+//
+// An error of a handler is an answer too: 413 for a body over the limit that the handler or the policy set
+// (HttpError.body_limit), 400 for a body that breaks off or is malformed (HttpError.message), 408 for one that pauses, 503
+// when the time for handling is over, 500 for any other. The connection closes after it.
 
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
@@ -46,19 +49,18 @@ import "http/client_policy" take ClientTimeouts, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails;
 import "http/handler" take Handling;
-import "http/http1_body" take Http1BodyReading, Http1IncomingBody;
-import "http/http1_framing" take Http1BodyKind, Http1RequestFraming;
-import "http/http1_head" take Http1LimitExceeded, Http1RequestHead, Http1ResponseHead;
-import "http/http1_message_writing" take Http1ResponseWriting;
-import "http/http1_reading" take Http1HeadRead, Http1RequestHeadReading;
-import "http/http1_writing" take Http1ResponseHeadWriting;
 import "http/http2_server" take Http2ServerSession;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
+import "http/internal/http1_body" take Http1Body;
+import "http/internal/http1_framing" take Http1Ending, Http1Framing;
+import "http/internal/http1_head" take Http1HeadBytes, Http1HeadText;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/http1_output" take Http1Message;
 import "http/internal/settlement" take GroupSettlement;
 import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/server_policy" take HttpServerBodyTimedOut, ServerPolicy, ServerTimeouts;
 import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving;
@@ -497,7 +499,10 @@ hidden object HttpServerPeer {
     has sites is @UrlParts;
     has tls is @TlsServerPolicy;
     has sent, departed is Atomic<bool>;
-    has phase, seen is Atomic<int>;
+    // 0 reading a head, 1 handling its request, 2 writing the response.
+    has phase is Atomic<int>;
+    // The HTTP/1.1 input, which knows whether a request has begun.
+    has input is Atomic<@Http1Input>;
     // The request being answered, told how its exchange ended (#1281).
     has exchange is Atomic<@HttpRequestContext>;
     // The HTTP/2 session the connection speaks, which close() ends first.
@@ -533,7 +538,8 @@ hidden object HttpServerPeer {
         sent = Atomic(false);
         departed = Atomic(false);
         phase = Atomic(0);
-        seen = Atomic(0);
+        let no_input is @Http1Input = [];
+        input = Atomic(no_input);
         let no_exchange is @HttpRequestContext = [];
         exchange = Atomic(no_exchange);
         let no_session is @Http2ServerSession = [];
@@ -663,11 +669,6 @@ hidden object HttpServerPeer {
             self.report(ExchangeEnd.dropped);
             throw;
         }
-        catch e is HttpServerBodyTimedOut {
-            // Outside the shared table, which cannot name this module's
-            // error; web/internal/request_log repeats the arm (#1270).
-            await self.failure_response(stream, 408);
-        }
         catch e is Error {
             await self.failure_response(stream, Http1FailureStatus(e, phase.value()).code());
         }
@@ -718,18 +719,16 @@ hidden object HttpServerPeer {
         true;
     }
 
+    // Answers with status and Connection: close, unless a response has begun or no request has.
     async failure_response(stream is HttpServerStream, status is int) is bool {
-        if !sent.value() && !(phase.value() == 0 && seen.value() == 0) {
+        if !sent.value() && (phase.value() != 0 || self.begun()) {
             let answer = StatusCode(status).status();
-            let response = FailureResponse(answer).response();
-            let pending = Http1ResponseWriting(
-                origin: stream.output(),
-                response: response,
-                method: Method.get,
-                limits: policy::Policy::limits.http1()
-            ).output();
             try {
-                await pending;
+                await Http1Message(
+                    FailureResponse(answer).response(),
+                    Method.get,
+                    policy::Policy::limits
+                ).write(stream.output());
                 self.report(ExchangeEnd.answered(answer));
             }
             catch e is Error {
@@ -741,6 +740,14 @@ hidden object HttpServerPeer {
         true;
     }
 
+    // Whether a byte of a request came.
+    hidden begun() is bool {
+        for input.value() -> reading {
+            return reading.begun();
+        }
+        false;
+    }
+
     // Tells the current request's watchers how its exchange ended; only the
     // first report counts (#1281).
     hidden report(end is ExchangeEnd) is void {
@@ -749,17 +756,17 @@ hidden object HttpServerPeer {
         }
     }
 
-    // The response's writing awaited, and its end reported either way.
-    hidden async delivered(sending is Future<AsyncWriting>, status is Status) is bool {
+    // Writes message with status, and reports the end either way.
+    hidden async delivered(message is Http1Message, stream is HttpServerStream, status is Status) is void {
+        sent.replace(true);
         try {
-            await sending;
+            await message.write(stream.output());
         }
         catch e is Error {
             self.report(ExchangeEnd.cut(status));
             throw;
         }
         self.report(ExchangeEnd.answered(status));
-        true;
     }
 
     async h2_drain(session is Http2ServerSession) is bool {
@@ -802,230 +809,155 @@ hidden object HttpServerPeer {
             || (chosen == "" && policy::Policy::protocols == HttpProtocols.http_2) {
             return await self.h2_requests(stream);
         }
-        let limits = policy::Policy::limits.http1();
-        let empty is @byte = [];
-        let prefix = Atomic(empty);
-        let completed = Atomic(0);
+        let source = HttpServerInput(
+            origin: stream.input(),
+            output: stream.output(),
+            idle: policy::Policy::timeouts::Timeouts::body_idle,
+            clock: clock
+        );
+        let reading = Http1Input(source);
+        input.replace([reading]);
+        let first = Atomic(true);
         loop {
             sent.replace(false);
             phase.replace(0);
-            seen.replace(prefix.value().size());
             let no_exchange is @HttpRequestContext = [];
             exchange.replace(no_exchange);
-            if completed.value() > 0 && prefix.value().size() == 0 {
+            reading.begin();
+            if !first.compare_and_replace(true, false) && !reading.begun() {
                 // As much as the next request may need, not one byte: its
                 // head usually arrives whole and needs no second read (#100).
-                let idle_deadline is HttpServerDeadline<@byte> = HttpServerDeadline(
-                    waiting: stream.input().bytes(4096),
+                let idle is HttpServerDeadline<bool> = HttpServerDeadline(
+                    waiting: reading.more(),
                     limit: policy::Policy::timeouts::Timeouts::keep_alive,
                     clock: clock
                 );
-                let idle_waiting = idle_deadline.outcome();
-                let first = await idle_waiting;
-                if first.size() == 0 {
+                if !await idle.outcome() {
                     return true;
                 }
-                prefix.replace(first);
-                seen.replace(first.size());
             }
             cancelled.cancelling().check();
-            let reading = Http1RequestHeadReading(
-                origin: CountingAsyncReading(origin: stream.input(), count: seen),
-                prefix: prefix.value(),
-                limits: limits,
-                chunk_bytes: 4096
-            ).head();
-            let deadline is HttpServerDeadline<Http1HeadRead<Http1RequestHead>> = HttpServerDeadline(
-                waiting: reading,
-                limit: policy::Policy::timeouts::Timeouts::headers,
-                clock: clock
-            );
-            let bounded = deadline.outcome();
-            let received = await bounded;
-            let head = received.head();
-            // HTTP/1.0 is served too: ab, health checks and old proxies (#102).
-            confirm head::Head::version == HttpVersion.http_1_1
-                || head::Head::version == HttpVersion.http_1_0
-                else throw BadRequest.because("HTTP1.1 or HTTP1.0 request required");
-            // Origin form, or the absolute form a server must accept too
-            // (RFC 9112 §3.2.2); handlers read path() and query() either way.
-            confirm head.target().kind() == RequestTargetKind.origin
-                || head.target().kind() == RequestTargetKind.absolute
-                || head.target().kind() == RequestTargetKind.asterisk
-                else throw BadRequest.because("origin, absolute or asterisk target required");
-            let plan = Http1RequestFraming(head: head, limits: limits).plan();
-            let expectations = head.headers().values("Expect");
-            let expected = expectations.size() > 0;
-            if expected
-                && (expectations.size() != 1
-                || expectations.item(0).lower() != "100-continue"
-                || head::Head::version != HttpVersion.http_1_1) {
-                let response = Response(
-                    status: Status.expectation_failed,
-                    headers: Headers(Header(name: "Connection", value: "close"))
-                );
-                let pending = Http1ResponseWriting(
-                    origin: stream.output(),
-                    response: response,
-                    method: head::Head::method,
-                    limits: limits
-                ).output();
-                await pending;
+            if !await self.answered(stream, source, reading) {
                 return true;
             }
-            // A request without a body has nothing to read or drain (#100).
-            let incoming is HttpServerIncoming = if plan::Plan::kind == Http1BodyKind.empty
-                && !expected {
-                HttpServerNoBody(received.remainder());
+        }
+    }
+
+    // Reads one request, has it handled and writes the response. Whether the connection carries another one.
+    hidden async answered(
+        stream is HttpServerStream,
+        source is HttpServerInput,
+        reading is Http1Input
+    ) is bool {
+        let limits = policy::Policy::limits;
+        let heading is HttpServerDeadline<string> = HttpServerDeadline(
+            waiting: reading.head(limits::Limits::header_bytes),
+            limit: policy::Policy::timeouts::Timeouts::headers,
+            clock: clock
+        );
+        let head = Http1HeadText(await heading.outcome(), limits).request();
+        // Origin form, or the absolute form a server must accept too
+        // (RFC 9112 §3.2.2); handlers read path() and query() either way.
+        confirm head::Head::target.kind() != RequestTargetKind.authority
+            else throw HttpError.message("a server is no proxy for a tunnel");
+        let framing = Http1Framing(head);
+        let expectations = head::Head::headers.values("Expect");
+        let expected = expectations.size() > 0;
+        if expected
+            && (expectations.size() != 1
+            || expectations[0].lower() != "100-continue"
+            || head::Head::version != HttpVersion.http_1_1) {
+            await Http1Message(
+                FailureResponse(Status.expectation_failed).response(),
+                head::Head::method,
+                limits
+            ).write(stream.output());
+            return false;
+        }
+        let incoming = HttpServerBody(
+            input: reading,
+            head: head,
+            framing: framing,
+            limits: limits
+        );
+        if !incoming.over() {
+            source.body(expected);
+        }
+        let request = Request(head: head, body: incoming.opening());
+        let context = HttpRequestContext(
+            details: stream.details(head::Head::version),
+            cancellation: cancelled.cancelling()
+        );
+        exchange.replace([context]);
+        phase.replace(1);
+        let deadline is HttpServerDeadline<Answering> = HttpServerDeadline(
+            waiting: handling.handling(request, context),
+            limit: policy::Policy::timeouts::Timeouts::handling,
+            clock: clock
+        );
+        let answer = await deadline.outcome();
+        match answer.upgrading() {
+            case Maybe.some(protocol) {
+                confirm framing.length() == Maybe.some(0)
+                    else throw HttpError.message("a request to change the protocol has no body");
+                await self.upgraded(stream, reading, request, protocol);
+                return false;
             }
-            else {
-                let continuing = HttpServerContinueInput(
-                    origin: stream.input(),
-                    output: stream.output(),
-                    expected: expected
-                );
-                HttpServerStreamedBody(
-                    continuing: continuing,
-                    body: Http1BodyReading(
-                        origin: HttpServerTimedInput(
-                            continuing,
-                            policy::Policy::timeouts::Timeouts::body_idle,
-                            clock
+            case _ {}
+        }
+        phase.replace(2);
+        // A body that waits for 100 Continue still, or was cut off, is not read past.
+        let waiting = expected && !source.continued() && !incoming.over();
+        let keep = framing.persistent() && !waiting && !server.stopping_acceptance();
+        let response = HttpServerFraming(origin: answer.response(), head: head, keep: keep).response();
+        let message = Http1Message(response, head::Head::method, limits);
+        await self.delivered(message, stream, response::Head::status);
+        if !keep || !message.framing().persistent() || server.stopping_acceptance() {
+            return false;
+        }
+        let clean = await incoming.drained();
+        source.head();
+        clean;
+    }
+
+    // Hands the connection to protocol, with what was read past the request.
+    hidden async upgraded(
+        stream is HttpServerStream,
+        reading is Http1Input,
+        request is Request,
+        protocol is Upgrading
+    ) is void {
+        if sites.size() == 0 {
+            await self.delivered(
+                Http1Message(
+                    Response(
+                        status: Status.internal_server_error,
+                        content: TextBody(
+                            text: "WebSocket upgrades need the server's own URL: HttpServer(listener:, handling:, url: …)\n"
                         ),
-                        owner: HttpServerBodyLease(),
-                        plan: plan,
-                        prefix: received.remainder(),
-                        head: head.headers(),
-                        limits: limits
-                    )
-                );
-            };
-            let request = head.request(incoming.opening());
-            let details = stream.details(head::Head::version);
-            let context = HttpRequestContext(
-                details: details,
-                cancellation: cancelled.cancelling()
-            );
-            exchange.replace([context]);
-            phase.replace(1);
-            let handlers is FutureGroup<Answering> = FutureGroup();
-            let handler_cleanup = GroupSettlement(handlers);
-            defer await handler_cleanup.close();
-            let handler_deadline is HttpServerDeadline<Answering> = HttpServerDeadline(
-                waiting: handling.handling(request, context),
-                limit: policy::Policy::timeouts::Timeouts::handling,
-                clock: clock
-            );
-            let waiting = handler_deadline.outcome();
-            handlers.start(waiting);
-            // The five rethrown errors get their answers in run(); any other
-            // is the shared FailureResponse. WebTestClient (web/testing)
-            // catches the same set the same way (#1269): change both.
-            let answer is Answering = try {
-                await waiting;
-            }
-            catch e is Cancelled {
-                throw;
-            }
-            catch e is TimedOut {
-                throw;
-            }
-            catch e is HttpServerBodyTimedOut {
-                throw;
-            }
-            catch HttpError.message(_) {
-                throw;
-            }
-            catch e is Http1LimitExceeded {
-                throw;
-            }
-            catch e is Error {
-                FailureResponse().response();
-            };
-            match answer.upgrading() {
-                case Maybe.some(protocol) {
-                    confirm plan::Plan::kind == Http1BodyKind.empty
-                        || (plan::Plan::kind == Http1BodyKind.fixed && plan.length() == 0)
-                        else throw BadRequest.because("WebSocket request body prohibited");
-                    sent.replace(true);
-                    if sites.size() == 0 {
-                        await self.delivered(
-                            Http1ResponseWriting(
-                                origin: stream.output(),
-                                response: Response(
-                                    status: Status.internal_server_error,
-                                    content: TextBody(
-                                        text: "WebSocket upgrades need the server's own URL: HttpServer(listener:, handling:, url: …)\n"
-                                    ),
-                                    headers: Headers(Header(name: "Connection", value: "close"))
-                                ),
-                                method: head::Head::method,
-                                limits: limits
-                            ).output(),
-                            Status.internal_server_error
-                        );
-                        return true;
-                    }
-                    try {
-                        await protocol.upgraded(UpgradedConnection(
-                            request: request,
-                            site: sites[0],
-                            input: WebSocketPrefixedInput(stream.input(), received.remainder()),
-                            output: stream.output(),
-                            owner: stream.owner()
-                        ));
-                    }
-                    catch e is Error {
-                        self.report(ExchangeEnd.dropped);
-                        throw;
-                    }
-                    return true;
-                }
-                case _ {}
-            }
-            phase.replace(2);
-            let original = HttpServerFraming(
-                origin: answer.response(),
-                version: head::Head::version,
-                method: head::Head::method
-            ).response();
-            let response = if expected && !incoming.started() {
-                Response(
-                    status: original::Head::status,
-                    headers: original::Head::headers.replaced(
-                        Header(name: "Connection", value: "close")
+                        headers: Headers(Header(name: "Connection", value: "close"))
                     ),
-                    body: original.body(),
-                    version: original::Head::version
-                );
-            }
-            else {
-                if head::Head::version == HttpVersion.http_1_0 {
-                    Http10Response(origin: original, keep: plan::Plan::reuse_after_eof).response();
-                }
-                else {
-                    original;
-                }
-            };
-            let writing = Http1ResponseWriting(
-                origin: stream.output(),
-                response: response,
-                method: head::Head::method,
-                limits: limits
+                    request::Head::method,
+                    policy::Policy::limits
+                ),
+                stream,
+                Status.internal_server_error
             );
-            let sending = writing.output();
-            sent.replace(true);
-            await self.delivered(sending, response::Head::status);
-            // The writer framed the response already (#503).
-            let outgoing = writing.plan();
-            if server.stopping_acceptance()
-                || !plan::Plan::reuse_after_eof
-                || !outgoing::Plan::reuse_after_eof {
-                return true;
-            }
-            let rest = await incoming.drained();
-            prefix.replace(rest);
-            completed.replace(completed.value() + 1);
+            return;
+        }
+        sent.replace(true);
+        try {
+            await protocol.upgraded(UpgradedConnection(
+                request: request,
+                site: sites[0],
+                input: WebSocketPrefixedInput(stream.input(), reading.kept()),
+                output: stream.output(),
+                owner: stream.owner()
+            ));
+        }
+        catch e is Error {
+            self.report(ExchangeEnd.dropped);
+            throw;
         }
     }
 }
@@ -1120,160 +1052,199 @@ hidden object TlsServerStream does HttpServerStream {
     }
 }
 
-// A response says how its body ends: one of known length gets its
-// Content-Length, one of unknown length is chunked for an HTTP/1.1 client, so
-// the connection carries the next request. An HTTP/1.0 client reads a body of
-// unknown length to the end of the connection.
+// A response says how its body ends: one of known length gets its Content-Length, one of unknown length is chunked for an
+// HTTP/1.1 client, so the connection carries the next request. An HTTP/1.0 client reads neither chunks nor a persistent
+// connection it did not ask for (#102): a body of unknown length ends with its connection. Connection says whether this side
+// goes on, where the client could think otherwise.
 hidden object HttpServerFraming {
     has origin is Response;
-    has version is HttpVersion;
-    has method is Method;
-
-    HttpServerFraming(origin is Response, version is HttpVersion, method is Method) {
-        self.origin = origin;
-        self.version = version;
-        self.method = method;
-    }
-
-    response() is Response {
-        let headers = origin::Head::headers;
-        let code = origin::Head::code;
-        if code < 200
-            || code == 204
-            || code == 304
-            || headers.has("Content-Length")
-            || headers.has("Transfer-Encoding") {
-            return origin;
-        }
-        let body = origin.body();
-        match body.length() {
-            case Maybe.some(length) {
-                return Response(
-                    status: origin::Head::status,
-                    headers: headers + Header(name: "Content-Length", value: length.string()),
-                    body: body,
-                    version: origin::Head::version
-                );
-            }
-            else {}
-        }
-        if version == HttpVersion.http_1_1 && method != Method.head {
-            return Response(
-                status: origin::Head::status,
-                headers: headers + Header(name: "Transfer-Encoding", value: "chunked"),
-                body: body,
-                version: origin::Head::version
-            );
-        }
-        origin;
-    }
-}
-
-// An HTTP/1.0 client reads neither chunked coding nor a persistent
-// connection it did not ask for (#102). Its response loses Transfer-Encoding
-// (the body then ends with the connection) and says whether the connection
-// stays: keep-alive when asked for and the length is declared, else close.
-hidden object Http10Response {
-    has origin is Response;
+    has head is RequestHead;
     has keep is bool;
 
-    Http10Response(origin is Response, keep is bool) {
+    HttpServerFraming(origin is Response, head is RequestHead, keep is bool) {
         self.origin = origin;
+        self.head = head;
         self.keep = keep;
     }
 
     response() is Response {
-        let fields = origin::Head::headers - "Transfer-Encoding" - "Connection";
-        let token = if keep && fields.has("Content-Length") {
-            "keep-alive";
+        let given = origin::Head::headers;
+        let fields = self.connected(self.framed(given));
+        if fields.items().size() == given.items().size() {
+            return origin;
         }
-        else {
-            "close";
-        };
         Response(
-            status: origin::Head::status,
-            headers: fields + Header(name: "Connection", value: token),
-            body: origin.body(),
-            version: origin::Head::version
+            head: ResponseHead(
+                status: origin::Head::status,
+                headers: fields,
+                version: origin::Head::version
+            ),
+            body: origin.body()
         );
     }
-}
 
-// What the server reads of a request body: the opening for the handler,
-// whether 100 Continue went out, and after the response the rest of the body,
-// drained, with the bytes past it that start the next request.
-hidden role HttpServerIncoming {
-    opening() is BodyOpening;
-    started() is bool;
-    async drained() is @byte;
-}
-
-// No body (#100): nothing to read and nothing to drain.
-hidden object HttpServerNoBody does HttpServerIncoming {
-    has rest is @byte;
-
-    HttpServerNoBody(rest is @byte) {
-        self.rest = rest;
-    }
-
-    opening() is BodyOpening {
-        EmptyBody();
-    }
-
-    started() is bool {
-        false;
-    }
-
-    async drained() is @byte {
-        rest;
-    }
-}
-
-hidden object HttpServerStreamedBody does HttpServerIncoming {
-    has continuing is HttpServerContinueInput;
-    has body is Http1BodyReading;
-
-    HttpServerStreamedBody(continuing is HttpServerContinueInput, body is Http1BodyReading) {
-        self.continuing = continuing;
-        self.body = body;
-    }
-
-    opening() is BodyOpening {
-        Http1IncomingBody(body);
-    }
-
-    started() is bool {
-        continuing.started();
-    }
-
-    async drained() is @byte {
-        loop {
-            if body.closed() {
-                last;
+    hidden framed(fields is Headers) is Headers {
+        let code = origin::Head::code;
+        if code < 200 || code == 204 {
+            // Neither says anything about a body (RFC 9110 §8.6).
+            return fields - "Content-Length" - "Transfer-Encoding";
+        }
+        if code == 304 || fields.has("Content-Length") || fields.has("Transfer-Encoding") {
+            return fields;
+        }
+        match origin.body().length() {
+            case Maybe.some(length) {
+                fields + Header(name: "Content-Length", value: length.string());
             }
-            let reading = body.bytes(65536);
-            let bytes = await reading;
-            if bytes.size() == 0 {
-                last;
+            case _ {
+                if head::Head::method == Method.head {
+                    fields;
+                }
+                else {
+                    fields + Header(name: "Transfer-Encoding", value: "chunked");
+                }
             }
         }
-        body.remainder();
+    }
+
+    hidden connected(fields is Headers) is Headers {
+        if head::Head::version == HttpVersion.http_1_0 {
+            let known = fields - "Transfer-Encoding" - "Connection";
+            let kept = keep && known.has("Content-Length");
+            return known + Header(name: "Connection", value: if kept: "keep-alive" else: "close");
+        }
+        if keep {
+            return fields;
+        }
+        fields.replaced(Header(name: "Connection", value: "close"));
     }
 }
 
-hidden object HttpServerBodyLease does Closing {
-    has ended is Event;
+// The body of a request: what is here already is a value, the rest is read as the handler asks for it, and what the handler
+// left is read past.
+hidden object HttpServerBody {
+    has opening is BodyOpening;
+    has reading is Maybe<Http1Body>;
 
-    HttpServerBodyLease() {
-        ended = Event();
+    HttpServerBody(input is Http1Input, head is RequestHead, framing is Http1Framing, limits is HttpLimits) {
+        let length = framing.length();
+        let here is Maybe<@byte> = match length {
+            case Maybe.some(size) {
+                confirm size <= limits::Limits::body_bytes
+                    else throw HttpError.body_limit(limits::Limits::body_bytes);
+                input.ready(size);
+            }
+            case _: Maybe<@byte>.none;
+        };
+        match here {
+            case Maybe.some(whole) {
+                opening = if whole.size() == 0: EmptyBody() else: ByteBody(whole);
+                reading = Maybe<Http1Body>.none;
+            }
+            case _ {
+                let body = Http1Body(
+                    input: input,
+                    ending: framing.ending(),
+                    head: head::Head::headers,
+                    limits: limits
+                );
+                opening = OneShotBody(origin: body, length: length);
+                reading = Maybe.some(body);
+            }
+        }
     }
 
-    closed() is bool {
-        ended.ready();
+    opening() is BodyOpening {
+        opening;
     }
 
-    close() is void {
-        ended.set();
+    // Whether the whole body has been read.
+    over() is bool {
+        match reading {
+            case Maybe.some(body): body.finished();
+            case _: true;
+        }
+    }
+
+    // Reads what is left; false when the body was closed before its end, so the next request cannot be found.
+    async drained() is bool {
+        match reading {
+            case Maybe.some(body) {
+                loop {
+                    if body.finished() {
+                        return true;
+                    }
+                    if body.closed() {
+                        return false;
+                    }
+                    await body.bytes(65536);
+                }
+            }
+            case _: true;
+        }
+    }
+}
+
+// What a server reads. Inside a body it times each read and, before the first one, tells a client that waits for it to go on:
+// only a handler that reads the body asks for it, and bytes that came with the head need no asking.
+hidden object HttpServerInput does AsyncReading {
+    has origin is AsyncReading;
+    has output is AsyncWriting;
+    has idle is Duration;
+    has clock is Timing;
+    has inside, expected, continued is Atomic<bool>;
+
+    HttpServerInput(
+        origin is AsyncReading,
+        output is AsyncWriting,
+        idle is Duration,
+        clock is Timing
+    ) {
+        self.origin = origin;
+        self.output = output;
+        self.idle = idle;
+        self.clock = clock;
+        inside = Atomic(false);
+        expected = Atomic(false);
+        continued = Atomic(false);
+    }
+
+    // A body follows; expected when the client waits for 100 Continue.
+    body(expected is bool) is void {
+        inside.replace(true);
+        self.expected.replace(expected);
+        continued.replace(false);
+    }
+
+    // A head follows.
+    head() is void {
+        inside.replace(false);
+    }
+
+    // Whether the client was told to go on.
+    continued() is bool {
+        continued.value();
+    }
+
+    async bytes(limit is int) is @byte {
+        if !inside.value() {
+            return await origin.bytes(limit);
+        }
+        if expected.compare_and_replace(true, false) {
+            continued.replace(true);
+            await output.write(Http1HeadBytes(ResponseHead(Status.continue)).bytes());
+        }
+        let reading is HttpServerDeadline<@byte> = HttpServerDeadline(
+            waiting: origin.bytes(limit),
+            limit: idle,
+            clock: clock
+        );
+        try {
+            await reading.outcome();
+        }
+        catch e is TimedOut {
+            throw HttpServerBodyTimedOut.elapsed;
+        }
     }
 }
 
@@ -1365,72 +1336,6 @@ hidden object HttpServerHandshake {
         };
     }
 }
-
-// HTTP's body idle timeout over TimedAsyncReading: a zero limit turns it off,
-// and running out is HttpServerBodyTimedOut, which the server answers with 408.
-hidden object HttpServerTimedInput does AsyncReading {
-    has timed is AsyncReading;
-
-    HttpServerTimedInput(origin is AsyncReading, limit is Duration, clock is Timing) {
-        timed = if limit::Span::seconds == 0.rat() {
-            origin;
-        }
-        else {
-            TimedAsyncReading(origin: origin, limit: limit, clock: clock);
-        };
-    }
-
-    async bytes(amount is int) is @byte {
-        let reading = timed.bytes(amount);
-        try {
-            await reading;
-        }
-        catch e is TimedOut {
-            throw HttpServerBodyTimedOut.elapsed;
-        }
-    }
-}
-
-// A request the server answered with 400 itself; reason says why.
-enum BadRequest is Error = (because(reason is string));
-
-// Interims are emitted only upon the first actual source body read. Bodies
-// already in the head prefix may legitimately proceed without 100. A final
-// response before consumption closes rather than emitting 100 while draining.
-hidden object HttpServerContinueInput does AsyncReading {
-    has origin is AsyncReading;
-    has output is AsyncWriting;
-    has expected is bool;
-    has started is Event;
-
-    HttpServerContinueInput(origin is AsyncReading, output is AsyncWriting, expected is bool) {
-        self.origin = origin;
-        self.output = output;
-        self.expected = expected;
-        started = Event();
-    }
-
-    started() is bool {
-        started.ready();
-    }
-
-    async bytes(limit is int) is @byte {
-        if expected && !started.ready() {
-            started.set();
-            let sending = Http1ResponseHeadWriting(
-                origin: output,
-                head: Http1ResponseHead(Status.continue, Headers(), HttpVersion.http_1_1),
-                method: Method.post
-            ).output();
-            await sending;
-        }
-        let reading = origin.bytes(limit);
-        await reading;
-    }
-}
-
-// A request body paused longer than the policy allows.
-enum HttpServerBodyTimedOut is Error = (elapsed);
 
 // Draining a server within a limit.
 hidden object HttpServerDrain {
@@ -1888,7 +1793,8 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
         loop {
             last if reply.value().ends_with("GET " + path + " ");
             let chunk = await kept.input().bytes(4096);
-            confirm chunk.size() > 0 else throw BadRequest.because("connection closed early");
+            test.ok(chunk.size() > 0);
+            last if chunk.size() == 0;
             reply.replace(reply.value() + Utf8Decoded(chunk).string());
         }
         test.ok(reply.value().contains("\r\nConnection: keep-alive\r\n"));

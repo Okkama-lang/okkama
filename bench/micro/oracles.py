@@ -79,7 +79,7 @@ HTTP244_PROGRAMS = frozenset({
     'http-auth-authorization', 'http-auth-challenge-values', 'http-body-coding-contained',
     'http-body-opening', 'http-cache-control-seconds',
     'http-cache-response',
-    'http-client-policy-http1', 'http-client-protocols-selected',
+    'http-client-protocols-selected',
     'http-client-request', 'http-conversation-response',
     'http-cookie-client-context', 'http-cookie-jar-store', 'http-cookie-pair', 'http-cookie-policy-matches',
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
@@ -88,10 +88,10 @@ HTTP244_PROGRAMS = frozenset({
     'http-request-context-parameters', 'http-robots-allowed', 'http-routing-match',
     'http-server-policy-handling-timeout', 'http-sse-retry', 'http-static-indexes',
     'http-token-valid', 'http-trailers-check',
-    'http-transport-observation-begin', 'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
-    'http1-body-bytes', 'http1-body-check-known', 'http1-body-writing-output', 'http1-chunk-size',
-    'http1-continue-begun', 'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
-    'http1-reading-head', 'http1-session-response', 'http1-writing-bytes', 'http2-body-known',
+    'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
+    'http1-body-bytes', 'http1-body-writing-output', 'http1-chunk-size',
+    'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
+    'http1-reading-head', 'http1-writing-bytes', 'http2-body-known',
     'http2-controls-frame', 'http2-fields', 'http2-flow-sent', 'http2-frame-bytes', 'http2-headers-frames',
     'http2-input-run', 'http2-life-allocated', 'http2-output-submit', 'http2-preface-settings',
     'http2-reading-frame', 'http2-receiving-bodies', 'http2-sending-close', 'http2-session-response',
@@ -644,8 +644,6 @@ def http244_contribution(name, i):
     if name == 'http-body-opening': return len("body"+x)
     # Разбор Cache-Control max-age
     if name == 'http-cache-control-seconds': return v
-    # Преобразование лимитов HTTP/1
-    if name == 'http-client-policy-http1': return 1024+v
     # Подготовка прямого HTTP request
     if name == 'http-client-request': return len("/a"+x)
     # Валидация и lowercase content coding
@@ -705,8 +703,6 @@ def http244_contribution(name, i):
     if name == 'http-static-indexes': return len("index"+x+".html")
     # Проверка HTTP token
     if name == 'http-token-valid': return len(x)
-    # Состояние наблюдения первых response bytes
-    if name == 'http-transport-observation-begin': return v if i%2==0 else 0
     # Парсинг и рендеринг HTTP version
     if name == 'http-version': return ord(str(i%2))
     # UTF-8 WebSocket text message
@@ -771,9 +767,6 @@ def http244_contribution(name, i):
     if name == 'http-endpoint-allowed': return v
     # Выбор разрешённого ALPN с пустым explicit trust store
     if name == 'http-client-protocols-selected': return v
-    # Обёртка результата HTTP handler
-    # Проверка тела против fixed framing
-    if name == 'http1-body-check-known': return len(x)
     # Рендеринг HTTP/1 request head
     if name == 'http1-writing-bytes': return len("GET /a"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n")
     # HPACK literal header encode/decode
@@ -830,8 +823,6 @@ def http244_contribution(name, i):
     if name == 'web-testing-get': return 202
     # Cookie jar store/select с фиксированным clock
     if name == 'http-cookie-jar-store': return len(x)
-    # 100-continue deadline state с фиксированным clock
-    if name == 'http1-continue-begun': return v if i%2 else 0
     # Запись chunked body в checksum sink
     if name == 'http1-body-writing-output': return sum((format(len(x),"x")+"\r\n"+x+"\r\n0\r\n\r\n").encode())
     # Запись полного HTTP/1 response в checksum sink
@@ -841,8 +832,6 @@ def http244_contribution(name, i):
     if name == 'http1-body-bytes': return sum(x.encode())
     # Обновление route parameters в request context
     if name == 'http-request-context-parameters': return len(x)
-    # Снимок Http1Exchange и response без session I/O
-    if name == 'http1-session-response': return 200+v%50
     # Снимок Http2Exchange и response без session I/O
     if name == 'http2-session-response': return 200+v%50
     # Conversation exchange snapshot и освобождение lease
@@ -940,11 +929,11 @@ WORK244_ORACLES = {
     'http2-field-sections': lambda i, v, x: 2*v+5+len(x),
     'http2-send-reservations': lambda i, v, x: 131070-v,
     'http2-send-data': lambda i, v, x: v+4,
-    'http1-framing-fields': lambda i, v, x: 4*v+3,
-    'http1-head-objects': lambda i, v, x: 13+len(x)+v,
+    'http1-framing-fields': lambda i, v, x: 2*v+2,
+    'http1-response-head': lambda i, v, x: 200+v,
     'http1-trailer-parse': lambda i, v, x: v+1,
     'http1-body-remainder': lambda i, v, x: ord(x[0])+4+v,
-    'http1-wire-plans': lambda i, v, x: len("HTTP/1.1 204 No Content\r\n\r\n")+sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n"+"HTTP/1.1 204 No Content\r\n\r\n"*2).encode()),
+    'http1-wire-plans': lambda i, v, x: sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n"+"HTTP/1.1 204 No Content\r\n\r\n"*2).encode()),
     'http1-session-memory': lambda i, v, x: 200+sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n").encode()),
     'http-cache-directives': lambda i, v, x: v+2,
     'http-policy-protocols': lambda i, v, x: v+65,
@@ -985,8 +974,8 @@ WORK244_ORACLES = {
     'websocket-client-upgrade': lambda i, v, x: len(x),
     'http-routing-dispatch': lambda i, v, x: v+405,
     'web-routing-dispatch': lambda i, v, x: 400+len('127.0.0.1 "GET http://example.test/'+x+'" 200 0.000 ms\n')+10,
-    'http1-request-progress': lambda i, v, x: 2*v+2*sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n").encode()),
     'http1-direct-exchange': lambda i, v, x: 200+v,
+    'http1-continue': lambda i, v, x: 201+v,
     'http-connection-policies': lambda i, v, x: len("http://example.test/"+x)+6+4*((len(x)+5)//3)+1,
     'http-acquisition-cleanup': lambda i, v, x: v,
     'xmlrpc-float-print': lambda i, v, x: len('<value><double>'+x+'.0</double></value>'),

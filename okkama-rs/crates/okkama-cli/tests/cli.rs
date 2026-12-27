@@ -3367,7 +3367,7 @@ fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
 /// nothing to the root, which would keep each request's bytes until the program ends.
 #[test]
 fn an_http1_exchange_leaves_nothing_to_the_root() {
-    let module = std_dir().join("http/http1_session.ok");
+    let module = std_dir().join("http/internal/http1_conversation.ok");
     let summary = runtime_counters(&["run", "-t", module.to_str().unwrap()], "http1");
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }

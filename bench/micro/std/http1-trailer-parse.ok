@@ -1,24 +1,26 @@
-// #244: http1-trailer-parse; independent checksum in oracles.py.
+// A trailer field and the line of a chunk.
 module bench/micro v1.0.0;
+
 import "../support/harness" take Measurement;
-import "http/http1_head" take Http1Limits, Http1RequestHead, Http1ResponseHead, ParsedHttp1RequestHead, ParsedHttp1ResponseHead;
-import "http/http1_framing" take Http1BodyPlan, Http1BodyKind, Http1FramingFields, Http1ResponseFraming;
 import "http" take Headers;
-import "http/http1_chunk" take ParsedHttp1ChunkLine, ParsedHttp1Trailers;
+import "http/internal/http1_body" take Http1ChunkLine, Http1Trailers;
+import "http/internal/http1_head" take Http1FieldLine;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let limits = Http1Limits();
-        let trailers = ParsedHttp1Trailers("X-N: "+x+"\r\n\r\n",Headers(),limits).trailers();
-        let line = ParsedHttp1ChunkLine("1; n="+x,limits);
-        let contribution = line.size()+trailers.int("X-N");
+        let trailers = Http1Trailers(Headers()).checked(Headers(Http1FieldLine("X-N: " + x).header()));
+        let contribution = Http1ChunkLine("1; n=" + x).size(65536) + trailers.int("X-N");
         self.run(i + 1, n, acc + contribution);
     }
 }
+
 main() is int {
     let measure = Measurement();
     let bench = Bench();
