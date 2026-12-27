@@ -207,7 +207,8 @@ fn compared(left: &Decimal, right: &Decimal) -> std::cmp::Ordering {
 /// any other text, valid or not.
 fn short(text: &str) -> Option<(i64, i64)> {
     let digits = text.strip_prefix('-').unwrap_or(text).as_bytes();
-    if digits.is_empty() || digits.len() > 19 {
+    // 18 digits and a point: a nineteenth digit may not fit in an i64.
+    if digits.is_empty() || digits.len() > 19 || (digits.len() == 19 && !digits.contains(&b'.')) {
         return None;
     }
     let (mut value, mut point) = (0i64, None);
@@ -217,9 +218,6 @@ fn short(text: &str) -> Option<(i64, i64)> {
             b'.' if point.is_none() && at > 0 && at + 1 < digits.len() => point = Some(at),
             _ => return None,
         }
-    }
-    if point.is_none() && digits.len() > 18 {
-        return None;
     }
     if value == 0 {
         return Some((0, 0));
@@ -373,7 +371,7 @@ mod decimal_tests {
         }
         assert_eq!(short("19.90"), Some((199, -1)));
         assert_eq!(short("-1200"), Some((-12, 2)));
-        for text in ["", "-", "+1", ".5", "1.", "1..2", "1.2.3", "1e3", " 1", "1 ", "--1", "1234567890123456789"] {
+        for text in ["", "-", "+1", ".5", "1.", "1..2", "1.2.3", "1e3", " 1", "1 ", "--1", "1234567890123456789", "9223372036854775808", "-9999999999999999999"] {
             assert_eq!(short(text), None, "{text}");
         }
     }
