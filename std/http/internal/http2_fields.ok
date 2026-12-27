@@ -9,7 +9,7 @@ import "http/internal/hpack_tables" take HpackField;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope;
 import "http" take BodyOpening, Header, Headers, HttpError, HttpVersion, Method, MethodName,
     Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode;
-import "url/value" take UrlParts, ParsedUrl, MissingUrlPort, UrlHostKind, InvalidUrl;
+import "url/value" take UrlParts, ParsedUrl, InvalidUrl;
 import "encoding/charset" take Latin1Encoded;
 import "async/atomic" take Atomic;
 

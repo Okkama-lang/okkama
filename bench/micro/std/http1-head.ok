@@ -13,8 +13,9 @@ object Bench {
         }
         let v = i % 251 + 1;
         let x = v.string();
-        let head = Http1HeadText("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n").request();
-        let contribution = head::Head::target::Target::path.length();
+        let head = Http1HeadText("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n")
+            .request();
+        let contribution = head::Head::target.path().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

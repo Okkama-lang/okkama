@@ -6,8 +6,7 @@ module http/internal/http2_output v1.0.0;
 // Internal to the http modules; programs do not import it.
 
 import "http/internal/http2_input" take Http2ControlQueuing;
-import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2FrameRules, Http2Fault,
-    Http2FaultScope;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2FrameRules;
 import "http/internal/hpack" take HpackBudget;
 import "http/internal/hpack_tables" take HpackField;
 import "http/internal/http2_headers" take Http2EncodedHeaderFrames;

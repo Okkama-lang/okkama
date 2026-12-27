@@ -1,10 +1,10 @@
-// One exchange over a connection in memory, of a request made of its parts.
+// One exchange over a connection in memory, with a body that is read.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;
-import "http" take ByteBodyInput, Header, Headers, Method, Request, RequestTarget;
+import "http" take ByteBodyInput, Request;
 import "http/internal/http1_conversation" take Http1Conversation;
 import "io/stream" take AsyncWriting, ByteSource;
 
@@ -53,18 +53,17 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let input = ByteBodyInput(Utf8Encoded(
-                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
-            ).bytes());
+            let input = ByteBodyInput(
+                Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello").bytes()
+            );
             let sink = Sink();
             let conversation = Http1Conversation(input: input, output: sink, owner: input);
-            let result = await conversation.exchange(Request(
-                method: Method.get,
-                target: RequestTarget(path: "/" + x, query: Maybe<string>.none),
-                headers: Headers(Header(name: "Host", value: "example.test"))
-            ));
+            let result = await conversation.exchange(Request(url: "http://example.test/" + x));
+            let reader = result.response().body().reading();
+            let data = await reader.bytes(64);
+            reader.close();
             conversation.close();
-            let contribution = result.response()::Head::code + (if conversation.closed() { v; } else { 0; });
+            let contribution = data.size() + v;
             sum = sum.add(contribution);
         }
         sum.total();

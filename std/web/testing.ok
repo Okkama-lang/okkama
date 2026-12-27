@@ -572,7 +572,7 @@ async test "an error that is not an Exception is the server's 500 (#1269)" {
     let failed = await client.post("/broken", TextBody("x"));
     test.is(failed::Head::code, 500);
     test.is(failed::Head::headers.text("Connection"), "close");
-    test.is(failed::Head::headers.items().size(), 1);
+    test.is(failed::Head::headers.text("Content-Length"), "0");
     test.is((await failed.bytes()).size(), 0);
     let head = await client.head("/broken");
     test.is(head::Head::code, 500);
@@ -608,9 +608,10 @@ async test "an error has the status that a server gives it, and a cancellation r
         true;
     };
     test.ok(cancelled);
-    for {"/late": 503, "/paused": 408, "/invalid": 400, "/large": 413} -> path, code {
+    let codes = ["/late": 503, "/paused": 408, "/invalid": 400, "/large": 413];
+    for codes.keys() -> path {
         let answer = await client.get(path);
-        test.is(answer::Head::code, code);
+        test.is(answer::Head::code, codes[path] else 0);
         test.is(answer::Head::headers.text("Connection"), "close");
     }
 }

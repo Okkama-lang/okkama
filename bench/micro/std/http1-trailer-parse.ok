@@ -15,7 +15,9 @@ object Bench {
         }
         let v = i % 251 + 1;
         let x = v.string();
-        let trailers = Http1Trailers(Headers()).checked(Headers(Http1FieldLine("X-N: " + x).header()));
+        let trailers = Http1Trailers(Headers()).checked(
+            Headers(Http1FieldLine("X-N: " + x).header())
+        );
         let contribution = Http1ChunkLine("1; n=" + x).size(65536) + trailers.int("X-N");
         self.run(i + 1, n, acc + contribution);
     }

@@ -31,11 +31,14 @@ object FailureResponse {
         self.status = status;
     }
 
-    // status, Connection: close, no body.
+    // status, Connection: close, a body of no bytes.
     response() is Response {
         Response(
             status: status,
-            headers: Headers(Header(name: "Connection", value: "close"))
+            headers: Headers(
+                Header(name: "Content-Length", value: "0"),
+                Header(name: "Connection", value: "close")
+            )
         );
     }
 }
@@ -178,7 +181,7 @@ test "a failure response closes the connection and has no body" {
     let failed = FailureResponse().response();
     test.ok(failed::Head::status == Status.internal_server_error);
     test.is(failed::Head::headers.text("Connection"), "close");
-    test.is(failed::Head::headers.items().size(), 1);
+    test.is(failed::Head::headers.text("Content-Length"), "0");
     test.is(failed.body().length(), Maybe.some(0));
     test.ok(FailureResponse(Status.service_unavailable).response()::Head::status ==
         Status.service_unavailable);

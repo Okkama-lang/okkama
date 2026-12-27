@@ -5,9 +5,10 @@ module http/internal/http1_head v1.0.0;
 // Internal to the http modules; programs do not import it.
 
 import "encoding/charset" take Latin1Encoded;
-import "http" take Header, HeaderLimits, Headers, HttpError, HttpVersion, Method, MethodName, RequestHead,
+import "http" take Header, Headers, HttpError, HttpVersion, Method, MethodName, RequestHead,
     RequestTarget, ResponseHead, Status, StatusCode, VersionName;
 import "http/client_policy" take HttpLimits;
+import "strings/parse" take Number;
 import "url/value" take InvalidUrl, UrlParts;
 
 // A head that was read, up to and including its empty line.
@@ -21,8 +22,12 @@ object Http1HeadText {
         self.limits = limits;
     }
 
-    // The head of a request. HttpError says what is wrong with it.
+    // The head of a request. HttpError says what is wrong with it. An empty line before it, which some clients send after a
+    // body, is passed over (RFC 9112 §2.2).
     request() is RequestHead {
+        if origin.starts_with("\r\n") {
+            return Http1HeadText(origin.slice(2, origin.length()), limits).request();
+        }
         let lines = self.lines();
         let words = lines[0].split(" ");
         confirm words.size() == 3
@@ -43,10 +48,12 @@ object Http1HeadText {
     // The head of a response.
     response() is ResponseHead {
         let lines = self.lines();
-        if lines[0] =~ m/^(HTTP\/1\.[01]) ([0-9]{3}) [\t\x{20}-\x{7e}\x{80}-\x{ff}]*$/ {
-            let version = VersionName($1).version();
-            let status = StatusCode($2.int()).status();
-            return ResponseHead(status: status, headers: self.fields(lines), version: version);
+        if lines[0] =~ m/^(?<version>HTTP\/1\.[01]) (?<code>[0-9]{3}) [\t\x{20}-\x{7e}\x{80}-\x{ff}]*$/ {
+            return ResponseHead(
+                status: StatusCode(Number(code).int()).status(),
+                headers: self.fields(lines),
+                version: VersionName(version).version()
+            );
         }
         throw HttpError.message("a status line is a version, three digits and a reason");
     }
@@ -57,8 +64,7 @@ object Http1HeadText {
         confirm lines.size() >= 3 && lines[0] != ""
             else throw HttpError.message("a head begins with its start line");
         confirm lines.size() - 3 <= 128 else throw HttpError.too_many("fields");
-        // One look at the whole text finds a CR or LF that is no part of a CRLF.
-        confirm !(origin =~ m/\r(?!\n)|(?<!\r)\n/)
+        confirm lines.join("") !~ m/[\r\n]/
             else throw HttpError.message("a CR or LF stands alone in a head");
         let most = limits::Limits::line_bytes;
         for lines -> line {
@@ -97,7 +103,7 @@ object Http1FieldLine {
 }
 
 // The Host field of a request: one in HTTP/1.1, at most one in HTTP/1.0, a host with an optional port.
-object Http1Host {
+hidden object Http1Host {
     has head is RequestHead;
 
     // Of head.
@@ -127,11 +133,11 @@ object Http1Host {
 
     // The checks of a URL's host, for an address, a port of five digits and names out of the ordinary.
     hidden address(text is string) is void {
-        if text =~ m/^(\[[^\]]*\]|[^:\[\]]+)(?::([0-9]{0,5}))?$/ {
-            let port = $2;
-            confirm port == "" || port.int() <= 65535
+        if text =~ m/^(?<host>\[[^\]]*\]|[^:\[\]\x{80}-\x{ff}]+)(?::(?<port>[0-9]{0,5}))?$/ {
+            let digits = port else "";
+            confirm digits == "" || Number(digits).int() <= 65535
                 else throw HttpError.message("the Host field has a port over 65535");
-            let parts = UrlParts(host: Maybe.some($1), port: Maybe<int>.none);
+            let parts = UrlParts(host: Maybe.some(host), port: Maybe<int>.none);
             confirm (parts::Parts::host else "") != ""
                 else throw HttpError.message("the Host field is empty");
             return;
@@ -198,12 +204,18 @@ test "a response head is read, with an unregistered status and a field twice" {
 }
 
 test "a request head is read" {
-    let head = Http1HeadText("GET /a?b=1 HTTP/1.1\r\nHost: example.com\r\nAccept:text/html \r\n\r\n")
+    let head = Http1HeadText(
+        "GET /a?b=1 HTTP/1.1\r\nHost: example.com\r\nAccept:text/html \r\n\r\n"
+    )
         .request();
     test.is(head::Head::method, Method.get);
     test.is(head::Head::target.path(), "/a");
     test.is(head::Head::target.query(), Maybe.some("b=1"));
     test.is(head::Head::headers.text("accept"), "text/html");
+    test.is(Http1HeadText("\r\nGET /b HTTP/1.0\r\n\r\n").request()::Head::target.path(), "/b");
+    test.throws(HttpError) {
+        Http1HeadText("\r\n\r\n").request();
+    };
     for [
         "GET  / HTTP/1.1\r\nHost: a\r\n\r\n",
         "GET / HTTP/1.1 \r\nHost: a\r\n\r\n",
@@ -242,11 +254,11 @@ test "a request names one host" {
         "127.0.0.1:65535",
         "[::1]:81",
         "[::1]",
-        "xn--e1afmkfd.xn--p1ai",
-        "a_b.example"
+        "xn--e1afmkfd.xn--p1ai"
     ] -> good {
         test.is(
-            Http1HeadText("GET / HTTP/1.1\r\nHost: " + good + "\r\n\r\n").request()::Head::headers.text("Host"),
+            Http1HeadText("GET / HTTP/1.1\r\nHost: " + good + "\r\n\r\n")
+                .request()::Head::headers.text("Host"),
             good
         );
     }
@@ -262,6 +274,7 @@ test "a request names one host" {
         ":80",
         "",
         "a b",
+        "a_b.example",
         "h\u{e9}"
     ] -> bad {
         test.throws(HttpError) {
@@ -314,4 +327,15 @@ test "a head is written as it is read" {
     test.throws(HttpError) {
         Http1HeadBytes(ResponseHead(Status.ok)).bytes(16);
     };
+}
+
+test "a line is a field, with the spaces around its value left out" {
+    let field = Http1FieldLine("X-Name: \t a: b ").header();
+    test.is(field.name(), "X-Name");
+    test.is(field.value(), "a: b");
+    for ["", "X", ": a", "X : a", " X: a", "X: a\u{0}"] -> bad {
+        test.throws(HttpError) {
+            Http1FieldLine(bad).header();
+        };
+    }
 }

@@ -843,8 +843,8 @@ async test "a request log line carries the status the server answers (#1270)" {
         Get(path: "/broken", endpoint: failures.broken),
     );
     let paths = ["/escaped", "/late", "/invalid", "/paused", "/large", "/wide", "/broken"];
-    let http1 = [500, 503, 400, 408, 413, 431, 500];
-    let http2 = [500, 503, 500, 500, 500, 500, 500];
+    let http1 = [500, 503, 400, 408, 413, 413, 500];
+    let http2 = [500, 503, 500, 500, 413, 500, 500];
     let kept = CollectedLogs();
     let app = WebApplication(routes: routes, logger: Logger(name: "web", destination: kept));
     let plain = (await app.server("127.0.0.1", 0)).started();

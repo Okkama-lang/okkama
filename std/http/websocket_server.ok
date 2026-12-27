@@ -27,8 +27,7 @@ import "async/timeout" take Within;
 import "encoding/charset" take Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
-import "http" take Answering, HttpVersion, Request, Response, Status, UpgradedConnection,
-    Upgrading;
+import "http" take Answering, HttpVersion, Request, Response, Status, UpgradedConnection, Upgrading;
 import "http/exchange" take ExchangeDetails;
 import "http/handler" take WebSocketHandling;
 import "http/internal/http1_head" take Http1HeadText;

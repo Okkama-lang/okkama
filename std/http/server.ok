@@ -41,11 +41,12 @@ import "collections/sequence" take Sequencing;
 import "crypto/x509" take TrustedCertificates;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument, InvalidState;
-import "http" take Answering, BodyOpening, BodyReading, EmptyBody, Header, Headers, HttpError,
-    HttpVersion, Method, MethodName, OneShotBody, Request, RequestTargetKind, Response, Status,
-    StatusCode, TextBody, UpgradedConnection, VersionName;
+import "http" take Answering, BodyOpening, BodyReading, ByteBody, EmptyBody, Header, Headers,
+    HttpError, HttpVersion, Method, MethodName, OneShotBody, Request, RequestHead, RequestTarget,
+    RequestTargetKind, Response, ResponseHead, Status, StatusCode, TextBody, UpgradedConnection,
+    Upgrading, VersionName;
 import "http/client" take HttpClient;
-import "http/client_policy" take ClientTimeouts, HttpProtocols;
+import "http/client_policy" take ClientTimeouts, HttpLimits, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails;
 import "http/handler" take Handling;
@@ -53,7 +54,7 @@ import "http/http2_server" take Http2ServerSession;
 import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "http/internal/http1_body" take Http1Body;
-import "http/internal/http1_framing" take Http1Ending, Http1Framing;
+import "http/internal/http1_framing" take Http1Framing;
 import "http/internal/http1_head" take Http1HeadBytes, Http1HeadText;
 import "http/internal/http1_input" take Http1Input;
 import "http/internal/http1_output" take Http1Message;
@@ -61,7 +62,7 @@ import "http/internal/settlement" take GroupSettlement;
 import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
 import "http/server_policy" take HttpServerBodyTimedOut, ServerPolicy, ServerTimeouts;
-import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
+import "io/decorators" take TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, HostName, IpEndpoint;
@@ -757,7 +758,11 @@ hidden object HttpServerPeer {
     }
 
     // Writes message with status, and reports the end either way.
-    hidden async delivered(message is Http1Message, stream is HttpServerStream, status is Status) is void {
+    hidden async delivered(
+        message is Http1Message,
+        stream is HttpServerStream,
+        status is Status
+    ) is void {
         sent.replace(true);
         try {
             await message.write(stream.output());
@@ -909,7 +914,8 @@ hidden object HttpServerPeer {
         // A body that waits for 100 Continue still, or was cut off, is not read past.
         let waiting = expected && !source.continued() && !incoming.over();
         let keep = framing.persistent() && !waiting && !server.stopping_acceptance();
-        let response = HttpServerFraming(origin: answer.response(), head: head, keep: keep).response();
+        let response = HttpServerFraming(origin: answer.response(), head: head, keep: keep)
+            .response();
         let message = Http1Message(response, head::Head::method, limits);
         await self.delivered(message, stream, response::Head::status);
         if !keep || !message.framing().persistent() || server.stopping_acceptance() {
@@ -1070,7 +1076,10 @@ hidden object HttpServerFraming {
     response() is Response {
         let given = origin::Head::headers;
         let fields = self.connected(self.framed(given));
-        if fields.items().size() == given.items().size() {
+        // Of a connection that stays, framed is all that adds or takes away a field.
+        if keep
+            && head::Head::version == HttpVersion.http_1_1
+            && fields.items().size() == given.items().size() {
             return origin;
         }
         Response(
@@ -1126,7 +1135,12 @@ hidden object HttpServerBody {
     has opening is BodyOpening;
     has reading is Maybe<Http1Body>;
 
-    HttpServerBody(input is Http1Input, head is RequestHead, framing is Http1Framing, limits is HttpLimits) {
+    HttpServerBody(
+        input is Http1Input,
+        head is RequestHead,
+        framing is Http1Framing,
+        limits is HttpLimits
+    ) {
         let length = framing.length();
         let here is Maybe<@byte> = match length {
             case Maybe.some(size) {
@@ -2433,4 +2447,30 @@ async test "a request waiting for the connection another opens is answered after
     test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await mixed.text(true), "cancelled in time; GET /second ; GET /third ");
     await plain.drain(limit: Duration(seconds: 5.rat()));
+}
+
+test "a response says that the connection ends, whatever the handler said" {
+    let head = RequestHead(target: RequestTarget("/"), method: Method.get);
+    let kept = Response(
+        status: Status.no_content,
+        headers: Headers(Header(name: "Connection", value: "keep-alive"))
+    );
+    test.is(
+        HttpServerFraming(origin: kept, head: head, keep: false).response()::Head::headers.values(
+            "Connection"
+        ),
+        ["close"]
+    );
+    let counted = Response(
+        status: Status.no_content,
+        headers: Headers(Header(name: "Content-Length", value: "0"))
+    );
+    let fields = HttpServerFraming(origin: counted, head: head, keep: false)
+        .response()::Head::headers;
+    test.is(
+        fields.items().map() -> field {
+            field.name() + ": " + field.value();
+        },
+        ["Connection: close"]
+    );
 }

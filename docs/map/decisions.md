@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An HTTP/1.1 connection has one buffered input, and an await needs no group (#1771, 2026-12-27)
+
+`http/internal/http1_*` is the client's and the server's. `Http1Input` keeps what was read past a head or a body, `Http1Body` tells once
+whether it was read whole, and only then the connection goes on. One awaited child is awaited plainly: its cancellation is structured
+(the Book, 31.5). A response that cannot have a body ends with its head, whatever its fields say.
+
 ## An XML-RPC fault is an error, a value reads as Json (#1768, 2026-12-27)
 
 `XmlRpcValue` is one object with the reads of `Json`. A service throws `XmlRpcError.fault` and its client throws it again; a parameter

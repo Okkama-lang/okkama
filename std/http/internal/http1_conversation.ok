@@ -10,11 +10,12 @@ import "async/event" take Event;
 import "async/timeout" take Before, TimedOut;
 import "encoding/charset" take Latin1Decoded, Latin1Encoded;
 import "error" take InvalidArgument, InvalidState;
-import "http" take BodyOpening, ByteBody, EmptyBody, Header, Headers, HttpError, HttpVersion, Method, OneShotBody,
-    Request, Response, ResponseHead, Status, StatusClass;
+import "http" take BodyOpening, ByteBody, EmptyBody, Header, Headers, HttpError, Method,
+    OneShotBody, Request, Response, ResponseHead, Status, StatusClass;
 import "http/client_policy" take HttpLimits;
 import "http/internal/client_request" take HttpDirectRequest;
-import "http/internal/conversation" take HttpConversation, HttpConversationExchange, HttpPeerGoneBeforeResponse;
+import "http/internal/conversation" take HttpConversation, HttpConversationExchange,
+    HttpPeerGoneBeforeResponse;
 import "http/internal/http1_body" take Http1Body;
 import "http/internal/http1_framing" take Http1Ending, Http1Framing;
 import "http/internal/http1_head" take Http1HeadText;
@@ -167,7 +168,9 @@ object Http1Conversation does HttpConversation, Closing {
             };
             let framing = Http1Framing(head, request::Head::method);
             confirm framing.ending() != Http1Ending.handed_over
-                else throw HttpError.message("the server changed to a protocol that was not asked for");
+                else throw HttpError.message(
+                    "the server changed to a protocol that was not asked for"
+                );
             if head::Head::class != StatusClass.informational {
                 return HttpConversationExchange(
                     request: request,
@@ -176,7 +179,9 @@ object Http1Conversation does HttpConversation, Closing {
                         body: self.body(
                             head,
                             framing,
-                            message.framing().persistent() && framing.persistent() && !waiting.value()
+                            message.framing().persistent()
+                                && framing.persistent()
+                                && !waiting.value()
                         )
                     ),
                     information: information.value(),
@@ -335,7 +340,12 @@ hidden object ConversationTesting {
 
     ConversationTesting(server is ConversationServer, limits is HttpLimits = HttpLimits()) {
         self.server = server;
-        conversation = Http1Conversation(input: server, output: server, owner: server, limits: limits);
+        conversation = Http1Conversation(
+            input: server,
+            output: server,
+            owner: server,
+            limits: limits
+        );
     }
 
     // The answer to a request as "200 text".
@@ -417,7 +427,10 @@ async test "a request that was never sent leaves the connection as it was" {
     };
     test.ok(!server.closed());
     test.is(server.sent(), "");
-    test.is((await conversation.exchange(Request(url: "http://a.test/"))).response()::Head::code, 200);
+    test.is(
+        (await conversation.exchange(Request(url: "http://a.test/"))).response()::Head::code,
+        200
+    );
 }
 
 async test "a connection that is gone before an answer is told from one that broke inside it" {
@@ -469,7 +482,9 @@ async test "a body that waits for 100 goes after it, or not at all" {
     test.is((await conversation.exchange(request)).response()::Head::status, Status.created);
     test.ok(willing.sent().ends_with("\r\n\r\nhi"));
     test.ok(conversation.accepting());
-    let refusing = ConversationServer("HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n");
+    let refusing = ConversationServer(
+        "HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n"
+    );
     let refused = Http1Conversation(input: refusing, output: refusing, owner: refusing);
     test.is((await refused.exchange(request)).response()::Head::status, Status.content_too_large);
     test.ok(refusing.sent().ends_with("\r\n\r\n"));
@@ -480,7 +495,12 @@ async test "a body that waits for 100 goes after it, or not at all" {
 async test "a wait for 100 has an end" {
     let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
     let server = ConversationServer(true);
-    let conversation = Http1Conversation(input: server, output: server, owner: server, clock: clock);
+    let conversation = Http1Conversation(
+        input: server,
+        output: server,
+        owner: server,
+        clock: clock
+    );
     let exchanging is async (Request) is HttpConversationExchange = conversation.exchange;
     let pending = spawn exchanging(Request(
         url: "http://a.test/",

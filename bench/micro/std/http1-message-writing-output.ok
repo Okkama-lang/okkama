@@ -53,7 +53,8 @@ object Bench {
             let v = i % 251 + 1;
             let x = v.string();
             let sink = Sink();
-            await Http1Message(Response(status: Status.ok, content: TextBody(text: x)), Method.get).write(sink);
+            await Http1Message(Response(status: Status.ok, content: TextBody(text: x)), Method.get)
+                .write(sink);
             let contribution = sink.checksum();
             sum = sum.add(contribution);
         }

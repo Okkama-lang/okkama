@@ -42,7 +42,8 @@ object Bench {
             );
             let first = await body.bytes(8);
             let end = await body.bytes(8);
-            let contribution = first[0].int() + end.size() + input.kept().size() + body.trailers().int("X-N");
+            let contribution = first[0].int() + end.size() + input.kept().size() +
+                body.trailers().int("X-N");
             body.close();
             sum = sum.add(contribution);
         }

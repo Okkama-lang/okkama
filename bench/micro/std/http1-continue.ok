@@ -59,10 +59,14 @@ object Bench {
             let sink = Sink();
             let conversation = Http1Conversation(input: input, output: sink, owner: input);
             let result = await conversation.exchange(
-                Request(url: "http://example.test/", method: Method.post, content: TextBody(text: x)) +
+                Request(
+                    url: "http://example.test/",
+                    method: Method.post,
+                    content: TextBody(text: x)
+                ) +
                     Header(name: "Expect", value: "100-continue")
             );
-            let contribution = result.response()::Head::code + result.information().size() + v;
+            let contribution = result.response()::Head::code + v;
             conversation.close();
             sum = sum.add(contribution);
         }

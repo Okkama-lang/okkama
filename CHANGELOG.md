@@ -239,6 +239,21 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **What HTTP/1.1 is made of belongs to the client and the server alone (#1771).**
+
+  | Was | Is |
+  |---|---|
+  | `http/http1_head`, `http1_framing`, `http1_reading`, `http1_writing`, `http1_message_writing`, `http1_body`, `http1_body_writing`, `http1_body_check`, `http1_chunk`, `http1_continue`, `http1_session` | internal; a program uses `HttpClient` and `HttpServer` |
+  | `Http1Limits(head_bytes:, line_bytes:, fields:, body_bytes:)`, `limits.http1()` | `HttpLimits(header_bytes:, line_bytes:, body_bytes:)`; a head has at most 128 fields |
+  | `Http1LimitExceeded` | `HttpError.body_limit(limit)`, `HttpError.too_many(what)` |
+  | `UnsupportedTransferCoding`, `MissingHttp1Host`, `Http1SessionClosed` | `HttpError.message(reason)`, `InvalidState` |
+  | no way from a message to its head | `request.head()`, `response.head()`: `Request(head: request.head(), body: …)` |
+  | `OneShotBody(reading)` | also `OneShotBody(reading, length)` |
+
+  A small response is a value at once, and its connection is free before it is read. A server says `Connection: close` whenever it
+  closes after a response. A 204 with a `Content-Length` is read, not refused, and a 204 is sent without one. Bytes after a
+  response close the connection and leave the response as it is. A body over the limit is answered with 413 over HTTP/2 too.
+  An exchange over a kept connection costs the client 23 µs instead of 60, a request to a server 44 instead of 56.
 - **An XML-RPC value is one object that reads as `Json` does, and a fault is an error (#1768).**
 
   ```okkama

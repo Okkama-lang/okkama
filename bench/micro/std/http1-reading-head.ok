@@ -28,7 +28,8 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let bytes = Utf8Encoded("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n").bytes();
+            let bytes = Utf8Encoded("GET /a" + x + " HTTP/1.1\r\nHost: example.test\r\n\r\n")
+                .bytes();
             let head = await Http1Input(ByteBodyInput(bytes)).head(65536);
             let contribution = head.length();
             sum = sum.add(contribution);

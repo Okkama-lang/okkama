@@ -221,14 +221,16 @@ object Http1ChunkLine {
 
     // The size. HttpError.body_limit when it is over most, HttpError.message for a line that is not one.
     size(most is int) is int {
-        let end = line.find(";") else -1;
-        let digits = if end < 0 {
-            line;
+        let digits = if line.contains(";") {
+            if line =~ m/^(?<size>[0-9A-Fa-f]+)(?:[\t ]*;[\t ]*[!#$%&'*+\-.^_`|~0-9A-Za-z]+(?:[\t ]*=[\t ]*(?:[!#$%&'*+\-.^_`|~0-9A-Za-z]+|"(?:[\t \x{21}\x{23}-\x{5b}\x{5d}-\x{7e}\x{80}-\x{ff}]|\\[\t \x{21}-\x{7e}\x{80}-\x{ff}])*"))?)*$/ {
+                size;
+            }
+            else {
+                throw HttpError.message("an extension of a chunk is a name with a value");
+            }
         }
         else {
-            confirm line =~ m/^[0-9A-Fa-f]+(?:[\t ]*;[\t ]*[!#$%&'*+\-.^_`|~0-9A-Za-z]+(?:[\t ]*=[\t ]*(?:[!#$%&'*+\-.^_`|~0-9A-Za-z]+|"(?:[\t \x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t \x21-\x7e\x80-\xff])*"))?)*$/
-                else throw HttpError.message("an extension of a chunk is a name with a value");
-            line.slice(0, line.find(" ") else line.length()).slice(0, end);
+            line;
         };
         confirm digits != "" && digits.length() <= 1024
             else throw HttpError.message("a chunk begins with its size");
@@ -391,7 +393,11 @@ async test "a body has a limit" {
     test.throws(HttpError) {
         BodyTesting("").body(Http1Ending.fixed(5), limits);
     };
-    for ["5\r\nhello\r\n0\r\n\r\n", "2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n", "FFFFFFFFFFFFFFFFFFFF\r\n"] -> wire {
+    for [
+        "5\r\nhello\r\n0\r\n\r\n",
+        "2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n",
+        "FFFFFFFFFFFFFFFFFFFF\r\n"
+    ] -> wire {
         let testing = BodyTesting(wire);
         test.throws(HttpError) {
             await testing.all(testing.body(Http1Ending.chunked, limits), 64);
@@ -405,7 +411,7 @@ async test "a body has a limit" {
 
 async test "a body that is left leaves its connection inside it" {
     let testing = BodyTesting("hello");
-    let body = testing.body(Http1Ending.fixed(5));
+    let body is Http1Body = testing.body(Http1Ending.fixed(5));
     test.is((await body.bytes(2)).size(), 2);
     body.close();
     body.close();
@@ -423,6 +429,16 @@ test "a chunk line is a size and extensions" {
     for ["", "x", "1 ", "1;", "1;a b", "1;a=", "1;a=\"open", "1 2", ";a", "g", "@"] -> bad {
         test.throws(HttpError) {
             Http1ChunkLine(bad).size(99);
+        };
+    }
+}
+
+test "trailers hold nothing that belongs into the head" {
+    let rules = Http1Trailers(Headers(Header(name: "Connection", value: "X-Hop")));
+    test.is(rules.checked(Headers(Header(name: "X-Sum", value: "7"))).text("X-Sum"), "7");
+    for ["Content-Length", "Transfer-Encoding", "x-hop"] -> name {
+        test.throws(HttpError) {
+            rules.checked(Headers(Header(name: name, value: "1")));
         };
     }
 }

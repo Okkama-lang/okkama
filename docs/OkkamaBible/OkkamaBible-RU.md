@@ -30126,17 +30126,6 @@ is a role`, раздел 4.7).
 | `http/exchange` | What a client sends and gets back. |
 | `http/form` | A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of. |
 | `http/handler` | Handlers: what answers a request. |
-| `http/http1_body` | Reading an HTTP/1.1 body by its plan: fixed length, chunked with trailers, or until close. |
-| `http/http1_body_check` | Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits. |
-| `http/http1_body_writing` | Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks with trailers for chunked. |
-| `http/http1_chunk` | The pieces of chunked transfer coding (RFC 9112 §7.1): chunk size lines and trailer fields. |
-| `http/http1_continue` | `Expect: 100-continue` on the client side: the head goes first, the body after a 100; with no response within the wait, TimedOut and no body. |
-| `http/http1_framing` | How long an HTTP/1.1 body is (RFC 9112 §6): none, Content-Length, chunked, until the connection closes, or a tunnel or upgrade after the head. |
-| `http/http1_head` | HTTP/1.1 message heads (RFC 9112): the start line and the fields, read from text and checked. |
-| `http/http1_message_writing` | Writing whole HTTP/1.1 messages: head and body, in one write when the body is in memory. |
-| `http/http1_reading` | Reading HTTP/1.1 heads from a stream, keeping whatever was read past them. |
-| `http/http1_session` | One HTTP/1.1 client connection: one request at a time, no pipelining. |
-| `http/http1_writing` | Writing HTTP/1.1 heads: checked and bounded before a single write. |
 | `http/http2_server` | The server side of one HTTP/2 connection. |
 | `http/http2_session` | The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings. |
 | `http/http2_settings` | The SETTINGS this side advertises on an HTTP/2 connection. |
@@ -30412,7 +30401,7 @@ is a role`, раздел 4.7).
 | `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
-| `runtime/single_byte` | The native layer under encoding/charset, http/http1_chunk and http/http1_head: the calls those modules make into the host runtime. |
+| `runtime/single_byte` | The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the host runtime. |
 | `runtime/snapshot` | The native layer under testing/snapshot: the calls those modules make into the host runtime. |
 | `runtime/statistics` | The native layer under statistics: the calls those modules make into the host runtime. |
 | `runtime/stdio` | The native layer under io/stdin, io/stdout: the calls those modules make into the host runtime. |

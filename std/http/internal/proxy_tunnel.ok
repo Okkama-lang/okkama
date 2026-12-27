@@ -44,7 +44,8 @@ object HttpProxyTunnel {
         // Byte by byte: what follows the head is no longer HTTP.
         let answers = Http1Input(origin: input, step: 1);
         for 0..=16 -> _count {
-            let head = Http1HeadText(await answers.head(limits::Limits::header_bytes), limits).response();
+            let head = Http1HeadText(await answers.head(limits::Limits::header_bytes), limits)
+                .response();
             let status = head::Head::status;
             let class = head::Head::class;
             if class == StatusClass.successful {

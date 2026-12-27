@@ -7732,18 +7732,20 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "http1-direct-exchange": {
-    "path": "std/http1-direct-exchange.ok",
+  "http1-exchange-body": {
+    "path": "std/http1-exchange-body.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/http1_conversation"
+      "http/internal/http1_conversation",
+      "http"
     ],
     "actions": [
       "http/internal/http1_conversation:Http1Conversation.exchange",
       "http/internal/http1_conversation:Http1Conversation.closed",
-      "http/internal/http1_conversation:Http1Conversation.close"
+      "http/internal/http1_conversation:Http1Conversation.close",
+      "http:Response.body"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

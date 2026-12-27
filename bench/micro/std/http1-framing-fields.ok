@@ -32,8 +32,18 @@ object Bench {
         );
         let first = fixed.length() else 0;
         let last_one = response.length() else 0;
-        let contribution = first + last_one + (if fixed.persistent() { 1; } else { 0; }) +
-            (if chunked.ending() == Http1Ending.chunked { 1; } else { 0; });
+        let contribution = first + last_one + (if fixed.persistent() {
+            1;
+        }
+        else {
+            0;
+        }) +
+            (if chunked.ending() == Http1Ending.chunked {
+            1;
+        }
+        else {
+            0;
+        });
         self.run(i + 1, n, acc + contribution);
     }
 }

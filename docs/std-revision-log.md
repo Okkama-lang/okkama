@@ -8,6 +8,61 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http`, part 14, HTTP/1.1: #1771. Done 2026-12-27
+
+Eleven modules `http/http1_*` and `http/internal/transport_observation`: 4107 lines. Now six, `http/internal/http1_{input,head,framing,body,
+output,conversation}`: 2201 lines, with the tests. `http/server` is a new way through a connection.
+
+**What was wrong.** Eleven public modules were steps of one another, and nothing outside of `http` and `web` used them. An object began
+its work in the constructor and gave out a future. Every read and write had a `FutureGroup`, an `Event` and an object to settle them, of
+five kinds, from the time when a cancelled task left what it awaited running. A head was checked by the reader, the framing and the
+writer. What was read past a head or a body went from object to object as a prefix and a remainder. Four errors stood beside
+`HttpError`.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- A response whose body came with its head is a `ByteBody`, and its connection is free before the body is read. A server gives a
+  handler a small body in the same way.
+- A response that cannot have a body ends with its head, whatever its fields say (RFC 9112 §6.3): a 204 with `Content-Length: 0` was
+  refused. A server takes `Content-Length` and `Transfer-Encoding` out of a 204.
+- Bytes after a response close the connection. They failed the response.
+- `Connection: close` is said whenever the server closes after a response, over what the handler said.
+- A body over the limit is 413 over HTTP/2 too, and `WebTestClient` answers every failure as the server does; only `Cancelled` reaches
+  the test.
+- A head has at most 128 fields, and so have trailers. A server passes over one empty line before a request.
+- An error status that the server gives by itself has `Content-Length: 0`.
+
+**Speed**, in memory, microseconds.
+
+| | Before | After |
+|---|---|---|
+| Read the head of a request from a connection | 9.99 | 0.92 |
+| Parse it | 7.93 | 2.58 |
+| Write a request and two empty responses | 14.79 | 3.97 |
+| A body of known length | 5.72 | 1.33 |
+| A body in chunks with a trailer | 16.20 | 4.87 |
+| Write a response with a text | 4.88 | 3.45 |
+| An exchange of the client | 59.72 | 23.20 |
+
+Over a socket, `GET` with a text for an answer: 55.6 before, 43.8 after, on a kept connection; 130 and 123 with a new one. A body of
+7 MB is received in 14 ms, it was 24. The line of a chunk with an extension costs 0.53, it was 0.44.
+
+**Decided.**
+- One awaited child needs no group: cancelling a task cancels what it awaits and waits for it (the Book, 31.5). A group is for things
+  that run side by side.
+- `Http1Input` keeps what was read too far. No prefix and no remainder is passed around.
+- `Http1Body` says once how it ended, through one callback: whole, or not. The connection goes on after a whole one only.
+- The framing of chunks is bounded by the data they bring (#1772), here too.
+- Who connects again when a resting connection was closed is `http/client`; `HttpPeerGoneBeforeResponse` tells it.
+
+**Tests.** Inline, in each module: heads, framing, chunks, limits, one write for a body in memory, 100 Continue, a server that closes,
+resets or sends too much, informational responses. By hand: 24 kinds of raw traffic to the server before and after (pipelined
+requests, chunks cut at any byte, HTTP/1.0, bad framing), equal but for what is listed above. Benchmarks: `http1-*`.
+
+**Left for later.** A server that refuses a request closes with what the client still sends unread, so a client may see a reset and
+not the 431 (RFC 9112 §9.6); it was so before. HTTP/2: a GET makes about 90 async frames, and a URL is parsed four or five times on its way.
+
 ## `http`, part 13, XML-RPC: #1768. Done 2026-12-27
 
 `http/xmlrpc`: 2390 lines before, 1793 after, with the tests.

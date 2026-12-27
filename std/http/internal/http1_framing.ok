@@ -4,7 +4,8 @@ module http/internal/http1_framing v1.0.0;
 //
 // Internal to the http modules; programs do not import it.
 
-import "http" take Headers, HttpError, HttpVersion, Method, RequestHead, ResponseHead, Status, StatusClass;
+import "http" take Headers, HttpError, HttpVersion, Method, RequestHead, ResponseHead, Status,
+    StatusClass;
 import "http/internal/http1_head" take Http1HeadText;
 import "http/internal/optional_space" take OptionalSpace;
 import "strings/parse" take Number;
@@ -139,7 +140,9 @@ hidden object FramingTesting {
     // Of a request with the fields, each "Name: value".
     request(fields is ...string) is Http1Framing {
         let lines is @string = fields...;
-        Http1Framing(Http1HeadText("POST / HTTP/1.1\r\nHost: a\r\n" + self.text(lines) + "\r\n").request());
+        Http1Framing(
+            Http1HeadText("POST / HTTP/1.1\r\nHost: a\r\n" + self.text(lines) + "\r\n").request()
+        );
     }
 
     // Of the response to method that begins with start.
@@ -161,7 +164,10 @@ test "the fields of a request say where its body ends" {
     test.is(testing.request().ending(), Http1Ending.empty);
     test.is(testing.request().length(), Maybe.some(0));
     test.is(testing.request("Content-Length: 0").ending(), Http1Ending.fixed(0));
-    test.is(testing.request("Content-Length: 5", "Content-Length: 5").ending(), Http1Ending.fixed(5));
+    test.is(
+        testing.request("Content-Length: 5", "Content-Length: 5").ending(),
+        Http1Ending.fixed(5)
+    );
     test.is(testing.request("Content-Length: 5 , 5").length(), Maybe.some(5));
     test.is(
         testing.request("Content-Length: 123456789012345678901234567890").length(),
@@ -212,7 +218,11 @@ test "the status and the method decide whether a response has a body" {
         Http1Ending.handed_over
     );
     // Some servers write a length here; the message ends with its head all the same (RFC 9112 §6.3).
-    for ["HTTP/1.1 204 No Content", "HTTP/1.1 304 Not Modified", "HTTP/1.1 103 Early Hints"] -> start {
+    for [
+        "HTTP/1.1 204 No Content",
+        "HTTP/1.1 304 Not Modified",
+        "HTTP/1.1 103 Early Hints"
+    ] -> start {
         let framing = testing.response(start, Method.get, "Content-Length: 0");
         test.is(framing.ending(), Http1Ending.empty);
         test.ok(framing.persistent());
@@ -224,8 +234,10 @@ test "a connection stays by its version and its options" {
     let length = "Content-Length: 0";
     test.ok(testing.response("HTTP/1.1 200 OK", Method.get, length).persistent());
     test.ok(!testing.response("HTTP/1.1 200 OK", Method.get).persistent());
-    test.ok(!testing.response("HTTP/1.1 200 OK", Method.get, length, "Connection: x, Close").persistent());
+    test.ok(!testing.response("HTTP/1.1 200 OK", Method.get, length, "Connection: x, Close")
+        .persistent());
     test.ok(!testing.response("HTTP/1.0 200 OK", Method.get, length).persistent());
-    test.ok(testing.response("HTTP/1.0 200 OK", Method.get, length, "Connection: Keep-Alive").persistent());
+    test.ok(testing.response("HTTP/1.0 200 OK", Method.get, length, "Connection: Keep-Alive")
+        .persistent());
     test.ok(!testing.response("HTTP/1.1 101 Switching Protocols", Method.get).persistent());
 }

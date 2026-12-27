@@ -146,7 +146,9 @@ object Http1Input does AsyncReading {
     hidden async read(limit is int) is @byte {
         let chunk = await origin.bytes(limit);
         confirm chunk.size() <= limit
-            else throw InvalidReading.because("the connection gave more bytes than it was asked for");
+            else throw InvalidReading.because(
+                "the connection gave more bytes than it was asked for"
+            );
         if chunk.size() > 0 {
             touched.replace(true);
         }
@@ -190,7 +192,9 @@ async test "a head is read whole however it comes, and what follows stays" {
         test.ok(!input.begun());
         test.is(await input.head(1024), head);
         test.ok(input.begun());
-        let rest = input.kept() + await input.bytes(16) + await input.bytes(16) + await input.bytes(16);
+        let rest = input.kept() + await input.bytes(16) + await input.bytes(16) + await input.bytes(
+            16
+        );
         test.ok(Latin1Decoded(rest).string().contains("T"));
     }
     let exact = Http1Input(origin: Http1TestDrip(head + "TLS", 64), step: 1);

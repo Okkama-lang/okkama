@@ -140,6 +140,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `http/websocket_origin`, over `http/internal/websocket_*`. Part 11 (#1764): `http/sse` (`EventStream`, `ServerEvents`,
   `ServerEvent`). Part 12 (#1767): `http/robots` (`RobotsPolicy`, `FetchedRobots`), `http/redirect`.
   Part 13 (#1768): `http/xmlrpc` (`XmlRpcValue`, `XmlRpcCall`, `XmlRpcClient`, `XmlRpcHandling`).
+  Part 14 (#1771): HTTP/1.1 is `http/internal/http1_{input,head,framing,body,output,conversation}`, for the client
+  (`Http1Conversation`) and the server (`http/server` over `Http1Input` and `Http1Body`).
   The next parts are listed
   in the std revision log.
 - `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),

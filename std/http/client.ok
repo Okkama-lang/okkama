@@ -745,7 +745,7 @@ async test "a mixed client opens a second connection while the first body is unr
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
     await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes()
     );
     let first = await first_getting;
     let second_accepted = spawn accepting();
@@ -763,6 +763,7 @@ async test "a mixed client opens a second connection while the first body is unr
     );
     let second = await second_getting;
     test.is(await second.text(), "second");
+    await one.output().write(Utf8Encoded("st").bytes());
     test.is(await first.text(), "first");
 }
 
@@ -784,11 +785,12 @@ async test "at its connection limit a mixed client waits for the conversation in
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
     await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes()
     );
     let first = await first_getting;
     let second_getting = spawn get(base + "/b", Headers());
     await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    await one.output().write(Utf8Encoded("st").bytes());
     test.is(await first.text(), "first");
     let asked is Within<string> = Within(
         origin: LoopbackRequest(one.input()).text(),
