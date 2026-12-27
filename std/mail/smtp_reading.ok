@@ -9,9 +9,8 @@ module mail/smtp_reading v1.0.0;
 // One read at a time per stream. A read that fails part way may have consumed
 // input: the session is then over; do not retry it.
 
-import "io/stream" take AsyncReading;
+import "io/stream" take AsyncReading, IoError;
 import "mail/smtp_reply" take SmtpReply, SmtpReplyDecoder, SmtpReplyLimits, SmtpLimitExceeded;
-import "io/decorators" take InvalidReading;
 import "error" take InvalidArgument;
 
 // Reads one reply.
@@ -125,7 +124,7 @@ hidden object SmtpReplyInput {
             };
             let chunk = await origin.bytes(requested);
             confirm chunk.size() <= requested
-                else throw InvalidReading.because("SMTP origin returned more bytes than requested");
+                else throw IoError.excess(requested, chunk.size());
             if chunk.size() == 0 {
                 decoder.finish();
             }

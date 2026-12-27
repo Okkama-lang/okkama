@@ -78,7 +78,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `html` | 2 | 3622 | #1737 | done 2026-12-26 |
 | `http` | 105 | 52784 | #1739 (part 1: messages), #1741 (part 2: content), #1742 (part 3: client), #1745 (part 4: credentials, proxies), #1747 (part 5: cookies), #1755 (part 6: conditions, ranges), #1756 (part 7: cache), #1757 (part 8: handlers, server), #1759 (part 9: forms, routes, files), #1761 (part 10: WebSocket), #1764 (part 11: server-sent events), #1767 (part 12: robots.txt, redirects), #1768 (part 13: XML-RPC), #1771 (part 14: HTTP/1.1), #1775 (part 15: HTTP/2) | done 2026-12-27 |
 | `i18n` | 4 | 3621 | #1776 | done 2026-12-27 |
-| `io` | 8 | 2645 |  |  |
+| `io` | 8 | 2645 | #1777 | done 2026-12-27 |
 | `json` | 1 | 2028 |  |  |
 | `locale` | 11 | 6724 |  |  |
 | `logging` | 17 | 5080 |  |  |

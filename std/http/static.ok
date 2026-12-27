@@ -32,7 +32,6 @@ import "collections/sequence" take Sequencing;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "io/stream" take InvalidReadLimit;
 import "random/source" take Randomizing, SecureRandom;
 import "time/clock" take Timing, SystemClock, Instant;
 import "testing/time" take ManualClock;
@@ -869,7 +868,7 @@ hidden object StaticBodyReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !self.closed() else throw InvalidState.because("the body is closed");
         if finished.ready() {
             return [];

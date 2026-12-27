@@ -10,7 +10,7 @@ module url/percent v1.0.0;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/hex" take HexDecoded;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 
 // Whole-component choices preserve their grammatical separators. Use data for
 // a single query name/value. These choices do not validate URL structure.
@@ -114,9 +114,8 @@ object PercentDecoded {
         }
         let parts = origin.split("%");
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
-        writer.write(Utf8Encoded(parts[0]).bytes());
+        defer output.close();
+        output.write(Utf8Encoded(parts[0]).bytes());
         (1..parts.size()).reduce(parts[0].length()) -> at, index {
             let part = parts[index];
             confirm part.length() >= 2 else throw InvalidPercentEncoding.at(at);
@@ -126,13 +125,13 @@ object PercentDecoded {
             catch failure is EncodingError {
                 throw InvalidPercentEncoding.at(at);
             };
-            writer.write(octets);
+            output.write(octets);
             if part.length() > 2 {
-                writer.write(Utf8Encoded(part.slice(2, part.length())).bytes());
+                output.write(Utf8Encoded(part.slice(2, part.length())).bytes());
             }
             at + 1 + part.length();
         };
-        output.content().bytes();
+        output.content();
     }
 
     // The decoded text; InvalidPercentEncoding for a bad escape or bytes that

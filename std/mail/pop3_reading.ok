@@ -9,10 +9,9 @@ module mail/pop3_reading v1.0.0;
 // The caller says whether the command answers in one line or many. A read that
 // fails part way may have consumed input: the session is then over.
 
-import "io/stream" take AsyncReading;
+import "io/stream" take AsyncReading, IoError;
 import "mail/pop3_reply" take PopReply, PopReplyMode, PopReplyDecoder, PopReplyLimits,
     PopReplyLimitExceeded;
-import "io/decorators" take InvalidReading;
 import "error" take InvalidArgument;
 
 // Reads one reply.
@@ -133,7 +132,7 @@ hidden object PopReplyInput {
             };
             let chunk = await origin.bytes(requested);
             confirm chunk.size() <= requested
-                else throw InvalidReading.because("POP3 origin returned more bytes than requested");
+                else throw IoError.excess(requested, chunk.size());
             if chunk.size() == 0 {
                 decoder.finish();
             }

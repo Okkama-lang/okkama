@@ -1,0 +1,1740 @@
+module io v1.0.0;
+
+// What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from.
+//
+//     let buffer = ByteBuffer();
+//     buffer <- "hello" <- packet;
+//     buffer.bytes(2);                                 // taken from the front
+//     buffer.size();
+//     buffer.content();                                // what is left, not taken
+//
+//     let input = TextInput(reading);                  // lines and text of any Reading
+//     let command = input.line() else return;
+//     for input -> line { … }
+//     TextOutput(writing).writeln("done");
+//
+//     for Chunks(reading) -> chunk { … }
+//     LimitedReading(file, 1024);                      // the first 1024 bytes
+//     ChainedReading(header, file);                    // one after another
+//     TeeWriting(file, socket).write(packet);          // the same to both
+//
+//     let body = await ReadUntilEnd(reading, 1048576).bytes();
+//     await Copy(reading, writing).count();
+//
+// For streams that wait there are LimitedAsyncReading, CountingAsyncReading, TimedAsyncReading and BufferedAsyncWriting, and
+// ByteInput for the parser of a protocol. ReadUntilEnd and Copy take both kinds. The process's own streams are in io/stdin
+// and io/stdout, files in fs.
+//
+// Nothing here owns, flushes or closes what it wraps. A stream belongs to one reader and one writer at a time, unless its
+// object says otherwise.
+
+import "async/atomic" take Atomic;
+import "async/collect" take AllFutures;
+import "async/event" take Event;
+import "async/lock" take Lock;
+import "async/timeout" take Before, TimedOut, Within;
+import "collections/iteration" take Batching;
+import "encoding/binary" take ByteRange, ByteSearch;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState, OutOfRange;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError, Reading,
+    ReadingText, Writing, WritingText;
+import "runtime/buffer" take BufferState, buffer_state_append, buffer_state_bytes,
+    buffer_state_close, buffer_state_closed, buffer_state_create, buffer_state_read,
+    buffer_state_size;
+import "runtime/bytes" take bytes_find, bytes_join;
+import "size" take Sizing;
+import "time/clock" take MonotonicInstant, SystemClock, Timing;
+import "time/duration" take Duration;
+
+// Bytes in memory: written at the end, read from the front.
+object ByteBuffer does Reading, Writing, Sizing, Closing {
+    has state is BufferState;
+
+    // An empty buffer.
+    ByteBuffer() {
+        state = buffer_state_create([]);
+    }
+
+    // A buffer holding these bytes.
+    ByteBuffer(bytes is @byte) {
+        state = buffer_state_create(bytes);
+    }
+
+    // Text to start with, as UTF-8.
+    ByteBuffer(text is string) {
+        state = buffer_state_create(Utf8Encoded(text).bytes());
+    }
+
+    // Takes at most limit bytes from the front; [] when it is empty.
+    bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        self.open();
+        buffer_state_read(state, limit);
+    }
+
+    // What is in it, without taking it.
+    content() is @byte {
+        self.open();
+        buffer_state_bytes(state);
+    }
+
+    // How many bytes are in it.
+    size() is int {
+        self.open();
+        buffer_state_size(state);
+    }
+
+    // Puts the bytes of source at the end.
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    // Puts bytes at the end.
+    write(bytes is @byte) is void {
+        self.open();
+        buffer_state_append(state, bytes);
+    }
+
+    // Nothing to do: what is written is there.
+    flush() is void {
+        self.open();
+    }
+
+    // Whether it is closed.
+    closed() is bool {
+        buffer_state_closed(state);
+    }
+
+    // Frees the bytes at once, and not when nothing refers to the buffer; every other call is then InvalidState.
+    close() is void {
+        buffer_state_close(state);
+    }
+
+    hidden open() is void {
+        confirm !buffer_state_closed(state)
+            else throw InvalidState.because("the buffer is closed");
+    }
+}
+
+// The text of a reading, whole or by lines, from UTF-8. It reads ahead.
+object TextInput does ReadingText, Batching<string> {
+    has origin is Reading;
+    has lenient is bool;
+    has held is Atomic<@byte>;
+    has at is Atomic<int>;
+
+    // Reads origin. Bytes that are not UTF-8 are EncodingError, or U+FFFD with lenient.
+    TextInput(origin is Reading, lenient is bool = false) {
+        self.origin = origin;
+        self.lenient = lenient;
+        held = Atomic([]);
+        at = Atomic(0);
+    }
+
+    // The next line without its LF and one CR before it, or none at the end. A last line without LF counts.
+    line() is Maybe<string> {
+        let searched = Atomic(at.value());
+        loop {
+            let bytes = held.value();
+            let from = at.value();
+            let end = bytes_find(bytes, [10.byte()], searched.value());
+            if end >= 0 {
+                at.replace(end + 1);
+                last Maybe.some(self.decoded(bytes, from, end));
+            }
+            let left = bytes.size() - from;
+            let chunk = origin.bytes(65536);
+            if chunk.size() == 0 {
+                at.replace(bytes.size());
+                last if left == 0: Maybe<string>.none else: Maybe.some(
+                    self.decoded(bytes, from, bytes.size())
+                );
+            }
+            held.replace(bytes_join(bytes, from, chunk));
+            at.replace(0);
+            searched.replace(left);
+        }
+    }
+
+    // All that is left, "" at the end.
+    text() is string {
+        let buffer = ByteBuffer(held.value().slice(at.value(), held.value().size()));
+        loop {
+            let chunk = origin.bytes(65536);
+            last if chunk.size() == 0;
+            buffer.write(chunk);
+        }
+        held.replace([]);
+        at.replace(0);
+        let text = Utf8Decoded(buffer.content());
+        if lenient: text.lenient() else: text.string();
+    }
+
+    // The next line for `for`.
+    batch() is @string {
+        match self.line() {
+            case Maybe.some(line): [line];
+            case _: [];
+        }
+    }
+
+    // A line from start to the LF at end, or to the end of the bytes, where a CR stays.
+    hidden decoded(bytes is @byte, start is int, end is int) is string {
+        let stop = if end < bytes.size()
+            && end > start
+            && bytes[end - 1] == 13.byte(): end - 1 else: end;
+        if lenient: Utf8Decoded(bytes.slice(start, stop)).lenient() else: ByteRange(
+            bytes,
+            start,
+            stop
+        ).text();
+    }
+}
+
+// Text written to an output as UTF-8.
+object TextOutput does WritingText {
+    has origin is Writing;
+
+    // Writes to origin, which it neither flushes nor closes.
+    TextOutput(origin is Writing) {
+        self.origin = origin;
+    }
+
+    // Writes the strings one after another.
+    write(values is ...string) is void {
+        let texts is @string = values...;
+        origin.write(Utf8Encoded(texts.join("")).bytes());
+    }
+
+    // Writes the strings and then one LF.
+    writeln(values is ...string) is void {
+        let texts is @string = values...;
+        origin.write(Utf8Encoded(texts.join("") + "\n").bytes());
+    }
+}
+
+// Reads ahead from origin, so that small reads of it are cheap.
+object BufferedReading does Reading {
+    has origin is Reading;
+    has capacity is int;
+    has ahead is ByteBuffer;
+
+    // Asks origin for capacity bytes at a time, or for more when more is asked for.
+    BufferedReading(origin is Reading, capacity is int = 8192) {
+        confirm capacity > 0
+            else throw InvalidArgument.because("buffer capacity must be positive");
+        self.origin = origin;
+        self.capacity = capacity;
+        ahead = ByteBuffer();
+    }
+
+    // At most limit bytes, first those that were read ahead; [] at the end.
+    bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        if ahead.size() == 0 {
+            let asked = if limit > capacity: limit else: capacity;
+            let chunk = origin.bytes(asked);
+            confirm chunk.size() <= asked else throw IoError.excess(asked, chunk.size());
+            if chunk.size() <= limit {
+                return chunk;
+            }
+            ahead.write(chunk);
+        }
+        ahead.bytes(limit);
+    }
+}
+
+// At most limit bytes of origin, over all reads together.
+object LimitedReading does Reading {
+    has origin is Reading;
+    has left is Atomic<int>;
+
+    // Reads at most limit bytes of origin; limit must not be negative.
+    LimitedReading(origin is Reading, limit is int) {
+        confirm limit >= 0
+            else throw InvalidArgument.because("reading limit cannot be negative");
+        self.origin = origin;
+        left = Atomic(limit);
+    }
+
+    // At most size bytes and no more than are left of the limit; [] once it is
+    // used up.
+    bytes(size is int) is @byte {
+        confirm size > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let allowed = left.value();
+        if allowed == 0 {
+            return [];
+        }
+        let asked = if size < allowed: size else: allowed;
+        let chunk = origin.bytes(asked);
+        confirm chunk.size() <= asked else throw IoError.excess(asked, chunk.size());
+        left.replace(allowed - chunk.size());
+        chunk;
+    }
+}
+
+// Origins read one after another, as one input.
+object ChainedReading does Reading {
+    has origins is @Reading;
+    has at is Atomic<int>;
+
+    // Reads each origin to its end, in order.
+    ChainedReading(origins is ...Reading) {
+        self.origins = origins...;
+        at = Atomic(0);
+    }
+
+    // At most size bytes of the current origin; [] after the last one ends.
+    bytes(size is int) is @byte {
+        confirm size > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        for at.value()..origins.size() -> index {
+            let chunk = origins[index].bytes(size);
+            confirm chunk.size() <= size else throw IoError.excess(size, chunk.size());
+            if chunk.size() > 0 {
+                at.replace(index);
+                return chunk;
+            }
+        }
+        at.replace(origins.size());
+        [];
+    }
+}
+
+// The bytes of a reading in pieces, for `for`.
+object Chunks does Batching<@byte> {
+    has origin is Reading;
+    has size is int;
+
+    // Pieces of at most size bytes, as they come.
+    Chunks(origin is Reading, size is int = 65536) {
+        confirm size > 0 else throw InvalidArgument.because("a piece has a byte or more");
+        self.origin = origin;
+        self.size = size;
+    }
+
+    // The next piece for `for`, or none at the end.
+    batch() is @@byte {
+        let chunk = origin.bytes(size);
+        if chunk.size() == 0: [] else: [chunk];
+    }
+}
+
+// Bytes as a ByteSource, for writing them with `<-` or Writing.write.
+object ByteSnapshot does ByteSource {
+    has value is @byte;
+
+    // A source of exactly these bytes.
+    ByteSnapshot(origin is @byte) {
+        value = origin;
+    }
+
+    // The bytes.
+    bytes() is @byte {
+        value;
+    }
+}
+
+// One write sent to several outputs.
+object TeeWriting does Writing {
+    has outputs is @Writing;
+
+    // Writes to every output, in order; the first failure stops the rest, and what was written stays.
+    TeeWriting(outputs is ...Writing) {
+        self.outputs = outputs...;
+    }
+
+    // Writes the bytes of source, taken once, to each output.
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    // Writes the bytes to each output.
+    write(bytes is @byte) is void {
+        for outputs -> output {
+            output.write(bytes);
+        }
+    }
+
+    // Flushes each output in order.
+    flush() is void {
+        for outputs -> output {
+            output.flush();
+        }
+    }
+}
+
+// An output that throws everything away, for tests and measurements.
+object Discarding does Writing {
+    // An output that keeps nothing.
+    Discarding();
+
+    // Reads source.bytes() once and drops them.
+    write(source is ByteSource) is void {
+        source.bytes();
+    }
+
+    // Drops the bytes.
+    write(bytes is @byte) is void {
+        return;
+    }
+
+    // Nothing to do.
+    flush() is void {}
+}
+
+// Reads a source to its end, at most limit bytes: more is IoError.too_long.
+object ReadUntilEnd {
+    has origin is AsyncReading;
+    has limit is int;
+
+    // Reads an asynchronous source; limit must not be negative.
+    ReadUntilEnd(origin is AsyncReading, limit is int) {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.origin = origin;
+        self.limit = limit;
+    }
+
+    // Reads a blocking source; limit must not be negative.
+    ReadUntilEnd(origin is Reading, limit is int) {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.origin = ReadingAsync(origin);
+        self.limit = limit;
+    }
+
+    // Every byte up to the end. A source that ends after its first piece hands
+    // that piece out as it is; longer ones are joined once.
+    async bytes() is @byte {
+        let first = await origin.bytes(self.piece(0));
+        confirm first.size() <= limit else throw IoError.too_long(limit);
+        if first.size() == 0 {
+            return first;
+        }
+        let second = await origin.bytes(self.piece(first.size()));
+        if second.size() == 0 {
+            return first;
+        }
+        let joined = ByteBuffer(first);
+        defer joined.close();
+        let taken = Atomic(first.size());
+        let pending = Atomic(second);
+        loop {
+            let chunk = pending.value();
+            last if chunk.size() == 0;
+            taken.replace(taken.value() + chunk.size());
+            confirm taken.value() <= limit else throw IoError.too_long(limit);
+            joined.write(chunk);
+            pending.replace(await origin.bytes(self.piece(taken.value())));
+        }
+        joined.content();
+    }
+
+    // Every byte up to the end as strict UTF-8 text.
+    async text() is string {
+        Utf8Decoded(await self.bytes()).string();
+    }
+
+    // The most to ask for after taken bytes: 64 KiB, or one past the limit.
+    hidden piece(taken is int) is int {
+        let room = limit - taken + 1;
+        if room < 65536 {
+            room;
+        }
+        else {
+            65536;
+        }
+    }
+}
+
+// Carries every byte of a source to a destination, 64 KiB at a time, without
+// flushing or closing either.
+object Copy {
+    has source is AsyncReading;
+    has destination is AsyncWriting;
+
+    // From an asynchronous source to an asynchronous output.
+    Copy(from is AsyncReading, to is AsyncWriting) {
+        source = from;
+        destination = to;
+    }
+
+    // From a blocking source to a blocking output.
+    Copy(from is Reading, to is Writing) {
+        source = ReadingAsync(from);
+        destination = WritingAsync(to);
+    }
+
+    // From an asynchronous source to a blocking output.
+    Copy(from is AsyncReading, to is Writing) {
+        source = from;
+        destination = WritingAsync(to);
+    }
+
+    // From a blocking source to an asynchronous output.
+    Copy(from is Reading, to is AsyncWriting) {
+        source = ReadingAsync(from);
+        destination = to;
+    }
+
+    // Carries everything up to the end of the source; the bytes carried.
+    async count() is int {
+        let carried = Atomic(0);
+        loop {
+            let chunk = await source.bytes(65536);
+            last if chunk.size() == 0;
+            await destination.write(chunk);
+            carried.replace(carried.value() + chunk.size());
+        }
+        carried.value();
+    }
+}
+
+hidden object ReadingAsync does AsyncReading {
+    has origin is Reading;
+
+    ReadingAsync(origin is Reading) {
+        self.origin = origin;
+    }
+
+    async bytes(limit is int) is @byte {
+        origin.bytes(limit);
+    }
+}
+
+// A Writing seen as an AsyncWriting.
+hidden object WritingAsync does AsyncWriting {
+    has origin is Writing;
+
+    WritingAsync(origin is Writing) {
+        self.origin = origin;
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        origin.write(source);
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        origin.write(bytes);
+        self;
+    }
+}
+
+// Pieces handed out one per read, and how many reads came, for the tests below.
+// At most limit bytes of origin over all its reads, which take turns.
+object LimitedAsyncReading does AsyncReading {
+    has origin is AsyncReading;
+    has left is Atomic<int>;
+    has turns is Lock;
+
+    // Reads at most limit bytes of origin; limit must not be negative.
+    LimitedAsyncReading(origin is AsyncReading, limit is int) {
+        confirm limit >= 0
+            else throw InvalidArgument.because("reading limit cannot be negative");
+        self.origin = origin;
+        left = Atomic(limit);
+        turns = Lock();
+    }
+
+    // How many bytes the limit still allows.
+    remaining() is int {
+        left.value();
+    }
+
+    // At most size bytes and no more than the limit has left; [] once it is used
+    // up or origin ends.
+    async bytes(size is int) is @byte {
+        confirm size > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let guard = await turns.guard();
+        defer guard.close();
+        let allowed = left.value();
+        if allowed == 0 {
+            let ended is @byte = [];
+            return ended;
+        }
+        let requested = if size < allowed {
+            size;
+        }
+        else {
+            allowed;
+        };
+        let reading = origin.bytes(requested);
+        let chunk is @byte = await reading;
+        confirm chunk.size() <= requested
+            else throw IoError.excess(requested, chunk.size());
+        left.replace(allowed - chunk.size());
+        chunk;
+    }
+}
+
+// origin, counting the bytes its reads deliver.
+object CountingAsyncReading does AsyncReading {
+    has origin is AsyncReading;
+    has counted is Atomic<int>;
+
+    // origin, counted from zero.
+    CountingAsyncReading(origin is AsyncReading) {
+        self.origin = origin;
+        counted = Atomic(0);
+    }
+
+    // origin, counted into count, which may hold bytes counted before.
+    CountingAsyncReading(origin is AsyncReading, count is Atomic<int>) {
+        self.origin = origin;
+        counted = count;
+    }
+
+    // The bytes counted so far.
+    count() is int {
+        counted.value();
+    }
+
+    // origin's read of at most size bytes, counted once it is delivered.
+    async bytes(size is int) is @byte {
+        confirm size > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let reading = origin.bytes(size);
+        let chunk is @byte = await reading;
+        loop {
+            let before = counted.value();
+            if counted.compare_and_replace(before, before + chunk.size()) {
+                last;
+            }
+        }
+        chunk;
+    }
+}
+
+// origin with a time limit on each read, or one deadline for all.
+object TimedAsyncReading does AsyncReading {
+    has origin is AsyncReading;
+    has each is bool;
+    has limit is Duration;
+    has deadline is MonotonicInstant;
+    has clock is Timing;
+
+    // Each read of origin limited to limit on clock, from when it runs; limit
+    // must not be negative.
+    TimedAsyncReading(origin is AsyncReading, limit is Duration, clock is Timing = SystemClock()) {
+        confirm limit::Span::seconds >= 0.rat()
+            else throw InvalidArgument.because("timeout duration cannot be negative");
+        self.origin = origin;
+        each = true;
+        self.limit = limit;
+        deadline = clock.monotonic_instant();
+        self.clock = clock;
+    }
+
+    // Every read of origin bounded by deadline on clock.
+    TimedAsyncReading(
+        origin is AsyncReading,
+        deadline is MonotonicInstant,
+        clock is Timing = SystemClock()
+    ) {
+        self.origin = origin;
+        each = false;
+        limit = Duration(seconds: 0.rat());
+        self.deadline = deadline;
+        self.clock = clock;
+    }
+
+    // origin's read of at most size bytes, or TimedOut.
+    async bytes(size is int) is @byte {
+        confirm size > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let reading = origin.bytes(size);
+        if each {
+            let bounded is Within<@byte> = Within(origin: reading, limit: limit, clock: clock);
+            let outcome = bounded.outcome();
+            await outcome;
+        }
+        else {
+            let bounded is Before<@byte> = Before(
+                origin: reading,
+                deadline: deadline,
+                clock: clock
+            );
+            let outcome = bounded.outcome();
+            await outcome;
+        }
+    }
+}
+
+// Writes gathered up to capacity bytes before they go to origin.
+object BufferedAsyncWriting does AsyncWriting {
+    has origin is AsyncWriting;
+    has capacity is int;
+    has held is Atomic<@byte>;
+    has broken is Atomic<bool>;
+    has turns is Lock;
+
+    // Writes to origin through a buffer of capacity bytes, 8192 unless told;
+    // capacity must be positive.
+    BufferedAsyncWriting(origin is AsyncWriting, capacity is int = 8192) {
+        confirm capacity > 0
+            else throw InvalidArgument.because("buffer capacity must be positive");
+        self.origin = origin;
+        self.capacity = capacity;
+        let empty is @byte = [];
+        held = Atomic(empty);
+        broken = Atomic(false);
+        turns = Lock();
+    }
+
+    // How many bytes wait in the buffer.
+    buffered() is int {
+        held.value().size();
+    }
+
+    // Writes source.bytes(), taken once.
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    // Puts bytes in the buffer, or sends the buffer and them on when they do not
+    // fit.
+    async write(bytes is @byte) is AsyncWriting {
+        let guard = await turns.guard();
+        defer guard.close();
+        confirm !broken.value() else throw IoError.broken;
+        let waiting = held.value();
+        if waiting.size() + bytes.size() <= capacity {
+            held.replace(waiting + bytes);
+        }
+        else {
+            await self.sent(waiting);
+            if bytes.size() >= capacity {
+                await self.sent(bytes);
+            }
+            else {
+                held.replace(bytes);
+            }
+        }
+        self;
+    }
+
+    // Sends what waits in the buffer on to origin and gives back this output.
+    async flush() is AsyncWriting {
+        let guard = await turns.guard();
+        defer guard.close();
+        confirm !broken.value() else throw IoError.broken;
+        await self.sent(held.value());
+        self;
+    }
+
+    // The buffer emptied and bytes written to origin; broken unless the write
+    // succeeds.
+    hidden async sent(bytes is @byte) is bool {
+        let empty is @byte = [];
+        held.replace(empty);
+        if bytes.size() == 0 {
+            return true;
+        }
+        broken.replace(true);
+        let sending = origin.write(bytes);
+        await sending;
+        broken.replace(false);
+        true;
+    }
+}
+
+// A buffer over an AsyncReading for parsers: make sure bytes are there, look at
+// them, then consume them.
+object ByteInput {
+    has source is AsyncReading;
+    has buffer is Atomic<@byte>;
+    has position is Atomic<int>;
+    has finished is Atomic<bool>;
+
+    // Buffers source; the input belongs to one reader.
+    ByteInput(source is AsyncReading) {
+        self.source = source;
+        buffer = Atomic([]);
+        position = Atomic(0);
+        finished = Atomic(false);
+    }
+
+    // Whether count unconsumed bytes are buffered, reading the source as
+    // needed; false when it ended first.
+    async ensure(count is int) is bool {
+        confirm count >= 0 else throw InvalidArgument.because("byte count must not be negative");
+        loop {
+            last true if self.available() >= count;
+            last false if !(await self.fill(count - self.available()));
+        }
+    }
+
+    // Unconsumed buffered bytes.
+    available() is int {
+        buffer.value().size() - position.value();
+    }
+
+    // The buffered byte at offset at.
+    peek(at is int) is byte {
+        confirm at >= 0 && at < self.available()
+            else throw OutOfRange.because("peek is outside the buffered input");
+        buffer.value()[position.value() + at];
+    }
+
+    // The buffered bytes start..end, without consuming or copying them.
+    range(start is int, end is int) is ByteRange {
+        confirm start >= 0 && start <= end && end <= self.available()
+            else throw OutOfRange.because("range is outside the buffered input");
+        let at is int = position.value();
+        ByteRange(source: buffer.value(), start: at + start, end: at + end);
+    }
+
+    // Consume count buffered bytes and return them.
+    take(count is int) is @byte {
+        self.consume(count);
+        let at is int = position.value();
+        buffer.value().slice(at - count, at);
+    }
+
+    // Consume count buffered bytes.
+    skip(count is int) is void {
+        self.consume(count);
+    }
+
+    // The next line without its terminator, consumed together with it.
+    // Maybe.none at the end of the source; unterminated bytes before the end
+    // are the last line. A line longer than limit is IoError.too_long.
+    async line(terminator is @byte, limit is int) is Maybe<@byte> {
+        confirm terminator.size() > 0
+            else throw InvalidArgument.because("line terminator must not be empty");
+        confirm limit >= 0 else throw InvalidArgument.because("line limit must not be negative");
+        let searched = Atomic(0);
+        loop {
+            let at is int = position.value();
+            let found is int = ByteSearch(source: buffer.value(), pattern: terminator).from(
+                at + searched.value()
+            );
+            if found >= 0 {
+                confirm found - at <= limit else throw IoError.too_long(limit);
+                position.replace(found + terminator.size());
+                last Maybe.some(buffer.value().slice(at, found));
+            }
+            confirm self.available() < limit + terminator.size()
+                else throw IoError.too_long(limit);
+            // A terminator may straddle the next read: search its tail again.
+            let tail is int = self.available() - terminator.size() + 1;
+            searched.replace(if tail > 0 {
+                tail;
+            }
+            else {
+                0;
+            });
+            if !(await self.fill(1)) {
+                last Maybe<@byte>.none if self.available() == 0;
+                confirm self.available() <= limit else throw IoError.too_long(limit);
+                let rest is @byte = self.take(self.available());
+                last Maybe.some(rest);
+            }
+        }
+    }
+
+    hidden consume(count is int) is void {
+        confirm count >= 0 && count <= self.available()
+            else throw OutOfRange.because("count is outside the buffered input");
+        position.replace(position.value() + count);
+    }
+
+    // Read at least one more byte (asking for wanted, at least 64 KiB) after
+    // the unconsumed ones; false at the end of the source.
+    hidden async fill(wanted is int) is bool {
+        if finished.value() {
+            false;
+        }
+        else {
+            let chunk is @byte = await source.bytes(if wanted > 65536 {
+                wanted;
+            }
+            else {
+                65536;
+            });
+            if chunk.size() == 0 {
+                finished.replace(true);
+                false;
+            }
+            else {
+                buffer.replace(bytes_join(buffer.value(), position.value(), chunk));
+                position.replace(0);
+                true;
+            }
+        }
+    }
+}
+
+test "a buffer is written at its end and read from its front" {
+    let buffer = ByteBuffer([1.byte()]);
+    buffer <- "hi" <- [255.byte()];
+    test.is(buffer.size(), 4);
+    test.is(buffer.bytes(2), [1.byte(), 104.byte()]);
+    test.is(buffer.content(), [105.byte(), 255.byte()]);
+    test.is(buffer.content(), [105.byte(), 255.byte()]);
+    test.is(buffer.bytes(10), [105.byte(), 255.byte()]);
+    test.is(buffer.bytes(10), []);
+    buffer.flush();
+    test.is(ByteBuffer("é").content(), [195.byte(), 169.byte()]);
+    test.throws(InvalidArgument) {
+        buffer.bytes(0);
+    };
+}
+
+test "a closed buffer refuses everything but closing" {
+    let buffer = ByteBuffer("data");
+    test.ok(!buffer.closed());
+    buffer.close();
+    buffer.close();
+    test.ok(buffer.closed());
+    test.throws(InvalidState) {
+        buffer.bytes(1);
+    };
+    test.throws(InvalidState) {
+        buffer <- "more";
+    };
+    test.throws(InvalidState) {
+        buffer.content();
+    };
+    test.throws(InvalidState) {
+        buffer.size();
+    };
+    test.throws(InvalidState) {
+        buffer.flush();
+    };
+}
+
+test "a text input gives lines without LF and one CR, and the rest whole" {
+    let input = TextInput(ByteBuffer("first\r\nsecond\n\na\r\r\nlast\r"));
+    let lines is @string = input.map() -> line {
+        line;
+    };
+    test.is(lines, ["first", "second", "", "a\r", "last\r"]);
+    test.is(input.line(), Maybe<string>.none);
+    test.is(input.text(), "");
+    let other = TextInput(ByteBuffer("one\r\ntwo\r\n"));
+    test.is(other.line() else "", "one");
+    test.is(other.text(), "two\r\n");
+    test.is(other.line(), Maybe<string>.none);
+    test.is(TextInput(ByteBuffer()).text(), "");
+}
+
+test "a line may come in pieces" {
+    let long = "x".repeat(70000);
+    let pieces = ChainedReading(
+        ByteBuffer("fir"),
+        ByteBuffer("st\nчa"),
+        ByteBuffer("й\n" + long),
+        ByteBuffer(long + "\nend")
+    );
+    let input = TextInput(pieces);
+    test.is(input.line() else "", "first");
+    test.is(input.line() else "", "чaй");
+    test.is((input.line() else "").length(), 140000);
+    test.is(input.text(), "end");
+}
+
+test "bytes that are not UTF-8 are an error or a mark" {
+    let bad is @byte = [65.byte(), 255.byte(), 66.byte(), 10.byte()];
+    test.throws(EncodingError) {
+        TextInput(ByteBuffer(bad)).line();
+    };
+    test.throws(EncodingError) {
+        TextInput(ByteBuffer(bad)).text();
+    };
+    test.is(TextInput(ByteBuffer(bad), true).line() else "", "A\u{FFFD}B");
+    test.is(TextInput(ByteBuffer(bad), true).text(), "A\u{FFFD}B\n");
+}
+
+test "a text output writes UTF-8 without separators" {
+    let buffer = ByteBuffer();
+    let output = TextOutput(buffer);
+    output.write("a", "б");
+    output.writeln();
+    output.writeln("c", "d");
+    test.is(buffer.content(), Utf8Encoded("aб\ncd\n").bytes());
+}
+
+test "a buffered reading reads ahead" {
+    let source = ByteBuffer([1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte()]);
+    let buffered = BufferedReading(source, 4);
+    test.is(buffered.bytes(1), [1.byte()]);
+    test.is(source.size(), 1);
+    test.is(buffered.bytes(10), [2.byte(), 3.byte(), 4.byte()]);
+    test.is(buffered.bytes(10), [5.byte()]);
+    test.is(buffered.bytes(10), []);
+    test.throws(InvalidArgument) {
+        buffered.bytes(0);
+    };
+    test.throws(InvalidArgument) {
+        BufferedReading(source, 0);
+    };
+}
+
+test "limited and chained readings, chunks" {
+    let limited = LimitedReading(ByteBuffer([9.byte(), 8.byte(), 7.byte()]), 2);
+    test.is(limited.bytes(1), [9.byte()]);
+    test.is(limited.bytes(5), [8.byte()]);
+    test.is(limited.bytes(5), []);
+    test.throws(InvalidArgument) {
+        LimitedReading(ByteBuffer(), -1);
+    };
+    let chained = ChainedReading(
+        ByteBuffer([1.byte()]),
+        ByteBuffer(),
+        ByteBuffer([2.byte(), 3.byte()])
+    );
+    test.is(chained.bytes(10), [1.byte()]);
+    test.is(chained.bytes(1), [2.byte()]);
+    test.is(chained.bytes(10), [3.byte()]);
+    test.is(chained.bytes(10), []);
+    test.is(ChainedReading().bytes(1), []);
+    let sizes is @int = Chunks(ByteBuffer("abcde"), 2).map() -> chunk {
+        chunk.size();
+    };
+    test.is(sizes, [2, 2, 1]);
+    test.throws(InvalidArgument) {
+        Chunks(ByteBuffer(), 0);
+    };
+}
+
+// A source that gives a byte more than it is asked for.
+hidden object GenerousReading does Reading {
+    GenerousReading();
+
+    bytes(limit is int) is @byte {
+        ByteBuffer("x".repeat(limit + 1)).content();
+    }
+}
+
+test "a source that gives too much is refused" {
+    let readings is @Reading = [
+        BufferedReading(GenerousReading(), 4),
+        LimitedReading(GenerousReading(), 4),
+        ChainedReading(GenerousReading())
+    ];
+    for readings -> reading {
+        test.is(
+            try {
+                reading.bytes(4);
+                0;
+            }
+            catch IoError.excess(limit, given) {
+                limit * 10 + given;
+            },
+            45
+        );
+    }
+}
+
+test "a tee writes to each output, discarding to none" {
+    let left = ByteBuffer();
+    let right = ByteBuffer();
+    let tee = TeeWriting(left, Discarding(), right);
+    tee.write([7.byte(), 8.byte()]);
+    tee.write(ByteSnapshot([9.byte()]));
+    tee.flush();
+    test.is(left.content(), [7.byte(), 8.byte(), 9.byte()]);
+    test.is(right.content(), left.content());
+}
+
+hidden object DecoratorTestPieces does AsyncReading {
+    has pieces is @@byte;
+    has gate is Event;
+    has fail_at is int;
+    has reads is Atomic<int>;
+    has asked is Atomic<@int>;
+
+    DecoratorTestPieces(pieces is @@byte, gate is Event = Event(ready: true), fail_at is int = -1) {
+        self.pieces = pieces;
+        self.gate = gate;
+        self.fail_at = fail_at;
+        reads = Atomic(0);
+        let none_asked is @int = [];
+        asked = Atomic(none_asked);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        asked.replace(asked.value() + [limit]);
+        let opening = gate.wait();
+        await opening;
+        let at = reads.value();
+        reads.replace(at + 1);
+        confirm at != fail_at else throw InvalidState.because("closed");
+        if at >= pieces.size() {
+            let ended is @byte = [];
+            return ended;
+        }
+        let piece = pieces[at];
+        if piece.size() > limit {
+            piece.slice(0, limit);
+        }
+        else {
+            piece;
+        }
+    }
+
+    count() is int {
+        reads.value();
+    }
+
+    limits() is @int {
+        asked.value();
+    }
+}
+
+// Writes kept in order; the write at fail_at puts out half its bytes and fails.
+hidden object DecoratorTestSink does AsyncWriting {
+    has kept is Atomic<@byte>;
+    has sizes is Atomic<@int>;
+    has fail_at is int;
+    has gate is Event;
+
+    DecoratorTestSink(fail_at is int = -1, gate is Event = Event(ready: true)) {
+        self.gate = gate;
+        let empty is @byte = [];
+        kept = Atomic(empty);
+        let no_sizes is @int = [];
+        sizes = Atomic(no_sizes);
+        self.fail_at = fail_at;
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        let opening = gate.wait();
+        await opening;
+        let at = sizes.value().size();
+        sizes.replace(sizes.value() + [bytes.size()]);
+        if at == fail_at {
+            kept.replace(kept.value() + bytes.slice(0, (bytes.size() / 2).int()));
+            throw InvalidState.because("closed");
+        }
+        kept.replace(kept.value() + bytes);
+        self;
+    }
+
+    bytes() is @byte {
+        kept.value();
+    }
+
+    writes() is @int {
+        sizes.value();
+    }
+}
+
+// Opens gate when it runs: the last of a group of futures started together,
+// it lets the others begin, and wait, first.
+hidden object DecoratorTestOpener does AsyncReading, AsyncWriting {
+    has gate is Event;
+
+    DecoratorTestOpener(gate is Event) {
+        self.gate = gate;
+    }
+
+    async bytes(limit is int) is @byte {
+        gate.set();
+        let ended is @byte = [];
+        ended;
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        gate.set();
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        gate.set();
+        self;
+    }
+}
+
+async test "a limited async reading stops at its limit and asks for no more" {
+    test.throws(InvalidArgument) {
+        let negative = LimitedAsyncReading(origin: DecoratorTestPieces([]), limit: -1);
+    };
+    let untouched = DecoratorTestPieces([[byte(1)]]);
+    let zero = LimitedAsyncReading(origin: untouched, limit: 0);
+    test.is((await zero.bytes(10)).size(), 0);
+    test.is(untouched.count(), 0);
+    test.is(
+        try {
+            await zero.bytes(0);
+            "settled";
+        }
+        catch e is InvalidArgument {
+            "thrown";
+        },
+        "thrown"
+    );
+    let source = DecoratorTestPieces(
+        [[byte(1), byte(2), byte(3)], [byte(4)], [byte(5), byte(6), byte(7)]]
+    );
+    let limited = LimitedAsyncReading(origin: source, limit: 5);
+    test.is(await limited.bytes(2), [byte(1), byte(2)]);
+    test.is(limited.remaining(), 3);
+    test.is(await limited.bytes(10), [byte(4)]);
+    test.is(await limited.bytes(10), [byte(5), byte(6)]);
+    test.is((await limited.bytes(10)).size(), 0);
+    test.is(source.limits(), [2, 3, 2]);
+    test.is(source.count(), 3);
+    let short = LimitedAsyncReading(origin: DecoratorTestPieces([[byte(9)]]), limit: 10);
+    test.is(await short.bytes(4), [byte(9)]);
+    test.is((await short.bytes(4)).size(), 0);
+    test.is(short.remaining(), 9);
+    let failing = LimitedAsyncReading(
+        origin: DecoratorTestPieces(pieces: [[byte(1)]], fail_at: 0),
+        limit: 3
+    );
+    test.is(
+        try {
+            await failing.bytes(3);
+            "ended";
+        }
+        catch e is InvalidState {
+            "failed";
+        },
+        "failed"
+    );
+    test.is(failing.remaining(), 3);
+}
+
+async test "a limited async reading: one allowance for repeated awaits and overlapping reads" {
+    let source = DecoratorTestPieces([[byte(1), byte(2)], [byte(3), byte(4)], [byte(5), byte(6)]]);
+    let limited = LimitedAsyncReading(origin: source, limit: 3);
+    let first = limited.bytes(2);
+    test.is(await first, [byte(1), byte(2)]);
+    test.is(await first, [byte(1), byte(2)]);
+    test.is(limited.remaining(), 1);
+    let gate = Event();
+    let slow = DecoratorTestPieces(
+        pieces: [[byte(1), byte(2), byte(3)], [byte(4), byte(5), byte(6)]],
+        gate: gate
+    );
+    let shared = LimitedAsyncReading(origin: slow, limit: 4);
+    let reads is @Future<@byte> = [
+        shared.bytes(3),
+        shared.bytes(3),
+        DecoratorTestOpener(gate).bytes(1)
+    ];
+    let both is AllFutures<@byte> = AllFutures(origins: reads);
+    let results = await both.results();
+    test.is(results.item(0), [byte(1), byte(2), byte(3)]);
+    test.is(results.item(1), [byte(4)]);
+    test.is(slow.limits(), [3, 1]);
+    test.is(shared.remaining(), 0);
+}
+
+async test "a counting async reading counts what its reads deliver, once" {
+    let source = DecoratorTestPieces([[byte(1), byte(2)], [byte(3)]]);
+    let counting = CountingAsyncReading(origin: source);
+    test.is(counting.count(), 0);
+    let first = counting.bytes(8);
+    test.is(await first, [byte(1), byte(2)]);
+    test.is(await first, [byte(1), byte(2)]);
+    test.is(counting.count(), 2);
+    test.is(await counting.bytes(1), [byte(3)]);
+    test.is((await counting.bytes(8)).size(), 0);
+    test.is(counting.count(), 3);
+    let failing = CountingAsyncReading(
+        origin: DecoratorTestPieces(pieces: [[byte(1)]], fail_at: 0)
+    );
+    test.is(
+        try {
+            await failing.bytes(4);
+            "settled";
+        }
+        catch e is InvalidState {
+            "thrown";
+        },
+        "thrown"
+    );
+    test.is(failing.count(), 0);
+    let total = Atomic(10);
+    let gate = Event();
+    let slow = DecoratorTestPieces(
+        pieces: [[byte(1), byte(2)], [byte(3), byte(4), byte(5)]],
+        gate: gate
+    );
+    let shared = CountingAsyncReading(origin: slow, count: total);
+    let reads is @Future<@byte> = [
+        shared.bytes(8),
+        shared.bytes(8),
+        DecoratorTestOpener(gate).bytes(1)
+    ];
+    let both is AllFutures<@byte> = AllFutures(origins: reads);
+    await both.results();
+    test.is(shared.count(), 15);
+    test.is(total.value(), 15);
+}
+
+async test "a timed async reading: per read, a shared deadline, and nothing read behind a timeout" {
+    let clock = SystemClock();
+    test.throws(InvalidArgument) {
+        let negative = TimedAsyncReading(
+            origin: DecoratorTestPieces([]),
+            limit: Duration(seconds: -1.rat()),
+            clock: clock
+        );
+    };
+    let quick = TimedAsyncReading(
+        origin: DecoratorTestPieces([[byte(1)]]),
+        limit: Duration(seconds: 30.rat()),
+        clock: clock
+    );
+    test.is(await quick.bytes(4), [byte(1)]);
+    test.is((await quick.bytes(4)).size(), 0);
+    let failing = TimedAsyncReading(
+        origin: DecoratorTestPieces(pieces: [[byte(1)]], fail_at: 0),
+        limit: Duration(seconds: 30.rat()),
+        clock: clock
+    );
+    test.is(
+        try {
+            await failing.bytes(4);
+            "read";
+        }
+        catch e is InvalidState {
+            "failed";
+        },
+        "failed"
+    );
+    let gate = Event();
+    let held = DecoratorTestPieces(pieces: [[byte(7)], [byte(8)]], gate: gate);
+    let timed = TimedAsyncReading(
+        origin: held,
+        limit: Duration(seconds: rat(20, 1000)),
+        clock: clock
+    );
+    let late = timed.bytes(4);
+    test.is(
+        try {
+            await late;
+            "read";
+        }
+        catch e is TimedOut {
+            "timed out";
+        },
+        "timed out"
+    );
+    test.is(
+        try {
+            await late;
+            "read";
+        }
+        catch e is TimedOut {
+            "timed out";
+        },
+        "timed out"
+    );
+    test.is(held.count(), 0);
+    let zero = TimedAsyncReading(origin: held, limit: Duration(seconds: 0.rat()), clock: clock);
+    test.is(
+        try {
+            await zero.bytes(4);
+            "settled";
+        }
+        catch e is TimedOut {
+            "thrown";
+        },
+        "thrown"
+    );
+    gate.set();
+    test.is(await held.bytes(4), [byte(7)]);
+    let closed = Event();
+    let waiting = DecoratorTestPieces(pieces: [[byte(1)]], gate: closed);
+    let started = clock.monotonic_instant();
+    let passed = TimedAsyncReading(
+        origin: waiting,
+        deadline: started + Duration(seconds: rat(30, 1000)),
+        clock: clock
+    );
+    test.is(
+        try {
+            await passed.bytes(4);
+            "settled";
+        }
+        catch e is TimedOut {
+            "thrown";
+        },
+        "thrown"
+    );
+    test.is(
+        try {
+            await passed.bytes(4);
+            "settled";
+        }
+        catch e is TimedOut {
+            "thrown";
+        },
+        "thrown"
+    );
+    // One deadline for both reads: the second is not given a fresh one.
+    test.ok(clock.monotonic_instant().minus(started)::Span::seconds < 2.rat());
+    test.is(waiting.count(), 0);
+    let ahead = TimedAsyncReading(
+        origin: DecoratorTestPieces([[byte(1)], [byte(2)]]),
+        deadline: clock.monotonic_instant() + Duration(seconds: 30.rat()),
+        clock: clock
+    );
+    test.is(await ahead.bytes(4), [byte(1)]);
+    test.is(await ahead.bytes(4), [byte(2)]);
+}
+
+async test "a buffered async writing holds writes until a flush or an overflow sends them" {
+    test.throws(InvalidArgument) {
+        let refused = BufferedAsyncWriting(origin: DecoratorTestSink(), capacity: 0);
+    };
+    let sink = DecoratorTestSink();
+    let buffered = BufferedAsyncWriting(origin: sink, capacity: 4);
+    await buffered.flush();
+    test.is(sink.writes().size(), 0);
+    await buffered.write([byte(1), byte(2)]);
+    await buffered.write(ByteSnapshot([byte(3)]));
+    test.is(sink.bytes().size(), 0);
+    test.is(buffered.buffered(), 3);
+    await buffered.write([byte(4), byte(5)]);
+    test.is(sink.bytes(), [byte(1), byte(2), byte(3)]);
+    test.is(buffered.buffered(), 2);
+    await buffered.write([byte(6), byte(7), byte(8), byte(9)]);
+    test.is(
+        sink.bytes(),
+        [byte(1), byte(2), byte(3), byte(4), byte(5), byte(6), byte(7), byte(8), byte(9)]
+    );
+    test.is(sink.writes(), [3, 2, 4]);
+    await buffered.write([byte(10)]);
+    await buffered.flush();
+    await buffered.flush();
+    test.is(sink.writes(), [3, 2, 4, 1]);
+    test.is(buffered.buffered(), 0);
+}
+
+async test "a buffered async writing keeps order and breaks without sending twice" {
+    let gate = Event();
+    let sink = DecoratorTestSink(gate: gate);
+    let buffered = BufferedAsyncWriting(origin: sink, capacity: 3);
+    let writes is @Future<AsyncWriting> = [
+        buffered.write([byte(1), byte(2)]),
+        buffered.write([byte(3), byte(4)]),
+        buffered.write([byte(5)]),
+        DecoratorTestOpener(gate).write([byte(0)]),
+    ];
+    let all is AllFutures<AsyncWriting> = AllFutures(origins: writes);
+    await all.results();
+    await buffered.flush();
+    test.is(sink.bytes(), [byte(1), byte(2), byte(3), byte(4), byte(5)]);
+    // A flush started during a write waits for it, and then sends what it left.
+    let closed = Event();
+    let gated = DecoratorTestSink(gate: closed);
+    let racing = BufferedAsyncWriting(origin: gated, capacity: 4);
+    await racing.write([byte(1), byte(2)]);
+    let steps is @Future<AsyncWriting> = [
+        racing.write([byte(3), byte(4), byte(5)]),
+        racing.flush(),
+        DecoratorTestOpener(closed).write([byte(0)]),
+    ];
+    let together is AllFutures<AsyncWriting> = AllFutures(origins: steps);
+    await together.results();
+    test.is(gated.bytes(), [byte(1), byte(2), byte(3), byte(4), byte(5)]);
+    test.is(gated.writes(), [2, 3]);
+    test.is(racing.buffered(), 0);
+    let failing = DecoratorTestSink(fail_at: 0);
+    let broken = BufferedAsyncWriting(origin: failing, capacity: 8);
+    await broken.write([byte(1), byte(2), byte(3), byte(4)]);
+    test.is(
+        try {
+            await broken.flush();
+            "flushed";
+        }
+        catch e is InvalidState {
+            "failed";
+        },
+        "failed"
+    );
+    test.is(failing.bytes(), [byte(1), byte(2)]);
+    test.is(broken.buffered(), 0);
+    test.is(
+        try {
+            await broken.flush();
+            "flushed";
+        }
+        catch e is IoError {
+            "broken";
+        },
+        "broken"
+    );
+    test.is(
+        try {
+            await broken.write([byte(9)]);
+            "written";
+        }
+        catch e is IoError {
+            "broken";
+        },
+        "broken"
+    );
+    test.is(failing.bytes(), [byte(1), byte(2)]);
+    test.is(failing.writes(), [4]);
+}
+
+hidden object ChunkReading does AsyncReading {
+    has chunks is @@byte;
+    has cursor is Atomic<int>;
+
+    ChunkReading(chunks is @@byte) {
+        self.chunks = chunks;
+        cursor = Atomic(0);
+    }
+
+    async bytes(limit is int) is @byte {
+        let at is int = cursor.value();
+        if at >= chunks.size() {
+            [];
+        }
+        else {
+            cursor.replace(at + 1);
+            chunks[at];
+        }
+    }
+}
+
+async test "lines are found across reads" {
+    let crlf is @byte = [byte(13), byte(10)];
+    let input = ByteInput(
+        ChunkReading(
+            [[byte(97), byte(98), byte(13)], [byte(10), byte(99), byte(13), byte(10)], [byte(100)]]
+        )
+    );
+    test.is(await input.line(crlf, 10) else [byte(0)], [byte(97), byte(98)]);
+    test.is(await input.line(crlf, 10) else [byte(0)], [byte(99)]);
+    test.is(await input.line(crlf, 10) else [byte(0)], [byte(100)]);
+    test.is(await input.line(crlf, 10) else [byte(0)], [byte(0)]);
+}
+
+async test "buffered bytes are peeked, viewed and consumed" {
+    let input = ByteInput(ChunkReading([[byte(1), byte(2)], [byte(3), byte(4), byte(5)]]));
+    test.is(input.available(), 0);
+    test.is(await input.ensure(4), true);
+    test.is(input.available(), 5);
+    test.is(input.peek(0), byte(1));
+    test.is(input.range(1, 3).bytes(), [byte(2), byte(3)]);
+    input.skip(1);
+    test.is(input.take(2), [byte(2), byte(3)]);
+    test.is(await input.ensure(3), false);
+    test.is(input.available(), 2);
+    test.is(input.take(2), [byte(4), byte(5)]);
+    test.is(await input.ensure(0), true);
+    test.is(await input.ensure(1), false);
+}
+
+async test "limits and bounds fail with typed errors" {
+    let lf is @byte = [byte(10)];
+    let long = ByteInput(ChunkReading([[byte(97), byte(98), byte(99), byte(10)]]));
+    test.is(
+        try {
+            await long.line(lf, 2);
+            0;
+        }
+        catch IoError.too_long(limit) {
+            limit;
+        },
+        2
+    );
+    let exact = ByteInput(ChunkReading([[byte(97), byte(98), byte(10)]]));
+    test.is(await exact.line(lf, 2) else [], [byte(97), byte(98)]);
+    let unterminated = ByteInput(ChunkReading([[byte(97), byte(98), byte(99)]]));
+    test.is(
+        try {
+            await unterminated.line(lf, 2);
+            0;
+        }
+        catch IoError.too_long(limit) {
+            limit;
+        },
+        2
+    );
+    let wide = ByteInput(ChunkReading([[byte(97), byte(98), byte(99)]]));
+    test.is(
+        try {
+            await wide.line([byte(13), byte(10)], 2);
+            0;
+        }
+        catch IoError.too_long(limit) {
+            limit;
+        },
+        2
+    );
+    let short = ByteInput(ChunkReading([[byte(1)]]));
+    test.is(await short.ensure(1), true);
+    test.is(
+        try {
+            short.take(2);
+            "taken";
+        }
+        catch OutOfRange.because(reason) {
+            reason;
+        },
+        "count is outside the buffered input"
+    );
+    test.is(
+        try {
+            short.peek(1);
+            "peeked";
+        }
+        catch OutOfRange.because(reason) {
+            reason;
+        },
+        "peek is outside the buffered input"
+    );
+    test.is(
+        try {
+            short.range(0, 2);
+            "made";
+        }
+        catch OutOfRange.because(reason) {
+            reason;
+        },
+        "range is outside the buffered input"
+    );
+}
+
+hidden object TransferPieces does AsyncReading {
+    has pieces is @@byte;
+    has reads is Atomic<int>;
+    has asked is Atomic<@int>;
+
+    TransferPieces(pieces is @@byte) {
+        self.pieces = pieces;
+        reads = Atomic(0);
+        let none_asked is @int = [];
+        asked = Atomic(none_asked);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let at = reads.value();
+        reads.replace(at + 1);
+        asked.replace(asked.value() + [limit]);
+        if at >= pieces.size() {
+            let empty is @byte = [];
+            return empty;
+        }
+        let piece = pieces[at];
+        confirm piece.size() <= limit
+            else throw InvalidState.because("the piece is longer than the read");
+        piece;
+    }
+
+    count() is int {
+        reads.value();
+    }
+
+    limits() is @int {
+        asked.value();
+    }
+}
+
+// Writes kept in order, for the tests below.
+hidden object TransferSink does AsyncWriting {
+    has kept is Atomic<@byte>;
+
+    TransferSink() {
+        let empty is @byte = [];
+        kept = Atomic(empty);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        kept.replace(kept.value() + source.bytes());
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        kept.replace(kept.value() + bytes);
+        self;
+    }
+
+    bytes() is @byte {
+        kept.value();
+    }
+}
+
+async test "a source is read to its end in pieces" {
+    let source = TransferPieces(
+        [[byte(1), byte(2)], [byte(3)], [byte(4), byte(5), byte(6)]]
+    );
+    test.is(
+        await ReadUntilEnd(origin: source, limit: 6).bytes(),
+        [byte(1), byte(2), byte(3), byte(4), byte(5), byte(6)]
+    );
+    test.is(source.count(), 4);
+    let one = TransferPieces([[byte(7), byte(8)]]);
+    test.is(await ReadUntilEnd(origin: one, limit: 100).bytes(), [byte(7), byte(8)]);
+    let nothing = TransferPieces([]);
+    test.is((await ReadUntilEnd(origin: nothing, limit: 0).bytes()).size(), 0);
+    test.is(nothing.limits(), [1]);
+    let buffered = ByteBuffer("plain old reading");
+    test.is(await ReadUntilEnd(origin: buffered, limit: 17).text(), "plain old reading");
+}
+
+async test "text is decoded once, so a character may straddle pieces" {
+    let bytes = Utf8Encoded("чай").bytes();
+    let source = TransferPieces(
+        [bytes.slice(0, 1), bytes.slice(1, 3), bytes.slice(3, bytes.size())]
+    );
+    test.is(await ReadUntilEnd(origin: source, limit: 64).text(), "чай");
+    test.throws(EncodingError) {
+        await ReadUntilEnd(origin: TransferPieces([[byte(255)]]), limit: 8).text();
+    };
+}
+
+async test "more than the limit is refused without reading further" {
+    let source = TransferPieces([[byte(1), byte(2), byte(3)], [byte(4)], [byte(5)]]);
+    test.throws(IoError) {
+        await ReadUntilEnd(origin: source, limit: 3).bytes();
+    };
+    test.is(source.count(), 2);
+    test.is(source.limits(), [4, 1]);
+    let first = TransferPieces([[byte(1), byte(2)]]);
+    test.throws(IoError) {
+        await ReadUntilEnd(origin: first, limit: 1).bytes();
+    };
+    test.is(first.count(), 1);
+    test.throws(IoError) {
+        await ReadUntilEnd(origin: TransferPieces([[byte(1)]]), limit: 0).bytes();
+    };
+    test.throws(InvalidArgument) {
+        ReadUntilEnd(origin: TransferPieces([]), limit: -1);
+    };
+    let big = ByteBuffer(Utf8Encoded("x".repeat(200000)).bytes());
+    test.is((await ReadUntilEnd(origin: big, limit: 200000).bytes()).size(), 200000);
+    let bigger = ByteBuffer(Utf8Encoded("x".repeat(200001)).bytes());
+    test.throws(IoError) {
+        await ReadUntilEnd(origin: bigger, limit: 200000).bytes();
+    };
+    test.is(bigger.size(), 0);
+}
+
+async test "copy carries every byte between sync and async sides" {
+    let text = "copy me ".repeat(20000);
+    let buffer = ByteBuffer();
+    test.is(await Copy(from: ByteBuffer(text), to: buffer).count(), 160000);
+    test.is(Utf8Decoded(buffer.content()).string(), text);
+    let sink = TransferSink();
+    test.is(
+        await Copy(from: TransferPieces([[byte(1)], [byte(2), byte(3)]]), to: sink).count(),
+        3
+    );
+    test.is(sink.bytes(), [byte(1), byte(2), byte(3)]);
+    let gathered = ByteBuffer();
+    test.is(
+        await Copy(from: TransferPieces([[byte(9)], [byte(8)]]), to: gathered).count(),
+        2
+    );
+    test.is(gathered.content(), [byte(9), byte(8)]);
+    let other = TransferSink();
+    test.is(await Copy(from: ByteBuffer("ab"), to: other).count(), 2);
+    test.is(Utf8Decoded(other.bytes()).string(), "ab");
+    test.is(await Copy(from: TransferPieces([]), to: TransferSink()).count(), 0);
+}

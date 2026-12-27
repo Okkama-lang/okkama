@@ -1486,14 +1486,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "io/decorators",
+      "io",
       "mime/transfer"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "mime/transfer:TransferEncodedBody.new",
       "mime/transfer:TransferEncodedBody.bytes",
-      "io/decorators:ByteSnapshot.new"
+      "io:ByteSnapshot.new"
     ]
   },
   "mime-extension": {
@@ -4945,15 +4945,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "io/buffer",
-      "io/transfer"
+      "io"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.reading",
-      "io/transfer:ReadUntilEnd.new",
-      "io/transfer:ReadUntilEnd.text"
+      "io:ByteBuffer.new",
+      "io:ReadUntilEnd.new",
+      "io:ReadUntilEnd.text"
     ]
   },
   "byte-input-lines": {
@@ -4962,12 +4960,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "io/input"
+      "io"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "io/input:ByteInput.line",
-      "io/input:ByteInput.new"
+      "io:ByteInput.line",
+      "io:ByteInput.new"
     ]
   },
   "csv-input": {
@@ -5007,14 +5005,13 @@
     "allocation_sensitive": false,
     "targets": [
       "digest",
-      "io/buffer"
+      "io"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "digest:ReadDigest.digest",
       "digest:ReadDigest.new",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.reading"
+      "io:ByteBuffer.new"
     ]
   },
   "compressed-reading": {
@@ -5192,15 +5189,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "io/buffer",
+      "io",
       "logging/stream"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "io/buffer:BufferContent.bytes",
-      "io/buffer:ByteBuffer.content",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.writing",
+      "io:ByteBuffer.content",
+      "io:ByteBuffer.new",
       "logging/stream:JsonStreamLogs.new",
       "logging/stream:JsonStreamLogs.write"
     ]
@@ -9127,7 +9122,7 @@
       "fs:File.opened",
       "fs:FileStat.mode",
       "fs:FileStat.same",
-      "fs:OpenFile.content",
+      "fs:OpenFile.text",
       "fs:PermissionMode.string",
       "fs:Permissions.new",
       "fs:Permissions.string",
@@ -10067,17 +10062,34 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/buffer",
-      "io/decorators",
-      "io/stream"
+      "io"
     ],
     "actions": [
-      "io/decorators:BufferedReading.new",
-      "io/decorators:BufferedReading.bytes",
-      "io/decorators:LimitedReading.new",
-      "io/decorators:LimitedReading.bytes",
-      "io/decorators:ChainedReading.new",
-      "io/decorators:ChainedReading.bytes"
+      "io:BufferedReading.new",
+      "io:BufferedReading.bytes",
+      "io:LimitedReading.new",
+      "io:LimitedReading.bytes",
+      "io:ChainedReading.new",
+      "io:ChainedReading.bytes"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "io-text-input": {
+    "path": "std/io-text-input.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "io"
+    ],
+    "actions": [
+      "io:TextInput.new",
+      "io:TextInput.batch",
+      "io:TextInput.line",
+      "io:TextInput.text",
+      "io:Chunks.new",
+      "io:Chunks.batch",
+      "io:ByteBuffer.size"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10087,18 +10099,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/buffer",
-      "io/decorators",
-      "io/stream",
-      "io/text"
+      "io"
     ],
     "actions": [
-      "io/buffer:BufferReading.bytes",
-      "io/buffer:BufferWriting.write",
-      "io/decorators:TeeWriting.write",
-      "io/decorators:TeeWriting.flush",
-      "io/text:Utf8Output.write",
-      "io/text:Utf8Output.writeln"
+      "io:ByteBuffer.bytes",
+      "io:ByteBuffer.write",
+      "io:TeeWriting.write",
+      "io:TeeWriting.flush",
+      "io:TextOutput.write",
+      "io:TextOutput.writeln"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10108,13 +10117,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/buffer",
-      "io/transfer"
+      "io"
     ],
     "actions": [
-      "io/transfer:Copy.new",
-      "io/transfer:Copy.count",
-      "io/transfer:ReadUntilEnd.bytes"
+      "io:Copy.new",
+      "io:Copy.count",
+      "io:ReadUntilEnd.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10124,14 +10132,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/input"
+      "io"
     ],
     "actions": [
-      "io/input:ByteInput.ensure",
-      "io/input:ByteInput.available",
-      "io/input:ByteInput.peek",
-      "io/input:ByteInput.range",
-      "io/input:ByteInput.take"
+      "io:ByteInput.ensure",
+      "io:ByteInput.available",
+      "io:ByteInput.peek",
+      "io:ByteInput.range",
+      "io:ByteInput.take"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10141,13 +10149,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/decorators"
+      "io"
     ],
     "actions": [
-      "io/decorators:LimitedAsyncReading.new",
-      "io/decorators:LimitedAsyncReading.bytes",
-      "io/decorators:CountingAsyncReading.new",
-      "io/decorators:CountingAsyncReading.bytes"
+      "io:LimitedAsyncReading.new",
+      "io:LimitedAsyncReading.bytes",
+      "io:CountingAsyncReading.new",
+      "io:CountingAsyncReading.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10157,14 +10165,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/buffer",
-      "io/decorators"
+      "io"
     ],
     "actions": [
-      "io/decorators:BufferedAsyncWriting.new",
-      "io/decorators:BufferedAsyncWriting.write",
-      "io/decorators:BufferedAsyncWriting.flush",
-      "io/decorators:BufferedAsyncWriting.buffered"
+      "io:BufferedAsyncWriting.new",
+      "io:BufferedAsyncWriting.write",
+      "io:BufferedAsyncWriting.flush",
+      "io:BufferedAsyncWriting.buffered"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10174,12 +10181,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "io/decorators",
+      "io",
       "time/duration"
     ],
     "actions": [
-      "io/decorators:TimedAsyncReading.new",
-      "io/decorators:TimedAsyncReading.bytes"
+      "io:TimedAsyncReading.new",
+      "io:TimedAsyncReading.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10224,7 +10231,7 @@
     "allocation_sensitive": true,
     "targets": [
       "archive/tar",
-      "io/buffer"
+      "io"
     ],
     "actions": [
       "archive/tar:TarReading.batch",
@@ -10240,7 +10247,7 @@
     "targets": [
       "archive",
       "archive/tar",
-      "io/buffer"
+      "io"
     ],
     "actions": [
       "archive/tar:TarWriting.add",
@@ -10257,7 +10264,7 @@
     "targets": [
       "archive",
       "archive/tar",
-      "io/buffer"
+      "io"
     ],
     "actions": [
       "archive/tar:TarReading.batch",
@@ -10835,12 +10842,11 @@
     "allocation_sensitive": true,
     "targets": [
       "csv",
-      "io/buffer"
+      "io"
     ],
     "actions": [
       "csv:CsvReading.next",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.reading"
+      "io:ByteBuffer.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

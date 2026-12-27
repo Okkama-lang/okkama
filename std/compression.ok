@@ -30,9 +30,8 @@ module compression v1.0.0;
 
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument, InvalidState;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take ByteSnapshot;
-import "io/stream" take ByteSource, Closing, InvalidReadLimit, Reading, Writing;
+import "io" take ByteBuffer, ByteSnapshot;
+import "io/stream" take ByteSource, Closing, Reading, Writing;
 
 // What goes wrong with compressed data.
 //
@@ -106,7 +105,7 @@ object CodedReading does Reading {
     // At most limit bytes of the output (limit > 0); [] at its end. The
     // codec's failure is thrown as it is.
     bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         loop {
             last if given.value() < ready.value().size() || ended.value();
             let piece = origin.bytes(portion);
@@ -191,39 +190,39 @@ object CodedWriting does Writing, Closing {
 
 test "a reading gives the output in portions and leaves the origin alone" {
     let input = ByteBuffer([byte(1), byte(2), byte(255)]);
-    let reading = CodedReading(input.reading(), Coding.fake(), 2);
+    let reading = CodedReading(input, Coding.fake(), 2);
     test.is(reading.bytes(1), [byte(1)]);
     test.is(reading.bytes(1), [byte(2)]);
     test.is(reading.bytes(8), [byte(255)]);
     test.is(reading.bytes(8).size(), 0);
     test.is(reading.bytes(8).size(), 0);
-    test.ok(!input.closing().closed());
-    test.is(CodedReading(ByteBuffer().reading(), Coding.fake()).bytes(1).size(), 0);
+    test.ok(!input.closed());
+    test.is(CodedReading(ByteBuffer(), Coding.fake()).bytes(1).size(), 0);
 }
 
 test "a reading refuses a limit and a portion below one" {
-    let reading = CodedReading(ByteBuffer([byte(7)]).reading(), Coding.fake());
-    test.throws(InvalidReadLimit) {
+    let reading = CodedReading(ByteBuffer([byte(7)]), Coding.fake());
+    test.throws(InvalidArgument) {
         reading.bytes(0);
     };
     test.is(reading.bytes(1), [byte(7)]);
     test.throws(InvalidArgument) {
-        CodedReading(ByteBuffer().reading(), Coding.fake(), 0);
+        CodedReading(ByteBuffer(), Coding.fake(), 0);
     };
 }
 
 test "a writing gives the end of the stream when it closes" {
     let sink = ByteBuffer();
-    let writing = CodedWriting(sink.writing(), Coding.fake());
+    let writing = CodedWriting(sink, Coding.fake());
     writing.write([byte(1)]);
     writing.write(ByteSnapshot([byte(2)]));
     writing.flush();
-    test.is(sink.content().bytes().size(), 0);
+    test.is(sink.size(), 0);
     writing.close();
     writing.close();
     test.ok(writing.closed());
-    test.is(sink.content().bytes(), [byte(1), byte(2)]);
-    test.ok(!sink.closing().closed());
+    test.is(sink.content(), [byte(1), byte(2)]);
+    test.ok(!sink.closed());
     test.throws(InvalidState) {
         writing.write([byte(3)]);
     };

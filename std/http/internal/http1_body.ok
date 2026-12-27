@@ -7,14 +7,13 @@ module http/internal/http1_body v1.0.0;
 
 import "async/atomic" take Atomic;
 import "encoding/charset" take Latin1Decoded, Latin1Encoded;
-import "error" take InvalidState;
+import "error" take InvalidArgument, InvalidState;
 import "http" take BodyReading, ByteBodyInput, Header, Headers, HttpError;
 import "http/client_policy" take HttpLimits;
 import "http/internal/http1_framing" take Http1Ending;
 import "http/internal/http1_head" take Http1FieldLine;
 import "http/internal/http1_input" take Http1Input;
 import "http/internal/trailers" take HttpTrailerRules;
-import "io/stream" take InvalidReadLimit;
 
 // One body. It says once how it ended: whole, or left, broken or cancelled on the way, after which the connection has no
 // place to go on from.
@@ -61,7 +60,7 @@ object Http1Body does BodyReading {
 
     // At most limit bytes; [] at the end.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !stopped.value() else throw InvalidState.because("the body is closed");
         if finished.value() {
             return [];

@@ -1,16 +1,15 @@
 module app v1.0.0;
 
+import "io" take TextInput;
 import "io/stdout" take Stdout;
-import "io/stdin" take Stdin, Utf8Input, EndOfInput;
+import "io/stdin" take Stdin;
 
 main() is int {
-    let input = Utf8Input(origin: Stdin());
-    let first = input.line();
-    let rest = input.content();
+    let input = TextInput(Stdin());
+    let first = input.line() else "";
+    let rest = input.text();
     Stdout().writeln("first=" + first);
     Stdout().write("rest=" + rest);
-    let after = try { input.line(); } catch e is EndOfInput { "EOF"; };
-    Stdout().writeln(after);
-    input.close();
+    Stdout().writeln(input.line() else "EOF");
     0;
 }

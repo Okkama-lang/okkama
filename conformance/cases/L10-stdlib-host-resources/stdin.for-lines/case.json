@@ -43,7 +43,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "io/stdin (#221): a line loses its LF and one CR before it; a last line without LF counts; lenient decoding puts U+FFFD for an ill-formed sequence; for stops at the end and line() then throws EndOfInput; every Stdin value shares the process input."
+    "expected_basis": "io/stdin (#221): a line loses its LF and one CR before it; a last line without LF counts; lenient decoding puts U+FFFD for an ill-formed sequence; for stops at the end and line() is then none; every Stdin value shares the process input."
   },
   "status": "mandatory"
 }

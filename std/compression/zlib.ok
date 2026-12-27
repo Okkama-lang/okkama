@@ -4,7 +4,7 @@ import "compression" take Coding, CodedReading, CodedWriting, CompressionError;
 import "compression/internal/codec" take NativeCompressor, NativeDecompressor, NativeCompressed,
     NativeDecompressed;
 import "error" take InvalidArgument, InvalidState;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "runtime/utf" take utf8_encode;
 
 // zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what
@@ -139,19 +139,19 @@ test "zlib goes through a codec by pieces" {
         codec.write(packed);
     };
     let file = ByteBuffer();
-    let output = CodedWriting(file.writing(), ZlibCompressor(level: 9));
+    let output = CodedWriting(file, ZlibCompressor(level: 9));
     output.write(utf8_encode(text));
     output.write(utf8_encode("end"));
     output.close();
-    let input = CodedReading(file.reading(), ZlibDecompressor(), 100);
+    let input = CodedReading(file, ZlibDecompressor(), 100);
     test.is(input.bytes(5), utf8_encode("Lorem"));
     let left = ByteBuffer();
     loop {
         let piece = input.bytes(4096);
         last if piece.size() == 0;
-        left.writing().write(piece);
+        left.write(piece);
     }
-    test.is(left.content().bytes(), utf8_encode(text.slice(5, text.length()) + "end"));
+    test.is(left.content(), utf8_encode(text.slice(5, text.length()) + "end"));
 }
 
 test "zlib refuses damage, output past its limit and wrong arguments" {

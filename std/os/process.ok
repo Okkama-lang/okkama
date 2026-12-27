@@ -1,12 +1,11 @@
 module os/process v1.0.0;
 
-import "io/stream" take ByteSource, Writing, WritingText, Reading, Closing, IncompleteWrite,
-    InvalidReadLimit, AsyncReading, AsyncWriting;
-import "io/input" take ByteInput;
+import "error" take InvalidArgument;
+import "io" take ByteBuffer, ByteInput, ReadUntilEnd;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError, Reading, Writing,
+    WritingText;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "fs/path" take Path;
-import "io/buffer" take ByteBuffer;
-import "io/transfer" take ReadUntilEnd, ReadLimitExceeded;
 import "async/atomic" take Atomic;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;
@@ -219,7 +218,7 @@ object Process {
         catch failure is NativeFailure {
             throw ProcessFailure.detailed(failure.code(), failure.message());
         };
-        confirm written == content.size() else throw IncompleteWrite.after(written);
+        confirm written == content.size() else throw IoError.incomplete(written);
     }
 
     // Sends written input on.
@@ -259,7 +258,7 @@ object Process {
     // At most limit bytes of its standard output; ProcessOutput is the usual
     // way.
     output_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         self.start();
         try {
             process_state_output_read(state, limit);
@@ -272,7 +271,7 @@ object Process {
     // At most limit bytes of its standard error; ProcessErrors is the usual
     // way.
     error_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         self.start();
         try {
             process_state_errors_read(state, limit);
@@ -444,7 +443,7 @@ object ProcessStreamInput does AsyncWriting, Closing {
         catch failure is NativeFailure {
             throw ProcessFailure.detailed(failure.code(), failure.message());
         };
-        confirm written == bytes.size() else throw IncompleteWrite.after(written);
+        confirm written == bytes.size() else throw IoError.incomplete(written);
         self;
     }
 
@@ -495,7 +494,7 @@ object ProcessStreamOutput does AsyncReading {
 
     // At most limit bytes once they come; [] at the end.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             if errors {
                 await process_state_errors_read_async(state, limit);
@@ -521,7 +520,7 @@ object ProcessStreamOutput does AsyncReading {
         try {
             await ReadUntilEnd(origin: self, limit: limit).text();
         }
-        catch failure is ReadLimitExceeded {
+        catch IoError.too_long(_limit) {
             throw OutputLimitExceeded.limit(limit);
         };
     }
@@ -562,7 +561,7 @@ hidden object ProcessStreamDrain {
     has limit is int;
 
     ProcessStreamDrain(owner is Process, errors is bool, limit is int) {
-        confirm limit >= 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit >= 0 else throw InvalidArgument.because("a read asks for a byte or more");
         self.owner = owner;
         self.errors = errors;
         self.limit = limit;
@@ -570,8 +569,7 @@ hidden object ProcessStreamDrain {
 
     bytes() is @byte {
         let joined = ByteBuffer();
-        defer joined.closing().close();
-        let output = joined.writing();
+        defer joined.close();
         let taken = Atomic(0);
         loop {
             let chunk = if errors {
@@ -583,9 +581,9 @@ hidden object ProcessStreamDrain {
             last if chunk.size() == 0;
             taken.replace(taken.value() + chunk.size());
             confirm taken.value() <= limit else throw OutputLimitExceeded.limit(limit);
-            output.write(chunk);
+            joined.write(chunk);
         }
-        joined.content().bytes();
+        joined.content();
     }
 }
 
@@ -687,7 +685,7 @@ test "closing a process that never started does not start it" {
         directory: WorkingDirectory(),
     ));
     process.close();
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         process.output_bytes(0);
     };
 }

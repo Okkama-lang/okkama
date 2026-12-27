@@ -10,7 +10,7 @@ import "async/scope" take FutureGroup;
 import "async/semaphore" take Permit, Semaphore;
 import "async/timeout" take TimedOut, Within;
 import "crypto/x509" take TrustedCertificates;
-import "error" take InvalidState;
+import "error" take InvalidArgument, InvalidState;
 import "http" take BodyOpening, BodyReading, Headers, HttpVersion, Request;
 import "http/client_policy" take ClientPolicy;
 import "http/exchange" take ClientError, ExchangeDetails;
@@ -19,7 +19,7 @@ import "http/internal/conversation" take HttpConversation, HttpConversationAcqui
     HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting;
 import "http/internal/selected_connection" take HttpSelectedConnecting;
 import "http/proxy" take NoProxy, Proxy, Proxying;
-import "io/stream" take Closing, InvalidReadLimit;
+import "io/stream" take Closing;
 import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -960,7 +960,7 @@ hidden object PooledReading does BodyReading {
     }
 
     async bytes(amount is int) is @byte {
-        confirm amount > 0 else throw InvalidReadLimit.limit(amount);
+        confirm amount > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !self.closed() else throw InvalidState.because("the body is closed");
         if complete.ready() {
             return [];

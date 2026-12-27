@@ -53,7 +53,7 @@ import "encoding/binary" take ByteSearch, ByteRange;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidState;
 import "fs" take PermissionMode;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take ByteSource, Closing, Reading, Writing;
 import "strings/parse" take Number;
 import "time/clock" take Instant;
@@ -85,13 +85,13 @@ object TarArchive {
     // The archive. The same entries always make the same bytes.
     bytes() is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let writing = TarWriting(sink: buffer.writing(), format: format);
+        defer buffer.close();
+        let writing = TarWriting(sink: buffer, format: format);
         for entries -> entry {
             writing.add(entry);
         }
         writing.close();
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 
@@ -635,14 +635,13 @@ object TarReading does Batching<ArchiveEntry> {
             return first;
         }
         let buffer = ByteBuffer(first);
-        defer buffer.closing().close();
-        let output = buffer.writing();
+        defer buffer.close();
         loop {
-            let left = size - buffer.content().size();
+            let left = size - buffer.size();
             last if left == 0;
-            output.write(self.piece(left));
+            buffer.write(self.piece(left));
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 
     hidden piece(left is int) is @byte {
@@ -1293,7 +1292,7 @@ hidden object ReadTar {
             failure.text();
         };
         let streamed = try {
-            let reading = TarReading(source: ByteBuffer(bytes).reading(), limits: limits);
+            let reading = TarReading(source: ByteBuffer(bytes), limits: limits);
             self.shown(reading.map() -> entry {
                 entry;
             });
@@ -1622,13 +1621,13 @@ hidden object SlowReading does Reading {
 
 test "a stream may come in pieces and ends once" {
     let bytes = TarArchive(ArchiveFile("a", "123"), ArchiveFile("b", "x".repeat(600))).bytes();
-    let reading = TarReading(SlowReading(ByteBuffer(bytes).reading()));
+    let reading = TarReading(SlowReading(ByteBuffer(bytes)));
     let sizes = reading.map() -> entry {
         entry.size();
     };
     test.is(sizes, [3, 600]);
     test.is(reading.batch().size(), 0);
-    let cut = TarReading(ByteBuffer(bytes.slice(0, 1500)).reading());
+    let cut = TarReading(ByteBuffer(bytes.slice(0, 1500)));
     test.is(cut.batch().size(), 1);
     test.is(
         TarRefusal(() is void {
@@ -1669,7 +1668,7 @@ hidden object BreakingWriting does Writing {
 
 test "an entry a TAR archive refuses leaves it whole" {
     let buffer = ByteBuffer();
-    let tar = TarWriting(buffer.writing());
+    let tar = TarWriting(buffer);
     tar.add(ArchiveFile("a.txt", "hello"));
     test.is(
         TarRefusal(() is void {
@@ -1705,12 +1704,12 @@ test "an entry a TAR archive refuses leaves it whole" {
     test.throws(InvalidState) {
         tar.add(ArchiveFile("c", ""));
     };
-    test.is(ReadTar(buffer.content().bytes()).string(), "a.txt 5, b 0");
+    test.is(ReadTar(buffer.content()).string(), "a.txt 5, b 0");
 }
 
 test "a TAR archive whose sink failed does not pass for a whole one" {
     let buffer = ByteBuffer();
-    let tar = TarWriting(BreakingWriting(buffer.writing(), 1));
+    let tar = TarWriting(BreakingWriting(buffer, 1));
     tar.add(ArchiveFile("a", "1"));
     for ["b", "c"] -> path {
         test.throws(InvalidState) {
@@ -1719,10 +1718,10 @@ test "a TAR archive whose sink failed does not pass for a whole one" {
     }
     tar.close();
     test.ok(tar.closed());
-    test.is(buffer.content().size(), 1024);
+    test.is(buffer.size(), 1024);
     test.is(
         TarRefusal(() is void {
-            ParsedTar(buffer.content().bytes()).entries();
+            ParsedTar(buffer.content()).entries();
         }).string(),
         "malformed"
     );
@@ -1730,14 +1729,14 @@ test "a TAR archive whose sink failed does not pass for a whole one" {
 
 test "a tar.gz goes through a codec both ways" {
     let file = ByteBuffer();
-    let packed = CodedWriting(file.writing(), GzipCompressor());
+    let packed = CodedWriting(file, GzipCompressor());
     let tar = TarWriting(packed);
     tar.add(ArchiveFile("a.txt", "tea ".repeat(5000)));
     tar.add(ArchiveFile("b.txt", "second"));
     tar.close();
     packed.close();
-    test.ok(file.content().size() < 1000);
-    let seen = TarReading(CodedReading(file.reading(), GzipDecompressor())).map() -> entry {
+    test.ok(file.size() < 1000);
+    let seen = TarReading(CodedReading(file, GzipDecompressor())).map() -> entry {
         entry.path() + " " + entry.size().string();
     };
     test.is(seen.join(", "), "a.txt 20000, b.txt 6");

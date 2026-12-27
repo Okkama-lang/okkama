@@ -21,6 +21,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "collections/set" take Set;
 import "collections/sequence" take Sequencing;
 import "collections/iteration" take Cursor, Iterating;
+import "io" take ByteBuffer;
 import "mime/media_type" take MimeItems, MimePosition;
 import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
 import "mail/message" take MailMessage, ParsedMail;
@@ -30,7 +31,6 @@ import "fs" take Directory, File, FileError, FileKind, FileLock, FileLockMode, F
     TemporaryDirectory, TemporaryFile;
 import "random/source" take Randomizing, SecureRandom;
 import "encoding/hex" take HexEncoded;
-import "io/buffer" take ByteBuffer;
 
 // A system flag or a keyword.
 enum MailFlagKind = (system, keyword);
@@ -1018,7 +1018,7 @@ hidden object MaildirFileBytes {
         let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let bound = if maximum < aggregate {
             maximum;
         }
@@ -1026,7 +1026,7 @@ hidden object MaildirFileBytes {
             aggregate;
         };
         loop {
-            let remaining = bound - buffer.content().size();
+            let remaining = bound - buffer.size();
             let amount = if remaining < 65536 {
                 remaining + 1;
             }
@@ -1035,13 +1035,13 @@ hidden object MaildirFileBytes {
             };
             let bytes = file.bytes(amount);
             last if bytes.size() == 0;
-            confirm bytes.size() <= maximum - buffer.content().size()
+            confirm bytes.size() <= maximum - buffer.size()
                 else throw MimeLimitFailure.kind("body_bytes");
-            confirm bytes.size() <= aggregate - buffer.content().size()
+            confirm bytes.size() <= aggregate - buffer.size()
                 else throw MailboxLimitExceeded.kind("wire_bytes");
-            buffer.writing().write(bytes);
+            buffer.write(bytes);
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 

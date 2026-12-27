@@ -359,8 +359,8 @@ batch when one runs out (#465). A file of text, a socket and a stream of
 directory entries are all walked with the same `for`, and none of them has
 to allocate an object per item, as a cursor would.
 
-**Read to the end, carry across.** Two objects in `io/transfer` replace the
-read loop modules used to repeat (#130): `ReadUntilEnd(origin: reader,
+**Read to the end, carry across.** Two objects in `io` replace the read
+loop modules used to repeat (#130): `ReadUntilEnd(origin: reader,
 limit: …)` reads a source to its end and refuses one longer than the
 limit, and `Copy(from: reader, to: writer)` carries every byte across, 64
 KiB at a time, and answers how many it carried. Both accept a synchronous
@@ -379,7 +379,7 @@ wrong, not at an offset nobody can find.
 or an object that does `ByteSource`, such as `Utf8Encoded`.
 A chain such as `writer <- "header: " <- payload <- "\n"` reads left
 to right and stops at the first failed write. A write takes the whole
-source or throws `IncompleteWrite.after(written)` with the number of bytes
+source or throws `IoError.incomplete(written)` with the number of bytes
 taken; it never retries, flushes or closes behind the caller's back.
 
 ## 22.12 `okkama man`: the reference lives in the source

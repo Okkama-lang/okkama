@@ -4,7 +4,7 @@ import "compression" take Coding, CodedReading, CodedWriting, CompressionError;
 import "compression/internal/codec" take NativeCompressor, NativeDecompressor, NativeCompressed,
     NativeDecompressed;
 import "error" take InvalidArgument, InvalidState;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "runtime/utf" take utf8_encode;
 
 // zstd (RFC 8878): fast compression with ratios near gzip's best, or better,
@@ -170,19 +170,19 @@ test "zstd goes through a codec by pieces" {
             codec.write(packed);
         };
         let file = ByteBuffer();
-        let output = CodedWriting(file.writing(), ZstdCompressor(level: 22));
+        let output = CodedWriting(file, ZstdCompressor(level: 22));
         output.write(utf8_encode(text));
         output.write(utf8_encode("end"));
         output.close();
-        let input = CodedReading(file.reading(), ZstdDecompressor(), 100);
+        let input = CodedReading(file, ZstdDecompressor(), 100);
         test.is(input.bytes(5), utf8_encode("Lorem"));
         let left = ByteBuffer();
         loop {
             let piece = input.bytes(4096);
             last if piece.size() == 0;
-            left.writing().write(piece);
+            left.write(piece);
         }
-        test.is(left.content().bytes(), utf8_encode(text.slice(5, text.length()) + "end"));
+        test.is(left.content(), utf8_encode(text.slice(5, text.length()) + "end"));
     }
 }
 

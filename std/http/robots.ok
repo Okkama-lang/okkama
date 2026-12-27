@@ -20,7 +20,7 @@ import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, Method, 
     RequestTarget, Response, Status, StatusClass;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "http/redirect" take Redirecting;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -390,14 +390,14 @@ object FetchedRobots {
     // The beginning of the file.
     hidden async text(input is BodyReading) is string {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         loop {
-            last if buffer.content().size() >= 524288;
+            last if buffer.size() >= 524288;
             let chunk = await input.bytes(65536);
             last if chunk.size() == 0;
-            buffer.writing().write(chunk);
+            buffer.write(chunk);
         }
-        Utf8Decoded(buffer.content().bytes()).lenient();
+        Utf8Decoded(buffer.content()).lenient();
     }
 }
 

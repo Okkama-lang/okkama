@@ -22576,7 +22576,7 @@ for Stdin() -> line {
 }
 ```
 
-Строка теряет LF и один CR перед ним. Некорректный UTF-8 по умолчанию вызывает отказ; `Stdin(decoding: InputDecoding.lenient)` заменяет плохие последовательности на U+FFFD. `Stdin().chunks(size: 65536)` читает байты. Все значения `Stdin()` используют одну позицию ввода, поэтому программа может прочитать заголовок по строкам, а остаток — как байты, не теряя данные между ними.
+Строка теряет LF и один CR перед ним. Некорректный UTF-8 по умолчанию вызывает отказ; `Stdin(lenient: true)` заменяет плохие последовательности на U+FFFD. `Stdin().line()` даёт одну строку как `Maybe<string>`, `Stdin().text()` — всё, что осталось, а `Stdin().chunks(size: 65536)` читает байты. Все значения `Stdin()` используют одну позицию ввода, поэтому программа может прочитать заголовок по строкам, а остаток — как байты, не теряя данные между ними.
 
 ### 21.5.3 Помощники в отдельном процессе: порты
 
@@ -23399,7 +23399,7 @@ std.
 записей каталога обходят одним и тем же `for`, и ни одному не нужно
 создавать объект на каждый элемент, как пришлось бы курсору.
 
-**Прочитать до конца, перенести.** Два объекта в `io/transfer` заменяют
+**Прочитать до конца, перенести.** Два объекта в `io` заменяют
 цикл чтения, который модули раньше повторяли (#130):
 `ReadUntilEnd(origin: reader, limit: …)` читает источник до конца и
 отвергает слишком длинный, а `Copy(from: reader, to: writer)` переносит
@@ -23420,7 +23420,7 @@ upload) -> item` обходит элементы одного массива в�
 объект, который делает `ByteSource`, например `Utf8Encoded`.
 Цепочка вроде `writer <- "header: " <- payload <- "\n"` читается слева
 направо и останавливается на первой неудачной записи. Запись забирает
-источник целиком или бросает `IncompleteWrite.after(written)` с числом
+источник целиком или бросает `IoError.incomplete(written)` с числом
 взятых байтов; она никогда не повторяет, не сбрасывает и не закрывает
 ничего за спиной вызывающего.
 
@@ -24160,8 +24160,8 @@ import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression" take CompressionError;
 import "archive" take ArchiveError, ArchiveFile;
 import "archive/zip" take ParsedZip, ZipWriting;
-import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Encoded;
+import "io" take ByteBuffer;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -24173,13 +24173,13 @@ main() is int {
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
         catch CompressionError.over_limit(maximum) { "over " + maximum.string() + " bytes: refused"; });
     let buffer = ByteBuffer();
-    let zip = ZipWriting(buffer.writing());
+    let zip = ZipWriting(buffer);
     zip.add(ArchiveFile("notes/a.txt", "first"));
     zip.add(ArchiveFile("notes/b.txt", text));
     out.writeln(try { zip.add(ArchiveFile("../escape.txt", "")); "added"; }
         catch ArchiveError.unsafe_path(path, reason) { path + ": " + reason; });
     zip.close();
-    for ParsedZip(buffer.content().bytes()).entries() -> entry {
+    for ParsedZip(buffer.content()).entries() -> entry {
         out.writeln(entry.path() + ": " + entry.bytes().size().string() + " bytes");
     }
     0;
@@ -24766,7 +24766,7 @@ module tally/tool v1.0.0;
 
 // tally: counts lines and words in files or in the standard input and
 // lists the most frequent words. The tool decides; main only prints.
-import "io/stdin" take Stdin, Utf8Input, EndOfInput;
+import "io/stdin" take Stdin;
 import "fs" take File, FileError;
 import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
@@ -24786,10 +24786,7 @@ object Disk does Sources {
     }
 
     input() is @string {
-        let input = Utf8Input(origin: Stdin());
-        defer input.close();
-        // An empty input has no content to read: it counts as no lines.
-        let text = try { input.content(); } catch e is EndOfInput { ""; };
+        let text = Stdin().text();
         if text.empty() { []; } else { text.chomp().split("\n"); }
     }
 }
@@ -24897,9 +24894,9 @@ object Tool {
 В модуле пять частей, и каждая — паттерн из прежней главы.
 
 **`Sources`** — роль «откуда берётся текст» (глава 14). Настоящий запуск
-использует `Disk`: он читает файл через `fs`, а стандартный ввод — через
-`Utf8Input`, который закрывает `defer` (глава 11). Тест даёт
-свою реализацию с заготовленными строками (раздел 23.6). Роль — единственное
+использует `Disk`: он читает файл через `fs` и закрывает его через `defer`
+(глава 11), а стандартный ввод читает через `Stdin`. Тест даёт свою
+реализацию с заготовленными строками (раздел 23.6). Роль — единственное
 место, где утилита касается внешнего мира на входе. Всё, что после неё,
 работает с массивами строк.
 
@@ -25157,7 +25154,7 @@ PASS
 ## 23.7 Ввод: целиком или потоком
 
 `Disk` читает файл целиком, `file.text().lines()`, и стандартный ввод тоже
-целиком, через `Utf8Input(origin: Stdin()).content()`. Для утилиты, которая
+целиком, через `Stdin().text()`. Для утилиты, которая
 считает, это простой и честный выбор: результату всё равно нужна каждая
 строка, а счётчики гораздо меньше текста. Два свойства стандартной
 библиотеки делают декодирование и очистку предсказуемыми; чтению целиком
@@ -25165,13 +25162,11 @@ PASS
 
 - **Декодирование строгое.** Файл или ввод, не являющийся корректным UTF-8,
   отвергается с позицией первого плохого байта. Утилита, которая должна
-  читать что угодно, может вместо этого обходить
-  `Stdin(decoding: InputDecoding.lenient)`: его чтение строк заменяет плохие
-  байты на U+FFFD. Об этом нужно сказать в справке. `Utf8Input` остаётся
-  строгим и над таким байтовым источником `Stdin`.
+  читать что угодно, берёт вместо этого `Stdin(lenient: true)`: он заменяет
+  плохие байты на U+FFFD. Об этом нужно сказать в справке.
 - **Ресурсы закрываются на любом пути.** Файл закрывается через `defer`,
-  успешно ли отработал `lines()` или бросил, и `Utf8Input` закрывается так
-  же (глава 11).
+  успешно ли отработал `lines()` или бросил (глава 11). Стандартный ввод
+  принадлежит процессу, его никто не закрывает.
 
 Утилита, которая фильтрует, а не считает, и печатает каждую строку по мере
 поступления, как `grep`, должна читать потоком. `for Stdin() -> line { … }`
@@ -30156,14 +30151,9 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `io/buffer` | Bytes in memory, read, written and observed through separate views. |
-| `io/decorators` | Readers and writers that wrap others: read ahead, stop at a limit, read one source after another, write to several outputs, or write nowhere. |
-| `io/input` | Buffered reading of an asynchronous byte stream, for protocol parsers. |
-| `io/stdin` | The process input, as lines of text or as bytes (#221). |
+| `io/stdin` | The process input: lines, the whole text, or bytes (#221). |
 | `io/stdout` | The process's standard output and standard error. |
 | `io/stream` | The roles every byte and text stream of std plays: Reading and Writing for bytes, AsyncReading and AsyncWriting for streams that wait, ReadingText and WritingText for text, ByteSource for something that has bytes, and Closing. |
-| `io/text` | Text written to any byte output as UTF-8. |
-| `io/transfer` | A source read to its end, and bytes carried from a source to a destination (#130), so that modules stop repeating the read loop: |
 
 ### `locale`
 
@@ -30355,8 +30345,8 @@ is a role`, раздел 4.7).
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
 | `runtime/bigint` | The native layer under numbers/bigint: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
-| `runtime/buffer` | The native layer under io/buffer, io/decorators, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
-| `runtime/bytes` | The native layer under encoding/binary and io/input: the calls those modules make into the host runtime. |
+| `runtime/buffer` | The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
+| `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
@@ -30379,8 +30369,6 @@ is a role`, раздел 4.7).
 | `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |
 | `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
-| `runtime/input_state` | The native layer under io/stdin: the calls those modules make into the host runtime. |
-| `runtime/io_decorators` | The native layer under io/decorators: the calls those modules make into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
 | `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
@@ -30564,6 +30552,7 @@ is a role`, раздел 4.7).
 | `html` | HTML text: escaped, unescaped, and read tag by tag. |
 | `http` | HTTP messages: requests and responses, and what they are made of. |
 | `i18n` | What a program says in the languages of those who use it. |
+| `io` | What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |

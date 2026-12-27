@@ -13,13 +13,13 @@ module mail/mbox_store v1.0.0;
 // the old one. Ids stay valid within one session, not across reopening. The
 // file must exist.
 
+import "io" take ByteBuffer;
 import "mail/mbox" take MboxRecord, MboxArchive, ParsedMbox, MboxLimits, MboxLimitExceeded;
 import "mail/mailbox" take StoredMail, MailFlag, MailFlags, MissingStoredMail, InvalidMailbox;
 import "collections/sequence" take Sequencing;
 import "fs/path" take Path;
 import "fs" take Directory, File, FileError, FileKind, FileLock, FileLockMode, FileMode, OpenFile,
     TemporaryFile;
-import "io/buffer" take ByteBuffer;
 import "io/stream" take Closing;
 import "random/source" take SecureRandom;
 import "encoding/hex" take HexEncoded;
@@ -275,9 +275,9 @@ hidden object MboxFileBytes {
         let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         loop {
-            let remaining = maximum - buffer.content().size();
+            let remaining = maximum - buffer.size();
             let amount = if remaining < 65536 {
                 remaining + 1;
             }
@@ -287,9 +287,9 @@ hidden object MboxFileBytes {
             let bytes = file.bytes(amount);
             last if bytes.size() == 0;
             confirm bytes.size() <= remaining else throw MboxLimitExceeded.kind("wire_bytes");
-            buffer.writing().write(bytes);
+            buffer.write(bytes);
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 

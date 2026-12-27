@@ -10,13 +10,11 @@ module http/coding v1.0.0;
 // The length of such a body is not known before its end, so HTTP/1.1 sends it in chunks. One already in memory is coded as a
 // whole by contained(). br needs the Brotli library of the system; without it reading is a CompressionError.
 
-import "http" take BodyOpening, BodyReading, ByteBody, Content, Headers, HttpError;
-import "http/negotiation" take AcceptedCodings;
-import "error" take InvalidState;
+import "http" take BodyOpening, BodyReading, ByteBody, Headers, HttpError;
+import "error" take InvalidArgument, InvalidState;
 import "compression/gzip" take GzipCompressor, GzipDecompressor, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliDecompressor, BrotliDecompressed;
 import "compression" take Coding, CompressionError;
-import "io/stream" take InvalidReadLimit;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;
 
@@ -172,7 +170,7 @@ hidden object CodedBodyReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !shut.value() else throw InvalidState.because("the body is closed");
         loop {
             let waiting = ready.value();

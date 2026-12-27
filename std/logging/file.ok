@@ -8,7 +8,7 @@ module logging/file v1.0.0;
 
 import "fs/path" take Path;
 import "fs" take File, FileFailure, PermissionMode, TemporaryDirectory;
-import "io/stream" take ByteSource, Writing, Closing, IncompleteWrite;
+import "io/stream" take ByteSource, Closing, IoError, Writing;
 import "async/atomic" take Atomic;
 import "runtime/fs";
 import "encoding/utf" take Utf8Encoded;
@@ -45,7 +45,7 @@ object FileLogOptions {
 
 // Shared internal state for plain and rotating owners. No public stream view
 // exposes the descriptor. Every operation is non-suspending; native append is
-// a single attempt, and IncompleteWrite retains the exact consumed prefix.
+// a single attempt, and IoError retains the exact consumed prefix.
 object LogFileState does Writing, Closing {
     has path is Path;
     has options is FileLogOptions;
@@ -72,7 +72,7 @@ object LogFileState does Writing, Closing {
         let handle = self.handle();
         try {
             let written = fs.write(handle, bytes);
-            confirm written == bytes.size() else throw IncompleteWrite.after(written);
+            confirm written == bytes.size() else throw IoError.incomplete(written);
             if options::Writes::flush_each {
                 fs.flush(handle);
             }

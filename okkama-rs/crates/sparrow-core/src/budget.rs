@@ -169,7 +169,7 @@ const PURE: &[&str] = &[
     "runtime/collections", "runtime/csv", "runtime/db", "runtime/debug",
     "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex", "runtime/host_crypto",
     "runtime/html",
-    "runtime/hpack", "runtime/idna", "runtime/input_state", "runtime/io_decorators", "runtime/json",
+    "runtime/hpack", "runtime/idna", "runtime/json",
     "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution",
     "runtime/regex", "runtime/secret", "runtime/single_byte", "runtime/statistics",
@@ -604,11 +604,6 @@ mod tests {
     }
 
     #[test]
-    fn standard_input_line_buffers_are_pure() {
-        pure_family("runtime/input_state@1::", 9, "runtime/stdio@1::stdin_read/", NativeGroup::Terminal);
-    }
-
-    #[test]
     fn ip_address_text_is_pure() {
         pure_family("runtime/net@1::ip_", 2, "runtime/network@1::", NativeGroup::Net);
     }
@@ -643,7 +638,7 @@ mod tests {
         assert!(refused("runtime/system@1::system_host_name").ends_with("is not available in the playground"));
         assert!(refused("runtime/application@").ends_with("is not available in the playground"));
         assert!(refused("runtime/network@1::").ends_with("is not available in the playground"));
-        for symbol in ["runtime/net@1::ip_parse", "runtime/input_state@1::", "runtime/time@1::wall_clock", "runtime/system@1::secure_random", "runtime/stdio@1::stdin_read/", "runtime/stdio@1::stdout_write", "runtime/json@", "runtime/random@"] {
+        for symbol in ["runtime/net@1::ip_parse", "runtime/time@1::wall_clock", "runtime/system@1::secure_random", "runtime/stdio@1::stdin_read/", "runtime/stdio@1::stdout_write", "runtime/json@", "runtime/random@"] {
             assert_eq!(limits.permits(native(symbol)), Ok(()), "{symbol}");
         }
         assert_eq!(limits.permits_workers(), Ok(()), "#1127: the playground's workers are emulated");

@@ -11,13 +11,13 @@ module mail/imap_data v1.0.0;
 // NIL, "" and () stay distinct; absent() tells NIL. Literals stay bytes. By
 // default 8192 tokens nested at most 64 deep.
 
+import "io" take ByteBuffer;
 import "mail/imap_response" take ParsedImapResponse;
 
 import "mail/imap_response" take ImapResponse, ImapResponseKind, ImapResponsePartKind;
 import "mime/media_type" take MimeItems, MimePosition;
 import "collections/sequence" take Sequencing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument, InvalidState;
 
 // An atom, a quoted string, a literal, a literal8 or a list.
@@ -295,7 +295,7 @@ object ImapDataLexing {
             }
             if char == "\"" {
                 let buffer = ByteBuffer();
-                defer buffer.closing().close();
+                defer buffer.close();
                 at = at.following(start + 1);
                 loop {
                     confirm at.index() < origin.length()
@@ -315,7 +315,7 @@ object ImapDataLexing {
                     else {
                         raw;
                     };
-                    buffer.writing().write(Utf8Encoded(current).bytes());
+                    buffer.write(Utf8Encoded(current).bytes());
                 }
                 confirm at.index() == origin.length()
                     || origin.slice(at.index(), at.index() + 1) == " "
@@ -324,7 +324,7 @@ object ImapDataLexing {
                         "quoted value requires a following separator"
                     );
                 tokens = tokens.following(
-                    ImapDataToken(kind: ImapTokenKind.quoted, bytes: buffer.content().bytes())
+                    ImapDataToken(kind: ImapTokenKind.quoted, bytes: buffer.content())
                 );
                 next;
             }

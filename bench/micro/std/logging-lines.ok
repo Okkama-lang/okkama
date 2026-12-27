@@ -2,6 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
+import "io" take ByteBuffer;
 import "logging/record" take LogRecord, LogContext;
 import "logging/level" take LogLevel;
 import "logging/name" take LogName;
@@ -18,7 +19,6 @@ import "logging/stream" take TextStreamLogs, LogStyles, LogStyle;
 import "logging/logger" take Logger;
 import "terminal/style" take TextStyle, DefaultColor, TextAttribute;
 import "time/zone" take FixedZone;
-import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Decoded;
 import "db" take DbError;
 
@@ -37,7 +37,7 @@ object Bench {
             context: LogContext(name: LogName("app"), fields: LogFields(JsonField("id", v)), process: 42), cause: DbError.closed);
         let line = TextLogLine(origin: record, zone: FixedZone(name: "X", offset: Duration(seconds: 3600.rat()))).string();
         let buffer = ByteBuffer();
-        TextStreamLogs(origin: buffer.writing()).write(failed);
+        TextStreamLogs(origin: buffer).write(failed);
         let hidden = CollectedLogs();
         RedactedCauseLogs(origin: hidden, replacement: "gone").write(failed);
         let styles = LogStyles(LogStyle(level: LogLevel.error, style: TextStyle(foreground: DefaultColor(), background: DefaultColor(), attributes: [TextAttribute.bold])));
@@ -45,7 +45,7 @@ object Bench {
         let total = line.length() + 1000 * (if hidden.records().first().cause().text().contains("gone") { 1; } else { 0; })
             + (if LogLevelOrder(left: level, right: LogLevel.warning).order() == Order.less { 10000; } else { 20000; })
             + 100000 * styles.style(level).attributes().size() + 1000000 * child.name().string().length()
-            + (if Utf8Decoded(buffer.content().bytes()).string().contains(" cause=") { 10000000; } else { 0; });
+            + (if Utf8Decoded(buffer.content()).string().contains(" cause=") { 10000000; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

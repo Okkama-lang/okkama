@@ -19147,87 +19147,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.IO.BUFFER",
+   "contract": "STD.IO",
    "discrepancies": [],
    "family": "Standard library: io",
    "scope": "stdlib",
    "spec_refs": [
-    "std/io/buffer.ok"
+    "std/io.ok"
    ],
    "status": "mandatory",
-   "title": "std io/buffer public contract (BufferClosing, BufferContent, BufferReading, BufferWriting, ByteBuffer, ClosedBuffer)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.IO.DECORATORS",
-   "discrepancies": [],
-   "family": "Standard library: io",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/io/decorators.ok"
-   ],
-   "status": "mandatory",
-   "title": "std io/decorators public contract (BrokenAsyncWriting, BufferedAsyncWriting, BufferedReading, ByteSnapshot, ChainedReading, ClosedReading, CountingAsyncReading, Discarding, InvalidReading, LimitedAsyncReading, LimitedReading, TeeWriting, TimedAsyncReading)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.IO.INPUT",
-   "discrepancies": [],
-   "family": "Standard library: io",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/io/input.ok"
-   ],
-   "status": "mandatory",
-   "title": "std io/input public contract (ByteInput, LineTooLong)"
+   "title": "std io public contract (BufferedAsyncWriting, BufferedReading, ByteBuffer, ByteInput, ByteSnapshot, ChainedReading, Chunks, Copy, CountingAsyncReading, Discarding, LimitedAsyncReading, LimitedReading, ReadUntilEnd, TeeWriting, TextInput, TextOutput, TimedAsyncReading)"
   },
   {
    "aspects": {
@@ -19277,7 +19205,7 @@
     "std/io/stdin.ok"
    ],
    "status": "mandatory",
-   "title": "std io/stdin public contract (ClosedInput, EndOfInput, InputDecoding, Stdin, StdinChunks, Utf8Input)"
+   "title": "std io/stdin public contract (Stdin)"
   },
   {
    "aspects": {
@@ -19365,79 +19293,7 @@
     "std/io/stream.ok"
    ],
    "status": "mandatory",
-   "title": "std io/stream public contract (AsyncReading, AsyncWriting, ByteSource, Closing, IncompleteWrite, InvalidReadLimit, Reading, ReadingText, Writing, WritingText)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.IO.TEXT",
-   "discrepancies": [],
-   "family": "Standard library: io",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/io/text.ok"
-   ],
-   "status": "mandatory",
-   "title": "std io/text public contract (Utf8Output)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.IO.TRANSFER",
-   "discrepancies": [],
-   "family": "Standard library: io",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/io/transfer.ok"
-   ],
-   "status": "mandatory",
-   "title": "std io/transfer public contract (Copy, ReadLimitExceeded, ReadUntilEnd)"
+   "title": "std io/stream public contract (AsyncReading, AsyncWriting, ByteSource, Closing, IoError, Reading, ReadingText, Writing, WritingText)"
   },
   {
    "aspects": {
@@ -25118,72 +24974,6 @@
    ],
    "status": "informative",
    "title": "std runtime/idna public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.RUNTIME.INPUT_STATE",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/input_state.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/input_state public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.RUNTIME.IO_DECORATORS",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/io_decorators.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/io_decorators public contract (no public declarations)"
   },
   {
    "aspects": {
@@ -33393,26 +33183,14 @@
    "STD.I18N.PLURAL [normal]",
    "STD.I18N.PLURAL [boundary]",
    "STD.I18N.PLURAL [invalid]",
-   "STD.IO.BUFFER [normal]",
-   "STD.IO.BUFFER [boundary]",
-   "STD.IO.BUFFER [invalid]",
-   "STD.IO.DECORATORS [normal]",
-   "STD.IO.DECORATORS [boundary]",
-   "STD.IO.DECORATORS [invalid]",
-   "STD.IO.INPUT [normal]",
-   "STD.IO.INPUT [boundary]",
-   "STD.IO.INPUT [invalid]",
+   "STD.IO [normal]",
+   "STD.IO [boundary]",
+   "STD.IO [invalid]",
    "STD.IO.STDIN [invalid]",
    "STD.IO.STDOUT [invalid]",
    "STD.IO.STREAM [normal]",
    "STD.IO.STREAM [boundary]",
    "STD.IO.STREAM [invalid]",
-   "STD.IO.TEXT [normal]",
-   "STD.IO.TEXT [boundary]",
-   "STD.IO.TEXT [invalid]",
-   "STD.IO.TRANSFER [normal]",
-   "STD.IO.TRANSFER [boundary]",
-   "STD.IO.TRANSFER [invalid]",
    "STD.LOCALE.CASE [normal]",
    "STD.LOCALE.CASE [boundary]",
    "STD.LOCALE.CASE [invalid]",
@@ -34004,12 +33782,8 @@
    "STD.I18N",
    "STD.I18N.GETTEXT",
    "STD.I18N.PLURAL",
-   "STD.IO.BUFFER",
-   "STD.IO.DECORATORS",
-   "STD.IO.INPUT",
+   "STD.IO",
    "STD.IO.STREAM",
-   "STD.IO.TEXT",
-   "STD.IO.TRANSFER",
    "STD.LOCALE.CASE",
    "STD.LOCALE.COLLATION",
    "STD.LOCALE.CURRENCY",
@@ -34163,5 +33937,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "a217ec68a3a6ac757e39b4f70d0fdba208541af1778af11a73b70e96be3380af"
+ "suite_tree_sha256": "97e54e33efc752fbbbcb82d457827dd8fe275c02e4b9d50b6f8e80529b7375b0"
 }

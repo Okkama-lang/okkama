@@ -12,11 +12,10 @@ module db/internal/postgres_wire v1.0.0;
 // in place (encoding/binary); DataRow messages can be taken raw, many at once,
 // for a result page.
 
+import "io" take ByteBuffer, ByteInput;
 import "runtime/buffer" take BufferState, buffer_state_create, buffer_state_read,
     buffer_state_append, buffer_state_bytes;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "io/buffer" take ByteBuffer;
-import "io/input" take ByteInput;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/binary" take Signedness, ByteSearch, ByteRange;
 import "async/atomic" take Atomic;
@@ -318,12 +317,11 @@ object PgJoined {
     // The parts joined.
     bytes() is @byte {
         let joined = ByteBuffer();
-        defer joined.closing().close();
-        let output = joined.writing();
+        defer joined.close();
         for parts -> part {
-            output.write(part);
+            joined.write(part);
         }
-        joined.content().bytes();
+        joined.content();
     }
 }
 

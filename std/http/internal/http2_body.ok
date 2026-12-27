@@ -7,7 +7,7 @@ module http/internal/http2_body v1.0.0;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/timeout" take TimedOut, Within;
-import "error" take InvalidState;
+import "error" take InvalidArgument, InvalidState;
 import "http" take BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError;
 import "http/client_policy" take HttpLimits;
 import "http/internal/common_fields" take ContentLengthField;
@@ -16,8 +16,7 @@ import "http/internal/hpack" take HpackField;
 import "http/internal/http2_head" take Http2HeadFields;
 import "http/internal/http2_stream" take Http2Stream;
 import "http/server_policy" take HttpServerBodyTimedOut;
-import "io/decorators" take InvalidReading;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, InvalidReadLimit;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 import "net/failure" take NetworkClosed;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
@@ -57,7 +56,7 @@ object Http2Body does BodyReading {
 
     // At most limit bytes; [] at the end.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         loop {
             confirm !stopped.value() else throw InvalidState.because("the body is closed");
             let chunk = stream.take(limit);
@@ -211,7 +210,7 @@ object Http2Sending {
     hidden async piece(reader is BodyReading, used is int) is @byte {
         let chunk = await reader.bytes(65536);
         confirm chunk.size() <= 65536
-            else throw InvalidReading.because("a body gave more bytes than it was asked for");
+            else throw IoError.excess(65536, chunk.size());
         let total = used + chunk.size();
         let length = declared else total;
         confirm total <= length
@@ -320,7 +319,7 @@ async test "a body is read piece by piece, and its trailers are known at its end
     test.is(await body.bytes(2), [3.byte()]);
     test.is((await body.bytes(2)).size(), 0);
     test.is(body.trailers().int("X-End"), 7);
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         await body.bytes(0);
     };
     body.close();

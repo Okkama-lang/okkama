@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "archive" take ArchiveFile;
 import "archive/tar" take TarWriting;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 
 object Bench {
     Bench();
@@ -16,11 +16,11 @@ object Bench {
         let v = i % 23 + 1;
         let x = v.string();
         let buffer = ByteBuffer();
-        let tar = TarWriting(buffer.writing());
+        let tar = TarWriting(buffer);
         tar.add(ArchiveFile("a", "hello"));
         tar.add(ArchiveFile("b", x));
         tar.close();
-        let result = buffer.content().size() + v;
+        let result = buffer.size() + v;
         self.run(i + 1, n, acc + result);
     }
 }

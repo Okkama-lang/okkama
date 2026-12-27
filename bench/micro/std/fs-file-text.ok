@@ -26,7 +26,7 @@ object Bench {
         text.sync();
         text.close();
         let reading = File(path).opened();
-        let first = reading.line();
+        let first = reading.line() else "";
         let rest = reading.lines();
         reading.close();
         let content = File(path).text();

@@ -23,6 +23,7 @@ import "encoding/charset" take Latin1Encoded;
 import "encoding/pem" take PemBlock, PemBlocks;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "runtime/tls_transport" as tls;
+import "io" take ByteSnapshot;
 import "net/tcp" take TcpConnection;
 import "net/stream" take TlsTcpOrigin, ConnectionEndpoints, StreamWriteCleanup;
 import "net/endpoint" take IpEndpoint;
@@ -31,12 +32,11 @@ import "async/event" take Event;
 import "async/atomic" take Atomic;
 import "async/lock" take Lock, LockGuard;
 import "async/scope" take FutureGroup;
-import "io/stream" take AsyncReading, AsyncWriting, Closing, ByteSource, InvalidReadLimit;
-import "error" take InvalidState;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "error" take InvalidArgument, InvalidState;
 import "crypto" take SecretBytes;
 import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
 import "net/ip" take IpAddress;
-import "io/decorators" take ByteSnapshot;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;
 
@@ -494,7 +494,7 @@ object TlsConnection does Closing {
 
     // Used by input() and output(); programs read and write through those.
     async read_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm busy.compare_and_replace(false, true)
             else throw InvalidState.because("TLS already has a pending read");
         let ticket = TlsReadTicket(busy);

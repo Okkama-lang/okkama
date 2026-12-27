@@ -25,8 +25,8 @@ object Bench {
         let lines = file.lines();
         let bytes = file.bytes().size();
         let open = file.opened(FileMode.reading);
-        let first = open.line().length();
-        let rest = open.content().length();
+        let first = (open.line() else "").length();
+        let rest = open.text().length();
         open.close();
         folder.directory("sub").create();
         let entries = folder.entries();

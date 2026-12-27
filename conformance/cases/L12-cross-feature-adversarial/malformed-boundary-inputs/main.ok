@@ -1,11 +1,11 @@
 module app v1.0.0;
 
+import "io" take ByteSnapshot;
 import "io/stdout" take Stdout;
 import "fs" take File, FileMode;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Decoded;
 import "json" take ParsedJson, JsonError;
-import "io/decorators" take ByteSnapshot;
 
 main() is int {
     let out = Stdout();
@@ -16,11 +16,17 @@ main() is int {
     }
     let raw = File("blob.bin").bytes();
     out.writeln(raw.size().string());
-    let decoded = try { Utf8Decoded(origin: raw).string(); } catch EncodingError.malformed(_, offset) { "invalid utf-8 at " + offset.string(); };
+    let decoded = try {
+        Utf8Decoded(origin: raw).string();
+    }
+    catch EncodingError.malformed(_, offset) {
+        "invalid utf-8 at " + offset.string();
+    };
     out.writeln(decoded);
     let deep = try {
         ParsedJson(origin: "[[[1]]]", maximum_depth: 2).root().items().size().string();
-    } catch JsonError.invalid(_, _, _, _) {
+    }
+    catch JsonError.invalid(_, _, _, _) {
         "too deep";
     };
     out.writeln(deep);

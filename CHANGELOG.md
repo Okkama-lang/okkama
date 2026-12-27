@@ -239,6 +239,42 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
   client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
   Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **`io`: bytes in memory are one object, a line at the end of the input is `none`, and one module has all that wraps a stream (#1777).**
+
+  ```okkama
+  import "io" take ByteBuffer, TextInput;
+  import "io/stdin" take Stdin;
+
+  let buffer = ByteBuffer();
+  buffer <- "hello" <- packet;
+  buffer.bytes(2);                                // taken from the front
+  buffer.content();                               // what is left, not taken
+
+  let command = Stdin().line() else return 0;
+  let rest = Stdin().text();
+  for TextInput(reading) -> line { … }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `io/buffer`, `io/decorators`, `io/input`, `io/text`, `io/transfer`; `Utf8Input` of `io/stdin` | `io` |
+  | `buffer.writing().write(b)`, `buffer.reading().bytes(n)`, `buffer.content().bytes()`, `content().size()`, `buffer.closing().close()` | `buffer.write(b)`, `buffer.bytes(n)`, `buffer.content()`, `buffer.size()`, `buffer.close()`; the buffer itself goes where a `Reading` or a `Writing` is wanted |
+  | `Utf8Input(origin: r)`, `input.content()` | `TextInput(r)`, `input.text()`; `for` walks its lines, `lenient: true` puts U+FFFD for bad bytes |
+  | `Utf8Output(origin: w)` | `TextOutput(w)` |
+  | `Utf8Input(origin: Stdin()).content()` in a `try` | `Stdin().text()`, empty for an empty input |
+  | `Stdin(decoding: InputDecoding.lenient)` | `Stdin(lenient: true)` |
+  | `Stdin().line()`, `Utf8Input.line()`, `OpenFile.line()` throwing `EndOfInput` | `Maybe<string>` |
+  | `OpenFile.byte()` throwing `EndOfInput`, `OpenFile.content()` | `Maybe<byte>`, `text()` |
+  | the role `ReadingText` with `line()` and `content()` | with `line() is Maybe<string>` and `text()` |
+  | `ChainedReading([a, b])`, `TeeWriting([a, b])` | `ChainedReading(a, b)`, `TeeWriting(a, b)` |
+  | `TimedAsyncReading(origin, limit, clock)` | `TimedAsyncReading(origin, limit)`; the clock is the system's unless given |
+  | `Stdin().chunks(n)` only | `Chunks(reading, n)` for any `Reading` |
+  | `BufferedReading(r).close()` | `r.close()`: a wrapper does not close its source |
+  | `IncompleteWrite.after(n)`, `LineTooLong.after(n)`, `ReadLimitExceeded.limit(n)`, `InvalidReading`, `BrokenAsyncWriting` | `IoError.incomplete(written)`, `too_long(limit)`, `excess(limit, given)`, `broken` |
+  | `InvalidReadLimit`; `ClosedBuffer`, `ClosedInput`, `ClosedReading` | `InvalidArgument`, `InvalidState` of `error` |
+
+  A line of text is read in 0.09 µs instead of 0.30, a whole text of 440 KB in 0.31 ms instead of 0.62, and 16 bytes through a limit and
+  a buffer in 0.14 µs instead of 0.28.
 - **`i18n`: a message is an id and a text, a count is an int, and a `.po` file is a catalog too (#1776).**
 
   ```okkama

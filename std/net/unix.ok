@@ -12,12 +12,12 @@ module net/unix v1.0.0;
 import "fs/path" take Path;
 import "fs" take TemporaryDirectory;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, InvalidReadLimit;
+import "io" take ByteSnapshot;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "net/stream" take ConnectionEndpoints;
 import "net/failure" take NetworkError, NetworkOperation, NetworkClosed;
 import "error" take InvalidArgument;
 import "runtime/network";
-import "io/decorators" take ByteSnapshot;
 
 // A Unix socket path on this host.
 object UnixAddress {
@@ -195,7 +195,7 @@ object UnixConnection {
 
     // Used by input() and output(); programs read and write through those.
     async read_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             await network.stream_read(state, limit);
         }
@@ -450,7 +450,7 @@ async test "a connected pair carries bytes both ways and closes once" {
     test.is(await reading.bytes(8), [byte(1), byte(2)]);
     await right.output().write([byte(3)]);
     test.is(await left.input().bytes(8), [byte(3)]);
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         await reading.bytes(0);
     };
     left.close();

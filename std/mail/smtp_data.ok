@@ -13,16 +13,16 @@ module mail/smtp_data v1.0.0;
 // nothing is sent. By default a message may have 64 MiB and lines of 1000
 // bytes.
 
+import "io" take ByteBuffer;
 import "mail/message" take MailMessage, DeliveredMail, ParsedMail;
 import "mail/smtp" take SmtpCapabilities, SmtpFeature;
 import "mail/smtp_reply" take SmtpLimitExceeded, SmtpReply;
-import "mime/part" take MimeLimits, MimeLimitFailure, ParsedMime, MimePart, MimeBody,
-    MimeMultipartParsing, MimeContent, MimeMetadata, MimeParsedNode;
+import "mime/part" take MimeLimits, MimeLimitFailure, ParsedMime, MimePart, MimeMultipartParsing,
+    MimeContent, MimeMetadata, MimeParsedNode;
 import "mime/transfer" take TransferEncoding;
-import "mime/media_type" take MimePosition, MediaType;
+import "mime/media_type" take MimePosition;
 import "compare" take Order;
 import "io/stream" take ByteSource;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
@@ -179,7 +179,7 @@ hidden object SmtpDataValue {
                 else throw SmtpLimitExceeded.kind("server_size");
         }
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let output = SmtpDataOutput(buffer: buffer, maximum: limits::Limits::wire_bytes);
         let start = MimePosition(0);
         loop {
@@ -199,7 +199,7 @@ hidden object SmtpDataValue {
             start = start.following(end + 2);
         }
         output.write([46.byte(), 13.byte(), 10.byte()]);
-        wire = buffer.content().bytes();
+        wire = buffer.content();
         size = content.size();
         mode = if eight {
             SmtpBodyMode.eight_bit_mime;
@@ -312,9 +312,9 @@ hidden object SmtpDataOutput {
     }
 
     write(bytes is @byte) is void {
-        confirm bytes.size() <= maximum - buffer.content().size()
+        confirm bytes.size() <= maximum - buffer.size()
             else throw SmtpLimitExceeded.kind("data_bytes");
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
     }
 }
 

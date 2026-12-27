@@ -10,7 +10,7 @@ import "http" take ByteBodyInput;
 import "http/internal/websocket_frame" take WebSocketFrame, WebSocketFrameHead,
     WebSocketMaskedBytes;
 import "http/websocket" take WebSocketError;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take AsyncReading;
 import "runtime/bytes" take bytes_join;
 
@@ -111,27 +111,26 @@ object WebSocketFrameReading {
     // A payload of which only the beginning is held.
     hidden async gathered(start is int, length is int) is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let writing = buffer.writing();
+        defer buffer.close();
         let bytes = held.value();
-        writing.write(bytes.slice(start, bytes.size()));
+        buffer.write(bytes.slice(start, bytes.size()));
         self.clear();
         loop {
-            let left = length - buffer.content().size();
+            let left = length - buffer.size();
             last if left == 0;
             let chunk = await origin.bytes(65536);
             confirm chunk.size() > 0 else throw WebSocketError.closed(1006, "");
             if chunk.size() > left {
                 // The next frame has begun.
-                writing.write(chunk.slice(0, left));
+                buffer.write(chunk.slice(0, left));
                 held.replace(chunk);
                 offset.replace(left);
             }
             else {
-                writing.write(chunk);
+                buffer.write(chunk);
             }
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 
     hidden clear() is void {

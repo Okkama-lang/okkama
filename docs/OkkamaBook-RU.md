@@ -5246,7 +5246,7 @@ CommandCapture(origin:, limit:).completion()` собирает вывод: те�
 имена столбцов из первой строки, и запись отвечает по ним:
 `record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
 Файл или загрузка, которые незачем держать целиком, читаются теми же словами
-через `CsvReading(file.reading())`: его обходит `for`, а источник, которого
+через `CsvReading(file)`: его обходит `for`, а источник, которого
 ждут, — `for await`. `CsvRows(text)` даёт строки массивами. Строки кончаются на
 LF или CRLF, метка порядка байтов из электронной таблицы пропускается.
 `Csv().row("name", "age").row("Ada", 36).string()` пишет, а
@@ -5834,7 +5834,7 @@ object Packet does ByteSource {
 ```
 
 Пользовательский приёмник реализует `Writing`. Запись обязана принять весь
-источник либо бросить `IncompleteWrite` с длиной принятого префикса. Готового
+источник либо бросить `IoError.incomplete` с длиной принятого префикса. Готового
 модульного значения `out` нет: константа держит только значения, которые
 вычисляет компилятор (26.3.2), а не объекты.
 
@@ -5843,29 +5843,25 @@ object Packet does ByteSource {
 ```typescript okkama
 module app v1.0.0;
 
-import "io/stdin" take Stdin, EndOfInput;
+import "io/stdin" take Stdin;
 import "io/stdout" take Stdout, Stderr;
 
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    try {
-        let value = Stdin().line();
-        out <- "your value is "
-            <- value
-            <- "\n";
-    }
-    catch error is EndOfInput {
-        Stderr().writeln(error.text());
-    }
+    let value = Stdin().line() else {
+        Stderr().writeln("no input");
+        return 1;
+    };
+    out <- "your value is " <- value <- "\n";
     return 0;
 }
 ```
 
 `Stdin().line()` строго декодирует UTF-8 и убирает LF и один CR перед ним, а
-в конце ввода бросает `EndOfInput`. `for Stdin() -> line` идёт по строкам до
-конца ввода; `Stdin(decoding: InputDecoding.lenient)` ставит U+FFFD вместо
-битых байтов. `Stdin().bytes(limit: 65536)` возвращает сырые байты, а
+в конце ввода даёт `none`. `for Stdin() -> line` идёт по строкам до конца
+ввода, а `Stdin().text()` забирает всё, что осталось; `Stdin(lenient: true)`
+ставит U+FFFD вместо битых байтов. `Stdin().bytes(limit: 65536)` возвращает сырые байты, а
 `for Stdin().chunks(size: 65536) -> chunk` отдаёт их кусками. Все значения
 `Stdin()` читают один ввод процесса через общий буфер, так что строки и байты
 можно смешивать (#221). `Stdout` и `Stderr` пишут и текст в UTF-8, и байты.

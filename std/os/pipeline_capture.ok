@@ -1,8 +1,8 @@
 module os/pipeline_capture v1.0.0;
 
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "io" take ByteSnapshot;
 import "io/stream" take ByteSource;
-import "io/decorators" take ByteSnapshot;
 import "fs/path" take Path;
 import "os/command" take Command, Commanding;
 import "os/directory" take WorkingDirectory;

@@ -35,9 +35,8 @@ import "http/handler" take Handling;
 import "http/internal/cache_rules" take KeptFields, ResponseLife, Revalidation;
 import "http/request_context" take HttpRequestContext;
 import "http/server" take HttpServer;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take InvalidReading;
-import "io/stream" take Closing, InvalidReadLimit;
+import "io" take ByteBuffer;
+import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
@@ -922,14 +921,14 @@ hidden object CacheBodyReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         let guard = await lock.guard();
         defer guard.close();
         loop {
             confirm !stopped.ready() else throw InvalidState.because("the body is closed");
-            if ahead.content().size() > 0 {
-                return ahead.reading().bytes(limit);
+            if ahead.size() > 0 {
+                return ahead.bytes(limit);
             }
             if finished.ready() {
                 return [];
@@ -960,7 +959,7 @@ hidden object CacheBodyReading does BodyReading {
             pending.replace([waiting]);
             let chunk = await waiting;
             confirm chunk.size() <= limit
-                else throw InvalidReading.because("cache body source exceeded requested limit");
+                else throw IoError.excess(limit, chunk.size());
             if !stopped.ready() {
                 self.take(chunk);
             }
@@ -990,15 +989,15 @@ hidden object CacheBodyReading does BodyReading {
             self.finish();
             return;
         }
-        ahead.writing().write(chunk);
+        ahead.write(chunk);
         if !overflow.ready() {
-            if chunk.size() <= largest - kept.content().size() {
-                kept.writing().write(chunk);
+            if chunk.size() <= largest - kept.size() {
+                kept.write(chunk);
             }
             else {
                 // Too large to keep: the rest is for the program alone, at its own pace.
                 overflow.set();
-                kept.closing().close();
+                kept.close();
                 flight.land();
             }
         }
@@ -1008,9 +1007,9 @@ hidden object CacheBodyReading does BodyReading {
         let ending = origin.trailers();
         trailers.replace([ending]);
         if !overflow.ready() {
-            flight.keep(response.holding(kept.content().bytes(), ending), cache);
+            flight.keep(response.holding(kept.content(), ending), cache);
         }
-        kept.closing().close();
+        kept.close();
         origin.close();
         finished.set();
         flight.land();
@@ -1025,7 +1024,7 @@ hidden object CacheBodyReading does BodyReading {
     }
 
     trailers() is Headers {
-        confirm finished.ready() && (stopped.ready() || ahead.content().size() == 0)
+        confirm finished.ready() && (stopped.ready() || ahead.size() == 0)
             else throw InvalidState.because("trailers are known at the end of the body");
         trailers.value()[0];
     }
@@ -1042,8 +1041,8 @@ hidden object CacheBodyReading does BodyReading {
                 waiting.cancel();
             }
             origin.close();
-            kept.closing().close();
-            ahead.closing().close();
+            kept.close();
+            ahead.close();
         }
     }
 
@@ -1216,7 +1215,7 @@ hidden object PiecesReading does BodyReading {
         if turn > 0 {
             await gate.wait();
         }
-        confirm turn == 0 || !broken else throw InvalidReading.because("the wire broke");
+        confirm turn == 0 || !broken else throw InvalidState.because("the wire broke");
         given.replace(turn + 1);
         let texts is @string = ["one ", "two ", "three", ""];
         Utf8Encoded(texts[turn]).bytes();
@@ -1322,10 +1321,10 @@ async test "a failure in a body comes to its program, and does not stop the othe
     testing.origin().open();
     let first = await testing.response("broken");
     let second = await testing.response("broken");
-    test.throws(InvalidReading) {
+    test.throws(InvalidState) {
         await first.text();
     };
-    test.throws(InvalidReading) {
+    test.throws(InvalidState) {
         await second.text();
     };
     test.is(testing.origin().served(), 2);

@@ -7,7 +7,7 @@ module csv v1.0.0;
 //         record.int("age");
 //         record.maybe("note").text() else "";      // an empty field reads as absent
 //     }
-//     for CsvReading(file.reading()) -> record { … }        // a file of any length, a batch of rows at a time
+//     for CsvReading(file) -> record { … }        // a file of any length, a batch of rows at a time
 //     for await CsvReading(upload) -> record { … }          // an upload, a reply, a socket
 //     for CsvRows(text) -> row { row[0]; }                  // rows as arrays of texts
 //
@@ -268,7 +268,7 @@ object CsvRows does Iterating<@string> {
 // The records of a stream as they come, for a file or an upload too long to hold. It holds the row it is in and the
 // batch it has read:
 //
-//     for CsvReading(file.reading()) -> record { record.text("name"); }
+//     for CsvReading(file) -> record { record.text("name"); }
 //     for await CsvReading(upload) -> record { record.text("name"); }
 //
 // The records before a mistake in the text are given, then the error is thrown, each time it is asked again. The

@@ -348,7 +348,7 @@ for Stdin() -> line {
 }
 ```
 
-A line loses its LF and the one CR before it. Invalid UTF-8 fails by default; `Stdin(decoding: InputDecoding.lenient)` replaces bad sequences with U+FFFD. `Stdin().chunks(size: 65536)` reads bytes. All `Stdin()` values share one input position, so a program may read a header by lines and then the remaining bytes without losing intervening data.
+A line loses its LF and the one CR before it. Invalid UTF-8 fails by default; `Stdin(lenient: true)` replaces bad sequences with U+FFFD. `Stdin().line()` gives one line as a `Maybe<string>`, `Stdin().text()` everything that is left, and `Stdin().chunks(size: 65536)` reads bytes. All `Stdin()` values share one input position, so a program may read a header by lines and then the remaining bytes without losing intervening data.
 
 ### 21.5.3 Helper processes: ports
 

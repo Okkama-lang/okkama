@@ -1,24 +1,18 @@
 //! Data format natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/io_decorators`, `runtime/pem`, `runtime/template`
+//! `runtime/pem`, `runtime/template`
 //! (`runtime/csv_state` became Okkama in #13; `runtime/testing` is Sparrow's own)
 //! (`runtime/ini` переписан на Okkama, #13). Смещения и длины — в символах (code points), тексты отказов
 //! — как у Perl-provider. Строки Rust всегда скалярны, поэтому проверки
 //! одиночных суррогатов здесь не срабатывают никогда.
 use super::Error;
 use super::support::{
-    byte_array, bytes, failure, handle, int, int_value, new_handle, string, string_array, text,
+    byte_array, bytes, failure, int, int_value, string, string_array, text,
 };
-use crate::{IntValue, Value, abi::Native, codec};
-use std::cell::RefCell;
+use crate::{Value, abi::Native, codec};
 
 fn operation(native: Native) -> &'static str {
     native.name()
 }
-
-// ---- runtime/io_decorators ----
-
-#[derive(Debug)]
-struct Counter(RefCell<IntValue>);
 
 // ---- runtime/pem ----
 
@@ -132,47 +126,6 @@ fn pem_block(native: Native, origin: &str) -> Result<PemBlock<'_>, Error> {
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = operation(native);
     match name {
-        // ---- io_decorators ----
-        "limited_reading_state_create" => {
-            let limit = int(&args[0])?;
-            if limit.is_negative() {
-                return Err(failure(
-                    "core.io_decorators",
-                    "invalid_state",
-                    native,
-                    "Limited reading state requires a non-negative limit",
-                ));
-            }
-            Ok(new_handle(Counter(RefCell::new(limit.clone()))))
-        }
-        "limited_reading_state_remaining" | "chained_reading_state_position" => {
-            Ok(Value::Int(handle::<Counter>(&args[0])?.0.borrow().clone()))
-        }
-        "limited_reading_state_consume" => {
-            let counter = handle::<Counter>(&args[0])?;
-            let amount = int(&args[1])?;
-            let current = counter.0.borrow().clone();
-            if amount.is_negative() || crate::integer::compare(amount, &current).is_gt() {
-                return Err(failure(
-                    "core.io_decorators",
-                    "invalid_state",
-                    native,
-                    "Limited reading consumption exceeds remaining bytes",
-                ));
-            }
-            let next = crate::integer::subtract(&current, amount);
-            *counter.0.borrow_mut() = next.clone();
-            Ok(Value::Int(next))
-        }
-        "chained_reading_state_create" => {
-            Ok(new_handle(Counter(RefCell::new(IntValue::from_i64(0)))))
-        }
-        "chained_reading_state_advance" => {
-            let counter = handle::<Counter>(&args[0])?;
-            let next = crate::integer::add(&counter.0.borrow(), &IntValue::from_i64(1));
-            *counter.0.borrow_mut() = next.clone();
-            Ok(Value::Int(next))
-        }
         // ---- pem ----
         "pem_kind_invalid_offset" => Ok(int_value(kind_fault(string(&args[0])?))),
         "pem_text" => {

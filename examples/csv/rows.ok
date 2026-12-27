@@ -1,7 +1,7 @@
 module examples/csv/rows v1.0.0;
 
 import "csv" take Csv, CsvDialect, CsvError, CsvReading, CsvRecords, CsvRows;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stdout" take Stdout;
 import "strings/format" take Formatted;
 
@@ -32,7 +32,7 @@ main() is int {
     );
 
     // A file, an upload or a socket is read in the same words; here a buffer stands for it.
-    let source = ByteBuffer("1;10\n2;32\n").reading();
+    let source = ByteBuffer("1;10\n2;32\n");
     let total = CsvReading(origin: source, names: ["id", "total"], dialect: semicolons)
         .reduce(0) -> sum, record {
             sum + record.int("total");

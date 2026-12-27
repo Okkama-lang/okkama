@@ -10,10 +10,9 @@ module mail/imap_reading v1.0.0;
 // Untagged and continuation responses come back at once. A read that fails part
 // way may have consumed input: the session is then over.
 
-import "io/stream" take AsyncReading;
+import "io/stream" take AsyncReading, IoError;
 import "mail/imap_response" take ImapResponse, ImapResponseDecoder, ImapResponseLimits,
     ImapResponseLimitExceeded;
-import "io/decorators" take InvalidReading;
 import "error" take InvalidArgument;
 
 // Reads one response.
@@ -127,7 +126,7 @@ hidden object ImapResponseInput {
             };
             let chunk = await origin.bytes(requested);
             confirm chunk.size() <= requested
-                else throw InvalidReading.because("IMAP origin returned more bytes than requested");
+                else throw IoError.excess(requested, chunk.size());
             if chunk.size() == 0 {
                 decoder.finish();
             }

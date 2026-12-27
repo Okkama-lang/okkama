@@ -3,8 +3,8 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "async/atomic" take Atomic;
+import "io" take ByteBuffer;
 import "io/stream" take AsyncReading;
-import "io/buffer" take ByteBuffer;
 import "digest" take AsyncReadDigest, ReadDigest, Sha256;
 
 // Bytes handed out five at a time.
@@ -26,7 +26,7 @@ object Bench {
     async run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let data is @byte = (0..(i % 100 + 1)).map() -> k { byte(k % 256); };
-        let read = ReadDigest(origin: ByteBuffer(data).reading(), digest: Sha256("p"), chunk: 16).bytes()[0].int();
+        let read = ReadDigest(origin: ByteBuffer(data), digest: Sha256("p"), chunk: 16).bytes()[0].int();
         let digest = AsyncReadDigest(origin: Pieces(data), digest: Sha256(), chunk: 8);
         let total = read + (await digest.digest()).bytes()[0].int()
             + (await AsyncReadDigest(Pieces(data), Sha256("q")).digest()).bytes()[0].int();

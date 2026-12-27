@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "archive" take ArchiveFile, ArchiveMetadata, ArchiveOwner;
 import "archive/tar" take TarReading, TarWriting;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 
 object Bench {
     Bench();
@@ -21,10 +21,10 @@ object Bench {
             comment: x
         );
         let buffer = ByteBuffer();
-        let tar = TarWriting(buffer.writing());
+        let tar = TarWriting(buffer);
         tar.add(ArchiveFile(path: "file" + x, text: x, metadata: metadata));
         tar.close();
-        let ids = TarReading(buffer.reading()).map() -> entry {
+        let ids = TarReading(buffer).map() -> entry {
             (entry.metadata().owner() else ArchiveOwner()).user_id() + entry.path().length();
         };
         let result = ids[0] - 3000000;

@@ -18,12 +18,14 @@ main() is int {
 
     let data = sample.opened(FileMode.reading_and_writing);
     defer data.close();
-    out.writeln("first ", data.byte().int());
-    out.writeln("next three " + data.bytes(3).map() -> b { b.int().string(); }.join(" "));
+    out.writeln("first ", (data.byte() else 0.byte()).int());
+    out.writeln("next three " + data.bytes(3).map() -> b {
+        b.int().string();
+    }.join(" "));
     out.writeln("rest ", data.bytes().size(), " bytes");
 
     data.seek(1);
-    out.writeln("at ", data.offset(), ": ", data.byte().int());
+    out.writeln("at ", data.offset(), ": ", (data.byte() else 0.byte()).int());
     data.truncate(4);
     out.writeln("now ", sample.size(), " bytes");
 

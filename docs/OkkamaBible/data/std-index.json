@@ -83,6 +83,10 @@
     "What a program says in the languages of those who use it."
    ],
    [
+    "io",
+    "What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from."
+   ],
+   [
     "json",
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
    ],
@@ -505,20 +509,8 @@
   ],
   "io": [
    [
-    "io/buffer",
-    "Bytes in memory, read, written and observed through separate views."
-   ],
-   [
-    "io/decorators",
-    "Readers and writers that wrap others: read ahead, stop at a limit, read one source after another, write to several outputs, or write nowhere."
-   ],
-   [
-    "io/input",
-    "Buffered reading of an asynchronous byte stream, for protocol parsers."
-   ],
-   [
     "io/stdin",
-    "The process input, as lines of text or as bytes (#221)."
+    "The process input: lines, the whole text, or bytes (#221)."
    ],
    [
     "io/stdout",
@@ -527,14 +519,6 @@
    [
     "io/stream",
     "The roles every byte and text stream of std plays: Reading and Writing for bytes, AsyncReading and AsyncWriting for streams that wait, ReadingText and WritingText for text, ByteSource for something that has bytes, and Closing."
-   ],
-   [
-    "io/text",
-    "Text written to any byte output as UTF-8."
-   ],
-   [
-    "io/transfer",
-    "A source read to its end, and bytes carried from a source to a destination (#130), so that modules stop repeating the read loop:"
    ]
   ],
   "locale": [
@@ -1032,11 +1016,11 @@
    ],
    [
     "runtime/buffer",
-    "The native layer under io/buffer, io/decorators, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime."
+    "The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime."
    ],
    [
     "runtime/bytes",
-    "The native layer under encoding/binary and io/input: the calls those modules make into the host runtime."
+    "The native layer under encoding/binary and io: the calls those modules make into the host runtime."
    ],
    [
     "runtime/cbor",
@@ -1125,14 +1109,6 @@
    [
     "runtime/idna",
     "The native layer under net/endpoint: the calls those modules make into the host runtime."
-   ],
-   [
-    "runtime/input_state",
-    "The native layer under io/stdin: the calls those modules make into the host runtime."
-   ],
-   [
-    "runtime/io_decorators",
-    "The native layer under io/decorators: the calls those modules make into the host runtime."
    ],
    [
     "runtime/json",

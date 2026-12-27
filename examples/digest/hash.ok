@@ -1,7 +1,7 @@
 module examples/digest/hash v1.0.0;
 
 import "digest" take Blake2b, ReadDigest, Sha256, Sha512, Sha3_256;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stdout" take Stdout;
 
 // Hash text or bytes with SHA-2, SHA-3 and BLAKE2: all at once, or piece by
@@ -23,7 +23,7 @@ main() is int {
     out.writeln("streamed matches: ", streamed.hex() == Sha256(text).hex());
 
     // A file or a stream is read to its end: File(path).opened() in place of the buffer.
-    let source = ByteBuffer(text).reading();
+    let source = ByteBuffer(text);
     out.writeln("read matches: ", ReadDigest(source, Sha256()).hex() == Sha256(text).hex());
 
     // A shared prefix branches without being recomputed.

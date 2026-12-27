@@ -7,8 +7,8 @@ module net/stream v1.0.0;
 //     ends.local_endpoint();  // "here"
 //     ends.remote_endpoint(); // "there"
 
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, InvalidReadLimit;
-import "io/decorators" take ByteSnapshot;
+import "io" take ByteSnapshot;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "encoding/utf" take Utf8Encoded;
 import "runtime/network" as network;
 import "runtime/net" take ip_parse;
@@ -141,7 +141,7 @@ object StreamConnection does Closing {
 
     // Used by input() and output(); programs read and write through those.
     async read_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !self.input_closed() else throw NetworkClosed.closed;
         confirm reader_busy.compare_and_replace(false, true)
             else throw InvalidState.because("stream already has a pending read");
@@ -559,7 +559,7 @@ async test "a loopback connection carries bytes, half-closes and closes once" {
     test.is(await reading.bytes(2), [byte(1), byte(2)]);
     test.is(await reading.bytes(8), [byte(97), byte(98), byte(99)]);
     let origin is TlsTcpOrigin = TlsTcpOrigin(reading);
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         await reading.bytes(0);
     };
     test.ok(!writing.closed());

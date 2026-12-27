@@ -8,6 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `io`: #1777. Done 2026-12-27
+
+Eight modules of 2555 lines. Now four of 2240: `io`, `io/stream`, `io/stdin`, `io/stdout`.
+
+**What was wrong.** Bytes in memory had four views, and each use named one of them. The end of the input was an error of `line()`, and an
+empty input one of `content()`, so a tool that reads its input whole began with a `try`. Text over a stream could not be walked by `for`.
+Ten error enums, most of them for calls that a program must not make. What wraps a stream was spread over five modules, and the counters
+of the wrappers were objects of the runtime with fifteen natives.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- `line()` is `none` at the end, `text()` is empty there. `OpenFile` of `fs` follows: `line()` and `byte()` are `Maybe`, `content()` is
+  `text()`.
+- A limit below one is `InvalidArgument`, a call after `close()` `InvalidState`.
+- `BufferedReading` does not close its source; whoever opened it does. `TextInput` has no `close()` either.
+
+**Speed.**
+
+| | Before | After |
+|---|---|---|
+| Buffer: write and read | 0.164 µs | 0.158 µs |
+| Buffer: append | 0.077 µs | 0.074 µs |
+| A line of text | 0.301 µs | 0.086 µs |
+| A whole text, 440 KB | 618 µs | 308 µs |
+| 16 bytes through a limit and a buffer | 0.281 µs | 0.14 µs |
+| `ReadUntilEnd`, 440 KB | 143 µs | 160 µs |
+| Asynchronous buffered write | 0.334 µs | 0.346 µs |
+| `ByteInput.line` | 0.174 µs | 0.171 µs |
+| Asynchronous read through a limit | 0.479 µs | 0.467 µs |
+| 200000 lines of standard input | 0.04 s | 0.04 s |
+
+**Decided.**
+- `io/stream` keeps the roles and `IoError`: `encoding/utf` imports it, and `io` imports `encoding/utf`, so the rest cannot live there.
+- `ByteBuffer` does `Reading` and `Writing` itself. `bytes(limit)` takes from the front, `content()` is a copy of what is left.
+- `IoError` has only what a correct program meets: a short write, a line or a source over its limit, a source that gave more than was
+  asked, a writer that failed before.
+- The state of the wrappers is in `Atomic` fields of the objects. `runtime/input_state` and `runtime/io_decorators` are gone.
+
+**Tests.** Inline; the cases of the old tests are there. Standard input was also checked by hand with piped input.
+
 ## `i18n`: #1776. Done 2026-12-27
 
 Four modules of 3621 lines, `i18n/{catalog,gettext,operands,plural}`. Now three of 2292: `i18n`, `i18n/plural`, `i18n/gettext`.

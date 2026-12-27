@@ -121,9 +121,8 @@ apart.
 The module has five parts, and each is a pattern from an earlier chapter.
 
 **`Sources`** is the role for "where text comes from" (Chapter 14). A real
-run uses `Disk`, which reads a file through `fs` and the standard input
-through `Utf8Input`, closed with `defer` (Chapter 11). A
-test gives its own implementation with prepared lines (Section 23.6). The
+run uses `Disk`, which reads a file through `fs`, closed with `defer`
+(Chapter 11), and the standard input through `Stdin`. A test gives its own implementation with prepared lines (Section 23.6). The
 role is the only place where the tool touches the outside world on the way
 in. Everything after it works on arrays of strings.
 
@@ -257,7 +256,7 @@ simpler, and is the shape this chapter recommends.
 ## 23.7 Input: whole or streamed
 
 `Disk` reads a file whole, `file.text().lines()`, and reads the standard
-input whole too, through `Utf8Input(origin: Stdin()).content()`. For a tool
+input whole too, through `Stdin().text()`. For a tool
 that counts, this is the simple and honest choice: the result needs every
 line anyway, and the counts are much smaller than the text. Two properties
 of the standard library make decoding and cleanup predictable; whole reads
@@ -265,12 +264,11 @@ still require memory for the input:
 
 - **Decoding is strict.** A file or an input that is not valid UTF-8 is
   refused with the position of the first bad byte. A tool that should read
-  anything can instead walk `Stdin(decoding: InputDecoding.lenient)`, whose
-  line reader replaces bad bytes with U+FFFD, and say so in its help.
-  `Utf8Input` remains strict even over that `Stdin` byte source.
+  anything can take `Stdin(lenient: true)` instead, which replaces bad bytes
+  with U+FFFD, and say so in its help.
 - **Resources close on every path.** The file is closed by `defer` whether
-  `lines()` succeeds or throws, and `Utf8Input` is closed the same way
-  (Chapter 11).
+  `lines()` succeeds or throws (Chapter 11). The standard input belongs to
+  the process, so nothing closes it.
 
 A tool that filters rather than counts, printing each line as it arrives the
 way `grep` does, should stream instead. `for Stdin() -> line { … }` reads one

@@ -18,7 +18,6 @@ const EFFECTFUL: &[&str] = &[
     "runtime/fs",
     "runtime/fs_root",
     "runtime/host_crypto",
-    "runtime/input_state",
     "runtime/locale",
     "runtime/net",
     "runtime/network",

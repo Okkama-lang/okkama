@@ -62,7 +62,7 @@ import "http/internal/settlement" take GroupSettlement;
 import "http/internal/websocket_upgrade" take WebSocketPrefixedInput;
 import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestContext;
 import "http/server_policy" take HttpServerBodyTimedOut, ServerPolicy, ServerTimeouts;
-import "io/decorators" take TimedAsyncReading;
+import "io" take TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, HostName, IpEndpoint;

@@ -5049,7 +5049,7 @@ attribute, and `UnescapedHtml(text)` reads the character references.
 the names of the columns from the first row, and a record answers by them:
 `record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
 A file or an upload too long to hold is read in the same words with
-`CsvReading(file.reading())`, which `for` walks, and `for await` when the
+`CsvReading(file)`, which `for` walks, and `for await` when the
 source is waited for. `CsvRows(text)` gives the rows as arrays. Lines end with
 LF or CRLF, and the byte order mark of a spreadsheet is skipped.
 `Csv().row("name", "age").row("Ada", 36).string()` writes, and
@@ -5632,7 +5632,7 @@ object Packet does ByteSource {
 ```
 
 A sink of your own does `Writing`: a write takes the whole source or throws
-`IncompleteWrite` with the length of the prefix it took. There is no
+`IoError.incomplete` with the length of the prefix it took. There is no
 ready-made module value `out`: a constant holds only values the compiler
 computes (26.3.2), not objects.
 
@@ -5641,29 +5641,25 @@ The standard streams are ordinary objects:
 ```typescript okkama
 module app v1.0.0;
 
-import "io/stdin" take Stdin, EndOfInput;
+import "io/stdin" take Stdin;
 import "io/stdout" take Stdout, Stderr;
 
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    try {
-        let value = Stdin().line();
-        out <- "your value is "
-            <- value
-            <- "\n";
-    }
-    catch error is EndOfInput {
-        Stderr().writeln(error.text());
-    }
+    let value = Stdin().line() else {
+        Stderr().writeln("no input");
+        return 1;
+    };
+    out <- "your value is " <- value <- "\n";
     return 0;
 }
 ```
 
 `Stdin().line()` decodes UTF-8 strictly, drops the LF and one CR before it,
-and throws `EndOfInput` at the end of the input. `for Stdin() -> line` walks
-the lines to the end; `Stdin(decoding: InputDecoding.lenient)` puts U+FFFD in
-place of bad bytes. `Stdin().bytes(limit: 65536)` answers raw bytes, and
+and is `none` at the end of the input. `for Stdin() -> line` walks the lines
+to the end and `Stdin().text()` takes everything that is left;
+`Stdin(lenient: true)` puts U+FFFD in place of bad bytes. `Stdin().bytes(limit: 65536)` answers raw bytes, and
 `for Stdin().chunks(size: 65536) -> chunk` hands them out in pieces. Every
 `Stdin()` reads the one input of the process through a shared buffer, so lines
 and bytes can be mixed (#221). `Stdout` and `Stderr` write both UTF-8 text and

@@ -18,9 +18,8 @@ import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
 import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, MediaType, Method, Request,
     Response, Status, StatusClass;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer, Copy;
 import "io/stream" take AsyncReading;
-import "io/transfer" take Copy;
 import "json" take Json, ParsedJson;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -218,9 +217,9 @@ object ClientResponse {
         let input = response.body().reading();
         defer input.close();
         let joined = ByteBuffer();
-        defer joined.closing().close();
-        await Copy(from: ExchangeBodyBytes(input), to: joined.writing()).count();
-        joined.content().bytes();
+        defer joined.close();
+        await Copy(from: ExchangeBodyBytes(input), to: joined).count();
+        joined.content();
     }
 
     // The whole body as text in the charset of its Content-Type, UTF-8 when it names none;
@@ -259,7 +258,7 @@ hidden object BodyCharset {
     }
 }
 
-// A body reading seen as an AsyncReading, for io/transfer.
+// A body reading seen as an AsyncReading, for io Copy.
 hidden object ExchangeBodyBytes does AsyncReading {
     has input is BodyReading;
 

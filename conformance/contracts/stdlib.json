@@ -325,6 +325,22 @@
       }
     },
     {
+      "id": "STD.IO",
+      "title": "std io public contract (BufferedAsyncWriting, BufferedReading, ByteBuffer, ByteInput, ByteSnapshot, ChainedReading, Chunks, Copy, CountingAsyncReading, Discarding, LimitedAsyncReading, LimitedReading, ReadUntilEnd, TeeWriting, TextInput, TextOutput, TimedAsyncReading)",
+      "family": "Standard library: io",
+      "spec_refs": [
+        "std/io.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.JSON",
       "title": "std json public contract (Json, JsonError, JsonField, JsonItems, JsonKind, JsonKindName, JsonLines, JsonLocation, JsonMaybeReader, JsonPointerToken, JsonPresenceReader, ParsedJson)",
       "family": "Standard library: json",
@@ -2741,56 +2757,8 @@
       }
     },
     {
-      "id": "STD.IO.BUFFER",
-      "title": "std io/buffer public contract (BufferClosing, BufferContent, BufferReading, BufferWriting, ByteBuffer, ClosedBuffer)",
-      "family": "Standard library: io",
-      "spec_refs": [
-        "std/io/buffer.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.IO.DECORATORS",
-      "title": "std io/decorators public contract (BrokenAsyncWriting, BufferedAsyncWriting, BufferedReading, ByteSnapshot, ChainedReading, ClosedReading, CountingAsyncReading, Discarding, InvalidReading, LimitedAsyncReading, LimitedReading, TeeWriting, TimedAsyncReading)",
-      "family": "Standard library: io",
-      "spec_refs": [
-        "std/io/decorators.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.IO.INPUT",
-      "title": "std io/input public contract (ByteInput, LineTooLong)",
-      "family": "Standard library: io",
-      "spec_refs": [
-        "std/io/input.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.IO.STDIN",
-      "title": "std io/stdin public contract (ClosedInput, EndOfInput, InputDecoding, Stdin, StdinChunks, Utf8Input)",
+      "title": "std io/stdin public contract (Stdin)",
       "family": "Standard library: io",
       "spec_refs": [
         "std/io/stdin.ok"
@@ -2822,42 +2790,10 @@
     },
     {
       "id": "STD.IO.STREAM",
-      "title": "std io/stream public contract (AsyncReading, AsyncWriting, ByteSource, Closing, IncompleteWrite, InvalidReadLimit, Reading, ReadingText, Writing, WritingText)",
+      "title": "std io/stream public contract (AsyncReading, AsyncWriting, ByteSource, Closing, IoError, Reading, ReadingText, Writing, WritingText)",
       "family": "Standard library: io",
       "spec_refs": [
         "std/io/stream.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.IO.TEXT",
-      "title": "std io/text public contract (Utf8Output)",
-      "family": "Standard library: io",
-      "spec_refs": [
-        "std/io/text.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.IO.TRANSFER",
-      "title": "std io/transfer public contract (Copy, ReadLimitExceeded, ReadUntilEnd)",
-      "family": "Standard library: io",
-      "spec_refs": [
-        "std/io/transfer.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5304,40 +5240,6 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/idna.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
-      "id": "STD.RUNTIME.INPUT_STATE",
-      "title": "std runtime/input_state public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/input_state.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
-      "id": "STD.RUNTIME.IO_DECORATORS",
-      "title": "std runtime/io_decorators public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/io_decorators.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

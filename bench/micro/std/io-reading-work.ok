@@ -2,9 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take BufferedReading, LimitedReading, ChainedReading;
-import "io/stream" take Reading;
+import "io" take BufferedReading, ByteBuffer, ChainedReading, LimitedReading;
 
 object Bench {
     Bench();
@@ -16,10 +14,9 @@ object Bench {
         let v = i % 23 + 1;
         let first = ByteBuffer([byte(v), byte(2), byte(3)]);
         let second = ByteBuffer([byte(v + 1)]);
-        let buffered = BufferedReading(first.reading(), 2);
+        let buffered = BufferedReading(first, 2);
         let limited = LimitedReading(buffered, 2);
-        let sources is @Reading = [limited, second.reading()];
-        let chained = ChainedReading(sources);
+        let chained = ChainedReading(limited, second);
         let a = chained.bytes(1);
         let b = chained.bytes(2);
         let c = chained.bytes(2);

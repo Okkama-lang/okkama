@@ -11,7 +11,7 @@ import "http/internal/http1_head" take Http1HeadText;
 import "http/internal/http1_input" take Http1Input;
 import "http/internal/http1_output" take Http1Message;
 import "http/internal/proxy_request" take HttpConnectRequest;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "url/value" take ParsedUrl, UrlParts;
 
@@ -71,12 +71,12 @@ hidden object TunnelTestOutput does AsyncWriting {
     }
 
     async write(bytes is @byte) is AsyncWriting {
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         self;
     }
 
     text() is string {
-        Latin1Decoded(buffer.content().bytes()).string();
+        Latin1Decoded(buffer.content()).string();
     }
 }
 

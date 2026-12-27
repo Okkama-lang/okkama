@@ -18,7 +18,7 @@ import "http/internal/websocket_messages" take ParsedWebSocketClose, WebSocketCl
 import "http/internal/websocket_reading" take WebSocketFrameReading;
 import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimits, WebSocketMessage,
     WebSocketMessageKind;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "json" take Json, JsonField;
 import "random/source" take PcgRandom, Randomizing, SecureRandom;
@@ -521,15 +521,15 @@ hidden object TestWire does AsyncReading, AsyncWriting, Closing {
 
     async write(bytes is @byte) is AsyncWriting {
         confirm !over.ready() else throw WebSocketError.closed(1006, "");
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         arrived.value().set();
         self;
     }
 
     async bytes(limit is int) is @byte {
         loop {
-            if buffer.content().size() > 0 {
-                return buffer.reading().bytes(limit);
+            if buffer.size() > 0 {
+                return buffer.bytes(limit);
             }
             if over.ready() {
                 return [];

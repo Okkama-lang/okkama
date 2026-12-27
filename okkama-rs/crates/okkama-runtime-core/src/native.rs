@@ -213,7 +213,7 @@ fn route(native: Native) -> Option<Provider> {
         #[cfg(feature = "host")]
         "runtime/collation" | "runtime/locale" => Provider::Collation,
         "runtime/time_zone" => Provider::Time,
-        "runtime/io_decorators" | "runtime/pem" | "runtime/template" => Provider::Formats,
+        "runtime/pem" | "runtime/template" => Provider::Formats,
         "runtime/hpack" | "runtime/collections" => Provider::Text,
         "runtime/number_text" if name.starts_with("float_parse") => Provider::Text,
         _ if compression::handles(native) => Provider::Compression,

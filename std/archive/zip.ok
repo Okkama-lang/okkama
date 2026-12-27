@@ -44,7 +44,7 @@ import "encoding/binary" take ByteSearch;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "fs" take PermissionMode;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take Closing, Writing;
 import "time/clock" take Instant;
 import "time/date" take Date, InvalidDate;
@@ -87,13 +87,13 @@ object ZipArchive {
     // The archive. The same entries always make the same bytes.
     bytes() is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let writing = ZipWriting(buffer.writing());
+        defer buffer.close();
+        let writing = ZipWriting(buffer);
         for entries -> entry {
             writing.add(entry, compression);
         }
         writing.close();
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 
@@ -720,7 +720,7 @@ object ZipWriting does ArchiveWriting, Closing {
             stage.replace(ZipStage.broken);
             throw failure;
         }
-        list.writing().write(listed);
+        list.write(listed);
         offset.replace(at + header.size() + packed.size());
         count.replace(count.value() + 1);
     }
@@ -730,14 +730,14 @@ object ZipWriting does ArchiveWriting, Closing {
         let before = stage.value();
         stage.replace(ZipStage.closed);
         if before == ZipStage.open {
-            let listed = list.content().bytes();
+            let listed = list.content();
             sink.write(
                 listed + ZipEnding(count: count.value(), size: listed.size(), start: offset.value())
                     .bytes()
             );
             sink.flush();
         }
-        list.closing().close();
+        list.close();
     }
 
     // Whether it is closed.
@@ -1339,7 +1339,7 @@ test "compression is the caller's choice" {
 
 test "an entry a ZIP archive refuses leaves it whole" {
     let buffer = ByteBuffer();
-    let zip = ZipWriting(buffer.writing());
+    let zip = ZipWriting(buffer);
     let refused = (entry is ArchiveEntry) is string {
         try {
             zip.add(entry);
@@ -1368,7 +1368,7 @@ test "an entry a ZIP archive refuses leaves it whole" {
     test.throws(InvalidState) {
         zip.add(ArchiveFile("b.txt", ""));
     };
-    let entries = ParsedZip(buffer.content().bytes()).entries();
+    let entries = ParsedZip(buffer.content()).entries();
     test.is(entries.size(), 1);
     test.is(entries[0].text(), "hello");
 }

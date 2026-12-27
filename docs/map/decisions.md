@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The end of an input is `none`, and a buffer is a stream itself (#1777, 2026-12-27)
+
+`line()` of every text source is a `Maybe<string>` and `text()` is empty at the end; nothing throws for the end of an input. `ByteBuffer`
+does `Reading` and `Writing`. `io/stream` has the roles and `IoError`, `io` all that is made of them. A wrapper does not close its source.
+
 ## A message is asked by its id, and the later translation wins (#1776, 2026-12-27)
 
 `Translations` of `i18n` is the one object that a program asks; its layers do `Translating`, and `GettextCatalog` is one of them. A fuzzy

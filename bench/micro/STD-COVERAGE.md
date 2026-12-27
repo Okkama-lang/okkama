@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-310 of 363 non-runtime module files have an explicitly declared measured action.
+306 of 359 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -170,14 +170,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `i18n` | message-catalog, i18n-catalog-entries, i18n-fallback-plural |
 | `i18n/gettext` | gettext-catalog, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
 | `i18n/plural` | plural-ru, i18n-plural-operands |
-| `io/buffer` | read-until-end, read-digest, json-stream-logs, io-reading-work, io-buffer-writing, io-transfer-work, io-async-writing, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
-| `io/decorators` | mime-transfer, io-reading-work, io-buffer-writing, io-async-reading, io-async-writing, io-timed-reading |
-| `io/input` | byte-input-lines, io-input-work |
+| `io` | mime-transfer, read-until-end, byte-input-lines, read-digest, json-stream-logs, io-reading-work, io-text-input, io-buffer-writing, io-transfer-work, io-input-work, io-async-reading, io-async-writing, io-timed-reading, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
 | `io/stdin` | — |
 | `io/stdout` | — |
-| `io/stream` | imap-exchange-perform, io-reading-work, io-buffer-writing |
-| `io/text` | io-buffer-writing |
-| `io/transfer` | read-until-end, io-transfer-work |
+| `io/stream` | imap-exchange-perform |
 | `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, config-document-work |
 | `locale/case` | locale-case, locale-case-currency |
 | `locale/collation` | — |

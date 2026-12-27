@@ -8,7 +8,7 @@ module http/internal/websocket_frame v1.0.0;
 
 import "encoding/binary" take ByteRange, IntegerBytes;
 import "http/websocket" take WebSocketError;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "runtime/binary" take binary_masked_slice;
 
 // One frame.
@@ -85,14 +85,13 @@ object WebSocketMaskedBytes {
             return binary_masked_slice(origin, mask, phase, start, size);
         }
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writing = output.writing();
+        defer output.close();
         for 0..((size + 65535) >> 16) -> part {
             let done = part * 65536;
             let count = if size - done < 65536: size - done else: 65536;
-            writing.write(binary_masked_slice(origin, mask, phase, start + done, count));
+            output.write(binary_masked_slice(origin, mask, phase, start + done, count));
         }
-        output.content().bytes();
+        output.content();
     }
 }
 

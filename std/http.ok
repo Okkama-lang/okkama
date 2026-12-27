@@ -65,6 +65,7 @@ module http v1.0.0;
 // What is wrong in a message is an HttpError. A body read after close(), a one-shot body opened twice and trailers asked
 // for before the end are InvalidState.
 
+import "io" take ReadUntilEnd;
 import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
 import "url/percent" take UrlComponent;
 import "url/query" take QueryParameters, QueryParameter;
@@ -76,9 +77,7 @@ import "json" take Json, JsonField, ParsedJson;
 import "error" take InvalidArgument, InvalidState;
 import "operators" take Adding, Subtracting;
 import "http/internal/optional_space" take OptionalSpace;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, InvalidReadLimit;
-import "io/decorators" take InvalidReading;
-import "io/transfer" take ReadUntilEnd, ReadLimitExceeded;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
@@ -1888,7 +1887,7 @@ hidden object MemoryBodyReading does BodyReading, AsyncReading, Closing {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !stopped.value() else throw InvalidState.because("the body is closed");
         let start = offset.value();
         let end = if origin.size() - start < limit {
@@ -2148,7 +2147,7 @@ object StreamBodyReading does BodyReading, AsyncReading, Closing {
 
     // At most limit bytes; [] at the end.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !self.closed() else throw InvalidState.because("the body is closed");
         let guard = await lock.guard();
         defer guard.close();
@@ -2171,7 +2170,7 @@ object StreamBodyReading does BodyReading, AsyncReading, Closing {
         let chunk = await waiting;
         confirm !self.closed() else throw InvalidState.because("the body is closed");
         confirm chunk.size() <= limit
-            else throw InvalidReading.because("HTTP body source exceeded requested limit");
+            else throw IoError.excess(limit, chunk.size());
         if chunk.size() == 0 {
             if !owner.closed() {
                 owner.close();
@@ -2203,7 +2202,7 @@ object ByteBodyInput does AsyncReading, Closing {
 
     // At most limit bytes; [] at the end.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !self.closed() else throw InvalidState.because("the body is closed");
         let start = offset.value();
         let remaining = origin.size() - start;
@@ -2477,13 +2476,13 @@ object Request does Adding<Header, Request> {
         try {
             await ReadUntilEnd(origin: MessageBodyBytes(input), limit: limit).bytes();
         }
-        catch failure is ReadLimitExceeded {
+        catch IoError.too_long(_limit) {
             throw HttpError.body_limit(limit);
         };
     }
 }
 
-// A body reading seen as an AsyncReading, for io/transfer.
+// A body reading seen as an AsyncReading, for ReadUntilEnd.
 hidden object MessageBodyBytes does AsyncReading {
     has input is BodyReading;
 

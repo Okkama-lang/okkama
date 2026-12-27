@@ -28,7 +28,6 @@ import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument, InvalidState;
 import "http" take Answering, BodyOpening, BodyReading, ByteBody, Content, Header, Headers,
     HttpError, MediaType, Responding, Response, Status, TextBody, Upgrading;
-import "io/stream" take InvalidReadLimit;
 import "json" take Json, ParsedJson;
 import "strings/parse" take Number;
 import "time/clock" take SystemClock, Timing;
@@ -293,7 +292,7 @@ hidden object EventStreamReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         let held = rest.value();
         let wire = if held.size() > 0 {

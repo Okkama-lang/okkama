@@ -154,21 +154,6 @@ natives! {
     HpackHuffmanDecode = 227, "runtime/hpack@1::huffman_decode/2", "(@byte, int) -> @byte";
     IdnaHostnameAscii = 240, "runtime/idna@1::hostname_ascii/1", "(string) -> string";
     IdnaHostnameUnicode = 241, "runtime/idna@1::hostname_unicode/1", "(string) -> string";
-    InputStateInputStateCreate = 259, "runtime/input_state@1::input_state_create/0", "() -> runtime.input_state::Utf8InputState";
-    InputStateInputStateAppend = 260, "runtime/input_state@1::input_state_append/2", "(runtime.input_state::Utf8InputState, @byte) -> int";
-    InputStateInputStateSize = 261, "runtime/input_state@1::input_state_size/1", "(runtime.input_state::Utf8InputState) -> int";
-    InputStateInputStateLineOffset = 262, "runtime/input_state@1::input_state_line_offset/1", "(runtime.input_state::Utf8InputState) -> int";
-    InputStateInputStateTake = 263, "runtime/input_state@1::input_state_take/2", "(runtime.input_state::Utf8InputState, int) -> @byte";
-    InputStateInputStateEof = 264, "runtime/input_state@1::input_state_eof/1", "(runtime.input_state::Utf8InputState) -> bool";
-    InputStateInputStateFinish = 265, "runtime/input_state@1::input_state_finish/1", "(runtime.input_state::Utf8InputState) -> bool";
-    InputStateInputStateClosed = 266, "runtime/input_state@1::input_state_closed/1", "(runtime.input_state::Utf8InputState) -> bool";
-    InputStateInputStateClose = 267, "runtime/input_state@1::input_state_close/1", "(runtime.input_state::Utf8InputState) -> bool";
-    IoDecoratorsLimitedReadingStateCreate = 268, "runtime/io_decorators@1::limited_reading_state_create/1", "(int) -> runtime.io_decorators::LimitedReadingState";
-    IoDecoratorsLimitedReadingStateRemaining = 269, "runtime/io_decorators@1::limited_reading_state_remaining/1", "(runtime.io_decorators::LimitedReadingState) -> int";
-    IoDecoratorsLimitedReadingStateConsume = 270, "runtime/io_decorators@1::limited_reading_state_consume/2", "(runtime.io_decorators::LimitedReadingState, int) -> int";
-    IoDecoratorsChainedReadingStateCreate = 271, "runtime/io_decorators@1::chained_reading_state_create/0", "() -> runtime.io_decorators::ChainedReadingState";
-    IoDecoratorsChainedReadingStatePosition = 272, "runtime/io_decorators@1::chained_reading_state_position/1", "(runtime.io_decorators::ChainedReadingState) -> int";
-    IoDecoratorsChainedReadingStateAdvance = 273, "runtime/io_decorators@1::chained_reading_state_advance/1", "(runtime.io_decorators::ChainedReadingState) -> int";
     JsonJsonParseState = 274, "runtime/json@1::json_parse_state/2", "(string, int) -> runtime.json::JsonParseState";
     JsonJsonParseValid = 275, "runtime/json@1::json_parse_valid/1", "(runtime.json::JsonParseState) -> bool";
     JsonJsonParseOffset = 276, "runtime/json@1::json_parse_offset/1", "(runtime.json::JsonParseState) -> int";
@@ -606,4 +591,4 @@ natives! {
     FsRootRootedEntryFacts = 809, "runtime/fs_root@1::rooted_entry_facts/1", "(runtime.fs_root::RootedEntryState) -> @int";
     HtmlHtmlEscaped = 810, "runtime/html@1::html_escaped/2", "(string, bool) -> string";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

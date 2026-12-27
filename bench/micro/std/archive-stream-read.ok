@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "archive" take ArchiveFile;
 import "archive/tar" take TarArchive, TarReading;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 
 object Bench {
     has archive is @byte;
@@ -18,7 +18,7 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let sizes = TarReading(ByteBuffer(archive).reading()).map() -> entry {
+        let sizes = TarReading(ByteBuffer(archive)).map() -> entry {
             entry.size();
         };
         let result = sizes[0] + sizes[1] + v;

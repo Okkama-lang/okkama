@@ -41,7 +41,7 @@ import "http/request_context" take ExchangeEnd, HttpRequestContext;
 import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimits,
     WebSocketProtocols;
 import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -180,12 +180,12 @@ hidden object UpgradeTestOutput does AsyncWriting {
     }
 
     async write(bytes is @byte) is AsyncWriting {
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         self;
     }
 
     text() is string {
-        Latin1Decoded(buffer.content().bytes()).string();
+        Latin1Decoded(buffer.content()).string();
     }
 }
 

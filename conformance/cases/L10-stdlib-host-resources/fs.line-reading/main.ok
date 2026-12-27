@@ -2,7 +2,6 @@ module app v1.0.0;
 
 import "io/stdout" take Stdout;
 import "fs" take File, FileMode;
-import "io/stdin" take EndOfInput;
 
 main() is int {
     let out = Stdout();
@@ -14,13 +13,9 @@ main() is int {
     let r = File("lines.txt").opened();
     defer r.close();
     loop {
-        let line = try {
-            "[" + r.line() + "]";
-        } catch e is EndOfInput {
-            "EOF";
-        };
-        out.writeln(line);
-        last if line == "EOF";
+        let line = r.line() else last;
+        out.writeln("[" + line + "]");
     }
+    out.writeln(r.line() else "EOF");
     0;
 }

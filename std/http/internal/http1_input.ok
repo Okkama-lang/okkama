@@ -7,9 +7,9 @@ module http/internal/http1_input v1.0.0;
 
 import "async/atomic" take Atomic;
 import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "error" take InvalidArgument;
 import "http" take ByteBodyInput, HttpError;
-import "io/decorators" take InvalidReading;
-import "io/stream" take AsyncReading, InvalidReadLimit;
+import "io/stream" take AsyncReading, IoError;
 
 // The reading side of a connection. After a read that failed or was cancelled only closing the connection is right.
 object Http1Input does AsyncReading {
@@ -65,7 +65,7 @@ object Http1Input does AsyncReading {
 
     // At most limit bytes: those that are here, or what the connection gives next.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         let here = kept.value();
         if here.size() == 0 {
             return await self.read(if limit < 65536: limit else: 65536);
@@ -146,9 +146,7 @@ object Http1Input does AsyncReading {
     hidden async read(limit is int) is @byte {
         let chunk = await origin.bytes(limit);
         confirm chunk.size() <= limit
-            else throw InvalidReading.because(
-                "the connection gave more bytes than it was asked for"
-            );
+            else throw IoError.excess(limit, chunk.size());
         if chunk.size() > 0 {
             touched.replace(true);
         }

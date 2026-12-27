@@ -5,7 +5,7 @@ module runtime/stdio v1.0.0;
 // change with the runtime.
 //
 // Portable raw standard-stream boundary. A write reports its accepted prefix;
-// io/stdout turns a short count into IncompleteWrite. No text encoding,
+// io/stdout turns a short count into IoError. No text encoding,
 // newline policy or host-native stream object crosses this ABI.
 
 // Writes data to standard output; how many bytes went.

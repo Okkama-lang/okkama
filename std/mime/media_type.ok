@@ -14,9 +14,9 @@ import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "io" take ByteBuffer;
 import "url/percent" take PercentEncoded, PercentDecoded, UrlComponent, InvalidPercentEncoding;
 import "strings/parse" take Number, InvalidInteger;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
 // One `name=value` parameter.
@@ -563,8 +563,7 @@ object MimeScanning {
         let position = MimePosition(start + 1);
         let run = MimePosition(start + 1);
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let writer = buffer.writing();
+        defer buffer.close();
         loop {
             let index = position.index();
             confirm index < codes.size()
@@ -572,10 +571,10 @@ object MimeScanning {
             let code = codes[index].int();
             if code == 34 {
                 if index > run.index() {
-                    writer.write(codes.slice(run.index(), index));
+                    buffer.write(codes.slice(run.index(), index));
                 }
                 return MimeScanned(
-                    text: Utf8Decoded(buffer.content().bytes()).string(),
+                    text: Utf8Decoded(buffer.content()).string(),
                     end: index + 1
                 );
             }
@@ -583,7 +582,7 @@ object MimeScanning {
                 confirm codes.size() - index >= 2
                     else throw InvalidMediaType.located(index, "unfinished quoted pair");
                 if index > run.index() {
-                    writer.write(codes.slice(run.index(), index));
+                    buffer.write(codes.slice(run.index(), index));
                 }
                 run = run.following(index + 1);
                 position = position.following(index + 2);
@@ -743,8 +742,7 @@ hidden object MimeExtended {
             offset: initial.offset()
         );
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
+        defer output.close();
         for (0..ordered.size()) -> index {
             let part = ordered[index];
             let text = if index == 0 {
@@ -759,9 +757,9 @@ hidden object MimeExtended {
             else {
                 Utf8Encoded(text).bytes();
             };
-            writer.write(bytes);
+            output.write(bytes);
         }
-        let bytes = output.content().bytes();
+        let bytes = output.content();
         if prefix.charset() != "utf-8" {
             let ascii = bytes.reduce(true) -> valid, octet {
                 valid && octet.int() < 128;

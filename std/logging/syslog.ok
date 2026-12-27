@@ -16,7 +16,7 @@ import "time/clock" take Instant;
 import "logging/line" take JsonLogLine;
 import "logging/write" take LogWriting;
 import "logging/queue" take QueuedLogs, LogQueueOptions, LogOverflow, LogDelivering, LogDraining;
-import "io/stream" take ByteSource, Closing, IncompleteWrite;
+import "io/stream" take ByteSource, Closing, IoError;
 import "encoding/utf" take Utf8Encoded;
 import "net/udp" take UdpConnection, DatagramTooLarge;
 import "async/scope" take Supervising;
@@ -312,7 +312,7 @@ object UdpSyslogDelivery does LogDelivering {
     async deliver(record is LogRecord) is int {
         let packet = SyslogMessage(record: record, options: options);
         let count = await origin.send(packet);
-        confirm count == packet.bytes().size() else throw IncompleteWrite.after(count);
+        confirm count == packet.bytes().size() else throw IoError.incomplete(count);
         count;
     }
 }

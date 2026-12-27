@@ -6,6 +6,7 @@ module logging/stream v1.0.0;
 //     JsonStreamLogs(Stdout());
 //     TextTerminalLogs(origin: session.output(), zone: utc, styles: [LogStyle(level: LogLevel.error, style: red)]);
 
+import "io" take ByteBuffer;
 import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
 import "runtime/json" take log_text_line, json_quoted;
 import "logging/write" take LogWriting;
@@ -19,7 +20,6 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "terminal/session" take TerminalOutput;
 import "terminal/style" take TextStyle, StyledText, DefaultColor;
 import "collections/sequence" take Sequencing;
-import "io/buffer" take ByteBuffer;
 import "json" take JsonField, Json;
 import "async/atomic" take Atomic;
 import "runtime/unicode_character" take display_invalid_index;
@@ -312,15 +312,15 @@ test "stream writers put one line per record on their output" {
     );
     let text = ByteBuffer();
     let zone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()));
-    TextStreamLogs(origin: text.writing(), zone: zone).write(record);
+    TextStreamLogs(origin: text, zone: zone).write(record);
     test.is(
-        Utf8Decoded(text.content().bytes()).string(),
+        Utf8Decoded(text.content()).string(),
         "2023-11-14T22:13:20Z level=INFO name=\"app\" process=1 message=\"up\" fields={}\n"
     );
     let json = ByteBuffer();
-    JsonStreamLogs(json.writing()).write(record);
+    JsonStreamLogs(json).write(record);
     test.ok(
-        Utf8Decoded(json.content().bytes()).string().starts_with(
+        Utf8Decoded(json.content()).string().starts_with(
             "{\"time\":\"2023-11-14T22:13:20Z\",\"level\":\"INFO\""
         )
     );
@@ -431,12 +431,12 @@ hidden object StreamLogRecords {
 
 async test "synchronous streams drain without writing" {
     let bytes = ByteBuffer();
-    let text is LogWriting = TextStreamLogs(bytes.writing());
-    let json is LogWriting = JsonStreamLogs(bytes.writing());
+    let text is LogWriting = TextStreamLogs(bytes);
+    let json is LogWriting = JsonStreamLogs(bytes);
     await text.drain();
     await json.drain();
     await StderrLogs().drain();
-    test.is(bytes.content().bytes().size(), 0);
+    test.is(bytes.size(), 0);
 }
 
 async test "stderr ignores formatting failures before reaching the host" {
@@ -444,7 +444,7 @@ async test "stderr ignores formatting failures before reaching the host" {
     let record = StreamLogRecords().records()[0];
     let bytes = ByteBuffer();
     test.throws(InvalidRfc3339Offset) {
-        TextStreamLogs(origin: bytes.writing(), zone: zone).write(record);
+        TextStreamLogs(origin: bytes, zone: zone).write(record);
     };
     let logs = StderrLogs(zone: zone);
     let before = logs.dropped();

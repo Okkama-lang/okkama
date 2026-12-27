@@ -13,6 +13,7 @@ module mime/part v1.0.0;
 // Bodies hold decoded bytes; the Content-Transfer-Encoding is applied when the
 // part is written and undone when it is read.
 
+import "io" take ByteBuffer, ByteSnapshot;
 import "mime/media_type" take MediaType, MimeToken, MimePosition, MimeItems, InvalidMediaType;
 import "mime/disposition" take ContentDisposition, InvalidContentDisposition,
     MissingContentDisposition;
@@ -25,8 +26,6 @@ import "encoding/utf" take Utf8Encoded;
 import "encoding/charset" take Charset, AsciiDecoded, Latin1Decoded;
 import "encoding/hex" take HexEncoded;
 import "io/stream" take ByteSource;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take ByteSnapshot;
 import "collections/sequence" take Sequencing;
 import "collections/iteration" take Cursor;
 import "error" take InvalidArgument;
@@ -1279,12 +1278,11 @@ hidden object MimeRendering {
         confirm headers.size() + 2 + encoded.size() <= limits::Limits::body_bytes
             else throw MimeLimitFailure.kind("body_bytes");
         let output = ByteBuffer(headers);
-        defer output.closing().close();
-        let writer = output.writing();
-        writer.write([13.byte(), 10.byte()]);
-        writer.write(encoded);
+        defer output.close();
+        output.write([13.byte(), 10.byte()]);
+        output.write(encoded);
         MimeRendered(
-            origin: output.content().bytes(),
+            origin: output.content(),
             nodes: body.nodes() + 1,
             decoded: body.decoded()
         );
@@ -1355,7 +1353,7 @@ hidden object MimeBodyRendering {
 
     render(body is MultipartBody) is MimeRendered {
         let output = ByteBuffer();
-        defer output.closing().close();
+        defer output.close();
         let writer = MimeBoundedOutput(buffer: output, maximum: limits::Limits::body_bytes);
         let delimiter = Utf8Encoded("--" + body::Multipart::boundary).bytes();
         let nodes = MimePosition(0);
@@ -1410,7 +1408,7 @@ hidden object MimeBodyRendering {
                 }
                 catch InvalidMime.located(offset, reason) {
                     throw InvalidMime.located(
-                        output.content().size() + delimiter.size() + 2 + offset,
+                        output.size() + delimiter.size() + 2 + offset,
                         reason
                     );
                 };
@@ -1432,7 +1430,7 @@ hidden object MimeBodyRendering {
         writer.write([45.byte(), 45.byte(), 13.byte(), 10.byte()]);
         writer.write(body::Multipart::epilogue);
         MimeRendered(
-            origin: output.content().bytes(),
+            origin: output.content(),
             nodes: nodes.index(),
             decoded: decoded.index()
         );
@@ -1449,9 +1447,9 @@ hidden object MimeBoundedOutput {
     }
 
     write(bytes is @byte) is void {
-        confirm bytes.size() <= maximum - buffer.content().size()
+        confirm bytes.size() <= maximum - buffer.size()
             else throw MimeLimitFailure.kind("body_bytes");
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
     }
 }
 

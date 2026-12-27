@@ -18,12 +18,11 @@ module mail/imap_response v1.0.0;
 
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
+import "io" take ByteBuffer, ByteSnapshot;
 import "mime/media_type" take MimeItems, MimePosition;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/charset" take AsciiDecoded;
 import "io/stream" take ByteSource;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take ByteSnapshot;
 import "error" take InvalidArgument, InvalidState;
 
 // Tagged, untagged or continuation.
@@ -112,13 +111,13 @@ object ImapResponse does ByteSource {
         confirm state.complete() else throw InvalidState.because("IMAP response is incomplete");
         let entries = state.parts();
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         for entries -> part {
-            buffer.writing().write(part);
+            buffer.write(part);
         }
         header = ImapResponseHeader(state.first());
         parts = entries;
-        wire = buffer.content().bytes();
+        wire = buffer.content();
     }
 
     // Tagged, untagged or continuation.
@@ -346,9 +345,9 @@ object ImapResponseProgress {
         let extended = pieces.following(ByteSnapshot(fragment));
         if fragment.size() == remaining {
             let buffer = ByteBuffer();
-            defer buffer.closing().close();
+            defer buffer.close();
             for extended.entries() -> piece {
-                buffer.writing().write(piece);
+                buffer.write(piece);
             }
             let kind = if binary {
                 ImapResponsePartKind.literal8;
@@ -357,7 +356,7 @@ object ImapResponseProgress {
                 ImapResponsePartKind.literal;
             };
             let appended = parts.following(
-                ImapResponsePart(kind: kind, value: buffer.content().bytes())
+                ImapResponsePart(kind: kind, value: buffer.content())
             );
             ^parts = appended;
             let empty is MimeItems<ByteSnapshot> = MimeItems();

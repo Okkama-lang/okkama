@@ -4,8 +4,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
+import "io" take ByteSnapshot;
 import "mime/transfer" take TransferEncodedBody, TransferEncoding;
-import "io/decorators" take ByteSnapshot;
 
 
 object Bench {

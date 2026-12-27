@@ -6,8 +6,8 @@ import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression" take CompressionError;
 import "archive" take ArchiveError, ArchiveFile;
 import "archive/zip" take ParsedZip, ZipWriting;
-import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Encoded;
+import "io" take ByteBuffer;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -19,13 +19,13 @@ main() is int {
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
         catch CompressionError.over_limit(maximum) { "over " + maximum.string() + " bytes: refused"; });
     let buffer = ByteBuffer();
-    let zip = ZipWriting(buffer.writing());
+    let zip = ZipWriting(buffer);
     zip.add(ArchiveFile("notes/a.txt", "first"));
     zip.add(ArchiveFile("notes/b.txt", text));
     out.writeln(try { zip.add(ArchiveFile("../escape.txt", "")); "added"; }
         catch ArchiveError.unsafe_path(path, reason) { path + ": " + reason; });
     zip.close();
-    for ParsedZip(buffer.content().bytes()).entries() -> entry {
+    for ParsedZip(buffer.content()).entries() -> entry {
         out.writeln(entry.path() + ": " + entry.bytes().size().string() + " bytes");
     }
     0;

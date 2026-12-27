@@ -23,7 +23,7 @@ main() is int {
 
     // A header line, then the rest of the lines.
     file.seek(0);
-    let title = file.line();
+    let title = file.line() else "";
     out.writeln(title + ": " + file.lines().join(", "));
 
     notes.remove();

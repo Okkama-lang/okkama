@@ -11,7 +11,7 @@ import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "http/websocket" take WebSocketError, WebSocketMessage;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer;
 import "io/stream" take Closing;
 
 // The message being put together from the frames of one connection.
@@ -30,12 +30,12 @@ object WebSocketMessageAssembly does Closing {
 
     // Whether it was closed.
     closed() is bool {
-        bytes.closing().closed();
+        bytes.closed();
     }
 
     // Frees what it holds.
     close() is void {
-        bytes.closing().close();
+        bytes.close();
     }
 
     // Takes a frame of text or bytes, or one that continues them; gives the message it completes. WebSocketError.violation for a
@@ -55,16 +55,16 @@ object WebSocketMessageAssembly does Closing {
             confirm payload.size() <= maximum else throw self.long();
             return Maybe.some(self.message(opcode, payload));
         }
-        confirm payload.size() <= maximum - bytes.content().size() else throw self.long();
-        bytes.writing().write(payload);
+        confirm payload.size() <= maximum - bytes.size() else throw self.long();
+        bytes.write(payload);
         if opcode != 0 {
             begun.replace(opcode);
         }
         if !frame::Frame::final {
             return Maybe<WebSocketMessage>.none;
         }
-        let size = bytes.content().size();
-        let whole is @byte = if size == 0: [] else: bytes.reading().bytes(size);
+        let size = bytes.size();
+        let whole is @byte = if size == 0: [] else: bytes.bytes(size);
         let kind = begun.value();
         begun.replace(0);
         Maybe.some(self.message(kind, whole));

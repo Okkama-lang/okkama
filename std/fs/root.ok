@@ -14,8 +14,9 @@ module fs/root v1.0.0;
 // this way.
 
 import "encoding/utf" take Utf8Decoded;
+import "error" take InvalidArgument;
 import "fs" take DirectoryLocating, FileError, FileFailure, FileStat, TemporaryDirectory;
-import "io/stream" take Closing, InvalidReadLimit;
+import "io/stream" take Closing;
 import "runtime/fs" take path_encode;
 import "runtime/fs_root" as rooted;
 
@@ -108,7 +109,7 @@ object RootedEntry does Closing {
     // At most limit bytes (1 to 1048576) from offset of a regular file; [] past
     // its end.
     bytes_at(offset is int, limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             rooted.rooted_entry_read(state, offset, limit);
         }
@@ -121,7 +122,7 @@ object RootedEntry does Closing {
     // thread (#121): a slow disk holds up only the task that awaits it. Past
     // the end of the file the piece is empty.
     async piece(offset is int, limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             await rooted.rooted_entry_piece(state, offset, limit);
         }
@@ -200,7 +201,7 @@ async test "a rooted piece is read off the program's thread" {
             await entry.piece(offset: 0, limit: 0);
             false;
         }
-        catch e is InvalidReadLimit {
+        catch e is InvalidArgument {
             true;
         }
     );

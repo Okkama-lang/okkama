@@ -36,8 +36,8 @@ import "encoding/charset" take Charset, Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "async/atomic" take Atomic;
-import "io/stream" take AsyncReading, InvalidReadLimit;
-import "io/transfer" take ReadUntilEnd;
+import "io" take ReadUntilEnd;
+import "io/stream" take AsyncReading;
 import "fs" take TemporaryFile;
 import "runtime/bytes" take bytes_find, bytes_join;
 
@@ -277,7 +277,7 @@ hidden object FormPartReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         confirm !stopped.value() else throw InvalidState.because("the body is closed");
         if ended.value() {
             return [];

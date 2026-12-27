@@ -3,9 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
-import "io/buffer" take ByteBuffer;
+import "io" take BufferedAsyncWriting, ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "io/decorators" take BufferedAsyncWriting;
 
 object MemoryReading does AsyncReading {
     has buffer is ByteBuffer;
@@ -15,7 +14,7 @@ object MemoryReading does AsyncReading {
     }
 
     async bytes(limit is int) is @byte {
-        buffer.reading().bytes(limit);
+        buffer.bytes(limit);
     }
 }
 
@@ -25,17 +24,17 @@ object MemoryWriting does AsyncWriting {
     MemoryWriting(:buffer);
 
     async write(bytes is @byte) is AsyncWriting {
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         self;
     }
 
     async write(source is ByteSource) is AsyncWriting {
-        buffer.writing().write(source);
+        buffer.write(source);
         self;
     }
 
     async flush() is void {
-        buffer.writing().flush();
+        buffer.flush();
     }
 }
 
@@ -51,7 +50,7 @@ object Bench {
             await output.write([byte(v), byte(2)]);
             let before = output.buffered();
             await output.flush();
-            let result = before + output.buffered() + buffer.content().bytes().reduce(0) -> s, b {
+            let result = before + output.buffered() + buffer.content().reduce(0) -> s, b {
                 s + b.int();
             };
             total.replace(total.value() + result);

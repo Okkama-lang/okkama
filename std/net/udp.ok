@@ -14,11 +14,11 @@ module net/udp v1.0.0;
 // not make a Datagram a byte stream or transfer sender metadata to a new send.
 // Repeated observations preserve the snapshot; equality includes all metadata.
 
+import "io" take ByteSnapshot;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress, IpVersion, IpInterface;
 import "net/interface" take NetworkInterface;
 import "io/stream" take ByteSource;
-import "io/decorators" take ByteSnapshot;
 import "runtime/network";
 import "runtime/net" take ip_parse;
 import "strings/parse" take Number;

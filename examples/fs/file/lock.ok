@@ -16,7 +16,7 @@ main() is int {
     // Read, change and write back under an exclusive lock.
     let file = counter.opened(FileMode.reading_and_writing);
     let lock = file.lock(FileLockMode.exclusive) else panic "the counter is busy";
-    let count = Number(origin: file.content()).int();
+    let count = Number(origin: file.text()).int();
     file.rewrite((count + 1).string());
     out.writeln("locked exclusively: ", file.locked(FileLockMode.exclusive));
 

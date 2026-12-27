@@ -17,8 +17,8 @@ module digest v1.0.0;
 // A digest says that bytes are the same, not who made them: for that take crypto/hmac. Passwords go to crypto/password.
 
 import "error" take InvalidArgument;
+import "io" take ByteBuffer;
 import "io/stream" take Reading, AsyncReading;
-import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
 import "runtime/hex" take hex_encode;
 import "runtime/digest" take DigestState, digest_of, digest_of_text, digest_after,
@@ -766,7 +766,7 @@ hidden object DigestTestPieces does AsyncReading {
     has origin is Reading;
 
     DigestTestPieces(origin is @byte) {
-        self.origin = ByteBuffer(origin).reading();
+        self.origin = ByteBuffer(origin);
     }
 
     async bytes(limit is int) is @byte {
@@ -778,13 +778,13 @@ test "a reading is digested once, whatever the pieces" {
     let input is @byte = (0..1000).map() -> i {
         (i % 256).byte();
     };
-    let read = ReadDigest(origin: ByteBuffer(input).reading(), digest: Sha256(), chunk: 7);
+    let read = ReadDigest(origin: ByteBuffer(input), digest: Sha256(), chunk: 7);
     test.is(read.hex(), Sha256(input).hex());
     test.is(read.bytes(), Sha256(input).bytes());
-    test.is(ReadDigest(ByteBuffer().reading(), Md5()).hex(), Md5().hex());
-    test.is(ReadDigest(ByteBuffer("ab").reading(), Digesting.fake()).hex(), "6162");
+    test.is(ReadDigest(ByteBuffer(), Md5()).hex(), Md5().hex());
+    test.is(ReadDigest(ByteBuffer("ab"), Digesting.fake()).hex(), "6162");
     test.throws(InvalidArgument) {
-        ReadDigest(origin: ByteBuffer().reading(), digest: Sha256(), chunk: 0);
+        ReadDigest(origin: ByteBuffer(), digest: Sha256(), chunk: 0);
     };
 }
 

@@ -1,0 +1,42 @@
+// #244: deterministic small work scenario; independent oracle in oracles.py.
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+import "io" take ByteBuffer, Chunks, TextInput;
+
+object Bench {
+    Bench();
+
+    run(i is int, n is int, acc is int) is int {
+        if i == n {
+            return acc;
+        }
+        let v = i % 23 + 1;
+        let buffer = ByteBuffer("a" + v.string() + "\r\nb\u{e9}\ntail\n");
+        let size = buffer.size();
+        let input = TextInput(buffer);
+        let first = input.line() else "";
+        let second = input.line() else "";
+        let rest = input.text();
+        let chunks = Chunks(ByteBuffer([byte(v), byte(2), byte(3)]), 2).reduce(0) -> sum, chunk {
+            sum + chunk.size() * chunk[0].int();
+        };
+        let lines = TextInput(ByteBuffer("x\nyz")).reduce(0) -> sum, line {
+            2 * sum + line.length();
+        };
+        let result = size + first.length() + 2 * second.length() + 3 * rest.length() + chunks +
+            lines;
+        self.run(i + 1, n, acc + result);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

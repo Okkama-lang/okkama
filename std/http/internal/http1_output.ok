@@ -12,8 +12,7 @@ import "http/client_policy" take HttpLimits;
 import "http/internal/http1_body" take Http1Trailers;
 import "http/internal/http1_framing" take Http1Ending, Http1Framing;
 import "http/internal/http1_head" take Http1HeadBytes;
-import "io/decorators" take InvalidReading;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 
 // One message, checked before a byte of it is written.
 object Http1Message {
@@ -113,7 +112,7 @@ object Http1Message {
     hidden async piece(reader is BodyReading, limit is int) is @byte {
         let chunk = await reader.bytes(limit);
         confirm chunk.size() <= limit
-            else throw InvalidReading.because("a body gave more bytes than it was asked for");
+            else throw IoError.excess(limit, chunk.size());
         chunk;
     }
 

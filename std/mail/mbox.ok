@@ -13,13 +13,13 @@ module mail/mbox v1.0.0;
 // archive holds 1000 messages and 64 MiB. Mbox in mail/mbox_store keeps one in
 // a file.
 
+import "io" take ByteBuffer;
 import "mail/message" take MailMessage, ParsedMail;
 import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
 import "mime/media_type" take MimeItems, MimePosition;
 import "collections/sequence" take Sequencing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take ByteSource;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
 // The `From ` line before a message.
@@ -148,7 +148,7 @@ object MboxArchive does ByteSource {
     // The archive.
     bytes() is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let output = MboxOutput(
             buffer: buffer,
             maximum: limits::Limits::wire_bytes,
@@ -176,7 +176,7 @@ object MboxArchive does ByteSource {
             }
             output.write([10.byte()]);
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 
@@ -242,13 +242,13 @@ hidden object MboxOutput {
     }
 
     write(bytes is @byte) is void {
-        if bytes.size() > maximum - buffer.content().size() {
+        if bytes.size() > maximum - buffer.size() {
             if kind == "message_bytes" {
                 throw MimeLimitFailure.kind("body_bytes");
             }
             throw MboxLimitExceeded.kind(kind);
         }
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
     }
 }
 
@@ -480,7 +480,7 @@ hidden object MboxDecodedRecord {
         confirm stop - start >= 2 && origin[stop - 1].int() == 10 && origin[stop - 2].int() == 10
             else throw InvalidMbox.located(stop, "record requires an extra empty delimiter line");
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let output = MboxOutput(
             buffer: buffer,
             maximum: limits::Limits::body_bytes,
@@ -504,7 +504,7 @@ hidden object MboxDecodedRecord {
         }
         MboxRecord(
             separator: separator,
-            message: ParsedMail(buffer.content().bytes(), limits).message()
+            message: ParsedMail(buffer.content(), limits).message()
         );
     }
 }

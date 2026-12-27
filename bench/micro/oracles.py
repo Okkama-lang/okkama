@@ -2617,6 +2617,7 @@ TAIL244_ORACLES = {
     'config-ini-write': lambda i, v, x: 2*len(f'[s]\nn = {x}\ntext = a b\n'),
     'debug-dumper-work': lambda i, v, x: 101+5*len(x),
     'io-reading-work': lambda i, v, x: 2*v+3,
+    'io-text-input': lambda i, v, x: 12+len(str(v)) + 1+len(str(v)) + 2*2 + 3*5 + 2*v+3 + 4,
     'io-buffer-writing': lambda i, v, x: 3*v+11+2*sum(map(ord,x)),
     'io-transfer-work': lambda i, v, x: len(x)+1+120+sum(map(ord,x)),
     'io-input-work': lambda i, v, x: v+9,

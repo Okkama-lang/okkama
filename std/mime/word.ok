@@ -5,12 +5,12 @@ module mime/word v1.0.0;
 //     EncodedWord("Grüße").string();                    // "=?UTF-8?B?R3LDvMOfZQ==?="
 //     DecodedWords("=?utf-8?b?R3LDvMOfZQ==?=").string(); // "Grüße"
 
+import "io" take ByteBuffer;
 import "mime/media_type" take MimeToken, InvalidMediaType, MimeItems, MimePosition;
 import "encoding/error" take EncodingError;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "encoding/hex" take HexDecoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
 // Where words are decoded: in unstructured text, or where they are not allowed.
@@ -130,8 +130,7 @@ object DecodedWords {
         }
         WordText(origin: origin, charset: "US-ASCII", offset: 0).validate();
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
+        defer output.close();
         let characters = origin.characters();
         let position = MimePosition(0);
         let previous = WordPrevious(false);
@@ -146,7 +145,7 @@ object DecodedWords {
             }
             let start = position.index();
             if start == origin.length() {
-                writer.write(Utf8Encoded(origin.slice(space, start)).bytes());
+                output.write(Utf8Encoded(origin.slice(space, start)).bytes());
                 last;
             }
             loop {
@@ -159,7 +158,7 @@ object DecodedWords {
             let token = origin.slice(start, position.index());
             let encoded = token.starts_with("=?");
             if !previous.encoded() || !encoded {
-                writer.write(Utf8Encoded(origin.slice(space, start)).bytes());
+                output.write(Utf8Encoded(origin.slice(space, start)).bytes());
             }
             let text = if encoded {
                 ParsedEncodedWord(origin: token, offset: start).string();
@@ -167,12 +166,12 @@ object DecodedWords {
             else {
                 token;
             };
-            writer.write(Utf8Encoded(text).bytes());
+            output.write(Utf8Encoded(text).bytes());
             previous = previous.following(encoded);
-            confirm output.content().size() <= maximum
+            confirm output.size() <= maximum
                 else throw EncodedWordLimitExceeded.kind("output");
         }
-        let bytes = output.content().bytes();
+        let bytes = output.content();
         confirm bytes.size() <= maximum else throw EncodedWordLimitExceeded.kind("output");
         Utf8Decoded(bytes).string();
     }
@@ -308,8 +307,7 @@ hidden object QWordBytes {
 
     bytes() is @byte {
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
+        defer output.close();
         let characters = origin.characters();
         let position = MimePosition(0);
         loop {
@@ -325,13 +323,13 @@ hidden object QWordBytes {
                 catch failure is EncodingError {
                     throw InvalidEncodedWord.located(offset + index, "invalid Q escape");
                 };
-                writer.write(bytes);
+                output.write(bytes);
                 position = position.following(index + 3);
             }
             else {
                 confirm code >= 33 && code <= 126 && code != 63
                     else throw InvalidEncodedWord.located(offset + index, "invalid Q literal");
-                writer.write([if code == 95 {
+                output.write([if code == 95 {
                     32.byte();
                 }
                 else {
@@ -340,7 +338,7 @@ hidden object QWordBytes {
                 position = position.following(index + 1);
             }
         }
-        output.content().bytes();
+        output.content();
     }
 }
 

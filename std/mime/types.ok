@@ -9,6 +9,7 @@ module mime/types v1.0.0;
 // Only the name is looked at, never the file. SystemMediaTypes reads the host's
 // mime.types files on top of a fallback.
 
+import "io" take ByteBuffer;
 import "mime/media_type" take MediaType, MimeItems, MimePosition, InvalidMediaType;
 import "fs/path" take Path, PathStyle;
 import "fs" take File, FileError;
@@ -16,7 +17,6 @@ import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 
 // Something that maps extensions to media types.
@@ -460,10 +460,10 @@ hidden object OptionalMediaFile {
         let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         try {
             loop {
-                let remaining = maximum - buffer.content().size();
+                let remaining = maximum - buffer.size();
                 let amount = if remaining < 65536 {
                     remaining + 1;
                 }
@@ -473,9 +473,9 @@ hidden object OptionalMediaFile {
                 let bytes = file.bytes(amount);
                 last if bytes.size() == 0;
                 confirm bytes.size() <= remaining else throw MediaTypeLimitExceeded.kind("bytes");
-                buffer.writing().write(bytes);
+                buffer.write(bytes);
             }
-            buffer.content().bytes();
+            buffer.content();
         }
         catch FileError.not_found(_) {
             [];

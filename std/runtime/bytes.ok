@@ -1,6 +1,6 @@
 module runtime/bytes v1.0.0;
 
-// The native layer under encoding/binary and io/input: the calls those modules make into the host runtime. Programs use
+// The native layer under encoding/binary and io: the calls those modules make into the host runtime. Programs use
 // those modules instead; these declarations may change with the runtime.
 //
 // A range of bytes, read where it is. Every native takes the bytes start to end of source, end excluded; the callers

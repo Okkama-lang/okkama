@@ -6,14 +6,15 @@ module http/internal/websocket_upgrade v1.0.0;
 
 import "async/atomic" take Atomic;
 import "encoding/charset" take AsciiDecoded, AsciiEncoded;
+import "error" take InvalidArgument;
 import "http" take ByteBodyInput, Headers, Response, Status, StatusClass;
 import "http/internal/http1_head" take Http1HeadText;
 import "http/internal/http1_input" take Http1Input;
 import "http/internal/http1_output" take Http1Message;
 import "http/internal/websocket_handshake" take WebSocketClientHandshake;
 import "http/websocket" take WebSocketError, WebSocketProtocols;
-import "io/buffer" take ByteBuffer;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, InvalidReadLimit;
+import "io" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "url/value" take ParsedUrl;
 
 // A connection the server agreed to.
@@ -81,7 +82,7 @@ object WebSocketPrefixedInput does AsyncReading {
 
     // At most limit bytes.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         let start = offset.value();
         let left = prefix.size() - start;
         if left == 0 {
@@ -106,12 +107,12 @@ hidden object OpeningTestOutput does AsyncWriting {
     }
 
     async write(bytes is @byte) is AsyncWriting {
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         self;
     }
 
     bytes() is @byte {
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 
@@ -181,7 +182,7 @@ async test "a prefixed input gives its prefix first, in pieces, then its origin"
     test.is(await input.bytes(2), [1.byte(), 2.byte()]);
     test.is(await input.bytes(8), [9.byte()]);
     test.is(await input.bytes(8), [3.byte(), 4.byte()]);
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         await input.bytes(0);
     };
     test.ok(!origin.closed());

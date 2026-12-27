@@ -41,9 +41,7 @@ import "encoding/charset" take Charset;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
 import "fs/path" take Path;
-import "io/stream" take ByteSource, Closing, InvalidReadLimit, Reading, ReadingText, Writing,
-    WritingText;
-import "io/stdin" take EndOfInput;
+import "io/stream" take ByteSource, Closing, Reading, ReadingText, Writing, WritingText;
 import "runtime/environment" take environment_snapshot;
 import "runtime/fs" take FileLockState, FileState, TemporaryDirectoryState, chmod, copy_file,
     directory_kinds, directory_remove_tree, directory_sync, file_content, file_lock_close,
@@ -384,14 +382,14 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
         self.close();
     }
 
-    // The next line without its LF and one CR before it; EndOfInput at the end.
-    line() is string {
+    // The next line without its LF and one CR before it, or none at the end.
+    line() is Maybe<string> {
         try {
-            file_state_read_line(state);
+            Maybe.some(file_state_read_line(state));
         }
         catch failure is NativeFailure {
             if failure.code() == "end_of_input" {
-                throw EndOfInput.reached;
+                return Maybe<string>.none;
             }
             throw FileFailure(failure, location).error();
         }
@@ -415,7 +413,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
     }
 
     // The text that is left.
-    content() is string {
+    text() is string {
         try {
             file_state_read_text(state);
         }
@@ -424,11 +422,10 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
         }
     }
 
-    // The next byte; EndOfInput at the end.
-    byte() is byte {
+    // The next byte, or none at the end.
+    byte() is Maybe<byte> {
         let one = self.bytes(1);
-        confirm one.size() == 1 else throw EndOfInput.reached;
-        one[0];
+        if one.size() == 0: Maybe<byte>.none else: Maybe.some(one[0]);
     }
 
     // The bytes that are left.
@@ -443,7 +440,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
 
     // At most limit bytes; [] at the end.
     bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             file_state_read(state, limit);
         }
@@ -1616,31 +1613,27 @@ test "an open file reads and writes text and bytes in any order" {
     test.ok(out.closed());
     let input = file.opened();
     defer input.close();
-    test.is(input.line(), "size 3");
+    test.is(input.line(), Maybe.some("size 3"));
     test.is(input.offset(), 7);
     test.is(input.bytes(3), @byte(0, 255, 1));
-    test.is(input.line(), "tail");
-    test.is(input.content(), "é");
+    test.is(input.line(), Maybe.some("tail"));
+    test.is(input.text(), "é");
     test.is(input.bytes(9), []);
-    test.is(input.content(), "");
+    test.is(input.text(), "");
     test.is(input.batch(), []);
-    test.throws(EndOfInput) {
-        input.line();
-    };
-    test.throws(InvalidReadLimit) {
+    test.is(input.line(), Maybe<string>.none);
+    test.throws(InvalidArgument) {
         input.bytes(0);
     };
     input.seek(-2, SeekOrigin.end);
-    test.is(input.content(), "é");
+    test.is(input.text(), "é");
     input.seek(7);
     input.seek(1, SeekOrigin.current);
     test.is(input.offset(), 8);
-    test.is(input.byte().int(), 255);
+    test.is(input.byte(), Maybe.some(255.byte()));
     test.is(input.bytes(), @byte(1, 116, 97, 105, 108, 10, 195, 169));
     test.is(input.bytes(), []);
-    test.throws(EndOfInput) {
-        input.byte();
-    };
+    test.is(input.byte(), Maybe<byte>.none);
 }
 
 test "a for over an open file walks the lines that are left" {
@@ -1650,7 +1643,7 @@ test "a for over an open file walks the lines that are left" {
     file.write("line\n".repeat(30000), "end");
     let input = file.opened();
     defer input.close();
-    test.is(input.line(), "line");
+    test.is(input.line(), Maybe.some("line"));
     let seen is @string = input.map() -> line {
         line;
     };
@@ -1686,12 +1679,12 @@ test "what is written waits until flush, a read or the close; both ways through 
     test.is(file.text(), "kept?");
     both.rewrite("new", " text");
     both.seek(0);
-    test.is(both.content(), "new text");
+    test.is(both.text(), "new text");
     let more = file.opened(FileMode.reading_and_appending);
     defer more.close();
     more.write("!");
     more.seek(0);
-    test.is(more.content(), "new text!");
+    test.is(more.text(), "new text!");
 }
 
 test "an open file has a charset; what does not fit it is FileError.invalid_text" {
@@ -1712,7 +1705,7 @@ test "an open file has a charset; what does not fit it is FileError.invalid_text
         out.close();
         test.is(file.bytes(), encodings[name]);
         let input = file.opened(charset: Charset(name));
-        test.is(input.line(), "hé");
+        test.is(input.line(), Maybe.some("hé"));
         input.close();
         test.is(Charset(name).decoded(file.bytes()), "hé\n");
     }
@@ -1853,7 +1846,7 @@ test "errors name the path and tell a missing file from a directory in the way" 
     });
     reading.close();
     test.ok(try {
-        reading.content();
+        reading.text();
         false;
     }
     catch FileError.refused(_, _) {
@@ -1861,7 +1854,7 @@ test "errors name the path and tell a missing file from a directory in the way" 
     });
     let writing = plain.opened(FileMode.appending);
     test.ok(try {
-        writing.content();
+        writing.text();
         false;
     }
     catch FileError.refused(_, _) {
@@ -1978,7 +1971,7 @@ test "replace: a new file and an old one, whole or not at all" {
     file.change_mode(PermissionMode(416));
     let reader = file.opened();
     file.replace(@byte(0, 1, 0));
-    test.is(reader.content(), "new config");
+    test.is(reader.text(), "new config");
     reader.close();
     test.is(file.bytes(), @byte(0, 1, 0));
     test.is(file.stat().mode().string(), "rw-r-----");
