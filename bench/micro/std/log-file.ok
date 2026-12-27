@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "logging/file" take LogFile, FileLogOptions;
+import "logging/file" take LogFile;
 import "fs" take File, PermissionMode, TemporaryDirectory;
 import "os/environment" take Environment;
 import "encoding/utf" take Utf8Encoded;
@@ -16,7 +16,7 @@ object Bench {
         if i == n { return acc; }
         let scratch = TemporaryDirectory(parent: parent.temporary(), prefix: "okkama-log-");
         let path = scratch.path().child("app.log");
-        let log = LogFile(path: path, options: FileLogOptions(permissions: PermissionMode(384), flush_each: i % 2 == 0, sync_each: false));
+        let log = LogFile(path: path, permissions: PermissionMode(384));
         log.write(Utf8Encoded("line " + i.string() + "\n").bytes());
         log.write(Utf8Encoded("second\n").bytes());
         log.flush();

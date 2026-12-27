@@ -47,9 +47,6 @@ native open(path is @byte, flags is int, mode is int) is FileHandle;
 // Writes bytes to handle; how many were written.
 native write(handle is FileHandle, bytes is @byte) is int;
 
-// Flushes handle's buffers.
-native flush(handle is FileHandle) is bool;
-
 // Flushes handle's file to the disk.
 native sync(handle is FileHandle) is bool;
 

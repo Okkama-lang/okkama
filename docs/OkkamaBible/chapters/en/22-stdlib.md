@@ -228,10 +228,7 @@ spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
 can still construct a `SystemClock()` anywhere it likes. The library itself
-does so only in its own tests and in defaults its signatures show. The one
-clock a caller does not hand in is a `Logger`'s, for the timestamps of its
-records, which nothing compares; `NamedLogging(clock:)` takes one when a
-test wants fixed timestamps.
+does so only in its own tests and in defaults its signatures show.
 
 ## 22.7 Failures and asynchrony
 
@@ -795,8 +792,8 @@ the program's own object. A record below the logger's level costs one
 question inside the logger and builds no record. Call arguments are still
 evaluated first; guard costly fields with `log.enabled(LogLevel.debug)`.
 Destinations wrap one another: `RedactedLogs` writes
-the named fields as `[redacted]` before anything reaches the destination
-it wraps, so those configured fields never reach the log in clear text.
+the named fields as `[redacted]`, at any depth, before anything reaches the
+destination it wraps, so those fields never reach the log in clear text.
 Messages and other fields are not redacted by that field-name policy. The
 example's own destination leaves out the time and the process id, so its
 output is the same on every run.
@@ -804,7 +801,9 @@ output is the same on every run.
 `Logger("shop")` defaults to `StderrLogs()`: it formats the same text
 lines, then gives their UTF-8 bytes to a bounded host buffer whose writer
 runs off the task scheduler. Servers and async code can use it directly;
-`StderrLogs(json: true)` selects JSON. After the tasks that log have settled,
+`StderrLogs(json: true)` selects JSON. `log + JsonField("request", id)` is a
+logger whose every record has the field, and `log.child("db")` is called
+`shop.db`. After the tasks that log have settled,
 call `await log.drain()`; the host waits at most two seconds, and
 `WebApplication.listen()` does this at shutdown. A full buffer drops whole
 lines and reports their count in the stream; `dropped()` reads the shared

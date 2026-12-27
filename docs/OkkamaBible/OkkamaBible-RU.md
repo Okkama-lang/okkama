@@ -23262,10 +23262,7 @@ Number(Utf8Arguments(ProcessArguments()).item(0)).int()
 
 Правило — библиотечное, а не языковое (раздел 21.4): программа по-прежнему
 может создать `SystemClock()` где угодно. Сама библиотека делает это только в
-своих тестах и в умолчаниях, которые видны в её сигнатурах. Единственные
-часы, которые вызывающий не передаёт, — часы `Logger` для отметок времени
-его записей, которые ничто не сравнивает; `NamedLogging(clock:)` принимает
-их, когда тесту нужны постоянные отметки.
+своих тестах и в умолчаниях, которые видны в её сигнатурах.
 
 ## 22.7 Отказы и асинхронность
 
@@ -24295,7 +24292,6 @@ import "config/environment" take EnvironmentSettings;
 import "os/environment" take Environment;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel, LogLevelName;
-import "logging/name" take LogName;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "logging/redact" take RedactedLogs;
@@ -24314,12 +24310,12 @@ object Lines does LogWriting {
     // Writes one record to stdout.
     write(origin is LogRecord) is void {
         Stdout().writeln(LogLevelName(origin::Entry::level).string() + " " +
-            origin.context().name().string() + ": " + origin::Entry::message + " " +
-            origin.context().fields().values().string());
+            origin::Entry::name + ": " + origin::Entry::message + " " +
+            origin::Entry::fields.string());
     }
 
     // Every name and level is accepted.
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 }
@@ -24343,7 +24339,7 @@ main() is int {
     );
     let log = Logger(
         name: "shop.auth",
-        destination: RedactedLogs(origin: Lines(), names: ["password"]),
+        destination: RedactedLogs(Lines(), "password"),
         level: LogLevel.info
     );
     log.debug("not written, not even built");
@@ -24379,8 +24375,8 @@ INFO shop.auth: login {"user":"ann","password":"[redacted]"}
 программы. Запись ниже уровня логгера стоит одного вопроса внутри логгера и
 не строит запись. Аргументы вызова всё же вычисляются заранее; дорогие поля
 защищают проверкой `log.enabled(LogLevel.debug)`.
-Назначения оборачивают друг друга: `RedactedLogs` пишет названные поля как
-`[redacted]` раньше, чем что-либо дойдёт до обёрнутого назначения, так что
+Назначения оборачивают друг друга: `RedactedLogs` пишет названные поля на
+любой глубине как `[redacted]` раньше, чем что-либо дойдёт до обёрнутого назначения, так что
 эти настроенные поля не попадают в журнал открытым текстом. Сообщения и
 другие поля эта политика по именам полей не скрывает. Собственное назначение
 примера не печатает время и номер процесса, поэтому его вывод одинаков при
@@ -24389,7 +24385,9 @@ INFO shop.auth: login {"user":"ann","password":"[redacted]"}
 По умолчанию `Logger("shop")` пишет через `StderrLogs()`: он форматирует те
 же текстовые строки и передаёт их байты UTF-8 в ограниченный буфер хоста,
 который пишет их вне планировщика задач. Серверы и асинхронный код могут
-пользоваться им напрямую. Для JSON есть `StderrLogs(json: true)`. Когда задачи,
+пользоваться им напрямую. Для JSON есть `StderrLogs(json: true)`.
+`log + JsonField("request", id)` — логгер, у каждой записи которого есть это
+поле, а `log.child("db")` называется `shop.db`. Когда задачи,
 которые пишут в журнал, завершились, вызови `await log.drain()` — ожидание
 ограничено двумя секундами; `WebApplication.listen()` делает это при
 остановке сервера. Переполненный буфер отбрасывает строки целиком и сообщает
@@ -30158,20 +30156,15 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `logging/enrichment` | Loggers that add fields to every record, or log under a child name. |
-| `logging/field` | Structured fields of log records: JSON members. |
-| `logging/file` | Log files: appended to, flushed or synced as told, reopened after outside rotation. |
+| `logging/error` | What goes wrong when a record is written. |
+| `logging/file` | Log files: appended to, rotated by size or by time, reopened after another program moved them. |
 | `logging/filter` | Which records pass: a level per logger name, the longest name winning. |
 | `logging/level` | Log levels, from debug to critical. |
-| `logging/line` | Log records as lines: text for people, JSON for machines. |
 | `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise. |
-| `logging/name` | Logger names: dotted segments, `shop.db.pool`. |
-| `logging/named` | Named loggers with their clock, fixed fields and process id; Logger is the short form. |
 | `logging/queue` | Writing records in the background through a bounded queue. |
-| `logging/record` | Log records: when, how important, the message, the logger's context and an optional cause. |
+| `logging/record` | Log records: when, how important, which logger, the message, its fields and what caused it. |
 | `logging/redact` | Hiding secrets in log records before they are written. |
-| `logging/rotation` | Log files that rotate by size or by time, keeping some backups. |
-| `logging/stream` | Writing records as lines to a stream or a terminal. |
+| `logging/stream` | Writing records as lines to standard error, a stream or a terminal. |
 | `logging/syslog` | Syslog over UDP (RFC 5424). |
 | `logging/write` | Destinations of log records, and ways to combine them. |
 
@@ -30362,7 +30355,7 @@ is a role`, раздел 4.7).
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
-| `runtime/process` | The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
+| `runtime/process` | The native layer under cli/arguments, logging/logger, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
 | `runtime/random` | The native layer under random/source: the calls those modules make into the host runtime. |
@@ -30380,7 +30373,7 @@ is a role`, раздел 4.7).
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
-| `runtime/unicode_character` | The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime. |
+| `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
@@ -30538,7 +30531,7 @@ is a role`, раздел 4.7).
 | `io` | What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `locale` | Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical. |
-| `logging` | Application logging. |
+| `logging` | Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting. |
 | `operators` | Operator roles (#215). |
 | `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |

@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "logging/logger" take Logger;
 import "logging/write" take CollectedLogs;
-import "logging/level" take LogLevel, LogLevelName, LogLevelFromName;
+import "logging/level" take LogLevel, LogLevelName;
 
 object Bench {
     Bench();
@@ -15,7 +15,7 @@ object Bench {
         logger.info("hello");
         logger.warning("careful " + i.string());
         if i % 2 == 0 { logger.error("broken"); }
-        let parsed = LogLevelFromName(["debug", "info", "warning", "error", "critical"][i % 5]).level();
+        let parsed = LogLevelName(["debug", "info", "warning", "error", "critical"][i % 5]).level();
         let enabled = if logger.enabled(parsed) { 1; } else { 0; };
         self.run(i + 1, n, acc + (collected.size() + enabled + LogLevelName(parsed).string().length()) % 7);
     }

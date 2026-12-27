@@ -1,6 +1,6 @@
 module runtime/process v1.0.0;
 
-// The native layer under cli/arguments, logging/named, os/command_capture,
+// The native layer under cli/arguments, logging/logger, os/command_capture,
 // os/pipeline_capture: the calls those modules make into the host runtime.
 // Programs use those modules instead; these declarations may change with the
 // runtime.

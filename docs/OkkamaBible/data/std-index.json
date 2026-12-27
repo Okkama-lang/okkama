@@ -96,7 +96,7 @@
    ],
    [
     "logging",
-    "Application logging."
+    "Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting."
    ],
    [
     "operators",
@@ -553,16 +553,12 @@
   ],
   "logging": [
    [
-    "logging/enrichment",
-    "Loggers that add fields to every record, or log under a child name."
-   ],
-   [
-    "logging/field",
-    "Structured fields of log records: JSON members."
+    "logging/error",
+    "What goes wrong when a record is written."
    ],
    [
     "logging/file",
-    "Log files: appended to, flushed or synced as told, reopened after outside rotation."
+    "Log files: appended to, rotated by size or by time, reopened after another program moved them."
    ],
    [
     "logging/filter",
@@ -573,20 +569,8 @@
     "Log levels, from debug to critical."
    ],
    [
-    "logging/line",
-    "Log records as lines: text for people, JSON for machines."
-   ],
-   [
     "logging/logger",
     "A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise."
-   ],
-   [
-    "logging/name",
-    "Logger names: dotted segments, `shop.db.pool`."
-   ],
-   [
-    "logging/named",
-    "Named loggers with their clock, fixed fields and process id; Logger is the short form."
    ],
    [
     "logging/queue",
@@ -594,19 +578,15 @@
    ],
    [
     "logging/record",
-    "Log records: when, how important, the message, the logger's context and an optional cause."
+    "Log records: when, how important, which logger, the message, its fields and what caused it."
    ],
    [
     "logging/redact",
     "Hiding secrets in log records before they are written."
    ],
    [
-    "logging/rotation",
-    "Log files that rotate by size or by time, keeping some backups."
-   ],
-   [
     "logging/stream",
-    "Writing records as lines to a stream or a terminal."
+    "Writing records as lines to standard error, a stream or a terminal."
    ],
    [
     "logging/syslog",
@@ -1136,7 +1116,7 @@
    ],
    [
     "runtime/process",
-    "The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime."
+    "The native layer under cli/arguments, logging/logger, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime."
    ],
    [
     "runtime/public_suffix",
@@ -1208,7 +1188,7 @@
    ],
    [
     "runtime/unicode_character",
-    "The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime."
+    "The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime."
    ],
    [
     "runtime/unicode_normalization",

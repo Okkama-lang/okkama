@@ -24,6 +24,43 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Logging has one logger, and a destination is put together from objects that say what they do (#1785).**
+
+  ```okkama
+  import "logging/logger" take Logger;
+  import "logging/file" take LogFile, SizeRotation;
+  import "logging/redact" take RedactedLogs;
+  import "logging/stream" take StreamLogs;
+
+  let file = LogFile(path: "app.log", rotation: SizeRotation(10000000));
+  let log = Logger(name: "shop", destination: RedactedLogs(StreamLogs(file), "password", "card"));
+  log.error("payment failed", failure, JsonField("order", 17));   // with the error that caused it
+  let request = log + JsonField("request", id);                   // every record has the field
+  let db = log.child("db");                                       // "shop.db"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `NamedLogging(name:, destination:, clock:, fields:)`, `FieldLogging(origin: log, fields: LogFields(JsonField("request", id)))` | `Logger(name:, destination:, level:, fields:, clock:, process:)`, `log + JsonField("request", id)` |
+  | `LogFields(…)`, `EmptyLogFields()`, `CombinedLogFields(base:, added:)` | a `Json` object; of two fields with one name the later counts, it was an error |
+  | `LogName("shop", "db")`, `ChildLogName(origin:, segment:).name()` | the text `"shop.db"`, `log.child("db")` |
+  | `LogLevelFromName(text).level()`, `LogLevelOrder(left:, right:).order()` | `LogLevelName(text).level()`; two `LogLevelName` compare |
+  | `LogRecord(occurred:, level:, message:, context: LogContext(name:, fields:, process:), cause:)` | `LogRecord(time:, level:, name:, message:, fields:, process:, cause:)` |
+  | `record.context().fields().values()`, `record.context().name().string()`, `record.has_cause()` and `record.cause()` | `record::Entry::fields`, `::name`, `::cause`, a `Maybe<Error>` |
+  | `TextLogLine(origin: record, zone: z).string()`, `JsonLogLine(record).string()` | `record.text_line(z)`, `record.json_line()` |
+  | `TextStreamLogs(origin:, zone:)`, `JsonStreamLogs(stream)` | `StreamLogs(origin:, zone:)`, `StreamLogs(origin:, json: true)` |
+  | `TextTerminalLogs`, `JsonTerminalLogs`, `LogStyles([LogStyle(level:, style:)])` | `TerminalLogs(output)`, which has styles; others are a map from `LogLevel` |
+  | `LevelThresholds(fallback:, overrides: [LevelOverride(name:, level:)])` | `LogLevels(level:, overrides: ["shop.db": LogLevel.debug])`, or `level:` and `overrides:` of `AllowedLogs` |
+  | `RedactedLogs(origin:, names: ["password"])` | `RedactedLogs(logs, "password")`; `replacement:` when wanted |
+  | `LogFile(path: Path("app.log"), options: FileLogOptions(permissions:, flush_each:, sync_each:))` | `LogFile("app.log")`; `permissions:` and `sync:` when wanted |
+  | `RotatingLogFile(path:, options:, rotation: SizeRotating(n), backups:, clock:)`, `IntervalRotating` | `LogFile(path:, rotation: SizeRotation(n))`, `IntervalRotation(interval, zone)`; five old files are kept unless `backups:` says |
+  | `QueuedLogs(…, options: LogQueueOptions(…))`, `SynchronousLogDelivery(logs)`, role `LogDraining` | `QueuedLogs(origin: logs, scope:)`; `capacity:` and `overflow:` when wanted |
+  | `SyslogLogs(…, options: SyslogOptions(…))` | `SyslogLogs(origin:, application:, scope:)`; `host:`, `facility:`, `limit:` when wanted |
+  | `InvalidLogName`, `InvalidLogRotation`, `InvalidSyslogOptions` and sixteen more | `LogError`; `InvalidArgument` and `InvalidState` of `error` |
+
+  `IntervalRotation` follows the periods of the clock in its zone and the time of the file, so a program started every day rotates a daily log.
+  A line with two fields takes 1.25 µs to standard error instead of 1.74, 1.08 to a stream instead of 1.79, and 4.0 to a file that rotates
+  instead of 8.4.
 - **Lists, case and sorting in a language: `LocaleLists`, `LocaleCase`, `LocaleSorting` (#1784).**
 
   ```okkama
@@ -1343,6 +1380,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A log file that rotates goes on after a write or a rotation failed. The first error was thrown at every later record, so a disk
+  that was full for a second ended the log until the program was started again (#1786).
+- `QueuedLogs` and `SyslogLogs` go on after a record that was not delivered: it is counted in `dropped()`, and the next one is sent.
+  One record too long for a datagram, or a restart of the syslog daemon, ended logging for good (#1787).
+- `RedactedLogs` hides a field at any depth. A password inside another field, as in `{"user": {"password": …}}`, was written
+  as it is (#1788).
 - The REPL goes on after an error enum with data in two or more cases, such as `JsonError`. Every input after `import "json"`
   with a use of it failed: "the session program repeats the object name" (#1779).
 - A `.gz` file made of several streams (`cat a.gz b.gz`, `pigz`, `bgzip`) and a `.zst` file of several frames were

@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-302 of 356 non-runtime module files have an explicitly declared measured action.
+296 of 351 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -195,19 +195,14 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/sorting` | — |
 | `locale/system` | system-locales |
 | `logging` | — |
-| `logging/enrichment` | log-pipeline |
-| `logging/field` | json-log-line, logging-names-fields |
-| `logging/file` | log-file, logging-files |
+| `logging/error` | — |
+| `logging/file` | size-rotation, log-file, logging-logger-rotation, logging-files, logging-rotating-file |
 | `logging/filter` | log-pipeline, logging-writers, logging-names-fields |
 | `logging/level` | logger-levels, logging-lines |
-| `logging/line` | json-log-line, logging-lines |
-| `logging/logger` | logger-levels, logging-lines, logging-logger-rotation |
-| `logging/name` | json-log-line, logging-names-fields |
-| `logging/named` | log-pipeline |
-| `logging/queue` | queued-logs, logging-logger-rotation |
+| `logging/logger` | log-pipeline, logger-levels, logging-names-fields, logging-lines, logging-logger-rotation |
+| `logging/queue` | queued-logs |
 | `logging/record` | json-log-line, logging-lines |
 | `logging/redact` | log-pipeline, logging-writers, logging-lines |
-| `logging/rotation` | size-rotation, logging-logger-rotation, logging-rotating-file |
 | `logging/stream` | json-stream-logs, logging-lines |
 | `logging/syslog` | — |
 | `logging/write` | log-pipeline, logger-levels, logging-writers |

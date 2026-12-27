@@ -1,25 +1,27 @@
-module logging/syslog v1.0.0;
+module logging/syslog v2.0.0;
 
 // Syslog over UDP (RFC 5424).
 //
-//     let logs = SyslogLogs(origin: udp, facility: SyslogFacility.daemon, host: "web-1", application: "shop",
-//         capacity: 1024, overflow: LogOverflow.drop_oldest, scope: scope);
+//     let logs = SyslogLogs(origin: udp, application: "shop", host: "web-1", scope: scope);
+//     Logger(name: "shop", destination: logs);
 //
 // Records are queued and sent in the background; levels map to severities
 // (critical 2, error 3, warning 4, info 6, debug 7).
 
-import "logging/level" take LogLevel;
-import "logging/record" take LogRecord, LogContext;
-import "logging/name" take LogName;
-import "logging/field" take LogFields;
-import "time/clock" take Instant;
-import "logging/line" take JsonLogLine;
-import "logging/write" take LogWriting;
-import "logging/queue" take QueuedLogs, LogQueueOptions, LogOverflow, LogDelivering, LogDraining;
+import "async/scope" take FutureScope, Supervising;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "io" take ByteSnapshot;
 import "io/stream" take ByteSource, Closing, IoError;
-import "encoding/utf" take Utf8Encoded;
-import "net/udp" take UdpConnection, DatagramTooLarge;
-import "async/scope" take Supervising;
+import "logging/level" take LogLevel;
+import "logging/logger" take Logger;
+import "logging/queue" take QueuedLogs, LogOverflow, LogDelivering;
+import "logging/record" take LogRecord;
+import "logging/write" take LogWriting;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/udp" take DatagramTooLarge, UdpBinding, UdpConnecting, UdpConnection, UdpOptions;
+import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "time/rfc3339" take Rfc3339;
 
@@ -60,298 +62,155 @@ hidden object SyslogFacilityCode {
 
     code() is int {
         match origin {
-            case SyslogFacility.kernel {
-                0;
-            }
-            case SyslogFacility.user {
-                1;
-            }
-            case SyslogFacility.mail {
-                2;
-            }
-            case SyslogFacility.daemon {
-                3;
-            }
-            case SyslogFacility.authorization {
-                4;
-            }
-            case SyslogFacility.syslog {
-                5;
-            }
-            case SyslogFacility.printer {
-                6;
-            }
-            case SyslogFacility.news {
-                7;
-            }
-            case SyslogFacility.uucp {
-                8;
-            }
-            case SyslogFacility.clock {
-                9;
-            }
-            case SyslogFacility.private_authorization {
-                10;
-            }
-            case SyslogFacility.ftp {
-                11;
-            }
-            case SyslogFacility.ntp {
-                12;
-            }
-            case SyslogFacility.audit {
-                13;
-            }
-            case SyslogFacility.alert {
-                14;
-            }
-            case SyslogFacility.clock2 {
-                15;
-            }
-            case SyslogFacility.local0 {
-                16;
-            }
-            case SyslogFacility.local1 {
-                17;
-            }
-            case SyslogFacility.local2 {
-                18;
-            }
-            case SyslogFacility.local3 {
-                19;
-            }
-            case SyslogFacility.local4 {
-                20;
-            }
-            case SyslogFacility.local5 {
-                21;
-            }
-            case SyslogFacility.local6 {
-                22;
-            }
-            case SyslogFacility.local7 {
-                23;
-            }
+            case SyslogFacility.kernel: 0;
+            case SyslogFacility.user: 1;
+            case SyslogFacility.mail: 2;
+            case SyslogFacility.daemon: 3;
+            case SyslogFacility.authorization: 4;
+            case SyslogFacility.syslog: 5;
+            case SyslogFacility.printer: 6;
+            case SyslogFacility.news: 7;
+            case SyslogFacility.uucp: 8;
+            case SyslogFacility.clock: 9;
+            case SyslogFacility.private_authorization: 10;
+            case SyslogFacility.ftp: 11;
+            case SyslogFacility.ntp: 12;
+            case SyslogFacility.audit: 13;
+            case SyslogFacility.alert: 14;
+            case SyslogFacility.clock2: 15;
+            case SyslogFacility.local0: 16;
+            case SyslogFacility.local1: 17;
+            case SyslogFacility.local2: 18;
+            case SyslogFacility.local3: 19;
+            case SyslogFacility.local4: 20;
+            case SyslogFacility.local5: 21;
+            case SyslogFacility.local6: 22;
+            case SyslogFacility.local7: 23;
         }
     }
 }
 
-// The syslog severity of a level.
-object SyslogSeverity {
-    has origin is LogLevel;
+// What every message of a program says of it, checked once.
+hidden object SyslogOrigin {
+    has priority is int;
+    has names is string;
 
-    // The level.
-    SyslogSeverity(origin is LogLevel) {
+    SyslogOrigin(application is string, host is string, facility is SyslogFacility) {
+        priority = SyslogFacilityCode(facility).code() * 8;
+        names = SyslogName(host, "host", 255).string() + " " +
+            SyslogName(application, "application", 48).string();
+    }
+
+    message(record is LogRecord) is @byte {
+        let severity = match record::Entry::level {
+            case LogLevel.debug: 7;
+            case LogLevel.info: 6;
+            case LogLevel.warning: 4;
+            case LogLevel.error: 3;
+            case LogLevel.critical: 2;
+        };
+        let written = Rfc3339(
+            origin: record::Entry::time,
+            offset: Duration(seconds: 0.rat())
+        ).string();
+        // At most microseconds, cut and not rounded: 2026-12-27T10:00:00.123456Z.
+        let time = if written.length() > 27: written.slice(0, 26) + "Z" else: written;
+        let process = record::Entry::process;
+        let header = "<" + (priority + severity).string() + ">1 " + time + " " + names + " " +
+            (if process == 0: "-" else: process.string()) + " - - \u{FEFF}";
+        let line = record.encoded(json: true);
+        Utf8Encoded(header).bytes() + line.slice(0, line.size() - 1);
+    }
+}
+
+hidden object SyslogName {
+    has origin is string;
+
+    SyslogName(origin is string, field is string, limit is int) {
+        confirm origin.length() <= limit && origin =~ m/^[!-~]*$/
+            else throw InvalidArgument.because(
+                "a syslog " + field + " is at most " + limit.string() +
+                    " ASCII characters without spaces, not \"" + origin + "\""
+            );
         self.origin = origin;
     }
 
-    // critical 2, error 3, warning 4, info 6, debug 7.
-    code() is int {
-        match origin {
-            case LogLevel.debug {
-                7;
-            }
-            case LogLevel.info {
-                6;
-            }
-            case LogLevel.warning {
-                4;
-            }
-            case LogLevel.error {
-                3;
-            }
-            case LogLevel.critical {
-                2;
-            }
-        }
-    }
-}
-
-hidden object SyslogHeaderName {
-    has origin is string;
-
-    SyslogHeaderName(origin is string, maximum is int) {
-        confirm origin.length() <= maximum else throw InvalidSyslogOptions.invalid;
-        let bytes = Utf8Encoded(origin).bytes();
-        let valid = bytes.reduce(true) -> allowed, byte {
-            allowed && byte.int() >= 33 && byte.int() <= 126;
-        };
-        confirm bytes.size() <= maximum && valid else throw InvalidSyslogOptions.invalid;
-        self.origin = if origin == "" {
-            "-";
-        }
-        else {
-            origin;
-        };
-    }
-
+    // "-" stands for a name that is not known.
     string() is string {
-        origin;
+        if origin == "": "-" else: origin;
     }
 }
 
-// How syslog messages are made.
-object SyslogOptions {
-    has facility is SyslogFacility;
-    has host, application is string;
-    has maximum is int;
-
-    // facility, host and application names, at most maximum_payload bytes a
-    // message; InvalidSyslogOptions otherwise.
-    SyslogOptions(
-        facility is SyslogFacility,
-        host is string,
-        application is string,
-        maximum_payload is int
-    ) {
-        confirm maximum_payload > 0 && maximum_payload <= 65507
-            else throw InvalidSyslogOptions.invalid;
-        self.facility = facility;
-        self.host = SyslogHeaderName(origin: host, maximum: 255).string();
-        self.application = SyslogHeaderName(origin: application, maximum: 48).string();
-        maximum = maximum_payload;
-    }
-
-    // The facility, host, application and payload limit.
-    cap Settings {
-        facility is SyslogFacility {
-            facility;
-        }
-
-        host is string {
-            host;
-        }
-
-        application is string {
-            application;
-        }
-
-        maximum_payload is int {
-            maximum;
-        }
-    }
-}
-
-// RFC5424 UTC header, microseconds without rounding. The complete structured
-// record is the BOM-marked UTF8 MSG; no newline, truncation or resend is added.
+// A record as an RFC 5424 message: the header, its time in UTC to the
+// microsecond, and the record's JSON line in UTF-8 after a byte order mark.
+// Without a newline: a datagram is one message.
 object SyslogMessage does ByteSource {
     has record is LogRecord;
-    has options is SyslogOptions;
+    has origin is SyslogOrigin;
 
-    // record as an RFC 5424 message under options.
-    SyslogMessage(record is LogRecord, options is SyslogOptions) {
+    // record from application on host. InvalidArgument for a name with a
+    // space or beyond ASCII, a host above 255 characters or an application
+    // above 48.
+    SyslogMessage(
+        record is LogRecord,
+        application is string,
+        host is string = "",
+        facility is SyslogFacility = SyslogFacility.user
+    ) {
         self.record = record;
-        self.options = options;
+        origin = SyslogOrigin(application, host, facility);
     }
 
     // The message.
     bytes() is @byte {
-        once let encoded is @byte = self.encoded();
-        encoded;
-    }
-
-    hidden encoded() is @byte {
-        let priority = SyslogFacilityCode(options::Settings::facility).code() * 8 + SyslogSeverity(
-            record::Entry::level
-        ).code();
-        let time = Rfc3339(origin: record.time(), offset: Duration(seconds: 0.rat())).string();
-        let parts = time.split(".");
-        let timestamp = if parts.size() == 1 {
-            time;
-        }
-        else {
-            let fraction = parts[1].slice(0, parts[1].length() - 1);
-            let length = if fraction.length() > 6 {
-                6;
-            }
-            else {
-                fraction.length();
-            };
-            parts[0] + "." + fraction.slice(0, length) + "Z";
-        };
-        let process = if record.context().process() == 0 {
-            "-";
-        }
-        else {
-            record.context().process().string();
-        };
-        let header = Utf8Encoded(
-            "<" + priority.string() + ">1 " + timestamp + " " + options::Settings::host + " " +
-                options::Settings::application + " " + process + " - - "
-        ).bytes();
-        let message = Utf8Encoded(JsonLogLine(record).string()).bytes();
-        let bom is @byte = [239.byte(), 187.byte(), 191.byte()];
-        let size = header.size() + bom.size() + message.size();
-        confirm size <= options::Settings::maximum_payload else throw DatagramTooLarge.size(size);
-        (0..size).map() -> index {
-            if index < header.size() {
-                header[index];
-            }
-            else if index < header.size() + 3 {
-                bom[index - header.size()];
-            }
-            else {
-                message[index - header.size() - 3];
-            }
-        };
+        origin.message(record);
     }
 }
 
-// Sends records as syslog datagrams.
-object UdpSyslogDelivery does LogDelivering {
-    has origin is UdpConnection;
-    has options is SyslogOptions;
+hidden object UdpSyslogDelivery does LogDelivering {
+    has connection is UdpConnection;
+    has origin is SyslogOrigin;
+    has limit is int;
 
-    // Over origin with options.
-    UdpSyslogDelivery(origin is UdpConnection, options is SyslogOptions) {
+    UdpSyslogDelivery(connection is UdpConnection, origin is SyslogOrigin, limit is int) {
+        confirm limit > 0 && limit <= 65507
+            else throw InvalidArgument.because("a syslog datagram takes 1 to 65507 bytes");
+        self.connection = connection;
         self.origin = origin;
-        self.options = options;
+        self.limit = limit;
     }
 
-    // Sends record.
-    async deliver(record is LogRecord) is int {
-        let packet = SyslogMessage(record: record, options: options);
-        let count = await origin.send(packet);
-        confirm count == packet.bytes().size() else throw IoError.incomplete(count);
-        count;
+    async deliver(record is LogRecord) is void {
+        let message = origin.message(record);
+        confirm message.size() <= limit else throw DatagramTooLarge.size(message.size());
+        let count = await connection.send(ByteSnapshot(message));
+        confirm count == message.size() else throw IoError.incomplete(count);
     }
 }
 
-// Records sent to syslog in the background.
-object SyslogLogs does LogWriting, LogDraining, Closing {
+// Records sent to syslog in the background, one datagram each.
+object SyslogLogs does LogWriting, Closing {
     has queue is QueuedLogs;
 
-    // Over origin with options, queued as queue_options say, in scope.
+    // Sends over origin what application on host logs, as SyslogMessage writes
+    // it. A record above limit bytes is not sent; it is counted in dropped()
+    // and reported by drain(). capacity, overflow and scope are those of
+    // QueuedLogs.
     SyslogLogs(
         origin is UdpConnection,
-        options is SyslogOptions,
-        queue_options is LogQueueOptions,
-        scope is Supervising<int>
-    ) {
-        queue = QueuedLogs(
-            origin: UdpSyslogDelivery(origin: origin, options: options),
-            options: queue_options,
-            scope: scope
-        );
-    }
-
-    // The same, the options given one by one.
-    SyslogLogs(
-        origin is UdpConnection,
-        facility is SyslogFacility,
-        host is string,
         application is string,
-        capacity is int,
-        overflow is LogOverflow,
-        scope is Supervising<int>
+        scope is Supervising<int>,
+        host is string = "",
+        facility is SyslogFacility = SyslogFacility.user,
+        limit is int = 2048,
+        capacity is int = 1024,
+        overflow is LogOverflow = LogOverflow.drop_newest
     ) {
         queue = QueuedLogs(
-            origin: UdpSyslogDelivery(
-                origin: origin,
-                options: SyslogOptions(facility, host, application, 2048)
-            ),
-            options: LogQueueOptions(capacity: capacity, overflow: overflow),
-            scope: scope
+            origin: UdpSyslogDelivery(origin, SyslogOrigin(application, host, facility), limit),
+            scope: scope,
+            capacity: capacity,
+            overflow: overflow
         );
     }
 
@@ -360,19 +219,20 @@ object SyslogLogs does LogWriting, LogDraining, Closing {
         queue.write(record);
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // true.
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
-    // Waits until the queue is empty.
+    // Waits until the records queued so far are sent, then throws the first
+    // failure since the last drain.
     async drain() is void {
         await queue.drain();
     }
 
-    // How many records were dropped.
-    dropped_records() is int {
-        queue.dropped_records();
+    // How many records were dropped or could not be sent.
+    dropped() is int {
+        queue.dropped();
     }
 
     // Whether it was closed.
@@ -380,7 +240,7 @@ object SyslogLogs does LogWriting, LogDraining, Closing {
         queue.closed();
     }
 
-    // Stops taking records.
+    // Stops at once: what is still queued is dropped.
     close() is void {
         queue.close();
     }
@@ -389,9 +249,6 @@ object SyslogLogs does LogWriting, LogDraining, Closing {
         self.close();
     }
 }
-
-// Options that cannot be used.
-enum InvalidSyslogOptions is Error = (invalid);
 
 hidden object SyslogTestRecord {
     has seconds is rat;
@@ -406,101 +263,102 @@ hidden object SyslogTestRecord {
 
     record() is LogRecord {
         LogRecord(
-            occurred: Instant(Duration(seconds: seconds)),
+            time: Instant(Duration(seconds: seconds)),
             level: level,
+            name: "web",
             message: "up",
-            context: LogContext(name: LogName("web"), fields: LogFields(), process: process),
+            process: process
         );
     }
 }
 
-test "syslog severities follow RFC 5424" {
-    test.is(SyslogSeverity(LogLevel.debug).code(), 7);
-    test.is(SyslogSeverity(LogLevel.info).code(), 6);
-    test.is(SyslogSeverity(LogLevel.warning).code(), 4);
-    test.is(SyslogSeverity(LogLevel.error).code(), 3);
-    test.is(SyslogSeverity(LogLevel.critical).code(), 2);
-}
-
-test "syslog options check header names and the payload size" {
-    let options = SyslogOptions(
-        facility: SyslogFacility.local0,
-        host: "",
-        application: "api",
-        maximum_payload: 1024
-    );
-    test.is(options::Settings::host, "-");
-    test.is(options::Settings::application, "api");
-    test.is(options::Settings::maximum_payload, 1024);
-    test.throws(InvalidSyslogOptions) {
-        SyslogOptions(
-            facility: SyslogFacility.user,
-            host: "my host",
-            application: "api",
-            maximum_payload: 1024
-        );
-    };
-    test.throws(InvalidSyslogOptions) {
-        SyslogOptions(
-            facility: SyslogFacility.user,
-            host: "h",
-            application: "a".repeat(49),
-            maximum_payload: 1024
-        );
-    };
-    test.throws(InvalidSyslogOptions) {
-        SyslogOptions(
-            facility: SyslogFacility.user,
-            host: "h",
-            application: "a",
-            maximum_payload: 65508
-        );
-    };
-}
-
 test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
-    let options = SyslogOptions(
-        facility: SyslogFacility.local0,
-        host: "web1",
-        application: "api",
-        maximum_payload: 1024
-    );
-    let record = SyslogTestRecord(seconds: 1700000000.rat(), level: LogLevel.info, process: 7)
-        .record();
-    let bytes = SyslogMessage(record: record, options: options).bytes();
-    let header = "<134>1 2023-11-14T22:13:20Z web1 api 7 - - ";
-    test.is(Utf8Encoded(header).bytes(), bytes.slice(0, header.length()));
+    let seconds = rat(17000000001234567, 10000000);
+    let record = SyslogTestRecord(1700000000.rat(), LogLevel.info, 7).record();
     test.is(
-        bytes.slice(header.length(), header.length() + 3),
-        [239.byte(), 187.byte(), 191.byte()]
+        SyslogMessage(
+            record: record,
+            application: "api",
+            host: "web1",
+            facility: SyslogFacility.local0
+        ).bytes(),
+        Utf8Encoded(
+            "<134>1 2023-11-14T22:13:20Z web1 api 7 - - \u{FEFF}" + record.json_line()
+        ).bytes()
     );
+    let precise = SyslogTestRecord(seconds, LogLevel.critical, 0).record();
     test.is(
-        Utf8Encoded(JsonLogLine(record).string()).bytes(),
-        bytes.slice(header.length() + 3, bytes.size())
+        SyslogMessage(
+            record: precise,
+            application: "a",
+            facility: SyslogFacility.kernel
+        ).bytes(),
+        Utf8Encoded(
+            "<2>1 2023-11-14T22:13:20.123456Z - a - - - \u{FEFF}" + precise.json_line()
+        ).bytes()
     );
-    let precise = SyslogTestRecord(
-        seconds: 17000000001234567.rat() / 10000000.rat(),
-        level: LogLevel.critical,
-        process: 0
-    ).record();
-    let kernel = SyslogOptions(
-        facility: SyslogFacility.kernel,
-        host: "h",
-        application: "a",
-        maximum_payload: 1024
-    );
-    let prefix = "<2>1 2023-11-14T22:13:20.123456Z h a - - - ";
-    test.is(
-        Utf8Encoded(prefix).bytes(),
-        SyslogMessage(record: precise, options: kernel).bytes().slice(0, prefix.length())
-    );
-    let tight = SyslogOptions(
-        facility: SyslogFacility.user,
-        host: "h",
-        application: "a",
-        maximum_payload: 20
-    );
-    test.throws(DatagramTooLarge) {
-        SyslogMessage(record: record, options: tight).bytes();
+    let starts is @string = [
+        LogLevel.debug,
+        LogLevel.info,
+        LogLevel.warning,
+        LogLevel.error,
+        LogLevel.critical
+    ].map() -> level {
+        let bytes = SyslogMessage(
+            record: SyslogTestRecord(0.rat(), level, 1).record(),
+            application: "a"
+        ).bytes();
+        Utf8Decoded(bytes.slice(0, 5)).string();
     };
+    test.is(starts, ["<15>1", "<14>1", "<12>1", "<11>1", "<10>1"]);
+}
+
+test "syslog names are short ASCII without spaces" {
+    let record = SyslogTestRecord(0.rat(), LogLevel.info, 1).record();
+    for [["my host", "api"], ["h", "a".repeat(49)], ["h".repeat(256), "a"], ["h", "é"]] -> names {
+        test.throws(InvalidArgument) {
+            SyslogMessage(record: record, application: names[1], host: names[0]);
+        };
+    }
+    SyslogMessage(record: record, application: "a".repeat(48), host: "h".repeat(255));
+}
+
+// Sends to a socket of its own: a record too long for a datagram, then one that fits.
+hidden object SyslogRun {
+    SyslogRun();
+
+    async run(scope is Supervising<int>) is int {
+        let receiver = await UdpBinding(port: 0).socket();
+        defer receiver.close();
+        let connection = await UdpConnecting(
+            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 0),
+            remote: receiver.local_endpoint(),
+            options: UdpOptions()
+        ).connection();
+        defer connection.close();
+        let logs = SyslogLogs(origin: connection, application: "api", scope: scope, limit: 256);
+        let log = Logger(name: "web", destination: logs);
+        log.info("x".repeat(300));
+        log.info("up");
+        let failed = try {
+            await logs.drain();
+            false;
+        }
+        catch _long is DatagramTooLarge {
+            true;
+        };
+        let text = Utf8Decoded((await receiver.datagram(2048)).bytes()).string();
+        let good = failed
+            && logs.dropped() == 1
+            && !logs.closed()
+            && text.starts_with("<14>1 ")
+            && text.contains("\"message\":\"up\"");
+        logs.close();
+        if good && logs.closed(): 0 else: 1;
+    }
+}
+
+async test "a record too long for a datagram is counted and the next one is sent" {
+    let scope is FutureScope<int, int> = FutureScope(action: SyslogRun().run);
+    test.is(await scope.outcome(), 0);
 }

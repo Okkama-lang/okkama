@@ -1,0 +1,19 @@
+module logging/error v1.0.0;
+
+// What goes wrong when a record is written.
+//
+//     catch LogError.undelivered(count, first) { ... }
+
+// A record that was not written.
+//
+// - `full`: a queue that refuses, or a collection, holds all it may;
+// - `too_long`: the record's line takes more than 1 MiB;
+// - `undelivered`: so many destinations failed; first is the first failure's
+//   text;
+// - `cancelled`: the queue's task was cancelled with records still in it.
+enum LogError is Error = (
+    full,
+    too_long(bytes is int),
+    undelivered(destinations is int, first is string),
+    cancelled
+);

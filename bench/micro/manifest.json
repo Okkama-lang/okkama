@@ -4631,19 +4631,13 @@
     "allocation_sensitive": false,
     "targets": [
       "json",
-      "logging/field",
-      "logging/line",
-      "logging/name",
       "logging/record"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
+      "json:Json.new",
       "json:JsonField.new",
-      "logging/field:LogFields.new",
-      "logging/line:JsonLogLine.new",
-      "logging/line:JsonLogLine.string",
-      "logging/name:LogName.new",
-      "logging/record:LogContext.new",
+      "logging/record:LogRecord.json_line",
       "logging/record:LogRecord.new"
     ]
   },
@@ -4653,20 +4647,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "logging/enrichment",
       "logging/filter",
-      "logging/named",
+      "logging/logger",
       "logging/redact",
       "logging/write"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/enrichment:FieldLogging.log",
-      "logging/enrichment:FieldLogging.new",
       "logging/filter:AllowedLogs.new",
-      "logging/named:NamedLogging.child",
-      "logging/named:NamedLogging.log",
-      "logging/named:NamedLogging.new",
+      "logging/logger:Logger.child",
+      "logging/logger:Logger.log",
+      "logging/logger:Logger.new",
+      "logging/logger:Logger.plus",
       "logging/redact:RedactedLogs.new",
       "logging/write:BestEffortLogs.failures",
       "logging/write:BestEffortLogs.new",
@@ -4688,8 +4680,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/level:LogLevelFromName.level",
-      "logging/level:LogLevelFromName.new",
+      "logging/level:LogLevelName.level",
       "logging/level:LogLevelName.new",
       "logging/level:LogLevelName.string",
       "logging/logger:Logger.enabled",
@@ -5169,12 +5160,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "logging/rotation"
+      "logging/file"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/rotation:SizeRotating.needed",
-      "logging/rotation:SizeRotating.new"
+      "logging/file:SizeRotation.needed",
+      "logging/file:SizeRotation.new"
     ]
   },
   "json-stream-logs": {
@@ -5190,8 +5181,8 @@
     "actions": [
       "io:ByteBuffer.content",
       "io:ByteBuffer.new",
-      "logging/stream:JsonStreamLogs.new",
-      "logging/stream:JsonStreamLogs.write"
+      "logging/stream:StreamLogs.new",
+      "logging/stream:StreamLogs.write"
     ]
   },
   "locale-fallbacks": {
@@ -5278,7 +5269,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/file:FileLogOptions.new",
       "logging/file:LogFile.close",
       "logging/file:LogFile.flush",
       "logging/file:LogFile.new",
@@ -9281,20 +9271,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "logging/field",
       "logging/filter",
-      "logging/name"
+      "logging/logger"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/field:CombinedLogFields.fields",
-      "logging/field:LogFields.members",
-      "logging/field:LogFields.value",
-      "logging/filter:LevelThresholds.allowed",
-      "logging/filter:LevelThresholds.new",
-      "logging/name:ChildLogName.name",
-      "logging/name:LogName.order",
-      "logging/name:LogName.string"
+      "logging/filter:LogLevels.allowed",
+      "logging/filter:LogLevels.new",
+      "logging/logger:Logger.plus"
     ]
   },
   "logging-lines": {
@@ -9304,7 +9288,6 @@
     "allocation_sensitive": false,
     "targets": [
       "logging/level",
-      "logging/line",
       "logging/logger",
       "logging/record",
       "logging/redact",
@@ -9312,14 +9295,11 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/level:LogLevelOrder.order",
-      "logging/line:TextLogLine.string",
+      "logging/level:LogLevelName.order",
       "logging/logger:Logger.child",
-      "logging/record:LogRecord.cause",
+      "logging/record:LogRecord.text_line",
       "logging/redact:RedactedCauseLogs.write",
-      "logging/stream:LogStyles.new",
-      "logging/stream:LogStyles.style",
-      "logging/stream:TextStreamLogs.write"
+      "logging/stream:StreamLogs.write"
     ]
   },
   "logging-logger-rotation": {
@@ -9328,18 +9308,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "logging/logger",
-      "logging/queue",
-      "logging/rotation"
+      "logging/file",
+      "logging/logger"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
+      "logging/file:IntervalRotation.needed",
+      "logging/file:IntervalRotation.new",
+      "logging/file:IntervalRotation.suffix",
       "logging/logger:Logger.critical",
-      "logging/logger:Logger.debug",
-      "logging/queue:SynchronousLogDelivery.deliver",
-      "logging/rotation:IntervalRotating.needed",
-      "logging/rotation:IntervalRotating.new",
-      "logging/rotation:IntervalRotating.suffix"
+      "logging/logger:Logger.debug"
     ]
   },
   "logging-files": {
@@ -9352,12 +9330,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/file:LogFileState.close",
-      "logging/file:LogFileState.flush",
-      "logging/file:LogFileState.new",
-      "logging/file:LogFileState.release",
-      "logging/file:LogFileState.reopen",
-      "logging/file:LogFileState.write"
+      "logging/file:LogFile.reopen"
     ]
   },
   "logging-rotating-file": {
@@ -9366,13 +9339,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "logging/rotation"
+      "logging/file"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "logging/rotation:RotatingLogFile.new",
-      "logging/rotation:RotatingLogFile.reopen",
-      "logging/rotation:RotatingLogFile.write"
+      "logging/file:LogFile.new",
+      "logging/file:LogFile.reopen",
+      "logging/file:LogFile.write"
     ]
   },
   "os-environment-read": {

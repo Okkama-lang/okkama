@@ -263,7 +263,7 @@ let checks = 0;
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',
-    'std/config/document.ok', 'std/logging/field.ok', 'std/net/tcp_racing.ok',
+    'std/config/document.ok', 'std/logging/record.ok', 'std/net/tcp_racing.ok',
     'std/regex/pattern.ok', 't/lang/regex.ok', 'examples/bible/06-patterns.ok',
     't/op/bits.ok', 'std/time/iso.ok', 'std/template.ok', 'std/url/query.ok']) {
     const source = fs.readFileSync(path.join(root, '..', file), 'utf8');

@@ -20112,51 +20112,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOGGING.ENRICHMENT",
+   "contract": "STD.LOGGING.ERROR",
    "discrepancies": [],
    "family": "Standard library: logging",
    "scope": "stdlib",
    "spec_refs": [
-    "std/logging/enrichment.ok"
+    "std/logging/error.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/enrichment public contract (ChildLogging, FieldLogging)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOGGING.FIELD",
-   "discrepancies": [],
-   "family": "Standard library: logging",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/logging/field.ok"
-   ],
-   "status": "mandatory",
-   "title": "std logging/field public contract (CombinedLogFields, EmptyLogFields, InvalidLogField, LogFields, MissingLogField)"
+   "title": "std logging/error public contract (LogError)"
   },
   {
    "aspects": {
@@ -20192,7 +20156,7 @@
     "std/logging/file.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/file public contract (ClosedLogFile, FileLogOptions, LogFile, LogFileState)"
+   "title": "std logging/file public contract (IntervalRotation, LogFile, Rotating, SizeRotation)"
   },
   {
    "aspects": {
@@ -20228,7 +20192,7 @@
     "std/logging/filter.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/filter public contract (AllowedLogs, InvalidLogThreshold, LevelOverride, LevelThresholds, LogAllowing)"
+   "title": "std logging/filter public contract (AllowedLogs, LogAllowing, LogLevels)"
   },
   {
    "aspects": {
@@ -20264,43 +20228,7 @@
     "std/logging/level.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/level public contract (InvalidLogLevel, LogLevel, LogLevelFromName, LogLevelName, LogLevelOrder)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOGGING.LINE",
-   "discrepancies": [],
-   "family": "Standard library: logging",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/logging/line.ok"
-   ],
-   "status": "mandatory",
-   "title": "std logging/line public contract (JsonLogLine, LogLineLimit, TextLogLine)"
+   "title": "std logging/level public contract (LogLevel, LogLevelName)"
   },
   {
    "aspects": {
@@ -20364,78 +20292,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOGGING.NAME",
-   "discrepancies": [],
-   "family": "Standard library: logging",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/logging/name.ok"
-   ],
-   "status": "mandatory",
-   "title": "std logging/name public contract (ChildLogName, InvalidLogName, LogName)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.LOGGING.NAMED",
-   "discrepancies": [],
-   "family": "Standard library: logging",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/logging/named.ok"
-   ],
-   "status": "mandatory",
-   "title": "std logging/named public contract (LogProcessReading, Logging, NamedLogging)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.LOGGING.QUEUE",
    "discrepancies": [],
    "family": "Standard library: logging",
@@ -20444,7 +20300,7 @@
     "std/logging/queue.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/queue public contract (ClosedLogQueue, InvalidLogQueue, LogDelivering, LogDraining, LogOverflow, LogQueueCancelled, LogQueueFull, LogQueueOptions, QueuedLogs, SynchronousLogDelivery)"
+   "title": "std logging/queue public contract (LogDelivering, LogOverflow, QueuedLogs)"
   },
   {
    "aspects": {
@@ -20480,7 +20336,7 @@
     "std/logging/record.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/record public contract (InvalidLogProcess, LogContext, LogRecord, MissingLogCause)"
+   "title": "std logging/record public contract (LogRecord)"
   },
   {
    "aspects": {
@@ -20544,42 +20400,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.LOGGING.ROTATION",
-   "discrepancies": [],
-   "family": "Standard library: logging",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/logging/rotation.ok"
-   ],
-   "status": "mandatory",
-   "title": "std logging/rotation public contract (IntervalRotating, InvalidLogRotation, Rotating, RotatingLogFile, SizeRotating)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.LOGGING.STREAM",
    "discrepancies": [],
    "family": "Standard library: logging",
@@ -20588,7 +20408,7 @@
     "std/logging/stream.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, StderrLogs, TextStreamLogs, TextTerminalLogs)"
+   "title": "std logging/stream public contract (StderrLogs, StreamLogs, TerminalLogs)"
   },
   {
    "aspects": {
@@ -20624,7 +20444,7 @@
     "std/logging/syslog.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/syslog public contract (InvalidSyslogOptions, SyslogFacility, SyslogLogs, SyslogMessage, SyslogOptions, SyslogSeverity, UdpSyslogDelivery)"
+   "title": "std logging/syslog public contract (SyslogFacility, SyslogLogs, SyslogMessage)"
   },
   {
    "aspects": {
@@ -20660,7 +20480,7 @@
     "std/logging/write.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/write public contract (BestEffortLogs, BroadcastLogs, CollectedLogs, DiscardingLogs, FallbackLogs, InvalidLogDestinations, LogCollectionLimit, LogDeliveryFailure, LogWriting)"
+   "title": "std logging/write public contract (BestEffortLogs, BroadcastLogs, CollectedLogs, DiscardingLogs, FallbackLogs, LogWriting)"
   },
   {
    "aspects": {
@@ -33141,12 +32961,9 @@
    "STD.LOCALE.SYSTEM [boundary]",
    "STD.LOCALE.SYSTEM [invalid]",
    "STD.LOGGING [normal]",
-   "STD.LOGGING.ENRICHMENT [normal]",
-   "STD.LOGGING.ENRICHMENT [boundary]",
-   "STD.LOGGING.ENRICHMENT [invalid]",
-   "STD.LOGGING.FIELD [normal]",
-   "STD.LOGGING.FIELD [boundary]",
-   "STD.LOGGING.FIELD [invalid]",
+   "STD.LOGGING.ERROR [normal]",
+   "STD.LOGGING.ERROR [boundary]",
+   "STD.LOGGING.ERROR [invalid]",
    "STD.LOGGING.FILE [normal]",
    "STD.LOGGING.FILE [boundary]",
    "STD.LOGGING.FILE [invalid]",
@@ -33156,18 +32973,9 @@
    "STD.LOGGING.LEVEL [normal]",
    "STD.LOGGING.LEVEL [boundary]",
    "STD.LOGGING.LEVEL [invalid]",
-   "STD.LOGGING.LINE [normal]",
-   "STD.LOGGING.LINE [boundary]",
-   "STD.LOGGING.LINE [invalid]",
    "STD.LOGGING.LOGGER [normal]",
    "STD.LOGGING.LOGGER [boundary]",
    "STD.LOGGING.LOGGER [invalid]",
-   "STD.LOGGING.NAME [normal]",
-   "STD.LOGGING.NAME [boundary]",
-   "STD.LOGGING.NAME [invalid]",
-   "STD.LOGGING.NAMED [normal]",
-   "STD.LOGGING.NAMED [boundary]",
-   "STD.LOGGING.NAMED [invalid]",
    "STD.LOGGING.QUEUE [normal]",
    "STD.LOGGING.QUEUE [boundary]",
    "STD.LOGGING.QUEUE [invalid]",
@@ -33177,9 +32985,6 @@
    "STD.LOGGING.REDACT [normal]",
    "STD.LOGGING.REDACT [boundary]",
    "STD.LOGGING.REDACT [invalid]",
-   "STD.LOGGING.ROTATION [normal]",
-   "STD.LOGGING.ROTATION [boundary]",
-   "STD.LOGGING.ROTATION [invalid]",
    "STD.LOGGING.STREAM [normal]",
    "STD.LOGGING.STREAM [boundary]",
    "STD.LOGGING.STREAM [invalid]",
@@ -33687,19 +33492,14 @@
    "STD.LOCALE.SORTING",
    "STD.LOCALE.SYSTEM",
    "STD.LOGGING",
-   "STD.LOGGING.ENRICHMENT",
-   "STD.LOGGING.FIELD",
+   "STD.LOGGING.ERROR",
    "STD.LOGGING.FILE",
    "STD.LOGGING.FILTER",
    "STD.LOGGING.LEVEL",
-   "STD.LOGGING.LINE",
    "STD.LOGGING.LOGGER",
-   "STD.LOGGING.NAME",
-   "STD.LOGGING.NAMED",
    "STD.LOGGING.QUEUE",
    "STD.LOGGING.RECORD",
    "STD.LOGGING.REDACT",
-   "STD.LOGGING.ROTATION",
    "STD.LOGGING.STREAM",
    "STD.LOGGING.SYSLOG",
    "STD.LOGGING.WRITE",
@@ -33817,5 +33617,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ad471e78af249ac446294a8cda24fc8f77684d97d563a9f1fb7d61362281e6f5"
+ "suite_tree_sha256": "d85631a68728bca5da104a1f8763ace17bd5b481807374002c642d37105005bb"
 }

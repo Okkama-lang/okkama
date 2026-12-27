@@ -3,14 +3,12 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "io" take ByteBuffer;
-import "logging/record" take LogRecord, LogContext;
+import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "logging/name" take LogName;
-import "logging/field" take LogFields;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take JsonField, Json;
-import "logging/stream" take JsonStreamLogs;
+import "json" take Json, JsonField;
+import "logging/stream" take StreamLogs;
 
 object Bench {
     has levels is @LogLevel;
@@ -20,9 +18,8 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let buffer = ByteBuffer();
-        let context = LogContext(name: LogName("app", "http"), fields: LogFields(JsonField("id", i)), process: 42);
-        let record = LogRecord(occurred: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: levels[i % 5], message: "request " + i.string(), context: context);
-        JsonStreamLogs(buffer).write(record);
+        let record = LogRecord(time: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: levels[i % 5], name: "app.http", message: "request " + i.string(), fields: Json(JsonField("id", i)), process: 42);
+        StreamLogs(origin: buffer, json: true).write(record);
         let bytes = buffer.content();
         self.run(i + 1, n, acc + (bytes.size() + bytes[bytes.size() - 1].int()) % 7);
     }

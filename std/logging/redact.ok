@@ -1,44 +1,36 @@
-module logging/redact v1.0.0;
+module logging/redact v2.0.0;
 
 // Hiding secrets in log records before they are written.
 //
-//     RedactedLogs(origin: destination, names: ["password", "card"]);     // those fields become "[redacted]"
-//     RedactedCauseLogs(origin: destination, replacement: "error");        // causes' text hidden
+//     RedactedLogs(logs, "password", "card");       // those fields become "[redacted]"
+//     RedactedCauseLogs(logs);                      // so does the text of a record's cause
 
-import "logging/write" take LogWriting, CollectedLogs;
-import "logging/record" take LogRecord, LogContext;
-import "logging/field" take LogFields, EmptyLogFields, InvalidLogField;
-import "logging/name" take LogName;
+import "error" take InvalidState;
+import "json" take Json, JsonField, JsonKind;
 import "logging/level" take LogLevel;
+import "logging/record" take LogRecord;
+import "logging/write" take LogWriting, CollectedLogs;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take Json, JsonField;
-import "collections/sequence" take Sequencing;
 
-// Records with some fields replaced.
+// Records with some fields replaced, however deep in the others they are.
 object RedactedLogs does LogWriting {
     has origin is LogWriting;
     has names is @string;
     has replacement is Json;
 
-    // The named fields are written as `"[redacted]"` unless a replacement is given.
-    RedactedLogs(
-        origin is LogWriting,
-        names is Sequencing<string>,
-        replacement is Json = Json("[redacted]")
-    ) {
-        let size = names.size();
-        confirm size >= 0 && size <= 256
-            else throw InvalidLogField.because("redaction name count exceeds 256");
-        let snapshot is @string = (0..size).map() -> index {
-            let name = names.item(index);
-            confirm name != "" && name.length() <= 4096
-                else throw InvalidLogField.because("invalid redaction name");
-            name;
-        };
+    // The fields called one of names are written as `"[redacted]"`.
+    RedactedLogs(origin is LogWriting, names is ...string) {
         self.origin = origin;
-        self.names = snapshot;
-        self.replacement = LogFields(JsonField("replacement", replacement)).value("replacement");
+        self.names = names...;
+        replacement = Json("[redacted]");
+    }
+
+    // They are written as replacement.
+    RedactedLogs(origin is LogWriting, names is @string, replacement is Json) {
+        self.origin = origin;
+        self.names = names;
+        self.replacement = replacement;
     }
 
     // Drains the wrapped destination.
@@ -48,30 +40,52 @@ object RedactedLogs does LogWriting {
 
     // Writes record with the named fields replaced.
     write(record is LogRecord) is void {
-        let values = record.context().fields().values();
-        let fields = Json(values.names().map() -> name {
-            let matches = names.contains(name);
-            if matches {
-                JsonField(name, replacement);
-            }
-            else {
-                JsonField(name, values.get(name));
-            }
-        });
-        let causes is @Error = if record.has_cause() {
-            [record.cause()];
-        }
-        else {
-            [];
-        };
         origin.write(
-            ChangedLogRecord(origin: record, fields: LogFields(fields), causes: causes).record()
+            LogRecord(
+                time: record::Entry::time,
+                level: record::Entry::level,
+                name: record::Entry::name,
+                message: record::Entry::message,
+                fields: self.members(record::Entry::fields),
+                process: record::Entry::process,
+                cause: record::Entry::cause
+            )
         );
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // Whether origin would write it.
+    enabled(name is string, level is LogLevel) is bool {
         origin.enabled(name, level);
+    }
+
+    // The object with its named members replaced, and those of the objects in it.
+    hidden members(fields is Json) is Json {
+        let covered = names.reduce(fields) -> known, name {
+            if known.has(name): known + JsonField(name, replacement) else: known;
+        };
+        fields.fields().reduce(covered) -> known, field {
+            let value = field::Member::value;
+            let inner = value.kind() == JsonKind.object_value
+                || value.kind() == JsonKind.array_value;
+            if inner && !names.contains(field::Member::name) {
+                known + JsonField(field::Member::name, self.within(value));
+            }
+            else {
+                known;
+            }
+        };
+    }
+
+    hidden within(value is Json) is Json {
+        match value.kind() {
+            case JsonKind.object_value: self.members(value);
+            case JsonKind.array_value: Json(items: value.items().map() -> item {
+                self.within(item);
+            });
+            else {
+                value;
+            }
+        }
     }
 }
 
@@ -80,8 +94,8 @@ object RedactedCauseLogs does LogWriting {
     has origin is LogWriting;
     has replacement is string;
 
-    // Writes to origin, replacing causes' text with replacement.
-    RedactedCauseLogs(origin is LogWriting, replacement is string) {
+    // Writes to origin, a cause as RedactedLogCause with replacement.
+    RedactedCauseLogs(origin is LogWriting, replacement is string = "[redacted]") {
         self.origin = origin;
         self.replacement = replacement;
     }
@@ -93,20 +107,28 @@ object RedactedCauseLogs does LogWriting {
 
     // Writes record with its cause replaced.
     write(record is LogRecord) is void {
-        let causes is @Error = if record.has_cause() {
-            [RedactedLogCause.origin(replacement)];
+        match record::Entry::cause {
+            case Maybe.some(_) {
+                origin.write(
+                    LogRecord(
+                        time: record::Entry::time,
+                        level: record::Entry::level,
+                        name: record::Entry::name,
+                        message: record::Entry::message,
+                        fields: record::Entry::fields,
+                        process: record::Entry::process,
+                        cause: Maybe<Error>.some(RedactedLogCause.origin(replacement))
+                    )
+                );
+            }
+            case Maybe.none {
+                origin.write(record);
+            }
         }
-        else {
-            [];
-        };
-        origin.write(
-            ChangedLogRecord(origin: record, fields: record.context().fields(), causes: causes)
-                .record()
-        );
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // Whether origin would write it.
+    enabled(name is string, level is LogLevel) is bool {
         origin.enabled(name, level);
     }
 }
@@ -114,72 +136,67 @@ object RedactedCauseLogs does LogWriting {
 // A cause whose text was replaced.
 enum RedactedLogCause is Error = (origin(origin is string));
 
-hidden object ChangedLogRecord {
-    has origin is LogRecord;
-    has fields is LogFields;
-    has causes is @Error;
-
-    ChangedLogRecord(origin is LogRecord, fields is LogFields, causes is @Error) {
-        confirm causes.size() <= 1 else throw InvalidLogField.because("only one cause allowed");
-        self.origin = origin;
-        self.fields = fields;
-        self.causes = causes;
-    }
-
-    record() is LogRecord {
-        let context = LogContext(
-            name: origin.context().name(),
-            fields: fields,
-            process: origin.context().process()
-        );
-        if causes.size() == 0 {
-            LogRecord(
-                occurred: origin.time(),
-                level: origin::Entry::level,
-                message: origin::Entry::message,
-                context: context
-            );
-        }
-        else {
-            LogRecord(
-                occurred: origin.time(),
-                level: origin::Entry::level,
-                message: origin::Entry::message,
-                context: context,
-                cause: causes[0]
+test "redaction replaces the named fields at any depth and keeps the rest in order" {
+    let kept = CollectedLogs();
+    let logs = RedactedLogs(kept, "pass", "token");
+    let starred = RedactedLogs(origin: kept, names: ["pass"], replacement: Json("***"));
+    let secret = Json(JsonField("token", ["a", "b"]), JsonField("id", 1));
+    let all is @Json = [
+        Json(JsonField("user", "ann"), JsonField("pass", "x"), JsonField("id", 7)),
+        Json(fields: []),
+        Json(JsonField("user", secret), JsonField("pass", secret), JsonField("n", 1)),
+        Json(JsonField("users", Json(items: [secret, Json(1), Json(items: [secret])])))
+    ];
+    for all -> fields {
+        for [logs, starred] -> writing {
+            writing.write(
+                LogRecord(
+                    time: Instant(Duration(seconds: 0.rat())),
+                    level: LogLevel.info,
+                    name: "app",
+                    message: "hi",
+                    fields: fields
+                )
             );
         }
     }
+    let texts is @string = kept.records().map() -> record {
+        record::Entry::fields.string();
+    };
+    let hidden_token = "{\"token\":\"[redacted]\",\"id\":1}";
+    test.is(texts, [
+        "{\"user\":\"ann\",\"pass\":\"[redacted]\",\"id\":7}",
+        "{\"user\":\"ann\",\"pass\":\"***\",\"id\":7}",
+        "{}",
+        "{}",
+        "{\"user\":" + hidden_token + ",\"pass\":\"[redacted]\",\"n\":1}",
+        "{\"user\":" + secret.string() + ",\"pass\":\"***\",\"n\":1}",
+        "{\"users\":[" + hidden_token + ",1,[" + hidden_token + "]]}",
+        "{\"users\":[" + secret.string() + ",1,[" + secret.string() + "]]}"
+    ]);
+    test.ok(logs.enabled("app", LogLevel.debug));
 }
 
-test "redaction replaces the named members and keeps the rest in order" {
-    let collected = CollectedLogs();
-    let redacted = RedactedLogs(
-        origin: collected,
-        names: ["pass", "token"],
-        replacement: Json("***")
-    );
+test "a redacted cause keeps the record and hides the text" {
+    let kept = CollectedLogs();
+    let logs = RedactedCauseLogs(kept);
     let time = Instant(Duration(seconds: 0.rat()));
-    let fields = LogFields(JsonField("user", "ann"), JsonField("id", 7), JsonField("pass", "x"));
-    redacted.write(
+    logs.write(LogRecord(time: time, level: LogLevel.info, name: "app", message: "up"));
+    logs.write(
         LogRecord(
-            occurred: time,
-            level: LogLevel.info,
-            message: "hi",
-            context: LogContext(name: LogName("app"), fields: fields, process: 1)
+            time: time,
+            level: LogLevel.error,
+            name: "app",
+            message: "down",
+            cause: Maybe<Error>.some(InvalidState.because("password hunter2"))
         )
     );
-    redacted.write(
-        LogRecord(
-            occurred: time,
-            level: LogLevel.info,
-            message: "hi",
-            context: LogContext(name: LogName("app"), fields: EmptyLogFields().fields(), process: 1)
-        )
-    );
-    let texts is @string = collected.records().map() -> record {
-        record.context().fields().values().string();
+    let texts is @string = kept.records().map() -> record {
+        match record::Entry::cause {
+            case Maybe.some(failure): failure.text();
+            case Maybe.none: "none";
+        };
     };
-    test.is(texts[0], "{\"user\":\"ann\",\"id\":7,\"pass\":\"***\"}");
-    test.is(texts[1], "{}");
+    test.is(texts, ["none", "RedactedLogCause.origin(\"[redacted]\")"]);
+    test.ok(logs.enabled("app", LogLevel.info));
 }

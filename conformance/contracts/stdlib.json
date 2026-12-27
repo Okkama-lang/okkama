@@ -3109,27 +3109,11 @@
       }
     },
     {
-      "id": "STD.LOGGING.ENRICHMENT",
-      "title": "std logging/enrichment public contract (ChildLogging, FieldLogging)",
+      "id": "STD.LOGGING.ERROR",
+      "title": "std logging/error public contract (LogError)",
       "family": "Standard library: logging",
       "spec_refs": [
-        "std/logging/enrichment.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOGGING.FIELD",
-      "title": "std logging/field public contract (CombinedLogFields, EmptyLogFields, InvalidLogField, LogFields, MissingLogField)",
-      "family": "Standard library: logging",
-      "spec_refs": [
-        "std/logging/field.ok"
+        "std/logging/error.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -3142,7 +3126,7 @@
     },
     {
       "id": "STD.LOGGING.FILE",
-      "title": "std logging/file public contract (ClosedLogFile, FileLogOptions, LogFile, LogFileState)",
+      "title": "std logging/file public contract (IntervalRotation, LogFile, Rotating, SizeRotation)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/file.ok"
@@ -3158,7 +3142,7 @@
     },
     {
       "id": "STD.LOGGING.FILTER",
-      "title": "std logging/filter public contract (AllowedLogs, InvalidLogThreshold, LevelOverride, LevelThresholds, LogAllowing)",
+      "title": "std logging/filter public contract (AllowedLogs, LogAllowing, LogLevels)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/filter.ok"
@@ -3174,26 +3158,10 @@
     },
     {
       "id": "STD.LOGGING.LEVEL",
-      "title": "std logging/level public contract (InvalidLogLevel, LogLevel, LogLevelFromName, LogLevelName, LogLevelOrder)",
+      "title": "std logging/level public contract (LogLevel, LogLevelName)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/level.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOGGING.LINE",
-      "title": "std logging/line public contract (JsonLogLine, LogLineLimit, TextLogLine)",
-      "family": "Standard library: logging",
-      "spec_refs": [
-        "std/logging/line.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -3221,40 +3189,8 @@
       }
     },
     {
-      "id": "STD.LOGGING.NAME",
-      "title": "std logging/name public contract (ChildLogName, InvalidLogName, LogName)",
-      "family": "Standard library: logging",
-      "spec_refs": [
-        "std/logging/name.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.LOGGING.NAMED",
-      "title": "std logging/named public contract (LogProcessReading, Logging, NamedLogging)",
-      "family": "Standard library: logging",
-      "spec_refs": [
-        "std/logging/named.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.LOGGING.QUEUE",
-      "title": "std logging/queue public contract (ClosedLogQueue, InvalidLogQueue, LogDelivering, LogDraining, LogOverflow, LogQueueCancelled, LogQueueFull, LogQueueOptions, QueuedLogs, SynchronousLogDelivery)",
+      "title": "std logging/queue public contract (LogDelivering, LogOverflow, QueuedLogs)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/queue.ok"
@@ -3270,7 +3206,7 @@
     },
     {
       "id": "STD.LOGGING.RECORD",
-      "title": "std logging/record public contract (InvalidLogProcess, LogContext, LogRecord, MissingLogCause)",
+      "title": "std logging/record public contract (LogRecord)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/record.ok"
@@ -3301,24 +3237,8 @@
       }
     },
     {
-      "id": "STD.LOGGING.ROTATION",
-      "title": "std logging/rotation public contract (IntervalRotating, InvalidLogRotation, Rotating, RotatingLogFile, SizeRotating)",
-      "family": "Standard library: logging",
-      "spec_refs": [
-        "std/logging/rotation.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.LOGGING.STREAM",
-      "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, StderrLogs, TextStreamLogs, TextTerminalLogs)",
+      "title": "std logging/stream public contract (StderrLogs, StreamLogs, TerminalLogs)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/stream.ok"
@@ -3334,7 +3254,7 @@
     },
     {
       "id": "STD.LOGGING.SYSLOG",
-      "title": "std logging/syslog public contract (InvalidSyslogOptions, SyslogFacility, SyslogLogs, SyslogMessage, SyslogOptions, SyslogSeverity, UdpSyslogDelivery)",
+      "title": "std logging/syslog public contract (SyslogFacility, SyslogLogs, SyslogMessage)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/syslog.ok"
@@ -3350,7 +3270,7 @@
     },
     {
       "id": "STD.LOGGING.WRITE",
-      "title": "std logging/write public contract (BestEffortLogs, BroadcastLogs, CollectedLogs, DiscardingLogs, FallbackLogs, InvalidLogDestinations, LogCollectionLimit, LogDeliveryFailure, LogWriting)",
+      "title": "std logging/write public contract (BestEffortLogs, BroadcastLogs, CollectedLogs, DiscardingLogs, FallbackLogs, LogWriting)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/write.ok"

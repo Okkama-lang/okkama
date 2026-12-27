@@ -2238,11 +2238,9 @@ def _w244_logging_writers(i):
 
 def _w244_logging_names_fields(i):
     """logging-names-fields"""
-    x = str(i % 9 + 1)
     db = i % 2 == 0
     rank = i % 5
-    name = "app." + ("db" if db else "web")
-    return ((1 if name < "app.m" else 2) + 10 * len(name + ".q" + x) + 100 * 3 + 1000 * 2
+    return (100 * 3 + 1000 * 2
             + (10000 if (rank >= 0 if db else rank >= 2) else 0) + (100000 if rank >= 3 else 0))
 
 
@@ -2257,16 +2255,14 @@ def _w244_logging_lines(i):
     name = "app." + ("db" if i % 2 == 0 else "web")
     fields = json.dumps({"password": "s" + x, "id": v}, separators=(",", ":"))
     line = '%s+01:00 level=%s name="%s" process=42 message="m%s" fields=%s' % (when.strftime("%Y-%m-%dT%H:%M:%S"), names[rank], name, x, fields)
-    return (len(line) + 1000 + (10000 if rank < 2 else 20000) + 100000 * (1 if rank == 3 else 0) + 1000000 * len("svc.c" + x) + 10000000)
+    return (len(line) + 1000 + (10000 if rank < 2 else 20000) + 1000000 * len("svc.c" + x) + 10000000)
 
 
 def _w244_logging_logger_rotation(i):
     """logging-logger-rotation"""
-    v = i % 9 + 1
     debug = 1 if i % 3 == 0 else 0
-    # The suffix is the RFC 3339 time with ":" written "-", then "-" and the index.
-    suffix = "2023-11-14T22-13-20Z-%d" % v
-    return debug + 1 + 1 + 10 * 0 + (100 if i * 600 >= 3600 else 0) + 1000 * len(suffix)
+    # The file was begun at 22:13:20 and rotates in a later clock hour; the suffix is the RFC 3339 time with "-" for ":".
+    return debug + 1 + (100 if 13 * 60 + 20 + i * 600 >= 3600 else 0) + 1000 * len("2023-11-14T22-13-20Z")
 
 
 def _w244_logging_files(i):

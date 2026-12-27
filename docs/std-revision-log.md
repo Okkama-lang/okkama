@@ -8,6 +8,54 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `logging`: #1785. Done 2026-12-27
+
+**What was wrong.** Three kinds of logger: one with `info()`, one with a clock and fields, one with more fields. The fields were a second
+JSON object with words of its own, a name was an object, and a record gave its parts through two others. Lines, streams and terminals
+came in pairs, one for text and one for JSON. A file took an object of options, one of which did nothing, and a rotating file
+five arguments. Twenty error enums. One failed write ended a rotating log, one failed delivery a queue, and a secret inside a
+field was written.
+
+**API.** The table is in the changelog. Modules now: `level`, `error`, `record`, `write`, `filter`, `redact`, `stream`, `queue`, `file`,
+`syslog`, `logger`. Gone: `field`, `name`, `enrichment`, `named`, `line`, `rotation`. A `LogWriting` of a program changes in one place:
+`enabled(name is string, level is LogLevel)`.
+
+**Behaves differently.**
+- Of two fields with one name the later counts; it was an error at the call.
+- A rotating file, a queue and syslog go on after a failure (#1786, #1787); `RedactedLogs` looks at any depth (#1788).
+- `IntervalRotation` rotates at the borders of its periods in its zone, and a file made in an earlier period rotates at the first
+  write. The interval began with the program before.
+- `QueuedLogs` over a filter asks it first and builds no record it would refuse.
+- A record in `CollectedLogs` over its capacity (4096 unless given) is `LogError.full`.
+- `BroadcastLogs` writes to every destination and then throws `LogError.undelivered(count, first)`.
+
+**Speed.** One record, ns, best of 5 runs of 10,000:
+
+| | Before | After | Python |
+|---|---|---|---|
+| Below the level | 92 | 92 | 148 |
+| Text to standard error, no fields | 671 | 562 | |
+| The same with 2 fields | 1737 | 1250 | |
+| JSON to standard error, 2 fields | 1940 | 1374 | |
+| Text with a cause | 2849 | 2352 | |
+| Text to a stream, 2 fields | 1791 | 1078 | 5276 |
+| JSON to a stream, 2 fields | 1811 | 1158 | 6080 |
+| A fixed field and one more | 2387 | 1324 | |
+| Filter, redaction, stream | 3172 | 2629 | |
+| A file | 4474 | 3825 | 8636 |
+| A file that rotates by size | 8446 | 4020 | 11640 |
+
+One native, `log_line` of `runtime/json`, makes every line as bytes, text or JSON, with a cause or without.
+
+**Decided.**
+- Combinators stay, and there is no flat list of destinations: #1219 is in the backlog.
+- `StderrLogs` has the shared buffer of the host and stays the usual destination; `StreamLogs(Stderr())` waits for its reader.
+- A `Rotating` of a program says when (`needed`) and the end of the name (`suffix`); the file knows its size and time.
+- `fs.flush` of `runtime/fs` did nothing and is gone.
+
+**Tests.** Inline, and `okkama-cli/tests/logging.rs` for the real standard error. Micro benchmarks `log-*`, `logger-*`, `logging-*`,
+`json-log-line`, `json-stream-logs`, `queued-logs`, `size-rotation`.
+
 ## `locale`, part 4 of 4: #1784. Done 2026-12-27
 
 Lists, case and sorting: `locale/list`, `locale/case`, and `locale/collation`, which is `locale/sorting` now. `locale` is done.

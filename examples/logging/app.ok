@@ -1,23 +1,21 @@
 module examples/logging/app v1.0.0;
 
-import "logging/named" take NamedLogging, LogProcessReading;
-import "logging/name" take LogName;
+import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
-import "logging/field" take LogFields;
 import "logging/filter" take AllowedLogs;
 import "logging/redact" take RedactedLogs;
-import "logging/stream" take TextStreamLogs, JsonStreamLogs;
+import "logging/stream" take StreamLogs;
 import "logging/write" take BroadcastLogs, CollectedLogs;
 import "json" take JsonField;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
 
-// A program logs through NamedLogging: a name, where records go, a clock and
-// the fields every record carries. Records pass through writers: a filter by
-// level, a redaction of secret fields, then text lines on stdout and records
-// kept in memory. A real program passes SystemClock() and leaves the process
-// out; this one fixes both, so its output is the same on every run.
+// A program logs through a Logger: a name and where records go. Records pass
+// through destinations: a filter by level, a redaction of secret fields, then
+// text lines on stdout and records kept in memory. A real program leaves the
+// clock and the process out; this one fixes both, so its output is the same on
+// every run.
 
 object FixedClock does Timing {
     FixedClock();
@@ -33,44 +31,37 @@ object FixedClock does Timing {
     async wait(duration is Duration) is void {}
 }
 
-object FixedProcess does LogProcessReading {
-    FixedProcess();
-
-    id() is int {
-        4242;
-    }
-}
-
 main() is int {
     let kept = CollectedLogs();
     // Debug is shown for "shop.db" only; everything else starts at info.
     let destination = AllowedLogs(
-        origin: RedactedLogs(origin: BroadcastLogs(TextStreamLogs(origin: Stdout()), kept), names: ["card"]),
+        origin: RedactedLogs(BroadcastLogs(StreamLogs(Stdout()), kept), "card"),
         level: LogLevel.info,
         overrides: ["shop.db": LogLevel.debug],
     );
-    let shop = NamedLogging(
-        name: LogName("shop"),
+    let log = Logger(
+        name: "shop",
         destination: destination,
+        level: LogLevel.debug,
         clock: FixedClock(),
-        fields: LogFields(JsonField("region", "eu")),
-        process: FixedProcess(),
+        process: 4242
     );
+    let shop = log + JsonField("region", "eu");
 
-    shop.log(LogLevel.info, "started");
-    shop.log(LogLevel.debug, "not shown: shop is at info");
+    shop.info("started");
+    shop.debug("not shown: shop is at info");
     let db = shop.child("db");
-    db.log(LogLevel.debug, "connected", LogFields(JsonField("pool", 4)));
-    shop.log(LogLevel.info, "paid", LogFields(JsonField("order", 17), JsonField("card", "4111 1111 1111 1111")));
+    db.debug("connected", JsonField("pool", 4));
+    shop.info("paid", JsonField("order", 17), JsonField("card", "4111 1111 1111 1111"));
     try {
         throw InvalidOrder.empty;
     }
     catch error is InvalidOrder {
-        shop.log(LogLevel.error, "order refused", LogFields(JsonField("order", 18)), error);
+        shop.error("order refused", error, JsonField("order", 18));
     }
 
     Stdout().writeln("kept ", kept.size(), " records; the last one as JSON:");
-    JsonStreamLogs(Stdout()).write(kept.records().last());
+    StreamLogs(origin: Stdout(), json: true).write(kept.records().last());
     0;
 }
 

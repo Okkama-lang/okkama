@@ -1,153 +1,399 @@
-module logging/record v1.0.0;
+module logging/record v2.0.0;
 
-// Log records: when, how important, the message, the logger's context and an
-// optional cause. Loggers make them; destinations write them.
+// Log records: when, how important, which logger, the message, its fields and
+// what caused it. Loggers make them; destinations write them.
 //
-//     for collected.records() -> record {
-//         record::Entry::level;
-//         record::Entry::message;
-//         record.context().name().string();
-//         if record.has_cause() { record.cause().text(); }
-//     }
+//     record::Entry::level;               // LogLevel.warning
+//     record::Entry::fields.int("ms");    // 900
+//     record.text_line();                 // 2026-12-27T10:00:00Z level=WARNING name="shop" …
+//     record.json_line();                 // {"time":"2026-12-27T10:00:00Z","level":"WARNING",…}
 
-import "logging/name" take LogName;
-import "logging/level" take LogLevel;
-import "logging/field" take LogFields;
+import "error" take InvalidArgument, InvalidState;
+import "json" take Json, JsonField, JsonKind, ParsedJson;
+import "logging/error" take LogError;
+import "logging/level" take LogLevel, LogLevelName;
+import "encoding/utf" take Utf8Decoded;
+import "math/decimal" take Decimal;
+import "runtime/json" take log_line, json_quoted;
 import "time/clock" take Instant;
-import "json" take JsonField;
 import "time/duration" take Duration;
-
-// The logger a record comes from: name, fields and process id.
-object LogContext {
-    has origin is LogName;
-    has fields is LogFields;
-    has process is int;
-
-    // As given; InvalidLogProcess for a negative process id.
-    LogContext(name is LogName, fields is LogFields, process is int) {
-        confirm process >= 0 else throw InvalidLogProcess.invalid;
-        origin = name;
-        self.fields = fields;
-        self.process = process;
-    }
-
-    // The logger name.
-    name() is LogName {
-        origin;
-    }
-
-    // Its fields.
-    fields() is LogFields {
-        fields;
-    }
-
-    // The process id.
-    process() is int {
-        process;
-    }
-}
+import "time/rfc3339" take Rfc3339;
+import "time/zone" take TimeZone, FixedZone;
 
 // One log record.
 object LogRecord {
-    has occurred is Instant;
+    has time is Instant;
     has level is LogLevel;
-    has message is string;
-    has context is LogContext;
-    has causes is @Error;
+    has name, message is string;
+    has fields is Json;
+    has process is int;
+    has cause is Maybe<Error>;
 
-    // As given, without a cause.
-    LogRecord(occurred is Instant, level is LogLevel, message is string, context is LogContext) {
-        self.occurred = occurred;
-        self.level = level;
-        self.message = message;
-        self.context = context;
-        causes = [];
-    }
-
-    // As given, with the error that caused it.
+    // As given; fields is a JSON object, and process 0 stands for an unknown
+    // one. InvalidArgument for other fields or a negative process.
     LogRecord(
-        occurred is Instant,
+        time is Instant,
         level is LogLevel,
+        name is string,
         message is string,
-        context is LogContext,
-        cause is Error
+        fields is Json = Json(fields: []),
+        process is int = 0,
+        cause is Maybe<Error> = Maybe<Error>.none
     ) {
-        self.occurred = occurred;
+        confirm fields.kind() == JsonKind.object_value
+            else throw InvalidArgument.because("the fields of a log record are a JSON object");
+        confirm process >= 0
+            else throw InvalidArgument.because("a process id is not negative");
+        self.time = time;
         self.level = level;
+        self.name = name;
         self.message = message;
-        self.context = context;
-        causes = [cause];
+        self.fields = fields;
+        self.process = process;
+        self.cause = cause;
     }
 
-    // When it happened.
-    time() is Instant {
-        occurred;
-    }
-
-    // Its logger's context.
-    context() is LogContext {
-        context;
-    }
-
-    // Whether it has a cause.
-    has_cause() is bool {
-        causes.size() == 1;
-    }
-
-    // The cause; MissingLogCause without one.
-    cause() is Error {
-        confirm self.has_cause() else throw MissingLogCause.missing;
-        causes[0];
-    }
-
-    // The level and the message.
+    // Everything it says. fields is a JSON object, name the logger's name.
     cap Entry {
+        time is Instant {
+            time;
+        }
+
         level is LogLevel {
             level;
+        }
+
+        name is string {
+            name;
         }
 
         message is string {
             message;
         }
+
+        fields is Json {
+            fields;
+        }
+
+        process is int {
+            process;
+        }
+
+        cause is Maybe<Error> {
+            cause;
+        }
+    }
+
+    // A line for people, its time in zone:
+    // `2026-12-27T10:00:00Z level=INFO name="shop" process=8 message="…" fields={…}`,
+    // and ` cause="…"` when there is one.
+    text_line(
+        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+    ) is string {
+        let line = self.encoded(json: false, zone: zone);
+        Utf8Decoded(line.slice(0, line.size() - 1)).string();
+    }
+
+    // A line for programs, a JSON object with its time in UTC: time, level,
+    // name, process, message, fields, and cause when there is one.
+    json_line() is string {
+        let line = self.encoded(json: true);
+        Utf8Decoded(line.slice(0, line.size() - 1)).string();
+    }
+
+    // Either line with its newline, in UTF-8, as destinations write it. It is
+    // one line whatever the record holds: a control character or a line
+    // separator is written as an escape. LogError.too_long above 1 MiB,
+    // InvalidArgument for a year after 9999 or a zone whose offset is not whole
+    // minutes.
+    encoded(
+        json is bool = false,
+        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+    ) is @byte {
+        let offset = if json: 0.rat() else: zone.offset(time)::Span::seconds;
+        let text = match cause {
+            case Maybe.some(failure): failure.text();
+            case Maybe.none: "";
+        };
+        let line = log_line(
+            json,
+            time.unix_duration()::Span::seconds,
+            offset,
+            LogLevelName(level).string(),
+            name,
+            process,
+            message,
+            fields::Node::state,
+            text
+        );
+        confirm line.size() > 0
+            else throw InvalidArgument.because(
+                "a log line needs a year up to 9999 and an offset of whole minutes"
+            );
+        confirm line.size() <= 1048577 else throw LogError.too_long(line.size() - 1);
+        line;
     }
 }
 
-// The record has no cause.
-enum MissingLogCause is Error = (missing);
+hidden enum RecordProbe is Error = (failed(reason is string));
 
-// A negative process id.
-enum InvalidLogProcess is Error = (invalid);
-
-test "a record keeps its moment, level, message, context and optional cause" {
-    let context = LogContext(
-        name: LogName("app"),
-        fields: LogFields(JsonField("id", 7)),
-        process: 42
-    );
+test "a record says what it was made of" {
     let record = LogRecord(
-        occurred: Instant(Duration(seconds: 0.rat())),
+        time: Instant(Duration(seconds: 5.rat())),
         level: LogLevel.warning,
+        name: "app",
         message: "slow",
-        context: context
+        fields: Json(JsonField("ms", 900)),
+        process: 42
     );
     test.ok(record::Entry::level == LogLevel.warning);
     test.is(record::Entry::message, "slow");
-    test.is(record.context().process(), 42);
-    test.is(record.context().name().string(), "app");
-    test.ok(!record.has_cause());
-    test.throws(MissingLogCause) {
-        record.cause();
-    };
-    let failed = LogRecord(
-        occurred: Instant(Duration(seconds: 0.rat())),
-        level: LogLevel.error,
-        message: "down",
-        context: context,
-        cause: InvalidLogProcess.invalid
+    test.is(record::Entry::name, "app");
+    test.is(record::Entry::process, 42);
+    test.is(record::Entry::fields.int("ms"), 900);
+    test.ok(record::Entry::time == Instant(Duration(seconds: 5.rat())));
+    let bare = LogRecord(
+        time: record::Entry::time,
+        level: LogLevel.info,
+        name: "app",
+        message: "up"
     );
-    test.ok(failed.has_cause());
-    test.is(failed.cause().text(), "InvalidLogProcess.invalid");
-    test.throws(InvalidLogProcess) {
-        LogContext(name: LogName("app"), fields: LogFields(), process: -1);
+    test.is(
+        bare.text_line(),
+        "1970-01-01T00:00:05Z level=INFO name=\"app\" process=0 message=\"up\" fields={}"
+    );
+    let failed = LogRecord(
+        time: record::Entry::time,
+        level: LogLevel.error,
+        name: "app",
+        message: "down",
+        cause: Maybe<Error>.some(InvalidState.because("closed"))
+    );
+    test.is(
+        match failed::Entry::cause {
+            case Maybe.some(cause): cause.text();
+            case Maybe.none: "";
+        },
+        "InvalidState.because(\"closed\")"
+    );
+    test.throws(InvalidArgument) {
+        LogRecord(
+            time: record::Entry::time,
+            level: LogLevel.info,
+            name: "app",
+            message: "m",
+            process: -1
+        );
     };
+    test.throws(InvalidArgument) {
+        LogRecord(
+            time: record::Entry::time,
+            level: LogLevel.info,
+            name: "app",
+            message: "m",
+            fields: Json(1)
+        );
+    };
+}
+
+test "text and JSON lines: levels, field kinds, controls, zones" {
+    let east = FixedZone(name: "IST", offset: Duration(seconds: 19800.rat()));
+    let west = FixedZone(name: "PST", offset: Duration(seconds: (-28800).rat()));
+    let kinds = Json(
+        JsonField("int", -42),
+        JsonField("str", "a \"b\" \\c"),
+        JsonField("yes", true),
+        JsonField("no", false),
+        JsonField("float", 1.5),
+        JsonField("tiny", 0.0000001),
+        JsonField("dec", Decimal("12.50")),
+        JsonField("null", Json()),
+        JsonField("obj", ParsedJson("{\"k\":[1,2,{\"z\":null}]}").root()),
+        JsonField("arr", Json(items: [Json(1), Json("x")])),
+        JsonField("big", 123456789012345678901.0)
+    );
+    let typed = LogRecord(
+        time: Instant(Duration(seconds: rat(1700000000123456789, 1000000000))),
+        level: LogLevel.debug,
+        name: "shop.db.pool",
+        message: "привет 🙂 «ok» 中文",
+        fields: kinds,
+        process: 123456
+    );
+    test.is(
+        typed.text_line(),
+        "2023-11-14T22:13:20.123456789Z level=DEBUG name=\"shop.db.pool\" process=123456 message=\"привет 🙂 «ok» 中文\" fields={\"int\":-42,\"str\":\"a \\\"b\\\" \\\\c\",\"yes\":true,\"no\":false,\"float\":1.5,\"tiny\":1e-7,\"dec\":12.5,\"null\":null,\"obj\":{\"k\":[1,2,{\"z\":null}]},\"arr\":[1,\"x\"],\"big\":123456789012345680000}"
+    );
+    test.is(
+        typed.json_line(),
+        "{\"time\":\"2023-11-14T22:13:20.123456789Z\",\"level\":\"DEBUG\",\"name\":\"shop.db.pool\",\"process\":123456,\"message\":\"привет 🙂 «ok» 中文\",\"fields\":{\"int\":-42,\"str\":\"a \\\"b\\\" \\\\c\",\"yes\":true,\"no\":false,\"float\":1.5,\"tiny\":1e-7,\"dec\":12.5,\"null\":null,\"obj\":{\"k\":[1,2,{\"z\":null}]},\"arr\":[1,\"x\"],\"big\":123456789012345680000}}"
+    );
+    let controls = LogRecord(
+        time: Instant(Duration(seconds: rat(17000000005, 10))),
+        level: LogLevel.warning,
+        name: "web",
+        message: "a\nb\rc\td\u{0}\u{1b}\"q\" \\ /",
+        fields: Json(
+            JsonField("text", "line1\nline2\r\t\u{7f}end"),
+            JsonField("ключ", "значение")
+        )
+    );
+    test.is(
+        controls.text_line(east),
+        "2023-11-15T03:43:20.5+05:30 level=WARNING name=\"web\" process=0 message=\"a\\nb\\rc\\td\\u0000\\u001b\\\"q\\\" \\\\ /\" fields={\"text\":\"line1\\nline2\\r\\t\\u007fend\",\"ключ\":\"значение\"}"
+    );
+    test.is(
+        controls.json_line(),
+        "{\"time\":\"2023-11-14T22:13:20.5Z\",\"level\":\"WARNING\",\"name\":\"web\",\"process\":0,\"message\":\"a\\nb\\rc\\td\\u0000\\u001b\\\"q\\\" \\\\ /\",\"fields\":{\"text\":\"line1\\nline2\\r\\t\\u007fend\",\"ключ\":\"значение\"}}"
+    );
+    let separated = "x\u{7f}\u{85}\u{9f}\u{a0}\u{2028}\u{2029}y";
+    let separators = LogRecord(
+        time: Instant(Duration(seconds: rat(-1000000001, 1000000000))),
+        level: LogLevel.error,
+        name: "srv",
+        message: separated,
+        fields: Json(JsonField("k\u{85}", separated)),
+        process: 7,
+        cause: Maybe<Error>.some(RecordProbe.failed("disk\nfull \u{2028}"))
+    );
+    test.is(
+        separators.text_line(west),
+        "1969-12-31T15:59:58.999999999-08:00 level=ERROR name=\"srv\" process=7 message=\"x\\u007f\\u0085\\u009f\u{a0}\\u2028\\u2029y\" fields={\"k\\u0085\":\"x\\u007f\\u0085\\u009f\u{a0}\\u2028\\u2029y\"} cause=\"RecordProbe.failed(\\\"disk\\\\nfull \\u2028\\\")\""
+    );
+    test.is(
+        separators.json_line(),
+        "{\"time\":\"1969-12-31T23:59:58.999999999Z\",\"level\":\"ERROR\",\"name\":\"srv\",\"process\":7,\"message\":\"x\\u007f\\u0085\\u009f\u{a0}\\u2028\\u2029y\",\"fields\":{\"k\\u0085\":\"x\\u007f\\u0085\\u009f\u{a0}\\u2028\\u2029y\"},\"cause\":\"RecordProbe.failed(\\\"disk\\\\nfull \\u2028\\\")\"}"
+    );
+}
+
+// The line against the same pieces put together by Json, Rfc3339 and json_quoted.
+test "a line is its pieces, whatever they are" {
+    let zones is @FixedZone = [0, 18000, -12600].map() -> seconds {
+        FixedZone(name: "zone", offset: Duration(seconds: seconds.rat()));
+    };
+    let fields = [
+        Json(fields: []),
+        Json(JsonField("ms", 900)),
+        Json(
+            JsonField("nested", Json(JsonField("list", Json(items: [Json(1), Json("x"), Json()]))))
+        )
+    ];
+    let causes = [Maybe<Error>.none, Maybe<Error>.some(RecordProbe.failed("a \"b\""))];
+    for ["", "plain", "slow \"query\" \\ path", "tab\there\nnewline", "кириллица и 🙂"] -> message {
+        for zones -> zone {
+            for fields -> given {
+                for causes -> cause {
+                    for [0, 1700000000, 253402214399, -1] -> seconds {
+                        let time = Instant(Duration(seconds: seconds.rat()));
+                        let record = LogRecord(
+                            time: time,
+                            level: LogLevel.info,
+                            name: "we\"ird.имя",
+                            message: message,
+                            fields: given,
+                            process: 4194304,
+                            cause: cause
+                        );
+                        let why = match cause {
+                            case Maybe.some(failure): " cause=" + json_quoted(failure.text());
+                            case Maybe.none: "";
+                        };
+                        test.is(
+                            record.text_line(zone),
+                            Rfc3339(origin: time, offset: zone.offset(time)).string() +
+                                " level=INFO name=\"we\\\"ird.имя\" process=4194304 message=" +
+                                json_quoted(message) + " fields=" + given.string() + why
+                        );
+                        let read = ParsedJson(record.json_line()).root();
+                        test.is(read.text("message"), message);
+                        test.is(read.get("fields").string(), given.string());
+                        test.is(read.has("cause"), why != "");
+                        test.is(
+                            read.text("time"),
+                            Rfc3339(origin: time, offset: Duration(seconds: 0.rat())).string()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "times from year 1 to 9999, whole minutes, ids of any size" {
+    let written is @string = [
+        rat(-62135596800, 1),
+        rat(9223372036854775807, 1000000000),
+        rat(9223372036854775808, 1000000000),
+        rat(-9223372036854775807, 1000000000),
+        rat(253402300799, 1)
+    ].map() -> seconds {
+        let line = LogRecord(
+            time: Instant(Duration(seconds: seconds)),
+            level: LogLevel.info,
+            name: "app",
+            message: "m"
+        ).text_line();
+        line.split(" ")[0];
+    };
+    test.is(written, [
+        "0001-01-01T00:00:00Z",
+        "2262-04-11T23:47:16.854775807Z",
+        "2262-04-11T23:47:16.854775808Z",
+        "1677-09-21T00:12:43.145224193Z",
+        "9999-12-31T23:59:59Z"
+    ]);
+    let late = LogRecord(
+        time: Instant(Duration(seconds: 253402300800.rat())),
+        level: LogLevel.info,
+        name: "app",
+        message: "m",
+        process: 1234567890123456789012
+    );
+    test.throws(InvalidArgument) {
+        late.json_line();
+    };
+    let early = LogRecord(
+        time: Instant(Duration(seconds: 0.rat())),
+        level: LogLevel.info,
+        name: "app",
+        message: "m",
+        process: 1234567890123456789012
+    );
+    test.ok(early.json_line().contains(",\"process\":1234567890123456789012,"));
+    test.throws(InvalidArgument) {
+        early.text_line(FixedZone(name: "seconds", offset: Duration(seconds: 61.rat())));
+    };
+}
+
+test "a line is at most 1 MiB of UTF-8 after escaping, text or JSON" {
+    let at = Instant(Duration(seconds: 1700000000.rat()));
+    // The text line is 73 bytes without its message, the JSON line 96.
+    for [73, 96] -> frame {
+        let room = 1048576 - frame;
+        let json = frame == 96;
+        let fits = LogRecord(
+            time: at,
+            level: LogLevel.info,
+            name: "app",
+            message: "a".repeat(room),
+            process: 1
+        );
+        test.is(fits.encoded(json).size(), 1048577);
+        for [
+            "a".repeat(room + 1),
+            "ж".repeat((room / 2).int() + 1),
+            "\u{7f}".repeat((room / 6).int() + 1)
+        ] -> message {
+            let over = LogRecord(
+                time: at,
+                level: LogLevel.info,
+                name: "app",
+                message: message,
+                process: 1
+            );
+            test.throws(LogError) {
+                over.encoded(json);
+            };
+        }
+    }
 }

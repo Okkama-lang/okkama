@@ -5392,18 +5392,19 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 TLS-соединения показывают согласованный `details()::Session::protocol`.
 В `examples/net/` есть обзор адресов и эхо через loopback.
 
-`logging` пропускает записи через писателей. `NamedLogging(name: "shop",
-destination: logs)` пишет через
-`log(LogLevel.info, "started")`, добавляет поля и причину и создаёт дочерние
-логгеры через `child("db")`. Запись показывает `record::Entry::level` и
-`::message`. Писатели составляются:
-- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db":
-  LogLevel.debug])` фильтрует по уровню для каждого имени через точку;
-- `RedactedLogs(origin:, names: ["card"])` пишет эти поля как `"[redacted]"`;
-- `TextStreamLogs(origin:)` (в UTC, если не задан `zone:`) и `JsonStreamLogs` пишут строки, а `BroadcastLogs`,
-  `FallbackLogs` и `CollectedLogs` раздают, подстраховывают и хранят записи;
-- `QueuedLogs`, `LogFile`, `RotatingLogFile` и `SyslogLogs` ставят в очередь,
-  дописывают, ротируют и отправляют датаграммы RFC 5424.
+`logging` пишет записи в назначение. `Logger("shop")` пишет строки текста в стандартный поток ошибок, начиная с info:
+`log.info("started", JsonField("port", 8080))`, а `log.error("payment failed", failure)` — вместе с ошибкой-причиной.
+Другое задают `destination:`, `level:`, `fields:` и `clock:`. `log + JsonField("request", id)` — логгер, у каждой записи
+которого есть это поле, а `log.child("db")` называется `shop.db`. Запись показывает `record::Entry::level`, `::message` и
+`::fields`. Назначения оборачивают друг друга:
+- `StreamLogs(origin:)` пишет в поток строки текста (в UTC, если не задан `zone:`) или JSON (`json: true`);
+- `LogFile("app.log")` — поток, который дописывает файл, а с `rotation: SizeRotation(10000000)` или
+  `IntervalRotation(interval)` начинает новый и хранит `backups:` старых;
+- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug])` фильтрует по уровню для каждого
+  имени через точку;
+- `RedactedLogs(logs, "card", "password")` пишет эти поля как `"[redacted]"` на любой глубине;
+- `BroadcastLogs`, `FallbackLogs` и `CollectedLogs` раздают, подстраховывают и хранят записи;
+- `QueuedLogs` и `SyslogLogs` доставляют в фоне, второй — датаграммами RFC 5424.
 
 `config` читает настройки, откуда бы они ни пришли. `Settings` принимает источники по порядку, и более поздний побеждает
 по каждому ключу: `Setting("server.port", 8080)` — значение по умолчанию, `TomlSettings(text, "app.toml")`,

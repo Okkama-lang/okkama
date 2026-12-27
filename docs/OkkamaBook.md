@@ -5193,19 +5193,18 @@ async:
 TLS connections show the agreed `details()::Session::protocol`.
 `examples/net/` has an address tour and a loopback echo.
 
-`logging` sends records through writers. `NamedLogging(name: "shop",
-destination: logs)` logs with `log(LogLevel.info, "started")`. Its clock is
-the system's unless `clock:` is given, and `fields:` adds fields to every
-record. A call adds fields and a cause, and `child("db")` makes a child. A record
-shows `record::Entry::level` and `::message`. Writers compose:
-- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db":
-  LogLevel.debug])` filters by level per dotted name;
-- `RedactedLogs(origin:, names: ["card"])` writes those fields as
-  `"[redacted]"`;
-- `TextStreamLogs(origin:)` (UTC unless `zone:`) and `JsonStreamLogs` write lines, and `BroadcastLogs`,
-  `FallbackLogs`, `CollectedLogs` fan out, fall back and keep records;
-- `QueuedLogs`, `LogFile`, `RotatingLogFile` and `SyslogLogs` queue, append,
-  rotate and send RFC 5424 datagrams.
+`logging` writes records to a destination. `Logger("shop")` writes text lines to standard error, info and above:
+`log.info("started", JsonField("port", 8080))`, and `log.error("payment failed", failure)` with the error that caused it.
+`destination:`, `level:`, `fields:` and `clock:` change that. `log + JsonField("request", id)` is a logger whose every
+record has the field, and `log.child("db")` is called `shop.db`. A record shows `record::Entry::level`, `::message` and
+`::fields`. Destinations wrap each other:
+- `StreamLogs(origin:)` writes lines of text (in UTC unless `zone:` is given) or of JSON (`json: true`) to a stream;
+- `LogFile("app.log")` is a stream that appends to a file, and with `rotation: SizeRotation(10000000)` or
+  `IntervalRotation(interval)` one that starts a new file and keeps `backups:` old ones;
+- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug])` filters by level per dotted name;
+- `RedactedLogs(logs, "card", "password")` writes those fields as `"[redacted]"`, at any depth;
+- `BroadcastLogs`, `FallbackLogs` and `CollectedLogs` fan out, fall back and keep records;
+- `QueuedLogs` and `SyslogLogs` deliver in the background, the second as RFC 5424 datagrams.
 
 `config` reads settings, whatever gave them. `Settings` takes sources in order, a later one winning key by key:
 `Setting("server.port", 8080)` is a default, `TomlSettings(text, "app.toml")`, `JsonSettings` and `IniSettings` are

@@ -12,6 +12,12 @@ the session's memory; older rulings live in the commits and tickets named.
 - The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
   rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
 
+## One logger, and fields are JSON (#1785, 2026-12-27)
+
+`Logger` is the only logger: `log + JsonField(…)` and `log.child(name)` make others that share its destination. Fields are a `Json` object,
+a name is text, and the later of two equal fields counts. Every line is made by one native, `log_line`. A destination that failed once is
+asked again for the next record. Destinations still wrap each other; flat logging (#1219) stays in the backlog.
+
 ## Texts are sorted by an order of a language (#1784, 2026-12-27)
 
 `LocaleSorting` of `locale/sorting` sorts texts itself and gives a `SortKey` for `SortedBy`. The strengths are named by what counts. ICU 76.1

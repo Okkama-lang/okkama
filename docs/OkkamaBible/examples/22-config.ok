@@ -9,7 +9,6 @@ import "config/environment" take EnvironmentSettings;
 import "os/environment" take Environment;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel, LogLevelName;
-import "logging/name" take LogName;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "logging/redact" take RedactedLogs;
@@ -28,12 +27,12 @@ object Lines does LogWriting {
     // Writes one record to stdout.
     write(origin is LogRecord) is void {
         Stdout().writeln(LogLevelName(origin::Entry::level).string() + " " +
-            origin.context().name().string() + ": " + origin::Entry::message + " " +
-            origin.context().fields().values().string());
+            origin::Entry::name + ": " + origin::Entry::message + " " +
+            origin::Entry::fields.string());
     }
 
     // Every name and level is accepted.
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 }
@@ -57,7 +56,7 @@ main() is int {
     );
     let log = Logger(
         name: "shop.auth",
-        destination: RedactedLogs(origin: Lines(), names: ["password"]),
+        destination: RedactedLogs(Lines(), "password"),
         level: LogLevel.info
     );
     log.debug("not written, not even built");

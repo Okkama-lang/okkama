@@ -1,110 +1,28 @@
-module logging/stream v1.0.0;
+module logging/stream v2.0.0;
 
-// Writing records as lines to a stream or a terminal.
+// Writing records as lines to standard error, a stream or a terminal.
 //
-//     TextStreamLogs(Stderr());
-//     JsonStreamLogs(Stdout());
-//     TextTerminalLogs(origin: session.output(), zone: utc, styles: [LogStyle(level: LogLevel.error, style: red)]);
+//     StderrLogs();                                     // text, without waiting for the reader
+//     StreamLogs(origin: Stdout(), json: true);         // JSON lines on standard output
+//     StreamLogs(LogFile("app.log"));                   // text in a file
+//     TerminalLogs(session.output());                   // colors by level
 
+import "encoding/utf" take Utf8Decoded;
+import "error" take InvalidArgument, InvalidState;
 import "io" take ByteBuffer;
-import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
-import "runtime/json" take log_text_line, json_quoted;
-import "logging/write" take LogWriting;
-import "logging/record" take LogRecord, LogContext, InvalidLogProcess;
 import "io/stdout" take Stderr;
-import "logging/level" take LogLevel, LogLevelName;
-import "logging/line" take TextLogLine, JsonLogLine;
-import "time/zone" take TimeZone, FixedZone;
 import "io/stream" take Writing;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "json" take Json, JsonField;
+import "logging/level" take LogLevel;
+import "logging/record" take LogRecord;
+import "logging/write" take LogWriting;
+import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
 import "terminal/session" take TerminalOutput;
-import "terminal/style" take TextStyle, StyledText, DefaultColor;
-import "collections/sequence" take Sequencing;
-import "json" take JsonField, Json;
-import "async/atomic" take Atomic;
-import "runtime/unicode_character" take display_invalid_index;
-import "math/decimal" take Decimal;
-import "runtime/time_zone" take rfc3339_text;
-import "logging/field" take LogFields;
-import "logging/name" take LogName;
+import "terminal/style" take TextStyle, StyledText, TextAttribute, DefaultColor, NamedColor,
+    BasicColor;
 import "time/clock" take Instant;
-import "time/rfc3339" take InvalidRfc3339Offset;
 import "time/duration" take Duration;
-
-// The style of one level's lines on a terminal.
-object LogStyle {
-    has level is LogLevel;
-    has style is TextStyle;
-
-    // style for level.
-    LogStyle(level is LogLevel, style is TextStyle) {
-        self.level = level;
-        self.style = style;
-    }
-
-    // The level.
-    level() is LogLevel {
-        level;
-    }
-
-    // The style.
-    style() is TextStyle {
-        style;
-    }
-}
-
-// Styles by level.
-object LogStyles {
-    has origin is @LogStyle;
-
-    // The styles, at most 5; InvalidLogStyles beyond.
-    LogStyles(styles is Sequencing<LogStyle>) {
-        confirm styles.size() >= 0 && styles.size() <= 5 else throw InvalidLogStyles.invalid;
-        let snapshot is @LogStyle = (0..styles.size()).map() -> index {
-            styles.item(index);
-        };
-        for (0..snapshot.size()) -> index {
-            for (0..index) -> previous {
-                confirm snapshot[index].level() != snapshot[previous].level()
-                    else throw InvalidLogStyles.invalid;
-            }
-        }
-        origin = snapshot;
-    }
-
-    // The same, one argument per part: LogStyles(a, b).
-    LogStyles(styles is ...LogStyle) {
-        let listed is @LogStyle = styles...;
-        confirm listed.size() >= 0 && listed.size() <= 5 else throw InvalidLogStyles.invalid;
-        let snapshot is @LogStyle = (0..listed.size()).map() -> index {
-            listed.item(index);
-        };
-        for (0..snapshot.size()) -> index {
-            for (0..index) -> previous {
-                confirm snapshot[index].level() != snapshot[previous].level()
-                    else throw InvalidLogStyles.invalid;
-            }
-        }
-        origin = snapshot;
-    }
-
-    // The style of level; the plain style when none is given.
-    style(level is LogLevel) is TextStyle {
-        origin.reduce(
-            TextStyle(foreground: DefaultColor(), background: DefaultColor(), attributes: [])
-        ) -> old, entry {
-            if entry.level() == level {
-                entry.style();
-            }
-            else {
-                old;
-            }
-        };
-    }
-}
-
-// Styles that cannot be used.
-enum InvalidLogStyles is Error = (invalid);
+import "time/zone" take TimeZone, FixedZone;
 
 // Records as text or JSON lines on standard error, without waiting for the sink.
 // Formats on the calling task, then copies UTF-8 bytes to the host's buffer.
@@ -116,7 +34,7 @@ object StderrLogs does LogWriting {
     has json is bool;
     has zone is TimeZone;
 
-    // Text in UTC by default; JSON always uses UTC, as JsonStreamLogs does.
+    // Text in UTC by default; JSON always uses UTC, as StreamLogs does.
     // Sets the process-wide host buffer limit once at construction, including
     // the in-flight line. The last construction wins; zero or less drops all.
     // Captures and the threadless playground ignore the limit.
@@ -130,48 +48,18 @@ object StderrLogs does LogWriting {
         log_buffer_limit(limit);
     }
 
-    // Formats exactly as the stream destinations, including the final LF.
-    // Never throws: a record that cannot be formatted is discarded before
-    // reaching the host, so it is not included in dropped().
+    // Writes the line StreamLogs writes. Never throws: a record that cannot be
+    // a line is discarded before reaching the host, so it is not included in
+    // dropped().
     write(record is LogRecord) is void {
         try {
-            // A text line without a cause in one native call (#1201); the
-            // call makes nothing where TextLogLine would do more than join,
-            // and that line takes TextLogLine, which asks zone.offset again.
-            let made is @byte = if json || record.has_cause() {
-                [];
-            }
-            else {
-                let context = record.context();
-                let time = record.time();
-                log_text_line(
-                    time.unix_duration()::Span::seconds,
-                    zone.offset(time)::Span::seconds,
-                    LogLevelName(record::Entry::level).string(),
-                    context.name().string(),
-                    context.process(),
-                    record::Entry::message,
-                    context.fields().values()::Node::state
-                );
-            };
-            if made.size() > 0 {
-                log_write(made);
-            }
-            else {
-                let line = if json {
-                    JsonLogLine(record).string();
-                }
-                else {
-                    TextLogLine(origin: record, zone: zone).string();
-                };
-                log_write(Utf8Encoded(line + "\n").bytes());
-            }
+            log_write(record.encoded(json: json, zone: zone));
         }
-        catch failure is Error {}
+        catch _failure is Error {}
     }
 
     // All names and levels are eligible, even when the host buffer is full.
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
@@ -188,70 +76,58 @@ object StderrLogs does LogWriting {
     }
 }
 
-// Records as text lines on a stream.
-object TextStreamLogs does LogWriting {
+// Records as text or JSON lines on a stream, each in one write.
+object StreamLogs does LogWriting {
     has origin is Writing;
+    has json is bool;
     has zone is TimeZone;
 
-    // Times are written in UTC unless a zone is given.
-    TextStreamLogs(
+    // Text lines to origin, their times in UTC unless a zone is given; JSON
+    // lines, always in UTC, when json.
+    StreamLogs(
         origin is Writing,
+        json is bool = false,
         zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
     ) {
         self.origin = origin;
+        self.json = json;
         self.zone = zone;
     }
 
     // Nothing is pending after a synchronous write.
     async drain() is void {}
 
-    // Writes record as a text line.
+    // Writes record as a line; a failure of the stream is thrown.
     write(record is LogRecord) is void {
-        let line = TextLogLine(origin: record, zone: zone).string();
-        origin.write(Utf8Encoded(line + "\n").bytes());
+        origin.write(record.encoded(json: json, zone: zone));
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // true.
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 }
 
-// Records as JSON lines on a stream.
-object JsonStreamLogs does LogWriting {
-    has origin is Writing;
-
-    // Writes JSON lines to origin.
-    JsonStreamLogs(origin is Writing) {
-        self.origin = origin;
-    }
-
-    // Nothing is pending after a synchronous write.
-    async drain() is void {}
-
-    // Writes record as a JSON line.
-    write(record is LogRecord) is void {
-        let line = JsonLogLine(record).string();
-        origin.write(Utf8Encoded(line + "\n").bytes());
-    }
-
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
-}
-
-// Records as styled text lines on a terminal.
-object TextTerminalLogs does LogWriting {
+// Records as lines on a terminal, styled by level.
+object TerminalLogs does LogWriting {
     has origin is TerminalOutput;
+    has styles is %LogLevel:TextStyle;
+    has json is bool;
     has zone is TimeZone;
-    has styles is LogStyles;
 
-    // Writes styled text lines to origin, times in zone.
-    TextTerminalLogs(origin is TerminalOutput, zone is TimeZone, styles is Sequencing<LogStyle>) {
+    // Lines to origin as StreamLogs writes them. A level without a style is
+    // plain; unless styles are given debug is dim, a warning yellow, an error
+    // red, and a critical one red and bold.
+    TerminalLogs(
+        origin is TerminalOutput,
+        styles is %LogLevel:TextStyle = LogStyles().styles(),
+        json is bool = false,
+        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+    ) {
         self.origin = origin;
+        self.styles = styles;
+        self.json = json;
         self.zone = zone;
-        self.styles = LogStyles(styles);
     }
 
     // Nothing is pending after a synchronous write.
@@ -259,99 +135,99 @@ object TextTerminalLogs does LogWriting {
 
     // Writes record as a styled line.
     write(record is LogRecord) is void {
-        origin.writeln(
-            StyledText(
-                origin: TextLogLine(origin: record, zone: zone).string(),
-                style: styles.style(record::Entry::level)
-            )
-        );
+        let line = if json: record.json_line() else: record.text_line(zone);
+        let level = record::Entry::level;
+        if styles.has(level) {
+            origin.writeln(StyledText(origin: line, style: styles[level]));
+        }
+        else {
+            origin.writeln(line);
+        }
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // true.
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 }
 
-// Records as styled JSON lines on a terminal.
-object JsonTerminalLogs does LogWriting {
-    has origin is TerminalOutput;
-    has styles is LogStyles;
+hidden object LogStyles {
+    LogStyles();
 
-    // Writes styled JSON lines to origin.
-    JsonTerminalLogs(origin is TerminalOutput, styles is Sequencing<LogStyle>) {
-        self.origin = origin;
-        self.styles = LogStyles(styles);
-    }
-
-    // Nothing is pending after a synchronous write.
-    async drain() is void {}
-
-    // Writes record as a styled JSON line.
-    write(record is LogRecord) is void {
-        origin.writeln(
-            StyledText(
-                origin: JsonLogLine(record).string(),
-                style: styles.style(record::Entry::level)
-            )
-        );
-    }
-
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
-}
-
-test "stream writers put one line per record on their output" {
-    let record = LogRecord(
-        occurred: Instant(Duration(seconds: 1700000000.rat())),
-        level: LogLevel.info,
-        message: "up",
-        context: LogContext(name: LogName("app"), fields: LogFields(), process: 1),
-    );
-    let text = ByteBuffer();
-    let zone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()));
-    TextStreamLogs(origin: text, zone: zone).write(record);
-    test.is(
-        Utf8Decoded(text.content()).string(),
-        "2023-11-14T22:13:20Z level=INFO name=\"app\" process=1 message=\"up\" fields={}\n"
-    );
-    let json = ByteBuffer();
-    JsonStreamLogs(json).write(record);
-    test.ok(
-        Utf8Decoded(json.content()).string().starts_with(
-            "{\"time\":\"2023-11-14T22:13:20Z\",\"level\":\"INFO\""
-        )
-    );
-    let styles = LogStyles(
-        LogStyle(
-            level: LogLevel.error,
-            style: TextStyle(foreground: DefaultColor(), background: DefaultColor(), attributes: [])
-        )
-    );
-    styles.style(LogLevel.error);
-    styles.style(LogLevel.info);
-    test.throws(InvalidLogStyles) {
-        LogStyles(
-            LogStyle(
-                level: LogLevel.error,
-                style: TextStyle(
-                    foreground: DefaultColor(),
-                    background: DefaultColor(),
-                    attributes: []
-                )
+    styles() is %LogLevel:TextStyle {
+        [
+            LogLevel.debug: TextStyle(
+                foreground: DefaultColor(),
+                background: DefaultColor(),
+                attributes: [TextAttribute.dim]
             ),
-            LogStyle(
-                level: LogLevel.error,
-                style: TextStyle(
-                    foreground: DefaultColor(),
-                    background: DefaultColor(),
-                    attributes: []
-                )
+            LogLevel.warning: TextStyle(
+                foreground: NamedColor(BasicColor.yellow),
+                background: DefaultColor(),
+                attributes: []
+            ),
+            LogLevel.error: TextStyle(
+                foreground: NamedColor(BasicColor.red),
+                background: DefaultColor(),
+                attributes: []
+            ),
+            LogLevel.critical: TextStyle(
+                foreground: NamedColor(BasicColor.red),
+                background: DefaultColor(),
+                attributes: [TextAttribute.bold]
             )
-        );
+        ];
+    }
+}
+
+hidden object StreamLogRecords {
+    StreamLogRecords();
+
+    records() is @LogRecord {
+        let time = Instant(Duration(seconds: rat(1700000000123, 1000)));
+        let fields = Json(JsonField("ключ", "значение"), JsonField("count", 7));
+        let failed = Maybe<Error>.some(InvalidState.because("closed"));
+        let quiet = Maybe<Error>.none;
+        [
+            LogRecord(time, LogLevel.debug, "app.db", "", fields, 42, quiet),
+            LogRecord(time, LogLevel.info, "app.db", "привет 🙂", fields, 42, quiet),
+            LogRecord(time, LogLevel.warning, "app.db", "a\nb\t\"c\"", fields, 42, quiet),
+            LogRecord(time, LogLevel.error, "app.db", "x\u{2028}", fields, 42, failed),
+            LogRecord(time, LogLevel.critical, "app.db", "down", fields, 42, quiet)
+        ];
+    }
+}
+
+test "a stream gets one line per record, text or JSON" {
+    let records = StreamLogRecords().records();
+    let text = ByteBuffer();
+    let json = ByteBuffer();
+    for records -> record {
+        StreamLogs(text).write(record);
+        StreamLogs(origin: json, json: true).write(record);
+    }
+    let lines is @string = records.map() -> record {
+        record.text_line() + "\n";
     };
+    test.is(Utf8Decoded(text.content()).string(), lines.join(""));
+    let objects is @string = records.map() -> record {
+        record.json_line() + "\n";
+    };
+    test.is(Utf8Decoded(json.content()).string(), objects.join(""));
+    let east = ByteBuffer();
+    StreamLogs(
+        origin: east,
+        zone: FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
+    ).write(records[1]);
+    test.ok(Utf8Decoded(east.content()).string().starts_with("2023-11-15T03:43:20.123+05:30 "));
+    test.ok(StreamLogs(text).enabled("app", LogLevel.debug));
+}
+
+test "every level but info has a style of its own" {
+    let styles = LogStyles().styles();
+    test.ok(!styles.has(LogLevel.info));
+    test.is(styles.size(), 4);
+    test.is(styles[LogLevel.critical].attributes().size(), 1);
 }
 
 // The CLI capture test compares the two halves of stderr byte for byte.
@@ -361,7 +237,7 @@ async test "stderr text matches synchronous streams" {
         FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())),
         FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
     ] -> zone {
-        let synchronous = TextStreamLogs(origin: Stderr(), zone: zone);
+        let synchronous = StreamLogs(origin: Stderr(), zone: zone);
         let buffered = StderrLogs(zone: zone);
         for records -> record {
             synchronous.write(record);
@@ -370,14 +246,14 @@ async test "stderr text matches synchronous streams" {
             buffered.write(record);
         }
         await buffered.drain();
-        test.ok(buffered.enabled(LogName("app"), LogLevel.debug));
+        test.ok(buffered.enabled("app", LogLevel.debug));
         test.ok(buffered.dropped() >= 0);
     }
 }
 
 async test "stderr JSON matches synchronous streams" {
     let records = StreamLogRecords().records();
-    let synchronous = JsonStreamLogs(Stderr());
+    let synchronous = StreamLogs(origin: Stderr(), json: true);
     let buffered = StderrLogs(
         json: true,
         zone: FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
@@ -391,210 +267,18 @@ async test "stderr JSON matches synchronous streams" {
     await buffered.drain();
 }
 
-hidden object StreamLogRecords {
-    StreamLogRecords();
-
-    records() is @LogRecord {
-        let context = LogContext(
-            name: LogName("app", "db"),
-            fields: LogFields(JsonField("ключ", "значение"), JsonField("count", 7)),
-            process: 42
-        );
-        let time = Instant(Duration(seconds: rat(1700000000123, 1000)));
-        [
-            LogRecord(occurred: time, level: LogLevel.debug, message: "", context: context),
-            LogRecord(occurred: time, level: LogLevel.info, message: "привет 🙂", context: context),
-            LogRecord(
-                occurred: time,
-                level: LogLevel.warning,
-                message: "a\nb\t\"c\"",
-                context: context
-            ),
-            LogRecord(
-                occurred: time,
-                level: LogLevel.error,
-                message: "x" + 8232.char().string(),
-                context: context,
-                cause: InvalidLogProcess.invalid
-            ),
-            LogRecord(occurred: time, level: LogLevel.critical, message: "down", context: context),
-            LogRecord(
-                occurred: time,
-                level: LogLevel.error,
-                message: "failed",
-                context: context,
-                cause: InvalidLogProcess.invalid
-            )
-        ];
-    }
-}
-
-async test "synchronous streams drain without writing" {
-    let bytes = ByteBuffer();
-    let text is LogWriting = TextStreamLogs(bytes);
-    let json is LogWriting = JsonStreamLogs(bytes);
-    await text.drain();
-    await json.drain();
-    await StderrLogs().drain();
-    test.is(bytes.size(), 0);
-}
-
-async test "stderr ignores formatting failures before reaching the host" {
+async test "stderr ignores a record that is no line, a stream reports it" {
     let zone = FixedZone(name: "seconds", offset: Duration(seconds: 1.rat()));
     let record = StreamLogRecords().records()[0];
     let bytes = ByteBuffer();
-    test.throws(InvalidRfc3339Offset) {
-        TextStreamLogs(origin: bytes, zone: zone).write(record);
+    test.throws(InvalidArgument) {
+        StreamLogs(origin: bytes, zone: zone).write(record);
     };
+    await StreamLogs(bytes).drain();
+    test.is(bytes.size(), 0);
     let logs = StderrLogs(zone: zone);
     let before = logs.dropped();
     logs.write(record);
     await logs.drain();
     test.is(logs.dropped(), before);
-}
-
-// The text line StderrLogs makes in one call (#1201) against TextLogLine:
-// equal bytes, or nothing where TextLogLine escapes or leaves the time to
-// Rfc3339, over a corpus of messages, names, fields, zones and times.
-test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
-    let messages = [
-        "",
-        "plain",
-        "slow \"query\" \\ path",
-        "tab\there\nnewline\rreturn",
-        "c0 " + 1.char().string() + 31.char().string(),
-        "del " + 127.char().string(),
-        "c1 " + 133.char().string(),
-        "sep " + 8232.char().string() + 8233.char().string(),
-        "кириллица и 🙂 астральные",
-        "nul " + 0.char().string()
-    ];
-    let names = [LogName("shop"), LogName("app", "db"), LogName("we\"ird", "имя")];
-    let fields = [
-        LogFields(),
-        LogFields(JsonField("ms", 900)),
-        LogFields(
-            JsonField("address", "127.0.0.1"),
-            JsonField("vip", true),
-            JsonField("note", "a\"b" + 2.char().string())
-        ),
-        LogFields(
-            JsonField("nested", Json(JsonField("list", Json(items: [Json(1), Json("x"), Json()]))))
-        ),
-        LogFields(JsonField("sep", "x" + 8232.char().string())),
-        LogFields(JsonField("price", Decimal("12.50")), JsonField("ratio", 0.25))
-    ];
-    let zones = [
-        FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())),
-        FixedZone(name: "plus", offset: Duration(seconds: 18000.rat())),
-        FixedZone(name: "minus", offset: Duration(seconds: (-12600).rat())),
-        FixedZone(name: "seconds", offset: Duration(seconds: 61.rat()))
-    ];
-    let times = [
-        Instant(Duration(seconds: 1700000000.rat())),
-        Instant(Duration(seconds: rat(1700000000123456789, 1000000000))),
-        Instant(Duration(seconds: 0.rat())),
-        Instant(Duration(seconds: (-1).rat())),
-        Instant(Duration(seconds: 253402300799.rat())),
-        Instant(Duration(seconds: 253402300800.rat()))
-    ];
-    let levels = [
-        LogLevel.debug,
-        LogLevel.info,
-        LogLevel.warning,
-        LogLevel.error,
-        LogLevel.critical
-    ];
-    let made = Atomic(0);
-    let declined = Atomic(0);
-    for messages -> message {
-        for names -> name {
-            for fields -> given {
-                for zones -> zone {
-                    for times -> time {
-                        let record = LogRecord(
-                            occurred: time,
-                            level: levels.item((message.length() + name.string().length()) % 5),
-                            message: message,
-                            context: LogContext(name: name, fields: given, process: 4194304)
-                        );
-                        let bytes = log_text_line(
-                            time.unix_duration()::Span::seconds,
-                            zone.offset(time)::Span::seconds,
-                            LogLevelName(record::Entry::level).string(),
-                            name.string(),
-                            4194304,
-                            message,
-                            given.values()::Node::state
-                        );
-                        let time_text = rfc3339_text(
-                            time.unix_duration()::Span::seconds,
-                            zone.offset(time)::Span::seconds
-                        );
-                        let raw = time_text + " level=" +
-                            LogLevelName(record::Entry::level).string() + " name=" +
-                            json_quoted(name.string()) + " process=4194304 message=" +
-                            json_quoted(message) + " fields=" + given.values().string();
-                        if time_text == ""
-                            || display_invalid_index(raw) >= 0
-                            || raw.length() > 262144 {
-                            declined.replace(declined.value() + 1);
-                            test.is(bytes.size(), 0);
-                        }
-                        else {
-                            made.replace(made.value() + 1);
-                            test.ok(bytes == Utf8Encoded(raw + "\n").bytes());
-                            test.is(TextLogLine(origin: record, zone: zone).string(), raw);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    test.ok(made.value() > 1000);
-    test.ok(declined.value() > 100);
-    // The length limit: a line of 262144 characters is made, one more is left
-    // to TextLogLine, which still writes it (up to 1 MiB of UTF-8).
-    let empty = LogFields().values()::Node::state;
-    let bare = "1970-01-01T00:00:00Z level=INFO name=\"a\" process=1 message=\"\" fields={}";
-    let fill = "x".repeat(262144 - bare.length());
-    let longest = log_text_line(0.rat(), 0.rat(), "INFO", "a", 1, fill, empty);
-    test.is(longest.size(), 262145);
-    test.ok(longest ==
-        Utf8Encoded(bare.replace("message=\"\"", "message=\"" + fill + "\"") + "\n").bytes());
-    test.is(log_text_line(0.rat(), 0.rat(), "INFO", "a", 1, fill + "x", empty).size(), 0);
-    let over = LogRecord(
-        occurred: Instant(Duration(seconds: 0.rat())),
-        level: LogLevel.info,
-        message: fill + "x",
-        context: LogContext(name: LogName("a"), fields: LogFields(), process: 1)
-    );
-    test.is(
-        TextLogLine(origin: over, zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())))
-            .string()
-            .length(),
-        262145
-    );
-    // Process ids at the ends of 64 bits and beyond are written in decimal.
-    for [0, 9223372036854775807] -> pid {
-        test.ok(log_text_line(0.rat(), 0.rat(), "INFO", "a", pid, "m", empty) ==
-            Utf8Encoded("1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + pid.string() +
-            " message=\"m\" fields={}\n").bytes());
-    }
-    let big = 9223372036854775807 * 4;
-    test.is(
-        Utf8Decoded(
-            log_text_line(
-                0.rat(),
-                0.rat(),
-                "INFO",
-                "a",
-                big,
-                "m",
-                LogFields().values()::Node::state
-            )
-        ).string(),
-        "1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + big.string() +
-            " message=\"m\" fields={}\n"
-    );
 }

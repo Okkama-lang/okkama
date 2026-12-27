@@ -2,13 +2,11 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "logging/record" take LogRecord, LogContext;
+import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "logging/name" take LogName;
-import "logging/field" take LogFields;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take JsonField;
+import "json" take Json, JsonField;
 import "logging/queue" take QueuedLogs, LogOverflow;
 import "logging/write" take CollectedLogs;
 import "async/scope" take FutureScope, Supervising;
@@ -39,9 +37,9 @@ object QueueRound {
     async run(scope is Supervising<int>) is int {
         let collected = CollectedLogs();
         let queued = QueuedLogs(origin: collected, capacity: 8, overflow: LogOverflow.reject, scope: scope);
-        let context = LogContext(name: LogName("app"), fields: LogFields(JsonField("n", round)), process: 1);
+        let fields = Json(JsonField("n", round));
         for (0..1 + round % 3) -> k {
-            queued.write(LogRecord(occurred: Instant(origin: Duration(seconds: 1700000000.rat())), level: LogLevel.info, message: "m" + k.string(), context: context));
+            queued.write(LogRecord(time: Instant(origin: Duration(seconds: 1700000000.rat())), level: LogLevel.info, name: "app", message: "m" + k.string(), fields: fields, process: 1));
         }
         await queued.drain();
         queued.close();
