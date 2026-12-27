@@ -2,9 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "message/header" take MessageHeader, MessageHeaderName, MessageHeaders,
-    RenderedMessageHeaders;
-import "compare" take Order;
+import "message/header" take MessageHeader, MessageHeaders;
 
 object Bench {
     Bench();
@@ -15,27 +13,14 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let name = MessageHeaderName("X-Count");
-        let lower = MessageHeaderName("x-count");
-        let headers = MessageHeaders([MessageHeader(name, x)]).addition(
-            MessageHeader(lower, "next")
-        );
-        let data = RenderedMessageHeaders(headers).bytes();
-        let result = headers.first(lower).length() + headers.values(name).size() + (if headers.membership(
-            name
-        ) {
-            1;
-        }
-        else {
-            0;
-        }) + (if name.order(lower) == Order.equal {
-            1;
-        }
-        else {
-            0;
-        }) + data.reduce(0) -> s, b {
-            s + b.int();
-        };
+        let first = MessageHeader("X-Count", x);
+        let headers = MessageHeaders(first) + MessageHeader("x-count", "next");
+        let data = headers.bytes();
+        let found = if headers.has("x-COUNT") && first.named("x-count"): 2 else: 0;
+        let result = headers.text("x-count").length() + headers.values("X-Count").size() + found
+            + data.reduce(0) -> s, b {
+                s + b.int();
+            };
         self.run(i + 1, n, acc + result);
     }
 }

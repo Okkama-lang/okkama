@@ -11,7 +11,7 @@ module mail/message v1.0.0;
 //     message.bytes();                                 // wire form, CRLF
 //     message.string();                                // for reading, \n
 //     let back = ParsedMail(bytes).message();
-//     back.headers().first("Subject");
+//     back.headers().text("Subject");
 //
 // MailMessage(from:, to:, subject:, text:) adds Date, a fresh Message-ID,
 // MIME-Version and a UTF-8 Content-Type. Text beyond ASCII, or with a line
@@ -27,9 +27,8 @@ import "time/clock" take Timing, SystemClock, Instant;
 import "encoding/hex" take HexEncoded;
 import "collections/sequence" take Sequencing;
 import "testing/time" take ManualClock;
-import "message/header" take MessageHeader, MessageHeaderName, MessageHeaders;
+import "message/header" take MessageHeader, MessageHeaders;
 import "io/stream" take ByteSource;
-import "compare" take Order;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "time/zone" take ZonedDateTime, FixedZone, Fold;
 import "time/date" take Date, Weekday, InvalidDate;
@@ -108,25 +107,19 @@ object MailMessage does ByteSource {
             truncated;
         };
         let headers = MessageHeaders(
-            MessageHeader(name: MessageHeaderName("From"), value: from),
-            MessageHeader(name: MessageHeaderName("To"), value: addresses.join(", ")),
-            MessageHeader(name: MessageHeaderName("Subject"), value: title),
+            MessageHeader(name: "From", value: from),
+            MessageHeader(name: "To", value: addresses.join(", ")),
+            MessageHeader(name: "Subject", value: title),
+            MessageHeader(name: "Date", value: MailDate(
+                ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
+            ).string()),
             MessageHeader(
-                name: MessageHeaderName("Date"),
-                value: MailDate(
-                    ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
-                ).string()
-            ),
-            MessageHeader(
-                name: MessageHeaderName("Message-ID"),
+                name: "Message-ID",
                 value: MessageId("<" + HexEncoded(random.bytes(16)).string() + "@" + domain + ">")
                     .string()
             ),
-            MessageHeader(name: MessageHeaderName("MIME-Version"), value: "1.0"),
-            MessageHeader(
-                name: MessageHeaderName("Content-Type"),
-                value: "text/plain; charset=utf-8"
-            ),
+            MessageHeader(name: "MIME-Version", value: "1.0"),
+            MessageHeader(name: "Content-Type", value: "text/plain; charset=utf-8"),
         );
         let unaccented = Utf8Encoded(text).bytes().reduce(true) -> seven, octet {
             seven && octet.int() < 128;
@@ -145,12 +138,7 @@ object MailMessage does ByteSource {
             headers;
         }
         else {
-            headers.addition(
-                MessageHeader(
-                    name: MessageHeaderName("Content-Transfer-Encoding"),
-                    value: "quoted-printable"
-                )
-            );
+            headers + (MessageHeader(name: "Content-Transfer-Encoding", value: "quoted-printable"));
         };
         let limits = MimeLimits();
         bounds = limits;
@@ -233,18 +221,9 @@ object DeliveredMail does ByteSource {
 
     // The bytes.
     bytes() is @byte {
-        let entries = content.headers().entries();
-        let size = entries.size();
-        let fields is @MessageHeader = (0..size).map() -> index {
-            entries.item(index);
-        };
-        let public_fields is @MessageHeader = fields.filter() -> field {
-            field.name().order(MessageHeaderName("Bcc")) != Order.equal
-                && field.name().order(MessageHeaderName("Resent-Bcc")) != Order.equal;
-        };
         content.part().headers(
-            MessageHeaders(entries: public_fields, maximum_entries: size),
-            content.limits()
+            headers: content.headers() - "Bcc" - "Resent-Bcc",
+            bounds: content.limits()
         ).bytes();
     }
 }
@@ -802,11 +781,11 @@ hidden object MailIdentifier {
 
 test "delivery preparation retains the source message" {
     let fields = MessageHeaders(
-        MessageHeader(name: MessageHeaderName("Bcc"), value: "private@example.test")
+        MessageHeader(name: "Bcc", value: "private@example.test")
     );
     let message = MailMessage(headers: fields, body: BinaryBody([]));
     test.is(DeliveredMail(message).bytes().size(), 2);
-    test.is(message.headers().entries().size(), 1);
+    test.is(message.headers().items().size(), 1);
 }
 
 test "message identifiers preserve case and literal spelling" {
@@ -840,12 +819,12 @@ test "a message from its fields sets its date, identifier and content type" {
         random: PcgRandom(7),
     );
     let fields = message.headers();
-    test.is(fields.first(MessageHeaderName("To")), "grace@example.test, alan@example.test");
-    test.is(fields.first(MessageHeaderName("Date")), "Tue, 14 Nov 2023 22:13:20 +0000");
-    test.is(fields.first(MessageHeaderName("Message-ID")).split("@")[1], "example.test>");
-    test.is(fields.first(MessageHeaderName("Content-Type")), "text/plain; charset=utf-8");
+    test.is(fields.text("To"), "grace@example.test, alan@example.test");
+    test.is(fields.text("Date"), "Tue, 14 Nov 2023 22:13:20 +0000");
+    test.is(fields.text("Message-ID").split("@")[1], "example.test>");
+    test.is(fields.text("Content-Type"), "text/plain; charset=utf-8");
     let back = ParsedMail(message.bytes()).message();
-    test.is(back.headers().first(MessageHeaderName("Subject")), "Lunch?");
+    test.is(back.headers().text("Subject"), "Lunch?");
     test.ok(message.string().contains("\nSubject: Lunch?\n"));
     test.ok(message.string().ends_with("\n\nShall we?\n"));
     test.ok(!message.string().contains("\r"));
@@ -857,7 +836,7 @@ test "a message from its fields sets its date, identifier and content type" {
         clock: clock,
         random: PcgRandom(1)
     );
-    test.is(other.headers().first(MessageHeaderName("Subject")).slice(0, 8), "=?UTF-8?");
+    test.is(other.headers().text("Subject").slice(0, 8), "=?UTF-8?");
     test.throws(InvalidArgument) {
         let nobody is @string = [];
         MailMessage(
@@ -883,7 +862,7 @@ test "a text beyond ASCII goes out quoted-printable and comes back whole (#935)"
         random: PcgRandom(7)
     );
     test.is(
-        message.headers().first(MessageHeaderName("Content-Transfer-Encoding")),
+        message.headers().text("Content-Transfer-Encoding"),
         "quoted-printable"
     );
     let wire = message.bytes();
@@ -901,7 +880,7 @@ test "a text beyond ASCII goes out quoted-printable and comes back whole (#935)"
         clock: clock,
         random: PcgRandom(1)
     );
-    test.ok(!ascii.headers().membership(MessageHeaderName("Content-Transfer-Encoding")));
+    test.ok(!ascii.headers().has("Content-Transfer-Encoding"));
     test.ok(ascii.string().ends_with("\n\nplain\n"));
 }
 
@@ -917,7 +896,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         random: PcgRandom(2)
     );
     test.is(
-        message.headers().first(MessageHeaderName("Content-Transfer-Encoding")),
+        message.headers().text("Content-Transfer-Encoding"),
         "quoted-printable"
     );
     let wire = message.bytes();
@@ -939,7 +918,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         clock: clock,
         random: PcgRandom(3)
     );
-    test.ok(!edge.headers().membership(MessageHeaderName("Content-Transfer-Encoding")));
+    test.ok(!edge.headers().has("Content-Transfer-Encoding"));
     test.is(
         Utf8Decoded(ParsedMail(edge.bytes()).message().body().bytes()).string(),
         "b".repeat(998) + "\r\n"
@@ -953,7 +932,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         random: PcgRandom(4)
     );
     test.is(
-        bare.headers().first(MessageHeaderName("Content-Transfer-Encoding")),
+        bare.headers().text("Content-Transfer-Encoding"),
         "quoted-printable"
     );
 }
@@ -970,7 +949,7 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
         clock: late,
         random: PcgRandom(3)
     );
-    test.is(message.headers().first(MessageHeaderName("Date")), "Tue, 14 Nov 2023 22:13:20 +0000");
+    test.is(message.headers().text("Date"), "Tue, 14 Nov 2023 22:13:20 +0000");
     let early = ManualClock(
         Instant(Duration(seconds: -1.rat()).plus(Duration(seconds: rat(250, 1000))))
     );
@@ -982,14 +961,14 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
         clock: early,
         random: PcgRandom(3)
     );
-    test.is(before.headers().first(MessageHeaderName("Date")), "Wed, 31 Dec 1969 23:59:59 +0000");
+    test.is(before.headers().text("Date"), "Wed, 31 Dec 1969 23:59:59 +0000");
     let now = MailMessage(
         from: "ada@example.test",
         to: ["grace@example.test"],
         subject: "x",
         text: ""
     );
-    test.ok(now.headers().first(MessageHeaderName("Date")).ends_with(" +0000"));
+    test.ok(now.headers().text("Date").ends_with(" +0000"));
 }
 
 test "mail date tokens and message identifiers are read by position" {

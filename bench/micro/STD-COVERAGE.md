@@ -236,7 +236,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `math/aggregate` | aggregate-extremes, math-aggregate-work |
 | `math/constants` | — |
 | `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic |
-| `message/header` | message-header, message-header-work |
+| `message/header` | message-header, message-header-work, message-head |
 | `mime/disposition` | mime-disposition |
 | `mime/media_type` | mime-media-type, mime-extension, mime-parameters, mime-scanning |
 | `mime/part` | mime-text-body, mime-part-build, mime-parse, mime-validate |

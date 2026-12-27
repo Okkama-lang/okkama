@@ -24,6 +24,33 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **The fields of a mail are asked by name, and a head is read from bytes (#1792).**
+
+  ```okkama
+  import "message/header" take MessageHead, MessageHeader, MessageHeaders;
+
+  let fields = MessageHeaders(MessageHeader("Subject", "Hello"), MessageHeader("To", "grace@example.test"));
+  fields.text("subject");                                  // "Hello"
+  fields.maybe("Cc").text() else "nobody";
+  let sent = fields + MessageHeader("Cc", "alan@example.test") - "Bcc";
+  sent.bytes();                                            // as they are sent, long lines folded
+
+  let head = MessageHead(message);                         // up to the empty line
+  head.headers().text("Subject");
+  message.slice(head.end(), message.size());               // the body
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `MessageHeader(name: MessageHeaderName("To"), value: to)` | `MessageHeader("To", to)` |
+  | `headers.first(name)`, `membership(name)`, `entries()`, `addition(field)` | `text(name)`, `has(name)`, `items()`, `headers + field` |
+  | — | `maybe(name).text()`, `headers - "Bcc"`, `replaced(field)`, `field.named("bcc")`, `field.lowercase()` |
+  | `MessageHeaders(entries: fields, maximum_entries: 50)` | `MessageHeaders(fields, limit: 50)` |
+  | `RenderedMessageHeaders(headers).bytes()`, `RenderedMessageHeaders(origin:, maximum_bytes:)` | `headers.bytes()`, `headers.bytes(limit)` |
+  | `InvalidMessageHeader`, `MissingMessageHeader`, `MessageHeaderLimitExceeded` | `MessageError.field(name, offset, reason)`, `.missing_field(name)`, `.too_many(what)` |
+
+  A message whose lines end with LF, as in files of Unix, is read too, and so is one without a body. A field is made in 0.4 µs instead
+  of 2.9 and found in 0.08 instead of 1.
 - **`Decimal` is written as people write it, has operators, and is ten times faster (#1791).**
 
   ```okkama

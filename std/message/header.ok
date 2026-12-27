@@ -1,378 +1,577 @@
-module message/header v1.0.0;
+module message/header v2.0.0;
 
-// Header fields of Internet messages (RFC 5322): mail and MIME parts use them.
+// Header fields of Internet messages (RFC 5322): mail and the parts of MIME have them.
 //
 //     let fields = MessageHeaders(
-//         MessageHeader(name: MessageHeaderName("Subject"), value: "Hello"),
-//         MessageHeader(name: MessageHeaderName("To"), value: "grace@example.test"),
+//         MessageHeader("Subject", "Hello"),
+//         MessageHeader("To", "grace@example.test"),
 //     );
-//     fields.first("subject");                        // "Hello": names ignore case
-//     RenderedMessageHeaders(fields).bytes();         // "Subject: Hello\r\n…"
+//     fields.text("subject");                         // "Hello": names ignore case
+//     fields.maybe("Cc").text() else "nobody";        // a field that may be absent
+//     let more = fields + MessageHeader("Cc", "alan@example.test") - "To";
+//     more.bytes();                                   // "Subject: Hello\r\nCc: …": what is sent
+//     let head = MessageHead(message);                // and what is received
+//     head.headers().text("Subject");
+//     message.slice(head.end(), message.size());      // the body
 //
-// Names are printable ASCII without `:` and match without regard to case;
-// values keep their spelling. By default 1024 fields and 1 MiB rendered.
+// Names are printable ASCII without `:`, and so are values, with spaces and tabs. A value beyond ASCII is written with
+// EncodedWord of `mime/word`; MailMessage of `mail/message` does so itself.
 
-import "compare" take Comparing, Order;
-import "collections/sequence" take Sequencing;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/binary" take ByteRange, ByteSearch;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
-import "io" take ByteBuffer;
+import "operators" take Adding, Subtracting;
 
-// A field name, matched without regard to case.
-object MessageHeaderName does Comparing<MessageHeaderName> {
-    has spelling is string;
-
-    // Checks origin; InvalidMessageHeader when it is empty or not a field name.
-    MessageHeaderName(origin is string) {
-        confirm origin.length() > 0 else throw InvalidMessageHeader.located(0, "empty field name");
-        let bytes = Utf8Encoded(origin).bytes();
-        for (0..bytes.size()) -> index {
-            let value = bytes[index].int();
-            confirm value >= 33 && value <= 126 && value != 58
-                else throw InvalidMessageHeader.located(index, "invalid field name");
-        }
-        spelling = origin;
-    }
-
-    // The name as spelled.
-    string() is string {
-        spelling;
-    }
-
-    // Names compare without regard to ASCII case.
-    order(other is MessageHeaderName) is Order {
-        self.key().order(MessageHeaderKey(origin: other.string()).string());
-    }
-
-    hidden key() is string {
-        once let folded = MessageHeaderKey(origin: spelling).string();
-        folded;
-    }
-}
-
-// A field name with ASCII letters folded to lowercase.
-hidden object MessageHeaderKey {
-    has origin is string;
-
-    MessageHeaderKey(:origin);
-
-    string() is string {
-        let folded is @byte = Utf8Encoded(origin).bytes().map() -> octet {
-            let value = octet.int();
-            if value >= 65 && value <= 90 {
-                (value + 32).byte();
-            }
-            else {
-                octet;
-            }
-        };
-        Utf8Decoded(folded).string();
-    }
-}
+// Why a field is not taken.
+enum MessageError is Error = (
+    // A field that is not valid; offset is where in the text or in the bytes that were read.
+    field(name is string, offset is int, reason is string),
+    // No field has the name.
+    missing_field(name is string),
+    // More than the limit of what: "fields" or "bytes".
+    too_many(what is string)
+);
 
 // One field: a name and a value.
 object MessageHeader {
-    has label is MessageHeaderName;
-    has text is string;
+    has name, key, value is string;
 
-    // name with value, its folded lines joined; InvalidMessageHeader for a line
-    // break that is not folding.
-    MessageHeader(name is MessageHeaderName, value is string) {
-        label = name;
-        text = UnfoldedMessageHeader(value).string();
+    // name with value; MessageError.field for a name or a value that is not one. The lines of a folded value are joined, and
+    // spaces and tabs around it are removed.
+    MessageHeader(name is string, value is string) {
+        confirm name =~ m/^[\x{21}-\x{39}\x{3b}-\x{7e}]+$/ && !name.contains("\n")
+            else throw MessageFieldFault(name: name, value: value).error();
+        self.name = name;
+        // A name is ASCII, where lower() is the ASCII mapping.
+        key = name.lower();
+        self.value = if value =~ m/^(?:[\x{21}-\x{7e}](?:[\t\x{20}-\x{7e}]*[\x{21}-\x{7e}])?)?$/
+            && !value.contains("\n") {
+            value;
+        }
+        else {
+            let joined = value =~ s/\r\n([ \t])/$1/g;
+            confirm !(joined =~ m/[^\t\x{20}-\x{7e}]/)
+                else throw MessageFieldFault(name: name, value: value).error();
+            joined =~ s/^[ \t]+|[ \t]+$//g;
+        };
     }
 
-    // The name.
-    name() is MessageHeaderName {
-        label;
+    // The name as it was spelled.
+    name() is string {
+        name;
     }
 
-    // The value.
+    // The name in lowercase, as it is matched.
+    lowercase() is string {
+        key;
+    }
+
+    // The value on one line.
     value() is string {
+        value;
+    }
+
+    // Whether this is the field name, in any case.
+    named(name is string) is bool {
+        key == name.lower();
+    }
+}
+
+// Where a name or a value is wrong. It is looked for only when one is.
+hidden object MessageFieldFault {
+    has name, value is string;
+
+    MessageFieldFault(name is string, value is string) {
+        self.name = name;
+        self.value = value;
+    }
+
+    error() is MessageError {
+        if name == "" {
+            return MessageError.field(name, 0, "empty field name");
+        }
+        let letters = name.characters();
+        for (0..letters.size()) -> index {
+            let code = letters[index].code();
+            if code < 33 || code > 126 || code == 58 {
+                return MessageError.field(name, index, "invalid field name");
+            }
+        }
+        let points = value.characters();
+        for (0..points.size()) -> index {
+            let code = points[index].code();
+            if code > 126 {
+                return MessageError.field(
+                    name,
+                    index,
+                    "a character beyond ASCII needs an EncodedWord"
+                );
+            }
+            if code == 13 || code == 10 {
+                let folded = code == 13
+                    && index + 2 < points.size()
+                    && points[index + 1].code() == 10
+                    && (points[index + 2].code() == 32 || points[index + 2].code() == 9);
+                let second = code == 10 && index > 0 && points[index - 1].code() == 13;
+                if !folded && !second {
+                    return MessageError.field(name, index, "a line break that is not folding");
+                }
+            }
+            else if code < 32 && code != 9 {
+                return MessageError.field(name, index, "a control in the value");
+            }
+        }
+        MessageError.field(name, 0, "invalid field");
+    }
+}
+
+// The fields of a message, in order. Nothing joins two fields of a name.
+object MessageHeaders does Adding<MessageHeader, MessageHeaders>,
+    Subtracting<string, MessageHeaders> {
+    has fields is @MessageHeader;
+    has limit is int;
+
+    // The fields, at most limit of them; MessageError.too_many beyond it. What is made from them keeps the limit.
+    MessageHeaders(fields is @MessageHeader, limit is int = 1024) {
+        confirm limit >= 0
+            else throw InvalidArgument.because("a limit of header fields must be nonnegative");
+        confirm fields.size() <= limit else throw MessageError.too_many("fields");
+        self.fields = fields;
+        self.limit = limit;
+    }
+
+    // The fields one by one: MessageHeaders(MessageHeader("From", sender), MessageHeader("To", receiver)).
+    MessageHeaders(fields is ...MessageHeader) {
+        let given is @MessageHeader = fields...;
+        confirm given.size() <= 1024 else throw MessageError.too_many("fields");
+        self.fields = given;
+        limit = 1024;
+    }
+
+    // Every field, in order.
+    items() is @MessageHeader {
+        fields;
+    }
+
+    // Whether a field has the name.
+    has(name is string) is bool {
+        let key = name.lower();
+        for fields -> field {
+            if field.lowercase() == key {
+                return true;
+            }
+        }
+        false;
+    }
+
+    // The value of the first field of the name; MessageError.missing_field when there is none.
+    text(name is string) is string {
+        self.maybe(name).text() else throw MessageError.missing_field(name);
+    }
+
+    // A field that may be absent: fields.maybe("Reply-To").text() else sender.
+    maybe(name is string) is MessageHeaderMaybeReader {
+        let key = name.lower();
+        for fields -> field {
+            if field.lowercase() == key {
+                return MessageHeaderMaybeReader(Maybe.some(field.value()));
+            }
+        }
+        MessageHeaderMaybeReader(Maybe<string>.none);
+    }
+
+    // The values of every field of the name, in order: a line for each Received.
+    values(name is string) is @string {
+        let key = name.lower();
+        let matching is @MessageHeader = fields.filter() -> field {
+            field.lowercase() == key;
+        };
+        matching.map() -> field {
+            field.value();
+        };
+    }
+
+    // fields + field: with one more field at the end.
+    plus(field is MessageHeader) is MessageHeaders {
+        MessageHeaders(fields + [field], limit);
+    }
+
+    // fields - name: without every field of the name.
+    minus(name is string) is MessageHeaders {
+        let key = name.lower();
+        let kept is @MessageHeader = fields.filter() -> field {
+            field.lowercase() != key;
+        };
+        MessageHeaders(kept, limit);
+    }
+
+    // With field in place of every field of its name, at the end.
+    replaced(field is MessageHeader) is MessageHeaders {
+        self.minus(field.name()).plus(field);
+    }
+
+    // The fields as they are sent, each on a line of its own that ends with CRLF. A line over 78 characters is folded at its
+    // spaces. MessageError.too_many over limit bytes, and MessageError.field for a line that cannot be folded to 998.
+    bytes(limit is int = 1048576) is @byte {
+        confirm limit >= 0
+            else throw InvalidArgument.because("a limit of header bytes must be nonnegative");
+        let lines is @string = fields.map() -> field {
+            let line = field.name() + ": " + field.value();
+            if line.length() <= 78 {
+                line;
+            }
+            else {
+                FoldedMessageLine(name: field.name(), origin: line).string();
+            }
+        };
+        let text = if lines.size() == 0 {
+            "";
+        }
+        else {
+            lines.join("\r\n") + "\r\n";
+        };
+        confirm text.length() <= limit else throw MessageError.too_many("bytes");
+        Utf8Encoded(text).bytes();
+    }
+}
+
+// A field that may be absent, as fields.maybe(name) gives it.
+object MessageHeaderMaybeReader {
+    has value is Maybe<string>;
+
+    // Made by MessageHeaders.maybe(name); not constructed directly.
+    MessageHeaderMaybeReader(value is Maybe<string>) {
+        self.value = value;
+    }
+
+    // The value, or none.
+    text() is Maybe<string> {
+        value;
+    }
+}
+
+// A line over 78 characters on several lines. It breaks before spaces, but not after a backslash, where a space is quoted.
+hidden object FoldedMessageLine {
+    has name, origin is string;
+
+    FoldedMessageLine(name is string, origin is string) {
+        self.name = name;
+        self.origin = origin;
+    }
+
+    string() is string {
+        let lines = FoldedLines("", 0);
+        for origin =~ m/[ \t]*(?:[^ \t\\]|\\[ \t]*)+/g -> piece {
+            let word = piece.text();
+            confirm word.length() <= 998
+                else throw MessageError.field(
+                    name,
+                    0,
+                    "a line that cannot be folded to 998 characters"
+                );
+            lines = lines.followed(word);
+        }
+        lines.string();
+    }
+}
+
+hidden object FoldedLines {
+    has text is string;
+    has width is int;
+
+    FoldedLines(text is string, width is int) {
+        self.text = text;
+        self.width = width;
+    }
+
+    // With word on the last line, or on one of its own when it does not fit there.
+    followed(word is string) is ^FoldedLines {
+        if width > 0 && width + word.length() > 78 {
+            ^text = text + "\r\n" + word;
+            ^width = word.length();
+        }
+        else {
+            ^text = text + word;
+            ^width = width + word.length();
+        }
+    }
+
+    string() is string {
         text;
     }
 }
 
-// The fields of a message, in order.
-object MessageHeaders {
-    has origin is @MessageHeader;
-    has maximum is int;
+// The head of a message in bytes: its fields, up to the empty line. A line ends with CRLF, or with LF as in the files of
+// Unix. A message may be a head alone.
+//
+//     let head = MessageHead(bytes);
+//     head.headers().text("Subject");
+//     bytes.slice(head.end(), bytes.size());           // the body
+object MessageHead {
+    has headers is MessageHeaders;
+    has end is int;
 
-    // The fields, at most 1024.
-    MessageHeaders(entries is Sequencing<MessageHeader>) {
-        maximum = 1024;
-        origin = MessageHeaderSnapshot(origin: entries, maximum: 1024).entries();
+    // Reads the head at the start of origin. MessageError.field says where it is wrong, and too_many when it takes more than
+    // limit bytes.
+    MessageHead(origin is @byte, limit is int = 65536) {
+        let head = MessageHeadLines(origin: origin, start: 0, stop: origin.size(), limit: limit);
+        headers = head.headers();
+        end = head.end();
     }
 
-    // The same, one argument per part: MessageHeaders(a, b).
-    MessageHeaders(entries is ...MessageHeader) {
-        let listed is @MessageHeader = entries...;
-        maximum = 1024;
-        origin = MessageHeaderSnapshot(origin: listed, maximum: 1024).entries();
+    // The same for the message that takes the bytes start to stop, stop excluded.
+    MessageHead(origin is @byte, start is int, stop is int, limit is int = 65536) {
+        confirm start >= 0 && start <= stop && stop <= origin.size()
+            else throw InvalidArgument.because("a message must lie inside its bytes");
+        let head = MessageHeadLines(origin: origin, start: start, stop: stop, limit: limit);
+        headers = head.headers();
+        end = head.end();
     }
 
-    // The fields, at most maximum_entries.
-    MessageHeaders(entries is Sequencing<MessageHeader>, maximum_entries is int) {
-        maximum = maximum_entries;
-        origin = MessageHeaderSnapshot(origin: entries, maximum: maximum_entries).entries();
+    // The fields.
+    headers() is MessageHeaders {
+        headers;
     }
 
-    // Every field.
-    entries() is Sequencing<MessageHeader> {
-        origin;
+    // Where the body starts, after the empty line.
+    end() is int {
+        end;
+    }
+}
+
+hidden object MessageHeadLines {
+    has origin is @byte;
+    has start, blank, end, limit is int;
+
+    MessageHeadLines(origin is @byte, start is int, stop is int, limit is int) {
+        let feeds = ByteSearch(origin, [10.byte()]);
+        let line = MessageLine(start, start);
+        loop {
+            last if line.start() == stop;
+            let feed = feeds.from(line.start());
+            let past = if feed < 0 || feed >= stop: stop else: feed + 1;
+            confirm past - start <= limit else throw MessageError.too_many("bytes");
+            line = line.ended(past);
+            last if feed == line.start()
+                || (feed == line.start() + 1 && origin[line.start()] == 13.byte());
+            line = line.following();
+        }
+        self.origin = origin;
+        self.start = start;
+        self.limit = limit;
+        blank = line.start();
+        end = line.end();
     }
 
-    // Whether a field has the name.
-    membership(name is MessageHeaderName) is bool {
-        origin.reduce(false) -> found, entry {
-            found || entry.name().order(name) == Order.equal;
+    end() is int {
+        end;
+    }
+
+    headers() is MessageHeaders {
+        let text = try {
+            ByteRange(origin, start, blank).text();
+        }
+        catch EncodingError.malformed(_, offset) {
+            throw MessageError.field("", start + offset, "a byte that is not text");
         };
+        if text == "" {
+            return MessageHeaders([], limit);
+        }
+        let lines = (text =~ s/\r?\n([ \t])/$1/g).split("\n");
+        let count = if text.ends_with("\n"): lines.size() - 1 else: lines.size();
+        let fields is @MessageHeader = (0..count).map() -> index {
+            self.field(index, lines[index]);
+        };
+        MessageHeaders(fields, limit);
     }
 
-    // The value of the first field of the name; MissingMessageHeader when none.
-    first(name is MessageHeaderName) is string {
-        for origin -> entry {
-            if entry.name().order(name) == Order.equal {
-                return entry.value();
+    hidden field(index is int, line is string) is MessageHeader {
+        let colon = line.find(":") else throw self.fault(index, "", "a line without a colon");
+        let name = line.slice(0, colon);
+        let end = if line.ends_with("\r"): line.length() - 1 else: line.length();
+        try {
+            MessageHeader(name, line.slice(colon + 1, end));
+        }
+        catch MessageError.field(_, _, reason) {
+            throw self.fault(index, name, reason);
+        }
+    }
+
+    // The error with the offset of the field at index: where its first line begins.
+    hidden fault(index is int, name is string, reason is string) is MessageError {
+        let feeds = ByteSearch(origin, [10.byte()]);
+        let line = MessageLine(start, start);
+        for (0..index) -> passed {
+            loop {
+                line = line.ended(feeds.from(line.start()) + 1).following();
+                last if origin[line.start()] != 32.byte() && origin[line.start()] != 9.byte();
             }
         }
-        throw MissingMessageHeader.name(name.string());
-    }
-
-    // The values of every field of the name.
-    values(name is MessageHeaderName) is Sequencing<string> {
-        let matching is @MessageHeader = origin.filter() -> entry {
-            entry.name().order(name) == Order.equal;
-        };
-        let values is @string = matching.map() -> entry {
-            entry.value();
-        };
-        values;
-    }
-
-    // These fields and entry.
-    addition(entry is MessageHeader) is MessageHeaders {
-        confirm origin.size() < maximum else throw MessageHeaderLimitExceeded.kind("entries");
-        let entries is @MessageHeader = origin + [entry];
-        MessageHeaders(entries: entries, maximum_entries: maximum);
-    }
-
-    // By name as text: headers.first("Subject").
-    membership(name is string) is bool {
-        self.membership(MessageHeaderName(name));
-    }
-
-    // The same by name text.
-    first(name is string) is string {
-        self.first(MessageHeaderName(name));
-    }
-
-    // The same by name text.
-    values(name is string) is Sequencing<string> {
-        self.values(MessageHeaderName(name));
+        MessageError.field(name, line.start(), reason);
     }
 }
 
-// Fields as the bytes of a header section.
-object RenderedMessageHeaders {
-    has origin is MessageHeaders;
-    has maximum is int;
+// A line of a head: where it starts and where the next one does.
+hidden object MessageLine {
+    has start, end is int;
 
-    // origin, at most 1 MiB.
-    RenderedMessageHeaders(origin is MessageHeaders) {
-        self.origin = origin;
-        maximum = 1048576;
-    }
-
-    // origin, at most maximum_bytes.
-    RenderedMessageHeaders(origin is MessageHeaders, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("header output limit must be nonnegative");
-        self.origin = origin;
-        maximum = maximum_bytes;
-    }
-
-    // Each field as `Name: value` and CRLF.
-    bytes() is @byte {
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let output = MessageHeaderOutput(buffer: buffer, maximum: maximum);
-        let entries = origin.entries();
-        for (0..entries.size()) -> index {
-            FoldedMessageHeader(entries.item(index)).print(output);
-        }
-        buffer.content();
-    }
-}
-
-// A field that is not valid; offset and reason say where and why.
-enum InvalidMessageHeader is Error = (located(offset is int, reason is string));
-
-// No field has that name.
-enum MissingMessageHeader is Error = (name(name is string));
-
-// Fields over a limit; kind says which.
-enum MessageHeaderLimitExceeded is Error = (kind(kind is string));
-
-// Importable implementation collaborators; no HTTP grammar or field-specific
-// mail address/date/MIME parsing is implied by this generic layer.
-hidden object UnfoldedMessageHeader {
-    has origin is string;
-
-    UnfoldedMessageHeader(origin is string) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let consumed = (0..origin.length()).reduce(0) -> after, index {
-            if index < after {
-                after;
-            }
-            else {
-                let scalar = origin.slice(index, index + 1);
-                if scalar == "\r" {
-                    confirm origin.length() - index >= 3
-                        && origin.slice(index + 1, index + 2) == "\n"
-                        && (origin.slice(index + 2, index + 3) == " "
-                        || origin.slice(index + 2, index + 3) == "\t")
-                        else throw InvalidMessageHeader.located(index, "invalid folded line break");
-                    index + 2;
-                }
-                else {
-                    let bytes = Utf8Encoded(scalar).bytes();
-                    let value = bytes[0].int();
-                    confirm bytes.size() == 1 && (value == 9 || (value >= 32 && value <= 126))
-                        else throw InvalidMessageHeader.located(
-                            index,
-                            "invalid field value character"
-                        );
-                    buffer.write(bytes);
-                    index + 1;
-                }
-            }
-        };
-        Utf8Decoded(buffer.content()).string();
-    }
-}
-
-hidden object MessageHeaderSnapshot {
-    has origin is Sequencing<MessageHeader>;
-    has maximum is int;
-
-    MessageHeaderSnapshot(origin is Sequencing<MessageHeader>, maximum is int) {
-        confirm maximum >= 0
-            else throw InvalidArgument.because("header entry limit must be nonnegative");
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    entries() is @MessageHeader {
-        let size = origin.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("header source size must be nonnegative");
-        confirm size <= maximum else throw MessageHeaderLimitExceeded.kind("entries");
-        let entries is @MessageHeader = (0..size).map() -> index {
-            origin.item(index);
-        };
-        entries;
-    }
-}
-
-hidden object MessageHeaderOutput {
-    has buffer is ByteBuffer;
-    has maximum is int;
-
-    MessageHeaderOutput(buffer is ByteBuffer, maximum is int) {
-        self.buffer = buffer;
-        self.maximum = maximum;
-    }
-
-    line(text is string) is void {
-        confirm text.length() <= 998
-            else throw InvalidMessageHeader.located(0, "physical line exceeds 998 octets");
-        let bytes = Utf8Encoded(text + "\r\n").bytes();
-        confirm bytes.size() <= maximum - buffer.size()
-            else throw MessageHeaderLimitExceeded.kind("bytes");
-        buffer.write(bytes);
-    }
-}
-
-hidden object MessageHeaderLine {
-    has start, boundary is int;
-
-    MessageHeaderLine() {
-        start = 0;
-        boundary = 0;
+    MessageLine(start is int, end is int) {
+        self.start = start;
+        self.end = end;
     }
 
     start() is int {
         start;
     }
 
-    boundary() is int {
-        boundary;
+    end() is int {
+        end;
     }
 
-    following(start is int, boundary is int) is ^MessageHeaderLine {
-        ^start = start;
-        ^boundary = boundary;
-    }
-}
-
-hidden object FoldedMessageHeader {
-    has origin is MessageHeader;
-
-    FoldedMessageHeader(origin is MessageHeader) {
-        self.origin = origin;
+    ended(end is int) is ^MessageLine {
+        ^end = end;
     }
 
-    print(output is MessageHeaderOutput) is void {
-        let text = origin.name().string() + ": " + origin.value();
-        let boundaries = (0..text.length() + 1).filter() -> index {
-            index == text.length()
-                || (index > 0
-                && self.whitespace(text.slice(index, index + 1))
-                && !self.whitespace(text.slice(index - 1, index))
-                && text.slice(index - 1, index) != "\\");
-        };
-        let line = MessageHeaderLine();
-        for boundaries -> end {
-            if end - line.start() > 78 && line.boundary() > line.start() {
-                output.line(text.slice(line.start(), line.boundary()));
-                line = line.following(line.boundary(), end);
-            }
-            else {
-                line = line.following(line.start(), end);
-            }
-            confirm end - line.start() <= 998
-                else throw InvalidMessageHeader.located(
-                    line.start(),
-                    "unfoldable field exceeds 998 octets"
-                );
-        }
-        output.line(text.slice(line.start(), text.length()));
-    }
-
-    hidden whitespace(text is string) is bool {
-        text == " " || text == "\t";
+    following() is ^MessageLine {
+        ^start = end;
     }
 }
 
-test "field lookup ignores case without losing spelling" {
-    let headers = MessageHeaders(MessageHeader(name: MessageHeaderName("Subject"), value: "hello"));
-    test.is(headers.first(MessageHeaderName("SUBJECT")), "hello");
-    test.is(headers.entries().item(0).name().string(), "Subject");
-}
-
-test "headers are read by name as text, case-insensitively" {
+test "a field is found by its name in any case and keeps its spelling" {
     let fields = MessageHeaders(
-        MessageHeader(name: MessageHeaderName("Subject"), value: "Lunch?"),
-        MessageHeader(name: MessageHeaderName("Received"), value: "a"),
-        MessageHeader(name: MessageHeaderName("Received"), value: "b"),
+        MessageHeader("Subject", "Lunch?"),
+        MessageHeader("Received", "a"),
+        MessageHeader("received", "b"),
     );
-    test.is(fields.first("subject"), "Lunch?");
-    test.is(fields.values("Received").size(), 2);
-    test.is(fields.membership("Cc"), false);
+    test.is(fields.text("subject"), "Lunch?");
+    test.is(fields.items()[0].name(), "Subject");
+    test.is(fields.items()[0].lowercase(), "subject");
+    test.is(fields.values("RECEIVED").join(","), "a,b");
+    test.is(fields.maybe("Cc").text() else "none", "none");
+    test.is(MessageHeaderMaybeReader(Maybe.some("a")).text() else "none", "a");
+    test.is(fields.has("Cc"), false);
+    test.throws(MessageError) {
+        fields.text("Cc");
+    };
+}
+
+test "fields are added, taken away and replaced" {
+    let fields = MessageHeaders(
+        MessageHeader("To", "a@example.test"),
+        MessageHeader("Bcc", "b@example.test")
+    );
+    let changed = fields + MessageHeader("Subject", "Hi") - "bcc";
+    test.is(
+        changed.items().map() -> field {
+            field.name();
+        }.join(","),
+        "To,Subject"
+    );
+    test.is(
+        changed.replaced(MessageHeader("to", "c@example.test")).values("To").join(","),
+        "c@example.test"
+    );
+    test.is(fields.items().size(), 2);
+    test.throws(MessageError) {
+        MessageHeaders([MessageHeader("A", "1")], 1) + MessageHeader("B", "2");
+    };
+}
+
+test "a wrong field says where" {
+    for [
+        ["", "x", "0"],
+        ["Sub ject", "x", "3"],
+        ["Subject:", "x", "7"],
+        ["Subject\n", "x", "7"],
+        ["Subject", "a\nBcc: b", "1"],
+        ["Subject", "a\r\nBcc: b", "1"],
+        ["Subject", "a\n", "1"],
+        ["Subject", "caf\u{e9}", "3"],
+        ["Subject", "a\u{0}", "1"],
+    ] -> given {
+        try {
+            MessageHeader(given[0], given[1]);
+            test.fail("taken: " + given[0] + ": " + given[1]);
+        }
+        catch MessageError.field(_, offset, _) {
+            test.is(offset.string(), given[2]);
+        }
+    }
+}
+
+test "a folded value is joined, and spaces around it are removed" {
+    test.is(MessageHeader("To", " a,\r\n b,\r\n\tc ").value(), "a, b,\tc");
+    test.is(MessageHeader("Subject", "").value(), "");
+}
+
+test "a long line is folded at its spaces" {
+    let words is @string = (0..30).map() -> index {
+        "word" + index.string();
+    };
+    let wire = Utf8Decoded(MessageHeaders(MessageHeader("Subject", words.join(" "))).bytes())
+        .string();
+    test.is(
+        wire.split("\r\n").filter() -> line {
+            line.length() > 78;
+        }.size(),
+        0
+    );
+    test.is(wire.split("\r\n").size(), 4);
+    test.is(MessageHead(Utf8Encoded(wire).bytes()).headers().text("Subject"), words.join(" "));
+    let long = "x".repeat(999);
+    test.throws(MessageError) {
+        MessageHeaders(MessageHeader("X", long)).bytes();
+    };
+    test.throws(MessageError) {
+        MessageHeaders(MessageHeader("X", "1")).bytes(5);
+    };
+    test.is(MessageHeaders(MessageHeader("X", "1")).bytes(6).size(), 6);
+    test.is(MessageHeaders().bytes().size(), 0);
+}
+
+test "a quoted space does not break a line" {
+    let value = "a".repeat(60) + " " + "b".repeat(8) + "\\ " + "c".repeat(9);
+    let wire = Utf8Decoded(MessageHeaders(MessageHeader("X", value)).bytes()).string();
+    test.is(
+        wire,
+        "X: " + "a".repeat(60) + "\r\n " + "b".repeat(8) + "\\ " + "c".repeat(9) + "\r\n"
+    );
+}
+
+test "a head ends at the empty line" {
+    let bytes = Utf8Encoded("To: a,\r\n b\r\nSubject:hi \r\n\r\nTo: body").bytes();
+    let head = MessageHead(bytes);
+    test.is(head.headers().text("To"), "a, b");
+    test.is(head.headers().text("Subject"), "hi");
+    test.is(Utf8Decoded(bytes.slice(head.end(), bytes.size())).string(), "To: body");
+    let unix = Utf8Encoded("To: a,\n b\nSubject: hi\n\nbody").bytes();
+    test.is(MessageHead(unix).headers().text("To"), "a, b");
+    test.is(MessageHead(unix).end(), unix.size() - 4);
+    test.is(MessageHead(Utf8Encoded("\r\nbody").bytes()).end(), 2);
+    test.is(MessageHead(Utf8Encoded("To: a").bytes()).headers().text("To"), "a");
+    test.is(MessageHead([]).headers().items().size(), 0);
+    let part = MessageHead(origin: bytes, start: 14, stop: 25);
+    test.is(part.headers().items().size(), 1);
+    test.is(part.end(), 25);
+}
+
+test "a wrong head says where the field begins" {
+    for [
+        ["To: a\r\n b\r\nno colon\r\n\r\n", "11"],
+        [" To: a\r\n\r\n", "0"],
+        ["To: a\r\nX: \u{e9}\r\n\r\n", "7"],
+        ["To: a\rb\r\n\r\n", "0"]
+    ] -> given {
+        try {
+            MessageHead(Utf8Encoded(given[0]).bytes());
+            test.fail("taken: " + given[0]);
+        }
+        catch MessageError.field(_, offset, _) {
+            test.is(offset.string(), given[1]);
+        }
+    }
+    test.throws(MessageError) {
+        MessageHead(Utf8Encoded("To: a\r\n\r\n").bytes(), 8);
+    };
 }

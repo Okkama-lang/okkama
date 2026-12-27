@@ -156,6 +156,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
   `NumberReader`, `MoneyWriting`). Part 3 (#1783): `locale/date` (`LocaleDates`; hidden `DateData`, `DatePattern`, `ZoneNames`); both take the
   digits from `locale/internal/digits`. Part 4 (#1784): `locale/list`, `locale/case`, `locale/sorting` (`LocaleSorting`, `SortKey`). Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
+- `message` (#1792): `message/header` has `MessageHeader`, `MessageHeaders`, `MessageHead` and `MessageError`; `mime/part` reads heads
+  with `MessageHead`, and `mail` takes Bcc away with `headers - "Bcc"`.
 - `math` (#1791): `math/decimal` (`Decimal`, `Rounding`, `DecimalError`) and `math/aggregate` over `runtime/decimal` and
   `runtime/math_aggregate`, both in `sparrow-core/src/host/native_numbers.rs`; `push_number` there also writes the numbers of JSON.
 - `logging` (#1785): `std/logging/{level,error,record,write,filter,redact,stream,queue,file,syslog,logger}.ok`; lines by `log_line` of

@@ -22,7 +22,7 @@ object Bench {
         let bytes = archive.bytes();
         let parsed = ParsedMbox(bytes,limits).records();
         let store = Mbox(Path("archive"+x),limits);
-        let contribution = parsed.item(0).message().headers().first("Subject").length()+bytes.size()+store.path().string().length();
+        let contribution = parsed.item(0).message().headers().text("Subject").length()+bytes.size()+store.path().string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

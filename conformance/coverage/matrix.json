@@ -21614,7 +21614,7 @@
     "std/message/header.ok"
    ],
    "status": "mandatory",
-   "title": "std message/header public contract (InvalidMessageHeader, MessageHeader, MessageHeaderLimitExceeded, MessageHeaderName, MessageHeaders, MissingMessageHeader, RenderedMessageHeaders)"
+   "title": "std message/header public contract (MessageError, MessageHead, MessageHeader, MessageHeaderMaybeReader, MessageHeaders)"
   },
   {
    "aspects": {
@@ -33577,5 +33577,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "599983d2f26786c6bbaaa121d8872a3226af3ed8a2ab0de054506d24f5c283a8"
+ "suite_tree_sha256": "880b3d96f1f264faccba62da56434e14ed8758750499aa372abdbf7a13619bd8"
 }

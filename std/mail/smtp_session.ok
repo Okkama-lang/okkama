@@ -79,7 +79,6 @@ import "mail/smtp" take SmtpCapabilities, SmtpFeature;
 import "mail/smtp_reply" take SmtpReply, InvalidSmtpReply, SmtpLimitExceeded;
 import "mail/smtp_reading" take SmtpReplyReading, SmtpReplyRead;
 import "mail/smtp_data" take PreparedSmtpData, SmtpBodyMode, MissingSmtpExtension;
-import "message/header" take MessageHeader, MessageHeaderName;
 import "crypto" take SecretBytes;
 import "crypto/x509" take CertificateError, CertificateIdentity, TrustStore, SystemTrustStore,
     TrustedCertificates;
@@ -93,7 +92,6 @@ import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/base64" take Base64Encoded;
 import "collections/sequence" take Sequencing;
-import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
@@ -991,10 +989,9 @@ hidden object SmtpHeaderText {
     }
 
     international() is bool {
-        message.headers().entries().reduce(false) -> found, field {
-            let hidden_field = field.name().order(MessageHeaderName("Bcc")) == Order.equal
-                || field.name().order(MessageHeaderName("Resent-Bcc")) == Order.equal;
-            found || (!hidden_field && SmtpAscii(field.value()).beyond());
+        let sent = message.headers() - "Bcc" - "Resent-Bcc";
+        sent.items().reduce(false) -> found, field {
+            found || SmtpAscii(field.value()).beyond();
         };
     }
 }

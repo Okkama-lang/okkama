@@ -34,7 +34,7 @@ object Bench {
             let preview = await mailbox.preview(number,1);
             let deferred = await PreviewedPopMail(mailbox,number,1).bytes();
             await mailbox.delete(number);
-            let contribution = bytes.size()+preview.size()+deferred.size()+mail.headers().first("Subject").length();
+            let contribution = bytes.size()+preview.size()+deferred.size()+mail.headers().text("Subject").length();
             session.close();
             sum = sum.add(contribution);
         }

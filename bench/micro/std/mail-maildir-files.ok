@@ -26,7 +26,7 @@ destroy { temporary.close(); }
         let messages = box.messages();
         let changed = ChangedMaildirFlags(box,"id"+x,MailFlags(SystemFlag(SystemMailFlag.seen))).mail();
         box.remove("id"+x);
-        let contribution = messages.size()+changed.flags().size()+changed.message().headers().first("Subject").length();
+        let contribution = messages.size()+changed.flags().size()+changed.message().headers().text("Subject").length();
         self.run(i + 1, n, acc + contribution);
     }
 }

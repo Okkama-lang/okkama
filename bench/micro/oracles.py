@@ -2525,6 +2525,7 @@ TAIL244_ORACLES = {
     'random-samples-work': lambda i, v, x: (v+[2,1,0][v%3])*2+20*(v+[k for k in [2,1,0] if k!=[2,1,0][v%3]][v%2])+100*(v+[k for k in [2,1,0] if k!=[2,1,0][v%3]][1-v%2]),
     'random-list-removal': lambda i, v, x: 3*v+3,
     'random-pcg-integer': lambda i, v, x: pcg_integer16(v),
+    'message-head': lambda i, v, x: len("Received: from a.example.test\r\n by b.example.test\r\nSubject: Lunch\r\nBcc: x\r\nTo: ")+len(x)+4+len("Received: from a.example.test by b.example.test\r\nTo: \r\nsubject: \r\n")+2*len(x)+len("from a.example.test by b.example.test")+4,
     'message-header-work': lambda i, v, x: len(x)+4+sum(("X-Count: "+x+"\r\nx-count: next\r\n").encode()),
     'cli-argument-items': lambda i, v, x: 2*v+1,
     'cli-invocation-values': lambda i, v, x: len(x)+v+7,

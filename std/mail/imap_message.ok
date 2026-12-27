@@ -5,7 +5,7 @@ module mail/imap_message v1.0.0;
 //     for messages -> message {
 //         message.uid();
 //         if message.has_flags() { message.flags(); }
-//         if message.has_headers() { message.headers().first("Subject"); }
+//         if message.has_headers() { message.headers().text("Subject"); }
 //     }
 //
 // A FETCH may come unasked and may lack what was asked for: each part has a

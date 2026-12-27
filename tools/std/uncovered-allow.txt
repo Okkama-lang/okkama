@@ -164,7 +164,6 @@ mail/smtp_reply/SmtpReply
 mail/smtp_reply/SmtpReplyLimits
 mail/smtp_session/SmtpRefusal
 mail/smtp_session/SmtpSession
-message/header/RenderedMessageHeaders
 mime/media_type/MediaTypeLimits
 mime/media_type/MimeItems
 mime/media_type/MimeParameters

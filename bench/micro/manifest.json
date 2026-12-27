@@ -1427,7 +1427,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "message/header:MessageHeaderName.new",
       "message/header:MessageHeader.new",
       "message/header:MessageHeader.value"
     ]
@@ -10415,14 +10414,32 @@
       "message/header"
     ],
     "actions": [
-      "message/header:MessageHeaderName.order",
+      "message/header:MessageHeader.named",
       "message/header:MessageHeaders.new",
-      "message/header:MessageHeaders.addition",
-      "message/header:MessageHeaders.first",
+      "message/header:MessageHeaders.plus",
+      "message/header:MessageHeaders.text",
       "message/header:MessageHeaders.values",
-      "message/header:MessageHeaders.membership",
-      "message/header:RenderedMessageHeaders.new",
-      "message/header:RenderedMessageHeaders.bytes"
+      "message/header:MessageHeaders.has",
+      "message/header:MessageHeaders.bytes"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "message-head": {
+    "path": "std/message-head.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "message/header"
+    ],
+    "actions": [
+      "message/header:MessageHead.new",
+      "message/header:MessageHead.end",
+      "message/header:MessageHead.headers",
+      "message/header:MessageHeaders.minus",
+      "message/header:MessageHeaders.replaced",
+      "message/header:MessageHeaders.maybe",
+      "message/header:MessageHeaderMaybeReader.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

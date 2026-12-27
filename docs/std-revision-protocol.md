@@ -85,7 +85,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `logging` | 17 | 5080 | #1785 | done 2026-12-27 |
 | `mail` | 27 | 14582 |  | after `message` and `mime`, which it is built on |
 | `math` | 4 | 807 | #1791 | done 2026-12-27 |
-| `message` | 1 | 379 |  |  |
+| `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 |  |  |
 | `net` | 14 | 5728 |  |  |
 | `numbers` | 3 | 723 |  |  |

@@ -15,7 +15,7 @@ import "mail/imap_search" take AllMail;
 import "mail/imap_command" take ImapDatum, FlagChange;
 import "mail/mailbox" take MailFlags;
 import "mail/message" take MailMessage;
-import "message/header" take MessageHeaders, MessageHeader, MessageHeaderName;
+import "message/header" take MessageHeader, MessageHeaders;
 import "mime/part" take TextBody;
 import "async/event" take Event;
 import "async/channel" take Channel;

@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "message/header" take MessageHeaders, MessageHeader, MessageHeaderName;
+import "message/header" take MessageHeader, MessageHeaders;
 import "mime/part" take ParsedMime, MimeMultipartParsing, MimeMetadata, MimeLimits;
 import "mime/media_type" take MediaType;
 import "mime/transfer" take TransferEncoding;
@@ -11,7 +11,7 @@ import "encoding/utf" take Utf8Encoded;
 // One header.
 hidden object Header {
     Header();
-    of(name is string, value is string) is MessageHeader { MessageHeader(name: MessageHeaderName(name), value: value); }
+    of(name is string, value is string) is MessageHeader { MessageHeader(name: name, value: value); }
 }
 
 // A hand-written multipart message parsed whole and by its multipart scanner; part metadata read.
@@ -30,7 +30,7 @@ object Bench {
             depth: 0, remaining_parts: 16, remaining_bytes: 1000000).multipart();
         let meta = MimeMetadata(MessageHeaders(h.of("Content-Type", "image/png"), h.of("Content-Transfer-Encoding", "base64"),
             h.of("Content-Disposition", "inline; filename=p" + x + ".png")));
-        let total = node.nodes() + 10 * parsed.part().headers().entries().size() + 100 * scanned.body().parts().size() + 1000 * node.children()[1].part().body().bytes().size()
+        let total = node.nodes() + 10 * parsed.part().headers().items().size() + 100 * scanned.body().parts().size() + 1000 * node.children()[1].part().body().bytes().size()
             + (if meta.type().string() == "image/png" { 10000; } else { 0; }) + (if meta.encoding() == TransferEncoding.base64 { 20000; } else { 0; })
             + 100000 * meta.disposition().string().length();
         self.run(i + 1, n, acc + total % 7);

@@ -3766,7 +3766,7 @@
     },
     {
       "id": "STD.MESSAGE.HEADER",
-      "title": "std message/header public contract (InvalidMessageHeader, MessageHeader, MessageHeaderLimitExceeded, MessageHeaderName, MessageHeaders, MissingMessageHeader, RenderedMessageHeaders)",
+      "title": "std message/header public contract (MessageError, MessageHead, MessageHeader, MessageHeaderMaybeReader, MessageHeaders)",
       "family": "Standard library: message",
       "spec_refs": [
         "std/message/header.ok"

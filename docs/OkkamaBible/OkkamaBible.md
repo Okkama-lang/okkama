@@ -24181,7 +24181,7 @@ main() is int {
         "Subject: Lunch on Thursday?\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
         "Shall we try the new place?\r\n").bytes();
     let mail = ParsedMail(wire).message();
-    out.writeln(mail.headers().first("From") + " asks: " + mail.headers().first("Subject"));
+    out.writeln(mail.headers().text("From") + " asks: " + mail.headers().text("Subject"));
     let office = IpNetwork(IpAddress("10.0.0.0"), 8);
     for ["10.1.2.3", "192.168.1.10", "8.8.8.8"] -> text {
         let address = IpAddress(text);
@@ -29939,7 +29939,7 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `message/header` | Header fields of Internet messages (RFC 5322): mail and MIME parts use them. |
+| `message/header` | Header fields of Internet messages (RFC 5322): mail and the parts of MIME have them. |
 
 ### `mime`
 

@@ -8,6 +8,40 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `message`: #1792. Done 2026-12-27
+
+**What was wrong.** A name was an object, `MessageHeaderName`, at every question. The questions had words of their own: `first`,
+`membership`, `addition`, `entries`. Writing took one more object, reading was in `mime`. Three error enums.
+
+**API.** The table is in the changelog. The words are those of `Headers` of `http`. New: `MessageHead` reads the fields at the head of
+a message and says where the body begins; `mime` uses it.
+
+**Behaves differently.**
+- Spaces and tabs around a value are removed, as in `http`; they were kept, and lost on the way through a mail server.
+- A head may end its lines with LF, and may be the whole message (RFC 5322, 3.5). Both were `InvalidMime`.
+- `InvalidMime` for a wrong field has the offset where the field begins, not that of the wrong character.
+- The lines that are read may be longer than 998 characters: the limit of the whole head, 64 KiB, protects enough. Written ones may not.
+
+**Speed.** ns, best of 5 runs:
+
+| | Before | After | Python |
+|---|---|---|---|
+| Make a field | 2864 | 373 | |
+| Make a folded one | 6740 | 876 | |
+| Find a field | 987 | 79 | 387 |
+| Add a field | 2297 | 379 | |
+| Write seven fields | 22622 | 5603 | 50521 |
+| Read a head of seven | | 5400 | 10957 |
+
+**Decided.**
+- A value is ASCII. A value beyond it is an error that names `EncodedWord`, not a silent encoding: which words are encoded depends on
+  the field, and in an address it is not all of it.
+
+**Left for later.** A head with raw UTF-8 (RFC 6532) or raw bytes of an old charset is refused. Mail that comes from outside has such
+heads: look at it in `mail`.
+
+**Tests.** Inline. Micro benchmarks `message-header`, `message-header-work`, `message-head`.
+
 ## `math`: #1791. Done 2026-12-27
 
 **What was wrong.** A `Decimal` was a text, read again by every action, and written with an exponent that people do not write:

@@ -18,7 +18,7 @@ object Bench {
         let fetch = ImapFetch(response);
         let message = ImapMessage(response);
         let flags = ImapFlagsValue(fetch.attribute("FLAGS")).flags();
-        let contribution = fetch.body().size()+fetch.headers().entries().size()+fetch.message().headers().entries().size()+fetch.flags().size()+flags.size()+message.uid().number()
+        let contribution = fetch.body().size()+fetch.headers().items().size()+fetch.message().headers().items().size()+fetch.flags().size()+flags.size()+message.uid().number()
          + (if fetch.contains("UID") && fetch.has_body() && fetch.has_headers() && fetch.has_message() { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }

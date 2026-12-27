@@ -16,7 +16,7 @@ import "mail/imap_search" take AllMail;
 import "mail/imap_command" take ImapDatum, FlagChange;
 import "mail/mailbox" take MailFlags;
 import "mail/message" take MailMessage;
-import "message/header" take MessageHeaders, MessageHeader, MessageHeaderName;
+import "message/header" take MessageHeader, MessageHeaders;
 import "mime/part" take TextBody;
 import "async/event" take Event;
 import "async/channel" take Channel;
@@ -39,7 +39,7 @@ object Bench {
             let session = ImapSession(channel,ImapCapabilities(["IMAP4rev1","UIDPLUS","MOVE","IDLE"]),"account");
             let name = ImapMailboxName("box"+x);
 
-            let mail = MailMessage(MessageHeaders(MessageHeader(MessageHeaderName("Subject"),x)),TextBody("hello\r\n","us-ascii"));
+            let mail = MailMessage(MessageHeaders(MessageHeader("Subject",x)),TextBody("hello\r\n","us-ascii"));
             let one = await session.appended(name,mail,MailFlags());
             let two = await AppendedMail(session,name,mail,MailFlags()).uids();
             let command = ImapCommand(mailbox:name,message:mail,flags:MailFlags());

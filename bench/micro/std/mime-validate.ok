@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "message/header" take MessageHeaders, MessageHeader, MessageHeaderName;
+import "message/header" take MessageHeader, MessageHeaders;
 import "mime/part" take MimePart, MimeMetadata, TextBody, BinaryBody, MultipartBody, MimeLimits, InvalidMime;
 import "mime/media_type" take MediaType;
 import "mime/transfer" take TransferDecodedBody, TransferEncoding;
@@ -11,7 +11,7 @@ import "encoding/utf" take Utf8Encoded;
 // One header.
 hidden object Header {
     Header();
-    of(name is string, value is string) is MessageHeader { MessageHeader(name: MessageHeaderName(name), value: value); }
+    of(name is string, value is string) is MessageHeader { MessageHeader(name: name, value: value); }
 }
 
 // Bodies and metadata checked against media types (half of them mismatched); a body rendered within limits; base64 and quoted-printable decoded.

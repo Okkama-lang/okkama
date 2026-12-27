@@ -12,6 +12,11 @@ the session's memory; older rulings live in the commits and tickets named.
 - The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
   rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
 
+## A field of a mail is asked by its name, and is ASCII (#1792, 2026-12-27)
+
+- `message/header` has the words of `Headers` of `http`: `text`, `has`, `maybe`, `items`, `+`, `-`, `replaced`. No object for a name.
+- A value beyond ASCII is an error that names `EncodedWord`; nothing is encoded silently. A head is read with CRLF or LF.
+
 ## A decimal is two integers, written as JSON writes it (#1791, 2026-12-27)
 
 `Decimal` keeps a coefficient without zeros at its end and an exponent. `string()` is the plain spelling, with an exponent only past the

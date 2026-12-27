@@ -7,7 +7,7 @@ module mail/imap_session v1.0.0;
 //     let found = await SearchedMail(origin: inbox, matching: UnseenMail()).uids();
 //     let fetched = await FetchedMail(origin: inbox, uids: found, data: [ImapDatum.headers]).messages();
 //     for fetched -> message {
-//         message.headers().first("Subject");
+//         message.headers().text("Subject");
 //     }
 //     await ChangedMailFlags(origin: inbox, uids: found, flags: MailFlags(SystemFlag(SystemMailFlag.seen)), change: FlagChange.add).messages();
 //     await inbox.moved(uids: found, to: ImapMailboxName("Archive"));

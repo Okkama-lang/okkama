@@ -724,7 +724,7 @@
   "message": [
    [
     "message/header",
-    "Header fields of Internet messages (RFC 5322): mail and MIME parts use them."
+    "Header fields of Internet messages (RFC 5322): mail and the parts of MIME have them."
    ]
   ],
   "mime": [

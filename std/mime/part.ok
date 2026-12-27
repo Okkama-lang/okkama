@@ -19,11 +19,10 @@ import "mime/disposition" take ContentDisposition, InvalidContentDisposition,
     MissingContentDisposition;
 import "mime/transfer" take TransferEncoding, TransferEncodedBody, TransferDecodedBody,
     InvalidTransferEncoding, TransferLimitExceeded;
-import "message/header" take MessageHeader, MessageHeaderName, MessageHeaders,
-    RenderedMessageHeaders, MessageHeaderLimitExceeded, InvalidMessageHeader;
+import "message/header" take MessageError, MessageHead, MessageHeaders;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded;
-import "encoding/charset" take Charset, AsciiDecoded, Latin1Decoded;
+import "encoding/charset" take Charset, Latin1Decoded;
 import "encoding/hex" take HexEncoded;
 import "io/stream" take ByteSource;
 import "collections/sequence" take Sequencing;
@@ -220,7 +219,7 @@ object MimePart does ByteSource {
 
     // Writes the body within the remaining bounds; used inside mime.
     render_body(bounds is MimeLimits, depth is int, parts is int, bytes is int) is MimeRendered {
-        if structured.size() == 1 && fields.membership(MessageHeaderName("Content-Type")) {
+        if structured.size() == 1 && fields.has("Content-Type") {
             MimeBodyRendering(
                 limits: bounds,
                 depth: depth,
@@ -692,8 +691,20 @@ hidden object MimeParsing {
     part() is MimeParsedNode {
         confirm remaining_parts > 0 else throw MimeLimitFailure.kind("parts");
         confirm depth <= limits::Limits::depth else throw MimeLimitFailure.kind("depth");
-        let section = MimeHeaderParsing(origin: origin, start: start, stop: stop, limits: limits)
-            .section();
+        let section = try {
+            MessageHead(
+                origin: origin,
+                start: start,
+                stop: stop,
+                limit: limits::Limits::header_bytes
+            );
+        }
+        catch MessageError.field(_, offset, reason) {
+            throw InvalidMime.located(offset, reason);
+        }
+        catch failure is MessageError {
+            throw MimeLimitFailure.kind("header_bytes");
+        };
         let metadata = try {
             let content = MimeMetadata(headers: section.headers(), default_type: fallback);
             content.validate();
@@ -964,217 +975,6 @@ hidden object MimeDelimiterScan {
     }
 }
 
-hidden object MimeHeaderSection {
-    has fields is MessageHeaders;
-    has position is int;
-
-    MimeHeaderSection(headers is MessageHeaders, end is int) {
-        fields = headers;
-        position = end;
-    }
-
-    headers() is MessageHeaders {
-        fields;
-    }
-
-    end() is int {
-        position;
-    }
-}
-
-hidden object MimePendingHeader {
-    has name is string;
-    has fragments is MimeItems<string>;
-    has supplied is bool;
-
-    MimePendingHeader(name is string, value is string, present is bool) {
-        self.name = name;
-        let parts is MimeItems<string> = MimeItems();
-        parts = parts.following(value);
-        fragments = parts;
-        supplied = present;
-    }
-
-    present() is bool {
-        supplied;
-    }
-
-    header() is MessageHeader {
-        MessageHeader(name: MessageHeaderName(name), value: fragments.entries().join("\r\n"));
-    }
-
-    continuation(text is string) is ^MimePendingHeader {
-        let parts = fragments;
-        parts = parts.following(text);
-        ^fragments = parts;
-    }
-
-    // The next header in the section takes the place of this one (#984).
-    started(name is string, value is string) is ^MimePendingHeader {
-        let parts is MimeItems<string> = MimeItems();
-        parts = parts.following(value);
-        ^name = name;
-        ^fragments = parts;
-        ^supplied = true;
-    }
-}
-
-hidden object MimeHeaderParsing {
-    has origin is @byte;
-    has start, stop is int;
-    has limits is MimeLimits;
-
-    MimeHeaderParsing(origin is @byte, start is int, stop is int, limits is MimeLimits) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.limits = limits;
-    }
-
-    section() is MimeHeaderSection {
-        let position = MimePosition(start);
-        let pending = MimePendingHeader(name: "", value: "", present: false);
-        let output is MimeItems<MessageHeader> = MimeItems();
-        loop {
-            let line = MimeHeaderLine(
-                origin: origin,
-                start: position.index(),
-                stop: stop,
-                header_start: start,
-                limits: limits
-            ).line();
-            let text = line.text();
-            position = position.following(line.after());
-            if text == "" {
-                if pending.present() {
-                    output = output.following(pending.header());
-                }
-                return MimeHeaderSection(
-                    headers: MessageHeaders(
-                        entries: output.entries(),
-                        maximum_entries: limits::Limits::header_bytes
-                    ),
-                    end: line.after()
-                );
-            }
-            let initial = text.slice(0, 1);
-            if initial == " " || initial == "\t" {
-                confirm pending.present()
-                    else throw InvalidMime.located(line.start(), "orphan header continuation");
-                pending = pending.continuation(text);
-            }
-            else {
-                if pending.present() {
-                    output = output.following(pending.header());
-                }
-                let colon = MimeHeaderColon(origin: text, offset: line.start()).index();
-                let name = try {
-                    MessageHeaderName(text.slice(0, colon));
-                }
-                catch InvalidMessageHeader.located(offset, _) {
-                    throw InvalidMime.located(line.start() + offset, "invalid header name");
-                };
-                let from = MimePosition(colon + 1);
-                loop {
-                    let index = from.index();
-                    last if index == text.length();
-                    let char = text.slice(index, index + 1);
-                    last if char != " " && char != "\t";
-                    from = from.following(index + 1);
-                }
-                pending = pending.started(
-                    name: name.string(),
-                    value: text.slice(from.index(), text.length())
-                );
-            }
-        }
-    }
-}
-
-hidden object MimeLine {
-    has text is string;
-    has start, after is int;
-
-    MimeLine(text is string, start is int, after is int) {
-        self.text = text;
-        self.start = start;
-        self.after = after;
-    }
-
-    text() is string {
-        text;
-    }
-
-    start() is int {
-        start;
-    }
-
-    after() is int {
-        after;
-    }
-}
-
-hidden object MimeHeaderLine {
-    has origin is @byte;
-    has start, stop, header_start is int;
-    has limits is MimeLimits;
-
-    MimeHeaderLine(
-        origin is @byte,
-        start is int,
-        stop is int,
-        header_start is int,
-        limits is MimeLimits
-    ) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.header_start = header_start;
-        self.limits = limits;
-    }
-
-    line() is MimeLine {
-        for (start..stop) -> index {
-            confirm index - header_start < limits::Limits::header_bytes
-                else throw MimeLimitFailure.kind("header_bytes");
-            let code = origin[index].int();
-            if code == 13 {
-                confirm index + 1 < stop && origin[index + 1].int() == 10
-                    else throw InvalidMime.located(index, "bare header CR");
-                confirm index + 2 - header_start <= limits::Limits::header_bytes
-                    else throw MimeLimitFailure.kind("header_bytes");
-                return MimeLine(
-                    text: AsciiDecoded(origin.slice(start, index)).string(),
-                    start: start,
-                    after: index + 2
-                );
-            }
-            confirm code != 10 else throw InvalidMime.located(index, "bare header LF");
-            confirm index - start < limits::Limits::line_bytes
-                else throw MimeLimitFailure.kind("line_bytes");
-            confirm code == 9 || (code >= 32 && code <= 126)
-                else throw InvalidMime.located(index, "invalid ASCII header byte");
-        }
-        throw InvalidMime.located(stop, "missing header/body separator");
-    }
-}
-
-hidden object MimeHeaderColon {
-    has origin is string;
-    has offset is int;
-
-    MimeHeaderColon(origin is string, offset is int) {
-        self.origin = origin;
-        self.offset = offset;
-    }
-
-    index() is int {
-        let found = origin.find(":") else -1;
-        confirm found >= 0 else throw InvalidMime.located(offset, "missing header colon");
-        found;
-    }
-}
-
 hidden object MimeDecodedText {
     has origin is @byte;
     has charset is string;
@@ -1252,12 +1052,9 @@ hidden object MimeRendering {
         origin.body().validate(metadata.type());
         confirm limits::Limits::header_bytes >= 2 else throw MimeLimitFailure.kind("header_bytes");
         let headers = try {
-            RenderedMessageHeaders(
-                origin: origin.headers(),
-                maximum_bytes: limits::Limits::header_bytes - 2
-            ).bytes();
+            origin.headers().bytes(limits::Limits::header_bytes - 2);
         }
-        catch failure is MessageHeaderLimitExceeded {
+        catch MessageError.too_many(_) {
             throw MimeLimitFailure.kind("header_bytes");
         };
         for Latin1Decoded(headers).string().split("\r\n") -> line {
@@ -1375,7 +1172,7 @@ hidden object MimeBodyRendering {
         };
         for (0..parts.size()) -> index {
             let part = parts.item(index);
-            let explicit = part.headers().membership(MessageHeaderName("Content-Type"));
+            let explicit = part.headers().has("Content-Type");
             let known = part.structured_body();
             // A non-wire multipart default may become an opaque leaf in the
             // enclosing context; keep its standalone observation before parsing.
@@ -1671,7 +1468,7 @@ object MimeMetadata {
     // From headers.
     MimeMetadata(headers is MessageHeaders) {
         for ["Content-Type", "Content-Disposition", "Content-Transfer-Encoding"] -> name {
-            confirm headers.values(MessageHeaderName(name)).size() <= 1
+            confirm headers.values(name).size() <= 1
                 else throw InvalidMime.located(0, "duplicate " + name);
         }
         self.headers = headers;
@@ -1681,7 +1478,7 @@ object MimeMetadata {
     // From headers, with default_type when none is named.
     MimeMetadata(headers is MessageHeaders, default_type is MediaType) {
         for ["Content-Type", "Content-Disposition", "Content-Transfer-Encoding"] -> name {
-            confirm headers.values(MessageHeaderName(name)).size() <= 1
+            confirm headers.values(name).size() <= 1
                 else throw InvalidMime.located(0, "duplicate " + name);
         }
         self.headers = headers;
@@ -1692,7 +1489,7 @@ object MimeMetadata {
     validate() is void {
         let type = self.type();
         let encoding = self.encoding();
-        if headers.membership(MessageHeaderName("Content-Disposition")) {
+        if headers.has("Content-Disposition") {
             self.disposition();
         }
         confirm type::Type::type != "multipart"
@@ -1706,12 +1503,12 @@ object MimeMetadata {
 
     // The media type.
     type() is MediaType {
-        let name = MessageHeaderName("Content-Type");
-        if !headers.membership(name) {
+        let name = "Content-Type";
+        if !headers.has(name) {
             return fallback;
         }
         try {
-            MediaType(headers.first(name));
+            MediaType(headers.text(name));
         }
         catch failure is InvalidMediaType {
             throw InvalidMime.located(0, "invalid Content-Type");
@@ -1720,10 +1517,10 @@ object MimeMetadata {
 
     // The disposition.
     disposition() is ContentDisposition {
-        let name = MessageHeaderName("Content-Disposition");
-        confirm headers.membership(name) else throw MissingContentDisposition.missing;
+        let name = "Content-Disposition";
+        confirm headers.has(name) else throw MissingContentDisposition.missing;
         try {
-            ContentDisposition(headers.first(name));
+            ContentDisposition(headers.text(name));
         }
         catch failure is InvalidContentDisposition {
             throw InvalidMime.located(0, "invalid Content-Disposition");
@@ -1732,12 +1529,12 @@ object MimeMetadata {
 
     // The transfer encoding.
     encoding() is TransferEncoding {
-        let name = MessageHeaderName("Content-Transfer-Encoding");
-        if !headers.membership(name) {
+        let name = "Content-Transfer-Encoding";
+        if !headers.has(name) {
             return TransferEncoding.seven_bit;
         }
         let token = try {
-            MimeToken(MimeTrim(headers.first(name)).string()).string();
+            MimeToken(MimeTrim(headers.text(name)).string()).string();
         }
         catch failure is InvalidMediaType {
             throw InvalidMime.located(0, "invalid transfer encoding token");
@@ -1811,8 +1608,7 @@ hidden object MimeTrim {
 }
 
 test "MIME part default metadata and separator" {
-    let headers is @MessageHeader = [];
-    let part = MimePart(headers: MessageHeaders(headers), body: BinaryBody([65.byte()]));
+    let part = MimePart(headers: MessageHeaders(), body: BinaryBody([65.byte()]));
     test.is(MimeContent(part).type().string(), "text/plain; charset=US-ASCII");
     test.is(part.bytes(), [13.byte(), 10.byte(), 65.byte()]);
 }
@@ -1856,14 +1652,4 @@ test "multipart boundaries take RFC 2046 characters only" {
         }
     };
     test.is(offsets, [2, 2, 1, 1]);
-    test.is(MimeHeaderColon(origin: "Content-Type: text/plain", offset: 0).index(), 12);
-    test.ok(
-        try {
-            MimeHeaderColon(origin: "no colon here", offset: 5).index();
-            false;
-        }
-        catch InvalidMime.located(at, _reason) {
-            at == 5;
-        }
-    );
 }
