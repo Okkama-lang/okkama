@@ -17645,7 +17645,7 @@
     "std/http/internal/http1_head.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/http1_head public contract (Http1FieldLine, Http1HeadBytes, Http1HeadText, Http1Host)"
+   "title": "std http/internal/http1_head public contract (Http1FieldLine, Http1HeadBytes, Http1HeadText)"
   },
   {
    "aspects": {
@@ -34567,5 +34567,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5f1daf8d2d1c9aaa402e8b83fb13cd46483d776a6f4ce83a3d541f008833f210"
+ "suite_tree_sha256": "13dfa0425e5b84e8f13de6356f2010137c905cf22402bf3e624f2c5c47e80ebb"
 }
