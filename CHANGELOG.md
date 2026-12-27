@@ -27,6 +27,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   every large float that way, and the whole call or response was refused (#1769).
 - `http/xmlrpc` keeps the carriage returns of a string, of the name of a member and of a fault. They were written as they are,
   and a reader of XML turns `\r\n` into `\n` (#1770).
+- A chunked body of HTTP/1.1 is read and written to its end. The sizes of the chunks were counted against the limit for a head,
+  64 KiB, so that a stream of events ended with an error after some thirteen thousand of them, and a download in chunks of
+  4 KiB after 32 MiB (#1772).
 
 ## [0.12.5] — 2026-12-27
 
