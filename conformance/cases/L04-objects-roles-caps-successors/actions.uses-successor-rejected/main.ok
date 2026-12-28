@@ -19,7 +19,7 @@ object Wallet {
 
     Wallet(:counter);
 
-    bumped() is ^Wallet uses counter;
+    bumped() is ^Wallet by counter;
 }
 
 main() is int {

@@ -92,7 +92,7 @@ object Http2ServerSession does Closing, Http2Side {
     }
 
     // Whether it is over.
-    closed() is bool uses connection;
+    closed() is bool by connection;
 
     // Ends the connection at once: the server stops, which the requests on it are told before they are cancelled (#1533).
     close() is void {
@@ -262,18 +262,22 @@ object Http2ServerSession does Closing, Http2Side {
         }
     }
 
+    // The handler that answers requests on this connection.
     handling() is Handling {
         handling;
     }
 
+    // Connection details shared by all exchanges.
     details() is ExchangeDetails {
         details;
     }
 
+    // The limits and timeouts for exchanges on this connection.
     policy() is ServerPolicy {
         policy;
     }
 
+    // The clock used for request and body deadlines.
     clock() is Timing {
         clock;
     }

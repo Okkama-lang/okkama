@@ -1,6 +1,7 @@
 //! Module items and object/role members.
 
 use super::{PResult, Parser};
+use crate::diagnostics::Fix;
 use crate::source::Span;
 use crate::syntax::ParseMode;
 use crate::syntax::ast::{
@@ -508,7 +509,7 @@ impl Parser<'_> {
 
     // #1586: share the diagnostic for constructors and destruction.
     fn reject_lifecycle_delegation(&self) -> PResult<()> {
-        if self.check_name() && self.lexeme(self.peek()) == "uses" {
+        if self.check_name() && matches!(self.lexeme(self.peek()), "by" | "uses") {
             return Err(self.error_here("Constructors and destruction cannot delegate. Write an explicit body."));
         }
         Ok(())
@@ -557,14 +558,20 @@ impl Parser<'_> {
             "Action requires an explicit result: \"is <type>\" or \"is void\".",
         )?;
         let result = self.result_spec()?;
-        // #1586: `uses` remains an identifier everywhere except this body position.
-        let (delegate, body) = if self.check_name() && self.lexeme(self.peek()) == "uses" {
+        // #1794: `by` remains an identifier everywhere except this body position.
+        let (delegate, body) = if self.check_name() && matches!(self.lexeme(self.peek()), "by" | "uses") {
+            let legacy = self.lexeme(self.peek()) == "uses";
             let keyword = self.advance().span;
             if !in_object {
                 return Err(self.error_at_span(keyword, "Delegation is allowed only on ordinary object actions. Write an explicit body."));
             }
-            let field = self.consume_member_identifier("Expect a direct field name after \"uses\". Write an explicit body for another receiver.")?;
+            let field = self.consume_member_identifier("Expect a direct field name after \"by\". Write an explicit body for another receiver.")?;
             let end = self.consume(TokenKind::Semicolon, "Expect \";\" after the delegation field. Write an explicit body for additional logic.")?;
+            if legacy {
+                let name = &field.text;
+                return Err(self.error_at_span(keyword, &format!("Replace 'uses {name};' with 'by {name};'"))
+                    .fixed_by(Some(Fix { span: keyword, text: "by".into() })));
+            }
             (Some(field), Block { stmts: Vec::new(), span: keyword.to(end.span) })
         } else {
             (None, self.block()?)

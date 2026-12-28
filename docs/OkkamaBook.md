@@ -3413,7 +3413,7 @@ main() is int {
 The program above prints `10` and exits 0, after three warnings for the
 lines 9, 13 and 20.
 
-### 18.8 Delegating an action: `uses`
+### 18.8 Delegating an action: `by`
 
 An action whose body only passes the call to a field can name that field in
 place of the body:
@@ -3437,12 +3437,12 @@ object Wallet {
 
     Wallet(:counter);
 
-    total(step is int = 10) is int uses counter;
-    reset() is void uses counter;
+    total(step is int = 10) is int by counter;
+    reset() is void by counter;
 }
 ```
 
-`total(step is int = 10) is int uses counter;` means exactly
+`total(step is int = 10) is int by counter;` means exactly
 `total(step is int = 10) is int { counter.total(step); }`: one call on the
 field object, whose `self` stays the field. The wrapper's whole signature stays
 in view, and when `Counter` gains or changes actions, nothing appears on
@@ -3465,17 +3465,17 @@ object Counter {
 object Wallet {
     has counter is Counter;
     Wallet(:counter);
-    total(count is int) is int uses counter;
+    total(count is int) is int by counter;
 }
 ```
 
 Defaults belong to the wrapper: `Wallet(counter: Counter(start: 5)).total()`
 is 15, because the wrapper's default 10 is evaluated once and passed on
-explicitly. Only a direct field of the object may follow `uses`; a local, a
+explicitly. Only a direct field of the object may follow `by`; a local, a
 parameter, a chain, a call or a body after it is rejected. Ordinary and hidden
 actions, sync and async, may delegate; an async one awaits the target once.
 Constructors, `destroy` and successor actions keep written bodies. Anything
-beyond a plain forward needs a written body. `uses` is a word only here; it
+beyond a plain forward needs a written body. `by` is a word only here; it
 stays free as a name elsewhere.
 
 ## Chapter 19. Successor Actions and Immutability

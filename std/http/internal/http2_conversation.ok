@@ -70,7 +70,7 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
     }
 
     // Whether it was closed.
-    closed() is bool uses connection;
+    closed() is bool by connection;
 
     // Closes the connection.
     close() is void {
@@ -89,7 +89,7 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
     }
 
     // How many requests it carries now.
-    active() is int uses connection;
+    active() is int by connection;
 
     // Waits until the connection is over and nothing runs on it.
     async settled() is bool {

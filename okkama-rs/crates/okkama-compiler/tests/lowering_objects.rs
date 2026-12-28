@@ -594,10 +594,10 @@ fn a_catch_sees_rebinds_nested_in_the_try_body() {
 
 // #1586: compare entire OIR modules, both before and after optimization.
 #[test]
-fn uses_delegation_has_identical_oir() {
+fn by_delegation_has_identical_oir() {
     let prefix = "module app; object Target { Target(); f(a is int, b is int) is int { a * 10 + b; } ping() is void {} async read() is int { 42; } } object W { has origin is Target; W(:origin); ";
     let suffix = " } async main() is int { let w = W(origin: Target()); w.ping(); w.f(2) + await w.read(); }";
-    let delegated = format!("{prefix} f(a is int, b is int = 3) is int uses origin; ping() is void uses origin; async read() is int uses origin; {suffix}");
+    let delegated = format!("{prefix} f(a is int, b is int = 3) is int by origin; ping() is void by origin; async read() is int by origin; {suffix}");
     let handwritten = format!("{prefix} f(a is int, b is int = 3) is int {{ origin.f(a, b); }} ping() is void {{ origin.ping(); }} async read() is int {{ await origin.read(); }} {suffix}");
     for passes in ["none", "all"] {
         let compile = |text: &str| {
@@ -613,14 +613,14 @@ fn uses_delegation_has_identical_oir() {
 
 // #1586: role dispatch and generic specialization also have no delegation overhead.
 #[test]
-fn uses_delegation_generic_role_oir() {
+fn by_delegation_generic_role_oir() {
     let delegated = "module app; role Reading<T> { read(value is T) is T; } \
         object Target<T> does Reading<T> { Target(); read(value is T) is T { value; } } \
-        object W<T> does Reading<T> { has origin is Reading<T>; W(:origin); read(value is T) is T uses origin; } \
-        object Generic<T> { has origin is Target<T>; Generic(:origin); read(value is T) is T uses origin; } \
+        object W<T> does Reading<T> { has origin is Reading<T>; W(:origin); read(value is T) is T by origin; } \
+        object Generic<T> { has origin is Target<T>; Generic(:origin); read(value is T) is T by origin; } \
         main() is int { let target is Target<int> = Target(); let w is W<int> = W(origin: target); \
         let g is Generic<int> = Generic(origin: target); w.read(1) + g.read(2); }";
-    let handwritten = delegated.replace("uses origin;", "{ origin.read(value); }");
+    let handwritten = delegated.replace("by origin;", "{ origin.read(value); }");
     for passes in ["none", "all"] {
         let compile = |text: &str| {
             let source = SourceFile::new("test.ok", text).unwrap();

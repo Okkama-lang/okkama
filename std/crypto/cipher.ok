@@ -80,40 +80,40 @@ object AesGcm does Cipher {
     }
 
     // The message, encrypted.
-    sealed(message is @byte) is @byte uses work;
+    sealed(message is @byte) is @byte by work;
 
     // The message, bound to a context that is not encrypted.
-    sealed(message is @byte, context is @byte) is @byte uses work;
+    sealed(message is @byte, context is @byte) is @byte by work;
 
     // The message, bound to a context in text.
-    sealed(message is @byte, context is string) is @byte uses work;
+    sealed(message is @byte, context is string) is @byte by work;
 
     // A text, encrypted as UTF-8.
-    sealed(message is string) is @byte uses work;
+    sealed(message is string) is @byte by work;
 
     // A text, bound to a context.
-    sealed(message is string, context is string) is @byte uses work;
+    sealed(message is string, context is string) is @byte by work;
 
     // The message that was sealed.
-    opened(sealed is @byte) is @byte uses work;
+    opened(sealed is @byte) is @byte by work;
 
     // The message that was sealed in a context.
-    opened(sealed is @byte, context is @byte) is @byte uses work;
+    opened(sealed is @byte, context is @byte) is @byte by work;
 
     // The message that was sealed in a context in text.
-    opened(sealed is @byte, context is string) is @byte uses work;
+    opened(sealed is @byte, context is string) is @byte by work;
 
     // The message as text.
-    opened_text(sealed is @byte) is string uses work;
+    opened_text(sealed is @byte) is string by work;
 
     // The message as text, when it was sealed in a context.
-    opened_text(sealed is @byte, context is string) is string uses work;
+    opened_text(sealed is @byte, context is string) is string by work;
 
     // 12.
-    nonce_size() is int uses work;
+    nonce_size() is int by work;
 
     // 16.
-    tag_size() is int uses work;
+    tag_size() is int by work;
 }
 
 // ChaCha20-Poly1305 (RFC 8439).
@@ -137,40 +137,40 @@ object ChaCha20Poly1305 does Cipher {
     }
 
     // The message, encrypted.
-    sealed(message is @byte) is @byte uses work;
+    sealed(message is @byte) is @byte by work;
 
     // The message, bound to a context that is not encrypted.
-    sealed(message is @byte, context is @byte) is @byte uses work;
+    sealed(message is @byte, context is @byte) is @byte by work;
 
     // The message, bound to a context in text.
-    sealed(message is @byte, context is string) is @byte uses work;
+    sealed(message is @byte, context is string) is @byte by work;
 
     // A text, encrypted as UTF-8.
-    sealed(message is string) is @byte uses work;
+    sealed(message is string) is @byte by work;
 
     // A text, bound to a context.
-    sealed(message is string, context is string) is @byte uses work;
+    sealed(message is string, context is string) is @byte by work;
 
     // The message that was sealed.
-    opened(sealed is @byte) is @byte uses work;
+    opened(sealed is @byte) is @byte by work;
 
     // The message that was sealed in a context.
-    opened(sealed is @byte, context is @byte) is @byte uses work;
+    opened(sealed is @byte, context is @byte) is @byte by work;
 
     // The message that was sealed in a context in text.
-    opened(sealed is @byte, context is string) is @byte uses work;
+    opened(sealed is @byte, context is string) is @byte by work;
 
     // The message as text.
-    opened_text(sealed is @byte) is string uses work;
+    opened_text(sealed is @byte) is string by work;
 
     // The message as text, when it was sealed in a context.
-    opened_text(sealed is @byte, context is string) is string uses work;
+    opened_text(sealed is @byte, context is string) is string by work;
 
     // 12.
-    nonce_size() is int uses work;
+    nonce_size() is int by work;
 
     // 16.
-    tag_size() is int uses work;
+    tag_size() is int by work;
 }
 
 // XChaCha20-Poly1305: a nonce long enough for any number of messages with one key.
@@ -194,40 +194,40 @@ object XChaCha20Poly1305 does Cipher {
     }
 
     // The message, encrypted.
-    sealed(message is @byte) is @byte uses work;
+    sealed(message is @byte) is @byte by work;
 
     // The message, bound to a context that is not encrypted.
-    sealed(message is @byte, context is @byte) is @byte uses work;
+    sealed(message is @byte, context is @byte) is @byte by work;
 
     // The message, bound to a context in text.
-    sealed(message is @byte, context is string) is @byte uses work;
+    sealed(message is @byte, context is string) is @byte by work;
 
     // A text, encrypted as UTF-8.
-    sealed(message is string) is @byte uses work;
+    sealed(message is string) is @byte by work;
 
     // A text, bound to a context.
-    sealed(message is string, context is string) is @byte uses work;
+    sealed(message is string, context is string) is @byte by work;
 
     // The message that was sealed.
-    opened(sealed is @byte) is @byte uses work;
+    opened(sealed is @byte) is @byte by work;
 
     // The message that was sealed in a context.
-    opened(sealed is @byte, context is @byte) is @byte uses work;
+    opened(sealed is @byte, context is @byte) is @byte by work;
 
     // The message that was sealed in a context in text.
-    opened(sealed is @byte, context is string) is @byte uses work;
+    opened(sealed is @byte, context is string) is @byte by work;
 
     // The message as text.
-    opened_text(sealed is @byte) is string uses work;
+    opened_text(sealed is @byte) is string by work;
 
     // The message as text, when it was sealed in a context.
-    opened_text(sealed is @byte, context is string) is string uses work;
+    opened_text(sealed is @byte, context is string) is string by work;
 
     // 24.
-    nonce_size() is int uses work;
+    nonce_size() is int by work;
 
     // 16.
-    tag_size() is int uses work;
+    tag_size() is int by work;
 }
 
 // A nonce that a protocol counts: a prefix, then a big-endian counter, size bytes in all. Each counter is used once with a

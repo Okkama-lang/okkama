@@ -94,7 +94,7 @@ takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
 enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
 (#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
 `let … else` handle absence (#1604, #1605); an action forwards to a field
-with `uses` (#1586); and regexes became part of the language, checked by the
+with `uses` (#1586, now `by` in 0.13); and regexes became part of the language, checked by the
 compiler (#1546). Each is a shorter way to write what was already possible;
 Chapter 9 and Sections 6.11 and 16.3 describe them.
 

@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Delegation after the signature (#1794, owner, 2026-12-29)
+
+`by field;` replaces `uses field;` on ordinary object actions. Both names remain contextual.
+Keep #1586's signature and forwarding rules. The IDE indexes the two characters of `by`.
+
 ## A claim about authority names its path and its promise (#1789, 2026-12-27; owner's texts)
 
 - The three guides are the owner's texts, taken byte for byte from the ticket. What we add goes into the tests, not into them.

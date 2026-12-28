@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.actions.uses-delegation",
   "title": "actions.uses-delegation",
-  "purpose": "Observe `uses` delegation: a value and a void action, two parameters called by name in a different order, the wrapper's own default passed on, a role-typed field, a hidden delegating action, argument evaluation once and in written order, and `uses` still free as an ordinary name.",
+  "purpose": "Observe `by` delegation: a value and a void action, two parameters called by name in a different order, the wrapper's own default passed on, a role-typed field, a hidden delegating action, argument evaluation once and in written order, and both `by` and `uses` free as ordinary names.",
   "level": "L04",
   "contracts": [
     {
@@ -41,7 +41,7 @@
   },
   "provenance": {
     "origin": "Authored for action delegation with `uses` (#1586, accepted design 2026-12-18)",
-    "expected_basis": "Bible 12.7: `act(params) is T uses field;` means `act(params) is T { field.act(params); }`; the wrapper's defaults apply; hidden actions may delegate; `uses` is a word only after an action signature."
+    "expected_basis": "Bible 12.7: `act(params) is T by field;` means `act(params) is T { field.act(params); }`; the wrapper's defaults apply; hidden actions may delegate; `by` is a word only after an action signature."
   },
   "status": "mandatory"
 }

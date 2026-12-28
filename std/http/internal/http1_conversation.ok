@@ -63,7 +63,7 @@ object Http1Conversation does HttpConversation, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool uses owner;
+    closed() is bool by owner;
 
     // Closes the connection.
     close() is void {
@@ -362,7 +362,7 @@ hidden object ConversationTesting {
         response::Head::code.string() + " " + all.value();
     }
 
-    accepting() is bool uses conversation;
+    accepting() is bool by conversation;
 }
 
 async test "one request after another goes over a connection" {

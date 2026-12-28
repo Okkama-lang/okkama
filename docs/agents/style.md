@@ -1189,7 +1189,7 @@ object CatalogService {
 
     CatalogService(:catalog);
 
-    size() is int uses catalog;
+    size() is int by catalog;
 }
 ```
 

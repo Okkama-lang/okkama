@@ -200,7 +200,7 @@
     },
     {
       "id": "OBJ.ACTION-DELEGATION",
-      "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults",
+      "title": "`name(params) is T by field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.3",

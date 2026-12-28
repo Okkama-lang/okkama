@@ -260,7 +260,7 @@ treatment, with overloading, default arguments and successors, is Chapter
   made. A hidden action is an implementation detail, free to change; a public
   one is a promise. The word means the same as before a hidden object or enum
   (Chapter 19): not part of the public contract.
-- **`uses field;` forwards one action to a field.** In place of a body that
+- **`by field;` forwards one action to a field.** In place of a body that
   only passes the call on, an action may name the field that does the work:
 
   ```typescript
@@ -269,12 +269,12 @@ treatment, with overloading, default arguments and successors, is Chapter
 
       Conversation(:origin);
 
-      closed() is bool uses origin;
-      close() is void uses origin;
+      closed() is bool by origin;
+      close() is void by origin;
   }
   ```
 
-  `closed() is bool uses origin;` means exactly
+  `closed() is bool by origin;` means exactly
   `closed() is bool { origin.closed(); }`. The full signature stays on the
   wrapper, so its contract is readable without opening the field's type, and
   nothing changes on the wrapper when that type grows. The target is the
@@ -285,11 +285,11 @@ treatment, with overloading, default arguments and successors, is Chapter
   is int) is int; actual total(step is int) is int`. Defaults belong to the
   wrapper: a call that leaves an argument out gets the wrapper's default, and
   the target receives every argument explicitly. Only a direct field of the
-  object may follow `uses`; a local, a parameter, a chain or a call is a
+  object may follow `by`; a local, a parameter, a chain or a call is a
   syntax error. Ordinary and hidden actions, sync and async, may delegate;
   constructors, `destroy` and successor actions keep their bodies. Anything
   beyond a plain forward, such as a conversion or a different name, needs a
-  written body. `uses` is a word only in this position; elsewhere it is an
+  written body. `by` is a word only in this position; elsewhere it is an
   ordinary name.
 
 ## 12.8 Caps: a read-only view of an object

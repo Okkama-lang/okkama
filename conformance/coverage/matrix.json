@@ -11438,7 +11438,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
    ],
    "status": "mandatory",
-   "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
+   "title": "`name(params) is T by field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
   },
   {
    "aspects": {
@@ -33617,5 +33617,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d85631a68728bca5da104a1f8763ace17bd5b481807374002c642d37105005bb"
+ "suite_tree_sha256": "5ee57d85ecb99e80b41d3189da2abceca54efc37162f01855d559e44c1bf0ea8"
 }

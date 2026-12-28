@@ -282,7 +282,7 @@ hidden object SignalTesting {
         true;
     }
 
-    fire() is void uses signal;
+    fire() is void by signal;
 
     woken() is int {
         woken.value();

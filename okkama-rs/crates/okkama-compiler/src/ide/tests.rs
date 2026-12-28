@@ -1503,21 +1503,30 @@ fn nested_implied_cases_complete_from_the_payload_field() {
 
 // #1586: both source references survive desugaring.
 #[test]
-fn uses_delegation_navigation() {
-    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int uses origin; }\nmain() is int { W(origin: Target()).f(); }";
+fn delegation_migration_edits_only_the_keyword() {
+    let source = "module app; object W { f() is int uses /* receiver */ store; }";
+    let inspection = inspect(source);
+    let fix = inspection.diagnostics[0].fix.as_ref().expect("delegation quick fix");
+    assert_eq!(fix.text, "by");
+    assert_eq!(&source[fix.range.start.character as usize..fix.range.end.character as usize], "uses");
+}
+
+#[test]
+fn by_delegation_navigation() {
+    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int by origin; }\nmain() is int { W(origin: Target()).f(); }";
     let inspection = inspect(text);
     assert!(!inspection.diagnostics.iter().any(|d| d.severity == Severity::Error), "{:?}", inspection.diagnostics);
-    let field = at(&inspection, text, "uses origin", 0, 6);
+    let field = at(&inspection, text, "by origin", 0, 4);
     assert!(field.hover.contains("has origin is Target"), "{}", field.hover);
     assert!(field.definition.is_some());
-    let target = at(&inspection, text, "uses origin", 0, 1);
+    let target = at(&inspection, text, "by origin", 0, 1);
     assert!(target.hover.contains("Target.f() is int"), "{}", target.hover);
     assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
 }
 
 // #1586: check the TAP source and HTTP conversion against their real imports, without execution.
 #[test]
-fn uses_delegation_repository_sources_check() {
+fn by_delegation_repository_sources_check() {
     struct Repository;
     impl ModuleLoader for Repository {
         fn load(&mut self, path: &str, _: &str) -> Result<Option<LoadedModule>, String> {
@@ -1533,7 +1542,13 @@ fn uses_delegation_repository_sources_check() {
         }
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for path in ["t/lang/uses-delegation.ok", "std/http/internal/conversation.ok"] {
+    for path in [
+        "t/lang/uses-delegation.ok",
+        "std/http/internal/conversation.ok",
+        "std/http/internal/http1_conversation.ok",
+        "std/http/internal/http2_conversation.ok",
+        "std/crypto/cipher.ok",
+    ] {
         let file = root.join(path);
         let source = SourceFile::new(file.to_string_lossy(), std::fs::read_to_string(&file).unwrap()).unwrap();
         let inspection = lowering::inspect(&source, &mut Repository, false);
@@ -1544,12 +1559,12 @@ fn uses_delegation_repository_sources_check() {
 
 // #1586: role dispatch navigates to the role signature, not a concrete implementation.
 #[test]
-fn uses_delegation_role_navigation() {
-    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int uses origin; }";
+fn by_delegation_role_navigation() {
+    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int by origin; }";
     let inspection = inspect(text);
-    let field = at(&inspection, text, "uses origin", 0, 6);
+    let field = at(&inspection, text, "by origin", 0, 4);
     assert!(field.hover.contains("has origin is Reading"));
-    let target = at(&inspection, text, "uses origin", 0, 1);
+    let target = at(&inspection, text, "by origin", 0, 1);
     assert!(target.hover.contains("Reading.f() is int"));
     assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
 }

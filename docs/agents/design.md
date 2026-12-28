@@ -370,7 +370,7 @@ conversion or mandatory sequence moves to the wrong owner? If clients would have
 to coordinate the actions of several participants themselves, the object has a
 responsibility of its own.
 
-Then check each delegating action. Direct delegation through `uses` is right
+Then check each delegating action. Direct delegation through `by` is right
 when it expresses part of the object's promise, keeps access narrow or spares
 the client from knowing about an inner participant. If an action opens another
 object's operation for no reason, remove it within the permitted changes of the

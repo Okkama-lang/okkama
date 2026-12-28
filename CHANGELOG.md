@@ -8,6 +8,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
+- **Action delegation (#1794).** Replace `uses` with `by` after the signature, e.g. `close() is void by origin;`.
+  The old spelling is a syntax error. Both words remain available as identifiers.
+
 - **Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661).** `[+] [-] [*] [/] [%] [&]
   [|] [^]` fold a flat array or an integer range into `Maybe<T>`; `[<] [<=] [>] [>=]` compare adjacent elements into
   a `bool`: `[+] prices else 0`, `if [<=] versions { … }`. Only the spelling changes: meaning, precedence, the lazy

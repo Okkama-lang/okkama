@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.4
+
+- Highlight contextual `by` for action delegation (#1794).
+
 ## 0.15.3
 
 - Highlight collection metaoperators in brackets (`[+] xs`, `[<=] xs`), which replace `@+ xs` (#1661).

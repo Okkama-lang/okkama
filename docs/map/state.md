@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## [0.13 language work](language-013.md) (2026-12-29)
+
+#1794 on feature/1794. Parser, checker, formatter, navigation, HTTP and OIR delegation tests passed locally.
+Wave and release checks are tracked separately.
+
 ## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
 
 `docs/agents/{design,layout,evaluate}.md` have the SHA-256 the ticket gives; no code of the command changed. Tests in
