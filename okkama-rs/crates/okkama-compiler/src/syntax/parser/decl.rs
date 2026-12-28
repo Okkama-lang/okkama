@@ -1,6 +1,7 @@
 //! Module items and object/role members.
 
 use super::{PResult, Parser};
+use crate::diagnostics::Fix;
 use crate::source::Span;
 use crate::syntax::ParseMode;
 use crate::syntax::ast::{
@@ -541,7 +542,8 @@ impl Parser<'_> {
             let end = self.consume(TokenKind::Semicolon, "Expect \";\" after the delegation field. Write an explicit body for additional logic.")?;
             if legacy {
                 let name = &field.text;
-                return Err(self.error_at_span(keyword.to(end.span), &format!("Replace 'uses {name};' with 'by {name};'")));
+                return Err(self.error_at_span(keyword, &format!("Replace 'uses {name};' with 'by {name};'"))
+                    .fixed_by(Some(Fix { span: keyword, text: "by".into() })));
             }
             (Some(field), Block { stmts: Vec::new(), span: keyword.to(end.span) })
         } else {

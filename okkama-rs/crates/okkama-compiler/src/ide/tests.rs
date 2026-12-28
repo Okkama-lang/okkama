@@ -1451,6 +1451,15 @@ fn nested_implied_cases_complete_from_the_payload_field() {
 
 // #1586: both source references survive desugaring.
 #[test]
+fn delegation_migration_edits_only_the_keyword() {
+    let source = "module app; object W { f() is int uses /* receiver */ store; }";
+    let inspection = inspect(source);
+    let fix = inspection.diagnostics[0].fix.as_ref().expect("delegation quick fix");
+    assert_eq!(fix.text, "by");
+    assert_eq!(&source[fix.range.start.character as usize..fix.range.end.character as usize], "uses");
+}
+
+#[test]
 fn by_delegation_navigation() {
     let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int by origin; }\nmain() is int { W(origin: Target()).f(); }";
     let inspection = inspect(text);

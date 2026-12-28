@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Highlight contextual `by` for action delegation (#1794).
+
 ## 0.14.1
 
 - Highlight collection metaoperators in prefix form (`@+ xs`, `@<= xs`).
