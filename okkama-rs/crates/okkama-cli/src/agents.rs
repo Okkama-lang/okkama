@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 const LANGUAGE: &str = include_str!("../../../../docs/agents/language.md");
 const STYLE: &str = include_str!("../../../../docs/agents/style.md");
 const WORKFLOW: &str = include_str!("../../../../docs/agents/workflow.md");
+
+const STD_LOOKUP: &str = "Check builtins and std before writing a custom helper. Before proposing an extension to Okkama or its standard library, show the simplest existing solution and explain precisely where it falls short. Apply the same check when reviewing an extension. See `okkama agents workflow 8`.";
+
 const DESIGN: &str = include_str!("../../../../docs/agents/design.md");
 const LAYOUT: &str = include_str!("../../../../docs/agents/layout.md");
 
@@ -76,7 +79,7 @@ READING A LONG GUIDE:
 
 Before you propose a design or a verdict (design, coding, refactoring, tests,
 module boundaries, review), read `okkama agents idioms` in full, then open the
-ones that apply with their ID. A trivial edit needs only the workflow.
+ones that apply with their ID. A trivial edit needs only the workflow if it adds no custom helper and proposes no extension.
 A request for a review alone changes nothing and runs nothing of the project:
 `okkama agents workflow 0` says which commands it may use.
 
@@ -434,7 +437,9 @@ Any substantive task: design, coding, refactoring, tests, module boundaries, rev
 
 {style}{design}{layout}    okkama agents std --index     the std map by groups (`okkama agents std http`); to find a module: okkama man -k QUERY
 
-A trivial edit needs only the workflow. Before you deliver a substantive change or a review:
+{STD_LOOKUP}
+
+A trivial edit needs only the workflow if it adds no custom helper and proposes no extension. Before you deliver a substantive change or a review:
 
     okkama agents idioms --checklist        one question per idiom, against the actual result
     okkama agents design --checklist        (one of them: okkama agents design AD-06)
@@ -552,7 +557,9 @@ Before you propose a design or a verdict (design, coding, refactoring, tests, mo
 - adding, moving or splitting files and modules: `okkama agents layout`;
 - using the standard library: `okkama man -k QUERY`, `okkama man MODULE [NAME]`; `okkama agents std --index` is the map.
 
-A trivial edit needs only the workflow. `okkama agents evaluate` is only for an explicit request to evaluate or compare designs.
+{STD_LOOKUP}
+
+A trivial edit needs only the workflow if it adds no custom helper and proposes no extension. `okkama agents evaluate` is only for an explicit request to evaluate or compare designs.
 
 ## Every change (not in a review)
 
@@ -575,7 +582,6 @@ A trivial edit needs only the workflow. `okkama agents evaluate` is only for an 
 - Values are immutable (a change is a successor).
 - Roles, not inheritance; small objects; errors are enums of your own, never sentinel values.
 - No free functions, no `while`, no `+=`.
-- Use std before writing a helper of your own.
 
 This file was written by okkama {version}; `okkama agents init --check` tells whether it is current.
 ",
