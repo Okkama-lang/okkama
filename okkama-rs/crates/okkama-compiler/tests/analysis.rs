@@ -3713,20 +3713,20 @@ fn interval_patterns_are_checked_against_the_domain() {
 
 // #1586.
 #[test]
-fn uses_delegation_basic() {
-    assert!(messages("object T { T(); value(x is int) is int { x; } } object W { has origin is T; W(:origin); value(x is int = 4) is int uses origin; }").is_empty());
+fn by_delegation_basic() {
+    assert!(messages("object T { T(); value(x is int) is int { x; } } object W { has origin is T; W(:origin); value(x is int = 4) is int by origin; }").is_empty());
 }
 
 #[test]
-fn uses_delegation_missing_field() {
-    assert_eq!(messages("object W { W(); value() is int uses origin; }"), [
+fn by_delegation_missing_field() {
+    assert_eq!(messages("object W { W(); value() is int by origin; }"), [
         "Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."
     ]);
 }
 
 // #1586: every signature component is exact, including same-type parameter names.
 #[test]
-fn uses_delegation_signature_diagnostics() {
+fn by_delegation_signature_diagnostics() {
     for (target, wrapper, actual, expected) in [
         ("f(y is int) is int { y; }", "f(x is int) is int", "f(y is int) is int", "f(x is int) is int"),
         ("f(b is int, a is int) is int { a; }", "f(a is int, b is int) is int", "f(b is int, a is int) is int", "f(a is int, b is int) is int"),
@@ -3740,35 +3740,35 @@ fn uses_delegation_signature_diagnostics() {
         ("f() is ^T {}", "f() is T", "f() is ^T", "f() is T"),
         ("f(items is @int) is int { 0; }", "f(items is ...int) is int", "f(items is @int) is int", "f(items is ...int) is int"),
     ] {
-        let text = format!("object T {{ T(); {target} }} object W {{ has origin is T; W(:origin); {wrapper} uses origin; }}");
+        let text = format!("object T {{ T(); {target} }} object W {{ has origin is T; W(:origin); {wrapper} by origin; }}");
         assert_eq!(messages(&text), [format!("Delegation signature mismatch on T: expected {expected}; actual {actual}. Write an explicit body for adaptation.")], "{text}");
     }
-    assert_eq!(messages("object T { T(); hidden f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; }"), ["Delegation target \"f\" on T is hidden; expected a public action. Write an explicit body."]);
-    assert_eq!(messages("object W { W(); f(origin is int) is int uses origin; }"), ["Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."]);
-    assert_eq!(messages("object T { T(); } object W { has origin is T; W(:origin); f() is ^W uses origin; }"), ["Successor actions cannot delegate. Write an explicit body."]);
+    assert_eq!(messages("object T { T(); hidden f() is int { 1; } } object W { has origin is T; W(:origin); f() is int by origin; }"), ["Delegation target \"f\" on T is hidden; expected a public action. Write an explicit body."]);
+    assert_eq!(messages("object W { W(); f(origin is int) is int by origin; }"), ["Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."]);
+    assert_eq!(messages("object T { T(); } object W { has origin is T; W(:origin); f() is ^W by origin; }"), ["Successor actions cannot delegate. Write an explicit body."]);
 }
 
 #[test]
-fn uses_delegation_generic_roles_overloads_and_receivers() {
-    assert!(messages("role R { f(x is int) is int; } object W<T: R> { has origin is T; W(:origin); f(x is int) is int uses origin; }").is_empty());
-    assert_eq!(messages("role R<T> { f(x is T) is T; } object Target<T> does R<T> { has value is T; Target(:value); f(x is T) is T { x; } f(x is int, y is int) is int { x + y; } async close() is void {} } object W<T> does R<T> { has origin is R<T>; has lease is Target<T>; W(:origin, :lease); f(x is T) is T uses origin; f(x is int, y is int = 2) is int uses lease; async close() is void uses lease; manual() is int { 1; } }"), Vec::<String>::new());
+fn by_delegation_generic_roles_overloads_and_receivers() {
+    assert!(messages("role R { f(x is int) is int; } object W<T: R> { has origin is T; W(:origin); f(x is int) is int by origin; }").is_empty());
+    assert_eq!(messages("role R<T> { f(x is T) is T; } object Target<T> does R<T> { has value is T; Target(:value); f(x is T) is T { x; } f(x is int, y is int) is int { x + y; } async close() is void {} } object W<T> does R<T> { has origin is R<T>; has lease is Target<T>; W(:origin, :lease); f(x is T) is T by origin; f(x is int, y is int = 2) is int by lease; async close() is void by lease; manual() is int { 1; } }"), Vec::<String>::new());
 }
 
 // #1586: delegation never supplies missing role actions or adds receiver overloads.
 #[test]
-fn uses_delegation_keeps_explicit_contract() {
-    assert_eq!(messages("role R { f() is int; g() is int; } object T { T(); f() is int { 1; } g() is int { 2; } } object W does R { has origin is T; W(:origin); f() is int uses origin; }"), ["Object \"W\" does role \"R\" but does not implement action \"g\""]);
-    assert_eq!(messages("role R { g() is int; } object W { has origin is R; W(:origin); f() is int uses origin; }"), ["Delegation signature mismatch on R: expected f() is int; actual no action with this name. Write an explicit body for adaptation."]);
-    assert_eq!(messages("object T { T(); f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; f() is int { 2; } }"), ["Action \"f\" on object \"W\" has conflicting overloads with signature f(); parameter names and return types do not distinguish overloads", "\"f\" is first declared here"]);
-    assert_eq!(messages("object T { T(); f(x is int) is int { x; } f(x is string) is int { 1; } } object W { has origin is T; W(:origin); f(x is int) is int uses origin; } main() is int { W(origin: T()).f(\"new\"); }"), ["No action \"f\" on object \"W\" accepts (string)\nAvailable: f(x is int)"]);
+fn by_delegation_keeps_explicit_contract() {
+    assert_eq!(messages("role R { f() is int; g() is int; } object T { T(); f() is int { 1; } g() is int { 2; } } object W does R { has origin is T; W(:origin); f() is int by origin; }"), ["Object \"W\" does role \"R\" but does not implement action \"g\""]);
+    assert_eq!(messages("role R { g() is int; } object W { has origin is R; W(:origin); f() is int by origin; }"), ["Delegation signature mismatch on R: expected f() is int; actual no action with this name. Write an explicit body for adaptation."]);
+    assert_eq!(messages("object T { T(); f() is int { 1; } } object W { has origin is T; W(:origin); f() is int by origin; f() is int { 2; } }"), ["Action \"f\" on object \"W\" has conflicting overloads with signature f(); parameter names and return types do not distinguish overloads", "\"f\" is first declared here"]);
+    assert_eq!(messages("object T { T(); f(x is int) is int { x; } f(x is string) is int { 1; } } object W { has origin is T; W(:origin); f(x is int) is int by origin; } main() is int { W(origin: T()).f(\"new\"); }"), ["No action \"f\" on object \"W\" accepts (string)\nAvailable: f(x is int)"]);
     // A same-named parameter cannot redirect the declared field receiver.
-    assert!(messages("object T { T(); f(origin is int) is int { origin; } } object W { has origin is T; W(:origin); f(origin is int) is int uses origin; }").is_empty());
-    assert!(messages("object T { T(); sum(items is ...int) is int { 0; } } object W { has origin is T; W(:origin); sum(items is ...int) is int uses origin; }").is_empty());
+    assert!(messages("object T { T(); f(origin is int) is int { origin; } } object W { has origin is T; W(:origin); f(origin is int) is int by origin; }").is_empty());
+    assert!(messages("object T { T(); sum(items is ...int) is int { 0; } } object W { has origin is T; W(:origin); sum(items is ...int) is int by origin; }").is_empty());
 }
 
 // #1586: builtin contracts come from the ordinary call table, without labels.
 #[test]
-fn uses_delegation_builtin_signatures() {
+fn by_delegation_builtin_signatures() {
     for (receiver, action) in [
         ("@int", "size() is int"),
         ("string", "contains(needle is string) is bool"),
@@ -3780,7 +3780,7 @@ fn uses_delegation_builtin_signatures() {
         ("%string:int", "values() is @int"),
         ("string", "repeat(count is int) is string"),
     ] {
-        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} by origin; }}");
         assert!(messages(&text).is_empty(), "{text}: {:?}", messages(&text));
     }
     for (receiver, action) in [
@@ -3795,14 +3795,14 @@ fn uses_delegation_builtin_signatures() {
         ("%string:int", "has(key is int) is bool"),
         ("@string", "replaced(value is string, index is int) is @string"),
     ] {
-        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} by origin; }}");
         let errors = messages(&text);
         assert_eq!(errors.len(), 1, "{text}: {errors:?}");
         assert!(errors[0].contains("Delegation signature mismatch"), "{text}: {errors:?}");
         assert!(!errors[0].contains("no action with this name"), "{text}: {errors:?}");
     }
     // The table alone does not make an illegal ordinary call legal.
-    assert!(messages("object W { has origin is @int; W(:origin); join(separator is string) is string uses origin; }")
+    assert!(messages("object W { has origin is @int; W(:origin); join(separator is string) is string by origin; }")
         .iter().any(|error| error.contains("requires an array of string")));
 }
 

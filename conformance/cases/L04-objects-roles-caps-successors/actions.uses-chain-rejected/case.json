@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.actions.uses-chain-rejected",
   "title": "actions.uses-chain-rejected",
-  "purpose": "Verify only a direct field may follow `uses`: a chain is a syntax error.",
+  "purpose": "Verify only a direct field may follow `by`: a chain is a syntax error.",
   "level": "L04",
   "contracts": [
     {
@@ -42,7 +42,7 @@
   },
   "provenance": {
     "origin": "Authored for action delegation with `uses` (#1586, accepted design 2026-12-18)",
-    "expected_basis": "Bible 12.7 and grammar A.2: `uses` takes one direct field name and a semicolon."
+    "expected_basis": "Bible 12.7 and grammar A.2: `by` takes one direct field name and a semicolon."
   },
   "status": "mandatory",
   "control_of": "L04.actions.uses-chain-rejected.control"

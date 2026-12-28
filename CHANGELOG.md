@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Language
+
+- **Action delegation (#1794).** Replace `uses` with `by` after the signature, e.g. `close() is void by origin;`.
+  The old spelling is a syntax error. Both words remain available as identifiers.
+
 ## [0.12.6] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of

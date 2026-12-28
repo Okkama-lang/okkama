@@ -14,7 +14,7 @@ object Bins<T> does Supply<T>, Membership<T> {
 object Counter<T> does Supply<T> {
     has bins is Supply<T>;
     Counter(:bins);
-    quantity(key is T) is int uses bins;
+    quantity(key is T) is int by bins;
 }
 object Kit {
     has needs is @string;

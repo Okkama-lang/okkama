@@ -37,11 +37,12 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
-  // #1586: contextual uses, including an action whose ordinary name is uses.
-  check('closed() is bool uses origin;', 0, 'uses', 'keyword.declaration.uses.okkama');
-  check('async f(x is int) is Box<int> uses lease;', 0, 'uses', 'keyword.declaration.uses.okkama');
-  check('async f(x is int) is Box<int>\n    uses lease;', 1, 'uses', 'keyword.declaration.uses.okkama');
-  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.uses.okkama', true);
+  // #1586: contextual by, including an action whose ordinary name is uses.
+  check('closed() is bool by origin;', 0, 'by', 'keyword.declaration.by.okkama');
+  check('async f(x is int) is Box<int> by lease;', 0, 'by', 'keyword.declaration.by.okkama');
+  check('async f(x is int) is Box<int>\n    by lease;', 1, 'by', 'keyword.declaration.by.okkama');
+  check('by() is int { let by = 1; by; }', 0, 'by', 'keyword.declaration.by.okkama', true);
+  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.by.okkama', true);
   // #1568: membership is contextual.
   for (const source of ['let found = value in items;', 'value in (items)', 'value in[1, 2]', 'value in -1..5']) {
     check(source, 0, 'in', 'keyword.operator.membership.okkama');

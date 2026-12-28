@@ -795,7 +795,7 @@ impl<'s> Printer<'s> {
     }
 
     /// Тело объекта или fake: члены через пустую строку, кроме подряд идущих `has` и подряд
-    /// идущих делегирований `… uses field;` (#1586): однострочники одного вида стоят группой.
+    /// идущих делегирований `… by field;` (#1586): однострочники одного вида стоят группой.
     /// `span` — всё объявление: его ещё не напечатанные комментарии лежат в теле.
     fn members(&mut self, members: &[ObjectMember], span: Span) {
         let end = span.end;
@@ -952,7 +952,7 @@ impl<'s> Printer<'s> {
         self.word(" ");
         // #1586: preserve the source declaration rather than its checked body.
         if let Some(field) = &action.delegate {
-            self.word("uses ");
+            self.word("by ");
             self.header_comments(field.span.start);
             self.word(&field.text);
             self.header_comments(action.body.span.end);

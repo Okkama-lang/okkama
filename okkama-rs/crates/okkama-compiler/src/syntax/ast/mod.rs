@@ -304,7 +304,7 @@ impl Visibility {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionDecl {
-    /// Written direct receiver of `uses field;` (#1586); body is synthesized during analysis.
+    /// Written direct receiver of `by field;` (#1586); body is synthesized during analysis.
     pub delegate: Option<Name>,
     pub is_async: bool,
     pub visibility: Visibility,

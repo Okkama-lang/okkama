@@ -837,26 +837,26 @@ fn guarded_elements_and_entries_keep_their_guards() {
 
 // #1586.
 #[test]
-fn uses_delegation_round_trip() {
-    let formatted = fmt("module app v1.0.0; object W { closed() is bool uses origin; async close() is void uses lease; uses() is int { 1; } }");
-    assert!(formatted.contains("closed() is bool uses origin;"));
-    assert!(formatted.contains("async close() is void uses lease;"));
+fn by_delegation_round_trip() {
+    let formatted = fmt("module app v1.0.0; object W { closed() is bool by origin; async close() is void by lease; uses() is int { 1; } }");
+    assert!(formatted.contains("closed() is bool by origin;"));
+    assert!(formatted.contains("async close() is void by lease;"));
     assert_eq!(fmt(&formatted), formatted);
 }
 
 // #1586: consecutive delegations stay together like fields; a body opens a new group.
 #[test]
 fn consecutive_delegations_stay_together() {
-    let formatted = fmt("module app v1.0.0; object W { has origin is O; has lease is L; W(:origin, :lease); closed() is bool uses origin; close() is void uses lease; open() is bool { true; } accepting() is bool uses origin; }");
-    assert!(formatted.contains("    closed() is bool uses origin;\n    close() is void uses lease;\n\n    open() is bool {"));
-    assert!(formatted.contains("    }\n\n    accepting() is bool uses origin;"));
+    let formatted = fmt("module app v1.0.0; object W { has origin is O; has lease is L; W(:origin, :lease); closed() is bool by origin; close() is void by lease; open() is bool { true; } accepting() is bool by origin; }");
+    assert!(formatted.contains("    closed() is bool by origin;\n    close() is void by lease;\n\n    open() is bool {"));
+    assert!(formatted.contains("    }\n\n    accepting() is bool by origin;"));
     assert_eq!(fmt(&formatted), formatted);
 }
 
 // #1586: comments and multiline input keep all source tokens through both rounds.
 #[test]
-fn uses_delegation_comments_round_trip() {
-    let text = "module app; object W { f(x is int = 1) is int /* result */ uses /* receiver */ origin /* end */; async g() is void\nuses lease; }";
+fn by_delegation_comments_round_trip() {
+    let text = "module app; object W { f(x is int = 1) is int /* result */ by /* receiver */ origin /* end */; async g() is void\nby lease; }";
     let formatted = fmt(text);
     assert!(formatted.contains("/* result */"));
     assert!(formatted.contains("/* receiver */"));

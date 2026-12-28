@@ -947,7 +947,7 @@ impl<'r, 'a> Builder<'r, 'a> {
     }
 
     fn callee(&mut self, callee: &Callee, span: Span, body: &Body, object: Option<ObjectId>) {
-        // #1586: synthetic calls have no written member token; `uses` navigates to the selected action.
+        // #1586: synthetic calls have no written member token; `by` navigates to the selected action.
         if let thir::BodyOwner::Method { object: owner, method } = body.owner
             && let Some(decl) = self.registry.objects[owner.0].methods[method].decl
             && decl.delegate.is_some() && span == decl.body.span
@@ -958,7 +958,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                 _ => None,
             };
             if let Some((hover, definition)) = target {
-                self.push_typed(Span { start: span.start, end: span.start + 4 }, hover, definition, None);
+                self.push_typed(Span { start: span.start, end: span.start + 2 }, hover, definition, None);
             }
         }
         match callee {

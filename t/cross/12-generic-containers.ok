@@ -20,7 +20,7 @@ object Stack<T> {
 object IntStack {
     has stack is Stack<int>;
     IntStack(:stack);
-    sample(indices is @int) is @int uses stack;
+    sample(indices is @int) is @int by stack;
     top_value() is int {
         match stack.top() { case .filled(value): value; case .empty: -1; };
     }

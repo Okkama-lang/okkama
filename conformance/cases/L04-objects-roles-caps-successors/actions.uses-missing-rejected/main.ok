@@ -19,7 +19,7 @@ object Wallet {
 
     Wallet(:counter);
 
-    sum(step is int) is int uses counter;
+    sum(step is int) is int by counter;
 }
 
 main() is int {

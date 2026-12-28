@@ -174,10 +174,10 @@ object Http1Conversation does HttpConversation, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool uses origin;
+    closed() is bool by origin;
 
     // Closes the connection.
-    close() is void uses origin;
+    close() is void by origin;
 
     // Whether it takes another request now.
     accepting() is bool {
@@ -236,13 +236,13 @@ object Http2Conversation does HttpConversation, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool uses origin;
+    closed() is bool by origin;
 
     // Closes the connection.
-    close() is void uses origin;
+    close() is void by origin;
 
     // Whether it takes another request now.
-    accepting() is bool uses origin;
+    accepting() is bool by origin;
 
     // true.
     multiplexed() is bool {

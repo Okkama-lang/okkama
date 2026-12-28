@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## [0.13 language work](language-013.md) (2026-12-29)
+
+#1794 on feature/1794. Parser, checker, formatter, navigation, HTTP and OIR delegation tests passed locally.
+Wave and release checks are tracked separately.
+
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
 
 Branch `release/0126` from main; the defects were found by the std revision in develop.

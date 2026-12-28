@@ -18,7 +18,7 @@ object Wallet {
     Wallet(:counter);
 
     // Parameter names must match the target exactly.
-    total(count is int = 10) is int uses counter;
+    total(count is int = 10) is int by counter;
 }
 
 main() is int {

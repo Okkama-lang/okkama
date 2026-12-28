@@ -1451,21 +1451,21 @@ fn nested_implied_cases_complete_from_the_payload_field() {
 
 // #1586: both source references survive desugaring.
 #[test]
-fn uses_delegation_navigation() {
-    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int uses origin; }\nmain() is int { W(origin: Target()).f(); }";
+fn by_delegation_navigation() {
+    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int by origin; }\nmain() is int { W(origin: Target()).f(); }";
     let inspection = inspect(text);
     assert!(!inspection.diagnostics.iter().any(|d| d.severity == Severity::Error), "{:?}", inspection.diagnostics);
-    let field = at(&inspection, text, "uses origin", 0, 6);
+    let field = at(&inspection, text, "by origin", 0, 4);
     assert!(field.hover.contains("has origin is Target"), "{}", field.hover);
     assert!(field.definition.is_some());
-    let target = at(&inspection, text, "uses origin", 0, 1);
+    let target = at(&inspection, text, "by origin", 0, 1);
     assert!(target.hover.contains("Target.f() is int"), "{}", target.hover);
     assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
 }
 
 // #1586: check the TAP source and HTTP conversion against their real imports, without execution.
 #[test]
-fn uses_delegation_repository_sources_check() {
+fn by_delegation_repository_sources_check() {
     struct Repository;
     impl ModuleLoader for Repository {
         fn load(&mut self, path: &str, _: &str) -> Result<Option<LoadedModule>, String> {
@@ -1492,12 +1492,12 @@ fn uses_delegation_repository_sources_check() {
 
 // #1586: role dispatch navigates to the role signature, not a concrete implementation.
 #[test]
-fn uses_delegation_role_navigation() {
-    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int uses origin; }";
+fn by_delegation_role_navigation() {
+    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int by origin; }";
     let inspection = inspect(text);
-    let field = at(&inspection, text, "uses origin", 0, 6);
+    let field = at(&inspection, text, "by origin", 0, 4);
     assert!(field.hover.contains("has origin is Reading"));
-    let target = at(&inspection, text, "uses origin", 0, 1);
+    let target = at(&inspection, text, "by origin", 0, 1);
     assert!(target.hover.contains("Reading.f() is int"));
     assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
 }
