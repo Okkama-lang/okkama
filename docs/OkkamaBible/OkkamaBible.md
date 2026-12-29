@@ -167,7 +167,7 @@
 - [Chapter 12. Objects, fields and constructors](#chapter-12-objects-fields-and-constructors)
   - [12.1 Declaring an object](#121-declaring-an-object)
   - [12.2 Fields are private and permanent](#122-fields-are-private-and-permanent)
-  - [12.3 Constructors are explicit](#123-constructors-are-explicit)
+  - [12.3 Automatic and explicit constructors](#123-automatic-and-explicit-constructors)
   - [12.4 Shorthand constructors](#124-shorthand-constructors)
   - [12.5 Several constructors](#125-several-constructors)
   - [12.6 Validation belongs in the constructor](#126-validation-belongs-in-the-constructor)
@@ -10445,7 +10445,7 @@ type name and starts with an upper-case letter. Two objects of one module
 cannot share a name. The body may hold:
 
 - `has` fields;
-- constructors, at least one;
+- zero or more constructor declarations;
 - actions, public or marked `hidden`;
 - at most one `destroy` (Chapter 11);
 - `cap` contracts (§12.8);
@@ -10554,22 +10554,49 @@ each construction, before the constructor body, in the scope of the
 declaration: a default may use literals, other declarations and imports,
 but not the caller's locals and not other fields of the object being built.
 
-## 12.3 Constructors are explicit
+## 12.3 Automatic and explicit constructors
 
-Every object declares at least one constructor, even an object without
-fields. None is generated from the fields:
+An ordinary object with no declared constructor accepts its fields by name,
+as if it declared `Customer(:id, :name, :active);` in this example.
 
 ```typescript okkama
-object Marker {
-    Marker();
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has id is int;
+    has name is string;
+    has active is bool = true;
+
+    label() is string {
+        if active: name else: "#" + id.string();
+    }
+}
+
+main() is int {
+    let first = Customer(id: 1, name: "Alex");
+    let second = Customer(name: "John", active: false, id: 2);
+    Stdout().writeln(first.label(), " ", second.label());
+    0;
 }
 ```
 
-An object with fields and no constructor is an error, `Object "Marker" must
-declare a constructor`, even if nothing ever constructs it. The rule is
-deliberate. A generated constructor would make the field list part of every
-caller's code, and adding a field would silently change how the object is
-made.
+Output:
+
+```text
+Alex #2
+```
+
+Supply each required field exactly once, in any order. A field with a default
+can be omitted or overridden. Defaults still run before the supplied values
+replace them. A stateless `object Marker {}` accepts `Marker()`.
+
+The field names and types are now part of the construction API. The fields
+stay private and no accessors are generated. To keep `active` internal, write
+`Customer(:id, :name);`. Any explicit constructor disables automatic
+construction, even when no overload matches. A validating `Money(value is int)`
+that binds `amount` therefore rejects `Money(amount: -1)`.
 
 A **full constructor** has parameters and a body. The body binds fields, with
 `field = value;` or `self.field = value;`, and may use local bindings,
@@ -10594,9 +10621,10 @@ Cash(digit is int, cents is int) {
   `Object "Cash" field "cents" was not initialized`.
 - Parameters may have defaults, as an action's may (Section 13.2):
   `Cash(digit is int, cents is int = 0)` is called as `Cash(3)`.
-- The call uses positional or named arguments, never a mix:
-  `Cash(3, 25)` or `Cash(digit: 3, cents: 25)`. Positional arguments bind to
-  the constructor's *parameters*, not to the order of the fields.
+- `Cash(3, 25)`, `Cash(digit: 3, cents: 25)` and `Cash(3, cents: 25)` bind
+  the same two constructor *parameters*. Positional arguments fill them
+  consecutively from the first. After the first name, use only names.
+  Field order stays private.
 
 ## 12.4 Shorthand constructors
 
@@ -10711,10 +10739,14 @@ treatment, with overloading, default arguments and successors, is Chapter
 
       Conversation(:origin);
 
-      closed() is bool by origin;
-      close() is void by origin;
+      by origin {
+          closed() is bool;
+          close() is void;
+      }
   }
   ```
+
+  Group signatures under `by origin` when they forward to the same field. Each signature keeps its defaults and undergoes the same checks as a single delegation. Only listed actions are exposed.
 
   `closed() is bool by origin;` means exactly
   `closed() is bool { origin.closed(); }`. The full signature stays on the
@@ -10748,20 +10780,46 @@ module bible/caps v1.0.0;
 // acquired explicitly with `::`, and nothing else of the owner.
 import "io/stdout" take Stdout;
 
+// A customer who can pay without sharing the card number.
 object Customer {
     has given, family is string;
     has card_number is string;
+
+    // Keep the payment details in the customer.
     Customer(:given, :family, :card_number);
+
+    // The two fields the printer may read.
     cap BusinessCard {
-        full_name is string { given + " " + family; }
-        initials is string { given.slice(0, 1) + family.slice(0, 1); }
+        // Given and family names separated by a space.
+        full_name is string {
+            given + " " + family;
+        }
+
+        // The first letter of each name.
+        initials is string {
+            given.slice(0, 1) + family.slice(0, 1);
+        }
     }
-    charge(amount is int) is string { "charged " + amount.string() + " to " + card_number.slice(card_number.length() - 4, card_number.length()); }
+
+    // A receipt identifying the card by its last four digits.
+    charge(amount is int) is string {
+        "charged " + amount.string() + " to " + card_number.slice(
+            card_number.length() - 4,
+            card_number.length()
+        );
+    }
 }
 
+// Print a name without receiving the customer.
 object Printer {
+    // A printer with no state.
     Printer();
-    print(card is Customer::BusinessCard) is string { card::full_name + " (" + card::initials + ")"; }
+
+    // Combine the two computed strings.
+    print(card is Customer::BusinessCard) is string {
+        let (:full_name as label, :initials) = card;
+        label + " (" + initials + ")";
+    }
 }
 
 main() is int {
@@ -10795,6 +10853,22 @@ charged 10 to 1234
 Caps are the object-oriented answer to "I need a getter for this one
 caller". The answer is not to open the field to everyone, but to grant a
 named, typed view to whoever is handed it.
+
+### Binding selected fields
+
+A printer can take both strings from the same card in one statement.
+
+    let (:full_name as label, :initials) = customer::BusinessCard;
+
+This evaluates `customer::BusinessCard` once. It binds `label` to the result
+of reading `full_name`, then binds `initials` under its own name. Both locals
+have the computed fields' types. If the first read throws, the second never
+runs. To read just one field of a stored view, write `let (:initials) = card;`.
+
+The cap keeps its owner alive exactly as in separate reads through a local
+view. Only fields of that cap can be selected. A private field such as
+`card_number` is inaccessible. Repeating a field or a local name is an error.
+To read two cards in the same scope, use different aliases for their fields.
 
 ### Inside the object or beside it
 
@@ -11664,7 +11738,7 @@ leave out.
 | | Okkama object | Java record | Kotlin data class | Rust struct |
 |---|---|---|---|---|
 | Fields readable from outside | never | via generated accessors | yes (properties) | within the module, or if `pub` |
-| Constructor | written by hand; shorthand `(:x)` | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
+| Constructor | automatic by field name, shorthand `(:x)` or full | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
 | Validation | `confirm` in each constructor | in the compact constructor | `init` block | in the `new` function |
 | Equality | structural when permitted; runtime-backed state by identity | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
 | Mutation | none | none (fields `final`) | `var` allowed | `mut` binding |
@@ -11696,9 +11770,9 @@ discipline here: the language allows nothing else [[Bloch 2018](#ref-bloch2018)]
 - **No inheritance.** A family of similar objects shares code by
   composition and contracts by roles. The flexibility is greater, and so is
   the amount of forwarding code (Chapter 14).
-- **Constructors are written by hand.** No record syntax generates them.
-  Shorthands make the common case one line, and every other case is
-  explicit.
+- **Field names can become a commitment.** With automatic construction,
+  renaming a field breaks callers that name it. A full constructor can
+  keep the old parameter and bind the renamed field.
 - **No mutation.** An object that would naturally change — a counter, a
   buffer — becomes a chain of successors, or holds its changing part in a
   dedicated mutable cell from the library (`Atomic` in `async/atomic`).
@@ -11708,8 +11782,7 @@ In return:
 
 - successful construction establishes the written invariants;
 - comparable ordinary objects compare by value; sharing follows the ownership rules;
-- its fields can change their representation without touching a single
-  caller.
+- an explicit constructor can keep the call stable when the fields change.
 
 # Chapter 13. Actions, successors and immutability
 
@@ -11969,7 +12042,7 @@ main() is int {
     let out = Stdout();
     let hello = Greeter(greeting: "Hello");
     out.writeln(hello.greet("Ada"));
-    out.writeln(hello.greet("Ada", "?"));
+    out.writeln(hello.greet("Ada", mark: "?"));
     out.writeln(hello.greet(mark: ".", name: "Alan"));
     let name = "Grace";
     out.writeln(hello.greet(:name, mark: "?"));
@@ -11995,9 +12068,12 @@ int 7 / string x / something else
 - **Grouped names.** Names before one type share it: `full(separator,
   suffix is string)`. The grouping works in every parameter list except
   for a variadic parameter, which takes its own type.
-- **Positional or named, never both.** `hello.greet("Ada", "?")` and
-  `hello.greet(mark: ".", name: "Alan")` are calls; a mix of the two is an
-  error. Named arguments may come in any order.
+- **Positional arguments come first.** `hello.greet("Ada", "?")`,
+  `hello.greet(mark: "?", name: "Ada")` and `hello.greet("Ada", mark: "?")`
+  all pass the same values. Positional arguments fill consecutive parameters
+  from the first. Once a name appears, including `:name`, only names may
+  follow, in any order. `hello.greet("Ada", name: "Alan")` supplies the
+  same parameter twice and is an error.
 - **Shorthand arguments.** `:name` is the named argument `name: name`, the
   call-site twin of a shorthand constructor (Section 12.4):
   `Article(:id, :title, published: true)` passes the locals, parameters or
@@ -12043,9 +12119,9 @@ neither of the others accepts a float.
 
 The rules are short, and they never guess:
 
-1. Candidates with the wrong arity drop out, and so do those without a
-   parameter of each name a named call gives. Then argument types are
-   checked against declared types.
+1. For each candidate, bind the positional arguments, then the names to
+   remaining parameters. Drop candidates with missing required parameters,
+   extra arguments, unknown names or duplicate bindings. Then check types.
 2. If a fixed candidate fits, variadic candidates are not considered.
    Among the remaining candidates, one needing no omitted defaults wins
    over one that needs them.
@@ -12139,13 +12215,19 @@ result type is `^Type`.
 *Figure 13.1. A successor is a new object. The original stays as it was, and both can be used.*
 
 ```typescript okkama
-ordered(price is int) is ^Tab {
+ordered(price is int) is ^Self {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
     ^items = items + 1;
     ^total = total + price;
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 - `^field = value;` *stages* a new value for a field. It is allowed only in
   a successor action. Anywhere else it is an error:
@@ -12213,6 +12295,12 @@ change what the reads see.
 **The last stage wins.** `^count = 10; ^count = 20;` makes a successor with
 `count` 20. Each staging statement replaces the value staged before it;
 there is no error.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
 
 ## 13.6 The result must be used
 
@@ -12810,7 +12898,7 @@ local constant of the exact key type, cannot clash with a parameter and is
 substituted in the body. Without `as` there is no implicit name. The binding
 adds no argument, arity or public API parameter.
 
-Arguments after the key remain all positional or all named. Shorthand `:name`,
+The key occupies no parameter. Positional arguments may follow it, then named arguments. Shorthand `:name`,
 reordered names, trailing defaults and the ordinary evaluation order remain:
 receiver and explicit expressions once in source order, then omitted defaults
 in declaration order. An ordinary same-name action may coexist; the arrow
@@ -28864,8 +28952,9 @@ work the new entity would do that nothing present can.
 
 **A shorthand for data objects.** Chapter 3 conceded that some objects are
 just data: a point, a date, a row from a database. For them, an action per
-field is boilerplate, and a declaration that generated the constructor and
-the accessors would remove it. Against it stands the rule it would bend.
+field is boilerplate. The automatic constructor (§12.3) already accepts
+fields by name. Generating accessors too would remove that boilerplate,
+but it would also change a rule.
 The manifesto makes "an object answers questions about itself" the default
 and "an object hands out its fields" a decision written in the object; a
 record syntax would turn that around for every object declared with it, and
@@ -29133,7 +29222,9 @@ checks as a library, and `okkama run` refuses it before anything runs:
 ```text
 object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type } ] object_body ;
 object_body   = "{" { object_member } "}" ;
-object_member = has_decl | constructor | action_decl | "hidden" action_decl
+delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
+delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
+object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
@@ -29254,7 +29345,7 @@ A parameter may not repeat or shadow the declaration's own name.
 
 ```text
 block     = "{" { statement } "}" ;
-statement = let_stmt | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
@@ -29266,11 +29357,13 @@ one optional `;`.
 
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+cap_bindings   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expression ";" ;
+cap_binding    = ":" BINDING [ "as" BINDING ] ;
 let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
+successor_bind = "^" LOWER_NAME ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -30355,9 +30448,8 @@ condition panics, and with `else throw …` it throws a typed error (§10.9).
 **const** — A module constant: a value the compiler computes from literals,
 other constants and operators. It is public unless marked `hidden` (§19.6).
 
-**constructor** — How an object is made. Every object declares at least one
-constructor, either a full one with parameters and a body or a shorthand
-`Name(:field)` (§12.3, §12.4).
+**constructor** — How an object is made. An object may declare full or
+shorthand constructors. Without either it takes its fields by name (§12.3, §12.4).
 
 **defer** — An expression registered to run when its scope ends, newest
 first, before the scope's objects are destroyed (§11.3).
@@ -30445,7 +30537,7 @@ only a native can make. A program stores it and passes it back to natives
 nominal (§4.4), and an object implements a role only by declaring `does`
 (§14.2).
 
-**object** — The only place for behaviour: private fields, explicit
+**object** — The only place for behaviour: private fields,
 constructors and actions, with no inheritance (§12.1).
 
 **once let** — A binding computed once per object, on first use, and kept

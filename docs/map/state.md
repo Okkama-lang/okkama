@@ -2,8 +2,8 @@
 
 ## [0.13 language work](language-013.md) (2026-12-29)
 
-#1794 on feature/1794. Parser, checker, formatter, navigation, HTTP and OIR delegation tests passed locally.
-Wave and release checks are tracked separately.
+All seven features are on batch/013-language. Focused checks passed on the feature branches.
+See language-013.md for the combined release and develop checks.
 
 ## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
 
