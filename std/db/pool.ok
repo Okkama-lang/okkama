@@ -109,7 +109,7 @@ object PoolOptions {
     }
 
     // The minimum and maximum.
-    cap Size {
+    shows Size {
         minimum is int {
             minimum;
         }
@@ -133,7 +133,7 @@ object PoolSnapshot {
     }
 
     // Leased connections, idle ones, waiting requests and capacity.
-    cap Counts {
+    shows Counts {
         acquisitions is int {
             acquisitions;
         }

@@ -202,7 +202,7 @@ object HttpServer does Closing {
     }
 
     // The port it listens on, as TcpListener shows it: server::Local::port.
-    cap Local {
+    shows Local {
         port is int {
             state.local_endpoint()::Parts::port;
         }

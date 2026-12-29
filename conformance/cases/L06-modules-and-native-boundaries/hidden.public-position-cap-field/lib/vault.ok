@@ -11,7 +11,7 @@ hidden role Quiet {
 object Box {
     has n is int;
     Box(:n);
-    cap View {
+    shows View {
         secret is Secret { Secret(); }
     }
 }

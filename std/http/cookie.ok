@@ -219,7 +219,7 @@ object CookieAttributes {
     }
 
     // The Domain, the Path and SameSite.
-    cap Attributes {
+    shows Attributes {
         domain is string {
             domain;
         }

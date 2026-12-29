@@ -42,7 +42,7 @@ object Column {
     }
 
     // Its index, name and declaration.
-    cap Parts {
+    shows Parts {
         index is int {
             index;
         }

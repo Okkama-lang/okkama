@@ -37,7 +37,7 @@ object ArchiveLimits {
     }
 
     // The four limits as given.
-    cap Limits {
+    shows Limits {
         entries is int {
             count_limit;
         }

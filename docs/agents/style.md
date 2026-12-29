@@ -327,10 +327,10 @@ main() is int {
 Good day, Dr. Ada
 ```
 
-### 1.5 When callers must see parts, grant a cap (review)
+### 1.5 When callers must see parts, grant a capability (review)
 
 **Why.** Sometimes a part really is the answer: a date's year, a URL's
-host, a status code. Then the object grants a *cap*, a named read-only view
+host, a status code. Then the object grants a *capability*, a named read-only view
 of computed scalar fields, instead of a getter per field. A cap holds what
 is already computed or trivially computable, does no work and calls no
 other object; anything that needs work stays an action. Prefer an action
@@ -381,7 +381,7 @@ object Day {
     Day(:year, :month, :day);
 
     // The calendar parts of the day.
-    cap Calendar {
+    shows Calendar {
         // The year.
         year is int {
             year;

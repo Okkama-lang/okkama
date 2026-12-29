@@ -7,7 +7,7 @@ object Shop {
     has label is string;
     Shop(:items, :label);
 
-    cap Summary {
+    shows Summary {
         total is int {
             let sum = items.reduce(0) -> acc, v { acc + v; };
             if sum > 10 { return sum; }

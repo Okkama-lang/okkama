@@ -67,7 +67,7 @@ object BasicCredentials {
     }
 
     // The username.
-    cap Credentials {
+    shows Credentials {
         username is string {
             username;
         }

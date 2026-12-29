@@ -68,7 +68,7 @@ object SessionValue {
     }
 
     // The name and value.
-    cap Pair {
+    shows Pair {
         name is string {
             name;
         }

@@ -139,11 +139,11 @@ impl Parser<'_> {
             && !self.check_async_modifier()
     }
 
-    /// `cap` is contextual: it starts a cap declaration only when followed
-    /// by another identifier (`cap Card {`, `cap Owner::Card {`).
+    /// `shows` is contextual: it starts a cap declaration only when followed
+    /// by another identifier (`shows Card {`, `shows Owner::Card {`).
     fn check_cap_declaration(&self) -> bool {
         self.check(TokenKind::Identifier)
-            && self.lexeme(self.peek()) == "cap"
+            && matches!(self.lexeme(self.peek()), "shows" | "cap")
             && self.nth(1).kind == TokenKind::Identifier
     }
 
@@ -790,12 +790,16 @@ impl Parser<'_> {
 
     // ===== caps ==============================================================
 
-    /// `cap Name { fields }` (in an object) or `cap Owner::Name { fields }`
+    /// `shows Name { fields }` (in an object) or `shows Owner::Name { fields }`
     /// (at module scope, `external`).
     fn cap_declaration(&mut self, external: bool) -> PResult<CapDecl> {
+        if self.lexeme(self.peek()) == "cap" {
+            return Err(self.error_here("Replace 'cap' with 'shows' to declare a capability.")
+                .fixed_by(Some(Fix { span: self.peek().span, text: "shows".into() })));
+        }
         let keyword = self.advance().span;
         let owner = if external {
-            // `check_cap_declaration` saw an identifier after `cap`.
+            // `check_cap_declaration` saw an identifier after `shows`.
             let token = self.advance();
             let owner = self.name_of(&token);
             self.consume(

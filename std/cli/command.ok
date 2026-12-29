@@ -96,7 +96,7 @@ object Option {
     }
 
     // The option as declared: --name, -short, its value placeholder.
-    cap Spec {
+    shows Spec {
         name is string {
             long;
         }
@@ -154,7 +154,7 @@ object Flag {
     }
 
     // The flag as declared.
-    cap Spec {
+    shows Spec {
         name is string {
             long;
         }
@@ -209,7 +209,7 @@ object Operand {
     }
 
     // The operand as declared; its name is the placeholder in usage text.
-    cap Spec {
+    shows Spec {
         name is string {
             label;
         }
@@ -729,7 +729,7 @@ object CliCommand {
     }
 
     // The command as declared.
-    cap Spec {
+    shows Spec {
         name is string {
             label;
         }

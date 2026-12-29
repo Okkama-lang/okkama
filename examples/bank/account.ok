@@ -24,7 +24,7 @@ object Account does Audited {
     balance() is int { cents; }
 
     // What a statement may show: a named view, not the account's fields.
-    cap Statement { holder is string { owner; } }
+    shows Statement { holder is string { owner; } }
 }
 
 object Audit {

@@ -8,6 +8,25 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
+- **Breaking (#1807)** Declare a capability with `shows` in both positions.
+  Change only the declaration keyword. Types, acquisition and reads still use
+  `Customer::BusinessCard`, `customer::BusinessCard` and `card::full_name`.
+  Both `shows()` and `cap()` remain valid action names.
+
+  ```diff
+   object Customer {
+       has name is string;
+  -    cap BusinessCard {
+  +    shows BusinessCard {
+           full_name is string { name; }
+       }
+   }
+  -cap Customer::Persistence {
+  +shows Customer::Persistence {
+       stored_name is string { Customer::name; }
+   }
+  ```
+
 - Objects with no constructor accept named fields. Any explicit constructor disables this form (#1795).
 - An object action can return `^Self` with the current type arguments (#1797).
 - Successor updates support `+=`, `-=` and `*=`. They read the original field even after a staged write (#1798).

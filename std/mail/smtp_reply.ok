@@ -41,7 +41,7 @@ object SmtpReplyLimits {
     }
 
     // Bytes per line, lines and bytes in all.
-    cap Limits {
+    shows Limits {
         line_bytes is int {
             line_bytes;
         }

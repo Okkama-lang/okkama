@@ -53,7 +53,7 @@ object FileStat {
     }
 
     // What the entry is and how many bytes it holds.
-    cap Shape {
+    shows Shape {
         kind is FileKind {
             file_kind;
         }
@@ -134,7 +134,7 @@ object FileIdentity {
     }
 
     // The device number.
-    cap Identity {
+    shows Identity {
         device is int {
             device_number;
         }
@@ -160,7 +160,7 @@ object Permissions {
     }
 
     // Whether reading, writing and executing are allowed.
-    cap Access {
+    shows Access {
         readable is bool {
             read_bit;
         }

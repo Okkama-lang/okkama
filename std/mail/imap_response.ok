@@ -60,7 +60,7 @@ object ImapResponseLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         line_bytes is int {
             line_bytes;
         }

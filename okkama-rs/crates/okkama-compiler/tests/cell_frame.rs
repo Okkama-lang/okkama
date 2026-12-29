@@ -253,7 +253,7 @@ fn harvested_stored_plain_factory() {
 fn harvested_cap_result() {
     rejected(&format!(
         "{FACTORY} {}",
-        "object W { W(); cap Public { f is () is int { M().mk(); } } } main() is int { M().use(W()::Public::f); 0; }"
+        "object W { W(); shows Public { f is () is int { M().mk(); } } } main() is int { M().use(W()::Public::f); 0; }"
     ));
 }
 

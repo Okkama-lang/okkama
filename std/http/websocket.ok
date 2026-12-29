@@ -128,7 +128,7 @@ object WebSocketLimits {
     }
 
     // Bytes per frame and messages queued.
-    cap Limits {
+    shows Limits {
         frame_bytes is int {
             frame_bytes;
         }
@@ -163,7 +163,7 @@ object WebSocketClose {
     }
 
     // The code and the reason.
-    cap Close {
+    shows Close {
         code is int {
             code;
         }

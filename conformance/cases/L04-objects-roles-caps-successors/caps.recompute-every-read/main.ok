@@ -5,7 +5,7 @@ import "io/stdout" take Stdout;
 object Meter {
     has base is int;
     Meter(:base);
-    cap Reading {
+    shows Reading {
         value is int {
             Stdout().writeln("computing");
             base * 2;

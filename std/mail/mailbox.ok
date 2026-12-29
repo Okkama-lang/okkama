@@ -402,7 +402,7 @@ object StoredMail {
     }
 
     // Its id in the mailbox.
-    cap Mail {
+    shows Mail {
         identifier is string {
             identifier;
         }
@@ -479,7 +479,7 @@ object MaildirLimits {
     }
 
     // Messages and bytes in all.
-    cap Limits {
+    shows Limits {
         messages is int {
             messages;
         }

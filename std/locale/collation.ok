@@ -83,7 +83,7 @@ object CollationOptions {
     }
 
     // The strength, case order, numeric and normalization.
-    cap Settings {
+    shows Settings {
         strength is CollationStrength {
             strength;
         }

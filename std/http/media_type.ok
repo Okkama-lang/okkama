@@ -261,7 +261,7 @@ object HttpMediaType {
     }
 
     // The type and subtype, lowercase.
-    cap Type {
+    shows Type {
         type is string {
             major;
         }
@@ -291,7 +291,7 @@ object HttpMediaLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         bytes is int {
             bytes;
         }

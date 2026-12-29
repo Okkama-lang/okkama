@@ -124,7 +124,7 @@ object Regex {
     }
 
     // The expression and flags it was made from.
-    cap Source {
+    shows Source {
         expression is string {
             source;
         }

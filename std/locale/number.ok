@@ -68,7 +68,7 @@ object NumberPrecision {
     }
 
     // The minimum integer digits, the fraction range and the rounding.
-    cap Digits {
+    shows Digits {
         minimum_integer is int {
             minimum_integer;
         }
@@ -113,7 +113,7 @@ object NumberFormat {
     }
 
     // The notation, grouping and sign.
-    cap Style {
+    shows Style {
         notation is NumberNotation {
             notation;
         }

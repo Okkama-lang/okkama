@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## Capability syntax (#1807, 2026-12-29)
+
+The parser, source tools, library and examples use `shows` for both declarations.
+No identifier collisions in the checked-in Okkama sources on the release or develop line.
+
 ## [0.13 language work](language-013.md) (2026-12-29)
 
 All seven features are on batch/013-language. Focused checks passed on the feature branches.

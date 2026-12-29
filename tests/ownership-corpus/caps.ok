@@ -31,7 +31,7 @@ object Owner {
         self.log = log;
     }
 
-    cap View {
+    shows View {
         tag is string {
             tag;
         }

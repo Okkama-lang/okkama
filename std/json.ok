@@ -74,7 +74,7 @@ object Json {
     has root is JsonNodeState;
 
     // The runtime node of any Json, for building arrays and objects of them.
-    cap Node {
+    shows Node {
         // The immutable runtime node; it remains owned by this Json value.
         state is JsonNodeState {
             node;
@@ -530,7 +530,7 @@ object JsonField {
     }
 
     // Read only by Json(fields), which writes the member.
-    cap Member {
+    shows Member {
         // The unescaped JSON member name.
         name is string {
             member;

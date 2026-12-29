@@ -2,7 +2,7 @@ module app v1.0.0;
 
 import "io/stdout" take Stdout;
 
-cap Unknown::View {
+shows Unknown::View {
     x is int { 1; }
 }
 

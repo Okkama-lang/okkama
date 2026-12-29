@@ -65,7 +65,7 @@ object CookieLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         total is int {
             total;
         }

@@ -89,7 +89,7 @@ object TemplateLimits {
     // Source characters and tokens (each partial's too), section depth,
     // rendered section bodies and partials, output bytes, members an object
     // and partial depth.
-    cap Limits {
+    shows Limits {
         partials is int {
             partials;
         }

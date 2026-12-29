@@ -154,7 +154,7 @@ object CompletedCommand {
 
     // What the process wrote to stdout and stderr, as UTF-8 text. Output that
     // is not UTF-8 throws InvalidUtf8 here; ::Bytes keeps it exact.
-    cap Captured {
+    shows Captured {
         output is string {
             Utf8Decoded(captured_output).string();
         }
@@ -165,7 +165,7 @@ object CompletedCommand {
     }
 
     // The exact bytes of stdout and stderr.
-    cap Bytes {
+    shows Bytes {
         output is @byte {
             captured_output;
         }

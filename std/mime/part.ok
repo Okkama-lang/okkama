@@ -346,7 +346,7 @@ object MultipartBody does MimeBody, ByteSource {
     }
 
     // Its subtype, boundary, preamble and epilogue.
-    cap Multipart {
+    shows Multipart {
         subtype is string {
             kind;
         }
@@ -489,7 +489,7 @@ object MimeLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         header_bytes is int {
             header_bytes;
         }

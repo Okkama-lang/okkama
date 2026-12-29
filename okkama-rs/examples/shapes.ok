@@ -31,7 +31,7 @@ object Rectangle does Shape {
     area() is int { width * height; }
     kind() is Kind { Kind.rectangle; }
 
-    cap Size {
+    shows Size {
         perimeter is int { 2 * (width + height); }
     }
 

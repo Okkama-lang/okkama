@@ -152,13 +152,13 @@ results on every path: a dropped successor is a compile error. Combined with
 roles they give [state views](#state-views--typestate-without-new-syntax).
 
 <details>
-<summary><b>Object capabilities (`cap`): computed consumer contracts</b></summary>
+<summary><b>Object capabilities (`shows`): computed consumer contracts</b></summary>
 
 ```typescript
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
-    cap BusinessCard {
+    shows BusinessCard {
         full_name is string { given_name + " " + family_name; }
     }
 }
@@ -168,7 +168,7 @@ card::full_name;
 ```
 
 The same contract can be declared at module scope as
-`cap Customer::BusinessCard { full_name is string { Customer::given_name + " " + Customer::family_name; } }`.
+`shows Customer::BusinessCard { full_name is string { Customer::given_name + " " + Customer::family_name; } }`.
 External caps require a local owner type and qualify private-field reads with
 that type. Both declaration forms share the same nominal namespace.
 

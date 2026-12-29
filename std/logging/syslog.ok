@@ -213,7 +213,7 @@ object SyslogOptions {
     }
 
     // The facility, host, application and payload limit.
-    cap Settings {
+    shows Settings {
         facility is SyslogFacility {
             facility;
         }

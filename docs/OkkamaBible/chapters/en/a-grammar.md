@@ -57,7 +57,7 @@ position:
 | Word | Meaning |
 |---|---|
 | `hidden` | before `object`, `role`, `enum` or `const` at module scope; before an action in an object |
-| `cap` | starts a cap when another identifier follows |
+| `shows` | starts a capability when another identifier follows |
 | `once` | only directly before `let` |
 | `void` | result marker after `is` |
 | `main` | the only action allowed at module scope |
@@ -227,8 +227,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Caps
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
+cap_decl     = "shows" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "shows" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 

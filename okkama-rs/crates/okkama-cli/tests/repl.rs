@@ -355,10 +355,29 @@ fn a_session_in_a_blade_project_imports_its_files() {
 #[test]
 fn cap_bindings_keep_only_the_local_names_between_cells() {
     let (out, err) = repl(&[
-        "object Card { Card(); cap Public { id is int { 3; } name is string { \"Ada\"; } } }",
+        "object Card { Card(); shows Public { id is int { 3; } name is string { \"Ada\"; } } }",
         "let (:id as key, :name) = Card()::Public",
         "key + name.length()",
         ":vars",
     ]);
     assert_eq!(out, "6 (int)\nkey: int\nname: string\n", "{err}");
+}
+
+#[test]
+fn capability_keywords_are_contextual_in_repl_cells() {
+    let (out, err) = repl(&[
+        "let shows = 7",
+        "shows + 1",
+        "let cap = 8",
+        "cap + 1",
+        "object Point { has x is int; Point(:x); shows Local { n is int { x; } } }",
+        "shows Point::Remote { n is int { Point::x; } }",
+        "let p = Point(x: 5)",
+        "p::Local::n + p::Remote::n",
+    ]);
+    assert_eq!(err, "");
+    assert_eq!(out, "8 (int)\n9 (int)\n10 (int)\n");
+
+    let (_, err) = repl(&["cap Point::Remote {}"]);
+    assert!(err.contains("Replace 'cap' with 'shows'"), "{err}");
 }

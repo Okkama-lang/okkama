@@ -70,7 +70,7 @@ object MessageKey does Comparing<MessageKey> {
     }
 
     // The context, the identity and whether a context was given.
-    cap Key {
+    shows Key {
         context is string {
             context;
         }
@@ -116,7 +116,7 @@ object PluralForm {
     }
 
     // The category and the text.
-    cap Form {
+    shows Form {
         category is PluralCategory {
             category;
         }

@@ -428,7 +428,7 @@ fn constructor_and_member_errors() {
             "Inside an object only an action can be hidden",
         ),
         (
-            "object Box { Box(); hidden cap C { x is int { 1; } } }",
+            "object Box { Box(); hidden shows C { x is int { 1; } } }",
             "Inside an object only an action can be hidden",
         ),
         (
@@ -643,11 +643,11 @@ fn roles_fakes_and_tests() {
             "Expect role member declaration.",
         ),
         (
-            "role Named { cap Card {} }",
+            "role Named { shows Card {} }",
             "Caps are only allowed inside objects.",
         ),
         (
-            "role Named { fake { cap Card {} } }",
+            "role Named { fake { shows Card {} } }",
             "Caps are only allowed inside objects.",
         ),
         (
@@ -833,11 +833,21 @@ fn native_declarations() {
 }
 
 #[test]
+fn old_capability_declarations_point_to_shows() {
+    for declaration in ["object C { cap Card {} }", "cap C::Card {}"] {
+        assert_rejects(
+            &format!("module app v1.0.0; {declaration}"),
+            "Replace 'cap' with 'shows' to declare a capability.",
+        );
+    }
+}
+
+#[test]
 fn caps_and_owner_field_reads() {
     let source = "module app v1.0.0;\n\
         object Customer { has email is string; Customer(:email);\n\
-          cap Public { email is string { email; } } }\n\
-        cap Customer::Card { fullName is string { Customer::name; } }\n\
+          shows Public { email is string { email; } } }\n\
+        shows Customer::Card { fullName is string { Customer::name; } }\n\
         main() is int { let card is Customer::Public = Customer(email: \"m\")::Public; card::email; 0; }\n";
     let sexpr = program_sexpr(source);
     assert!(sexpr.contains("(CapDecl owner=_ name=Public"), "{sexpr}");
@@ -860,12 +870,12 @@ fn caps_and_owner_field_reads() {
         "{ Card() {} }",
         "{ change() is ^Owner { ^n=2; } }",
         "{ destroy {} }",
-        "{ cap Nested {} }",
+        "{ shows Nested {} }",
         "{ test \"field\" {} }",
         "{ value is ^int { 1; } }",
     ] {
         let message = common::parse_err(&format!(
-            "module app v1.0.0; object Owner {{ Owner(); cap Card {member} }}"
+            "module app v1.0.0; object Owner {{ Owner(); shows Card {member} }}"
         ));
         assert!(
             message.contains("cap") || message.contains("computed field"),
@@ -873,12 +883,12 @@ fn caps_and_owner_field_reads() {
         );
     }
     assert_rejects(
-        "module app v1.0.0; cap Card {}",
+        "module app v1.0.0; shows Card {}",
         "A module-level cap requires Owner::Name.",
     );
-    // `cap` and `view` stay ordinary identifiers elsewhere.
+    // `shows`, `cap` and `view` stay ordinary identifiers elsewhere.
     parse_ok(
-        "module app v1.0.0; object Values { has mask is int; Values(:mask); cap() is int { mask; } }",
+        "module app v1.0.0; object Values { has mask is int; Values(:mask); cap() is int { mask; } shows() is int { mask; } }",
     );
     parse_ok(
         "module app v1.0.0; object C { has view is int; C(:view); view() is int { view; } } main() is int { let view = C(1); view.view(); 0; }",

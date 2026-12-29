@@ -85,7 +85,7 @@ object FormLimits {
     }
 
     // The number of fields and of files.
-    cap Limits {
+    shows Limits {
         fields is int {
             fields;
         }

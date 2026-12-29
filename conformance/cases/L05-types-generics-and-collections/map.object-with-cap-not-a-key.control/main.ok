@@ -5,7 +5,7 @@ import "io/stdout" take Stdout;
 object Customer {
     has given is string;
     Customer(:given);
-    cap Card {
+    shows Card {
         title is string { given; }
     }
 }

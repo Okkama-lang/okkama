@@ -99,7 +99,7 @@ object BigInt does Comparing<BigInt>, Adding<BigInt, BigInt>, Subtracting<BigInt
     }
 
     // The canonical decimal digits.
-    cap Digits {
+    shows Digits {
         text is string {
             value.string();
         }

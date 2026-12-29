@@ -57,7 +57,7 @@ object Duration does Comparing<Duration>, Adding<Duration, Duration>,
     }
 
     // The exact length in seconds.
-    cap Span {
+    shows Span {
         seconds is rat {
             origin;
         }

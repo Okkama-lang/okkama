@@ -5,7 +5,7 @@ import "io/stdout" take Stdout;
 object Customer {
     has given_name is string;
     Customer(:given_name);
-    cap Bad {
+    shows Bad {
         describe() is string { "x"; }
     }
 }

@@ -101,7 +101,7 @@ object LogRecord {
     }
 
     // The level and the message.
-    cap Entry {
+    shows Entry {
         level is LogLevel {
             level;
         }

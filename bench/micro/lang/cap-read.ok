@@ -15,7 +15,7 @@ object Pointers {
         ^right = right - 1;
     }
 
-    cap Pair {
+    shows Pair {
         left is int {
             left
         }
