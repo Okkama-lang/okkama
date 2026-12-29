@@ -105,7 +105,7 @@ fn the_full_guide_the_checklists_and_each_id_agree() {
     assert!(last.contains("### When to end the review") && last.contains("probabilistic"), "{last}");
 }
 
-/// #1732, #1789: design v0.7. Every section names its idioms, the nine together all the accepted ones and no other.
+/// #1732, #1789: design v0.8. Every section names its idioms, the nine together all the accepted ones and no other.
 #[test]
 fn the_design_guide_names_every_accepted_idiom() {
     const ACCEPTED: [&str; 18] = [
@@ -120,7 +120,7 @@ fn the_design_guide_names_every_accepted_idiom() {
     let accepted: std::collections::BTreeSet<&str> = ACCEPTED.into();
     let (code, full, _) = agents(&["design"]);
     assert_eq!(code, Some(0));
-    assert!(full.starts_with("# Okkama application design (v0.7)\n"), "{full}");
+    assert!(full.starts_with("# Okkama application design (v0.8)\n"), "{full}");
     assert_eq!(idioms(&full), accepted, "the guide names the accepted idioms and no other");
     for command in ["okkama agents idioms`", "okkama agents idioms OI-013`", "okkama agents idioms --checklist`"] {
         assert!(full.contains(command), "{command}");
