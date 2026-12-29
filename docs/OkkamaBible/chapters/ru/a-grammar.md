@@ -168,7 +168,9 @@ module entry point must be declared `main() is int`.»). Модуль без `ma
 ```text
 object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type } ] object_body ;
 object_body   = "{" { object_member } "}" ;
-object_member = has_decl | constructor | action_decl | "hidden" action_decl
+delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
+delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
+object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;

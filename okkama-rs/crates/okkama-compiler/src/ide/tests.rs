@@ -1579,3 +1579,12 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+#[test]
+fn grouped_delegation_navigation() {
+    let text = "module app;\nobject T { T(); f() is int { 1; } }\nobject W { has store is T; W(:store); by store {\n f() is int;\n } }";
+    let inspection = inspect(text);
+    assert!(at(&inspection, text, "by store", 0, 4).hover.contains("has store"));
+    let bad = inspect(&text.replace("f() is int;", "f() is bool;"));
+    assert!(bad.diagnostics.iter().any(|d| d.message.contains("signature mismatch") && d.range.start.line == 3));
+}

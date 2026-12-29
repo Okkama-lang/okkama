@@ -924,3 +924,11 @@ fn metaoperator_grouping_round_trip() {
     assert!(text.contains("@+ xs[..3] else 0"));
     assert_eq!(fmt(&text), text);
 }
+
+#[test]
+fn grouped_delegation_round_trip() {
+    let formatted = fmt("module app; object W { by store { // lookup\nf(x is int=1) is int; async g() is void; } by other { hidden h() is int; } close() is void by store; }");
+    for text in ["by store {", "// lookup", "f(x is int = 1) is int;", "async g() is void;", "by other {", "hidden h() is int;", "close() is void by store;"] {
+        assert!(formatted.contains(text), "{formatted}");
+    }
+}

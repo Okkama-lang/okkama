@@ -267,10 +267,14 @@ Okkama после создания не меняются, инвариант д�
 
       Conversation(:origin);
 
-      closed() is bool by origin;
-      close() is void by origin;
+      by origin {
+          closed() is bool;
+          close() is void;
+      }
   }
   ```
+
+  Действия, которые передают вызов одному полю, можно объединить в блок `by origin`. Каждая сигнатура сохраняет свои значения по умолчанию и проходит те же проверки, что и отдельное действие. Доступны только перечисленные действия.
 
   `closed() is bool by origin;` значит ровно
   `closed() is bool { origin.closed(); }`. Полная сигнатура остаётся на
