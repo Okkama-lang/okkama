@@ -3570,10 +3570,14 @@ object Wallet {
 
     Wallet(:counter);
 
-    total(step is int = 10) is int by counter;
-    reset() is void by counter;
+    by counter {
+        total(step is int = 10) is int;
+        reset() is void;
+    }
 }
 ```
+
+Действия, которые передают вызов одному полю, можно объединить в блок `by counter`. Каждая сигнатура сохраняет свои значения по умолчанию и проходит те же проверки, что и отдельное действие. Доступны только перечисленные действия.
 
 `total(step is int = 10) is int by counter;` значит ровно
 `total(step is int = 10) is int { counter.total(step); }`: один вызов у

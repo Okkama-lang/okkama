@@ -806,7 +806,29 @@ impl<'s> Printer<'s> {
         }
         self.indent += 1;
         let mut previous = None;
-        for (index, member) in members.iter().enumerate() {
+        let mut index = 0;
+        while index < members.len() {
+            let member = &members[index];
+            if let ObjectMember::Action(action) = member
+                && let Some(group) = action.delegation_group
+                && group != span
+            {
+                let first = index;
+                while matches!(members.get(index), Some(ObjectMember::Action(a)) if a.delegation_group == Some(group)) {
+                    index += 1;
+                }
+                self.line(group, first == 0, first != 0, |p| {
+                    let field = action.delegate.as_ref().expect("delegation group");
+                    p.word("by ");
+                    p.header_comments(field.span.start);
+                    p.word(&field.text);
+                    p.header_comments(p.brace_after(field.span.end));
+                    p.word(" ");
+                    p.members(&members[first..index], group);
+                });
+                previous = None;
+                continue;
+            }
             let kind = match member {
                 ObjectMember::Has(_) => Some(0),
                 ObjectMember::Action(action) if action.delegate.is_some() => Some(1),
@@ -815,6 +837,7 @@ impl<'s> Printer<'s> {
             let blank = index > 0 && (kind.is_none() || kind != previous);
             self.line(member.span(), index == 0, blank, |p| p.member(member));
             previous = kind;
+            index += 1;
         }
         self.leading_comments(end.saturating_sub(1), members.is_empty());
         self.newline();
@@ -949,6 +972,10 @@ impl<'s> Printer<'s> {
         self.header_comments(action.result.span().start);
         self.result(&action.result);
         self.header_comments(action.body.span.start);
+        if action.delegation_group.is_some() {
+            self.word(";");
+            return;
+        }
         self.word(" ");
         // #1586: preserve the source declaration rather than its checked body.
         if let Some(field) = &action.delegate {

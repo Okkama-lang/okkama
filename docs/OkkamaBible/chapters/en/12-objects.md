@@ -269,10 +269,14 @@ treatment, with overloading, default arguments and successors, is Chapter
 
       Conversation(:origin);
 
-      closed() is bool by origin;
-      close() is void by origin;
+      by origin {
+          closed() is bool;
+          close() is void;
+      }
   }
   ```
+
+  Group signatures under `by origin` when they forward to the same field. Each signature keeps its defaults and undergoes the same checks as a single delegation. Only listed actions are exposed.
 
   `closed() is bool by origin;` means exactly
   `closed() is bool { origin.closed(); }`. The full signature stays on the

@@ -306,6 +306,8 @@ impl Visibility {
 pub struct ActionDecl {
     /// Written direct receiver of `by field;` (#1586); body is synthesized during analysis.
     pub delegate: Option<Name>,
+    /// Common source extent of a written delegation group. Each action keeps its own signature.
+    pub delegation_group: Option<Span>,
     pub is_async: bool,
     pub visibility: Visibility,
     pub name: Name,

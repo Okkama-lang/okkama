@@ -304,6 +304,7 @@ for an action called for its effect. The value is the last expression.
 - Recursion is an ordinary `self.` call; a self tail call runs in constant
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.
+- `by store { count() is int; close() is void; }` delegates only the listed actions. Each signature follows the single-action rules.
 - `name(params) is T by field;` (#1586) replaces a body that only forwards
   to a direct field: it means `{ field.name(params); }`. The target is the
   same-named public action of the field's declared type (a role too); names,
@@ -2107,7 +2108,9 @@ main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
 
 object      = "object" Name [ generics ] [ "does" type { "," type } ] "{" { member } "}" ;
-member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
+delegated   = [ "hidden" ] [ "async" ] name params "is" result ";" ;
+member      = "by" name "{" delegated { delegated } "}"
+            | "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
             | constructor | [ "hidden" ] action | [ "async" ] "destroy" block
             | "cap" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"

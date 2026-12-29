@@ -37,6 +37,7 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
+  check('by store { count() is int; }', 0, 'by', 'keyword.declaration.by.okkama');
   // #1586: contextual by, including an action whose ordinary name is uses.
   check('closed() is bool by origin;', 0, 'by', 'keyword.declaration.by.okkama');
   check('async f(x is int) is Box<int> by lease;', 0, 'by', 'keyword.declaration.by.okkama');

@@ -533,6 +533,13 @@
     "declarations": {
       "patterns": [
         {
+          "match": "\\b(by)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
+          "captures": {
+            "1": { "name": "keyword.declaration.by.okkama" },
+            "2": { "name": "variable.other.member.okkama" }
+          }
+        },
+        {
           "comment": "#1586: delegation is contextual inside an action result header, including multiline signatures.",
           "begin": "(\\))\\s+(is)\\b",
           "beginCaptures": {

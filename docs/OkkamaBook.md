@@ -3452,10 +3452,14 @@ object Wallet {
 
     Wallet(:counter);
 
-    total(step is int = 10) is int by counter;
-    reset() is void by counter;
+    by counter {
+        total(step is int = 10) is int;
+        reset() is void;
+    }
 }
 ```
+
+Group signatures under `by counter` when they forward to the same field. Each signature keeps its defaults and undergoes the same checks as a single delegation. Only listed actions are exposed.
 
 `total(step is int = 10) is int by counter;` means exactly
 `total(step is int = 10) is int { counter.total(step); }`: one call on the

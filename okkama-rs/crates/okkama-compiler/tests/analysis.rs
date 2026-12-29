@@ -4519,3 +4519,21 @@ fn compound_successor_checks() {
     assert_eq!(errors_for("void", "^n += 1;"), ["`^field = value` is allowed only in successor actions"]);
     assert_eq!(errors_for("^C", "^missing += 1;"), errors_for("^C", "^missing = 1;"));
 }
+
+#[test]
+fn grouped_delegation_checks_each_signature() {
+    let wrapper = |members: &str| messages(&format!("object T {{ T(); f(x is int) is int {{ x; }} f() is int {{ 0; }} async g() is void {{}} extra() is int {{ 2; }} }} object W {{ has a, b is T; W(:a, :b); {members} }}"));
+    assert!(wrapper("by a { f(x is int = 5) is int; async g() is void; } by b { hidden f() is int; } by() is int { 1; }").is_empty());
+    for (members, expected) in [
+        ("by unknown { f() is int; }", "direct field"),
+        ("by a { f() is int; f() is int; }", "conflicting overloads"),
+        ("by a { f() is int; } f() is int by b;", "conflicting overloads"),
+        ("by a { f() is int; g() is void; }", "signature mismatch"),
+        ("by a { missing() is int; }", "no action with this name"),
+        ("by a { f() is ^W; }", "Successor actions cannot delegate"),
+        ("by a { f() is int; } test_extra() is int { self.extra(); }", "extra"),
+    ] {
+        let errors = wrapper(members);
+        assert!(errors.iter().any(|e| e.contains(expected)), "{members}: {errors:?}");
+    }
+}

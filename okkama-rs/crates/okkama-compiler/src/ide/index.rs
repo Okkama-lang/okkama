@@ -958,7 +958,9 @@ impl<'r, 'a> Builder<'r, 'a> {
                 _ => None,
             };
             if let Some((hover, definition)) = target {
-                self.push_typed(Span { start: span.start, end: span.start + 2 }, hover, definition, None);
+                // Each grouped signature has its own semicolon in place of the inline by clause.
+                let link = if decl.delegation_group.is_some() { span } else { Span::new(span.start, span.start + 2) };
+                self.push_typed(link, hover, definition, None);
             }
         }
         match callee {
