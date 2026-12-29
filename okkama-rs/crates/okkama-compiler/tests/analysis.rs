@@ -2471,6 +2471,7 @@ fn positional_prefix_respects_call_boundaries_and_ties() {
     let many = "object V { V(); f(n is int, rest is ...int) is int { n; } }";
     for (decl, expr) in [
         (point, "let p = Point(1, y: 2);"),
+        ("object Point { has x, y is int; }", "let p = Point(1, y: 2);"),
         (many, "V().f(1, rest: [2]);"),
         (many, "V().f(n: 1, [2]...);"),
         ("", "let f = (x, y is int) is int { x + y; }; f(1, y: 2);"),

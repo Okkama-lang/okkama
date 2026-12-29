@@ -2,7 +2,7 @@
 
 ## 0.14.2
 
-- Highlight contextual `by` for action delegation (#1794).
+- Highlight contextual `by` for individual and grouped action delegation (#1794, #1800).
 
 ## 0.14.1
 

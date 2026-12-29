@@ -11106,7 +11106,7 @@ InvalidCash.negative(-50)</code></pre>
 называться одинаково. Тело может содержать:</p>
 <ul>
 <li>поля <code>has</code>;</li>
-<li>конструкторы, хотя бы один;</li>
+<li>ноль или несколько объявлений конструкторов;</li>
 <li>действия, публичные или с пометкой <code>hidden</code>;</li>
 <li>не больше одного <code>destroy</code> (глава 11);</li>
 <li>контракты <code>cap</code> (§12.8);</li>
@@ -11198,18 +11198,46 @@ main() <span class="k">is</span> int { <span class="n">0</span>; }</code></pre>
 конструктора, в области объявления: умолчание может использовать
 литералы, другие объявления и импорты, но не локальные имена вызывающего
 и не другие поля строящегося объекта.</p>
-<h2 id="123-конструкторы-явные"><span class="num">12.3</span> Конструкторы явные</h2>
-<p class="lead-in">Каждый объект объявляет хотя бы один конструктор, даже объект без
-полей. Из полей конструктор не порождается:</p>
-<pre class="okkama"><code><span class="k">object</span> <span class="t">Marker</span> {
-    <span class="t">Marker</span>();
+<h2 id="123-автоматические-и-явные-конструкторы"><span class="num">12.3</span> Автоматические и явные конструкторы</h2>
+<p class="lead-in">Если обычный объект не объявляет конструктор, при создании объекта
+можно передать его поля по имени. В примере это равносильно объявлению
+<code>Customer(:id, :name, :active);</code>.</p>
+<pre class="okkama"><code><span class="k">module</span> app v1.<span class="n">0.0</span>;
+
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+
+<span class="k">object</span> <span class="t">Customer</span> {
+    <span class="k">has</span> id <span class="k">is</span> int;
+    <span class="k">has</span> name <span class="k">is</span> string;
+    <span class="k">has</span> active <span class="k">is</span> bool = <span class="n">true</span>;
+
+    label() <span class="k">is</span> string {
+        <span class="k">if</span> active: name <span class="k">else</span>: <span class="s">&quot;#&quot;</span> + id.string();
+    }
+}
+
+main() <span class="k">is</span> int {
+    <span class="k">let</span> first = <span class="t">Customer</span>(id: <span class="n">1</span>, name: <span class="s">&quot;Alex&quot;</span>);
+    <span class="k">let</span> second = <span class="t">Customer</span>(name: <span class="s">&quot;John&quot;</span>, active: <span class="n">false</span>, id: <span class="n">2</span>);
+    <span class="t">Stdout</span>().writeln(first.label(), <span class="s">&quot; &quot;</span>, second.label());
+    <span class="n">0</span>;
 }</code></pre>
 
-<p>Объект с полями и без конструктора — ошибка,
-<code>Object "Marker" must declare a constructor</code>, даже если его
-никто никогда не создаёт. Правило намеренное. Порождённый конструктор
-сделал бы список полей частью кода каждого вызывающего, и новое поле
-молча меняло бы то, как объект создаётся.</p>
+<p class="lead-in">Вывод:</p>
+<pre class="text"><code>Alex #2</code></pre>
+<p>Обязательные поля передаются ровно один раз, в любом порядке. Поле со
+значением по умолчанию можно пропустить или переопределить. Сначала, как
+обычно, вычисляются значения по умолчанию, затем переданные значения
+заменяют их. Объект без полей <code>object Marker {}</code> создаётся
+вызовом <code>Marker()</code>.</p>
+<p>Имена и типы полей входят в API создания объекта. Сами поля остаются
+приватными, методы чтения не создаются. Чтобы оставить
+<code>active</code> внутренним полем, достаточно
+<code>Customer(:id, :name);</code>. Любой явный конструктор отключает
+автоматический, даже если ни одна перегрузка не подошла. Поэтому
+конструктор <code>Money(value is int)</code>, который проверяет значение
+и связывает поле <code>amount</code>, не позволяет обойти проверку
+вызовом <code>Money(amount: -1)</code>.</p>
 <p class="lead-in"><strong>Полный конструктор</strong> имеет параметры и тело. Тело
 связывает поля через <code>field = value;</code> или
 <code>self.field = value;</code>, допускает локальные привязки,
@@ -11235,10 +11263,11 @@ main() <span class="k">is</span> int { <span class="n">0</span>; }</code></pre>
 <li>У параметров могут быть умолчания, как у параметров действия (раздел
 13.2): <code>Cash(digit is int, cents is int = 0)</code> вызывается как
 <code>Cash(3)</code>.</li>
-<li>Вызов использует позиционные или именованные аргументы, но не смесь:
-<code>Cash(3, 25)</code> или <code>Cash(digit: 3, cents: 25)</code>.
-Позиционные аргументы связываются с <em>параметрами</em> конструктора, а
-не с порядком полей.</li>
+<li><code>Cash(3, 25)</code>, <code>Cash(digit: 3, cents: 25)</code> и
+<code>Cash(3, cents: 25)</code> задают одни и те же <em>параметры</em>
+конструктора. Позиционные аргументы заполняют их подряд, начиная с
+первого. После первого имени нужны только имена. Порядок полей остаётся
+внутренним делом объекта.</li>
 </ul>
 <h2 id="124-сокращённые-конструкторы"><span class="num">12.4</span> Сокращённые конструкторы</h2>
 <p class="lead-in">Большинство конструкторов только переписывают аргументы в поля.
@@ -11342,15 +11371,21 @@ Objects «проваливаться рано, в конструкторе» и 
 <li><p class="lead-in"><strong><code>by поле;</code> передаёт одно действие
 полю.</strong> Вместо тела, которое только передаёт вызов дальше,
 действие может назвать поле, которое делает работу:</p>
-<div class="sourceCode" id="cb104"><pre
-class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb104-1"><a href="#cb104-1" aria-hidden="true" tabindex="-1"></a><span class="kw">object</span> Conversation {</span>
-<span id="cb104-2"><a href="#cb104-2" aria-hidden="true" tabindex="-1"></a>    has origin is Connection<span class="op">;</span></span>
-<span id="cb104-3"><a href="#cb104-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb104-4"><a href="#cb104-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Conversation</span>(<span class="op">:</span>origin)<span class="op">;</span></span>
-<span id="cb104-5"><a href="#cb104-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb104-6"><a href="#cb104-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">closed</span>() is bool by origin<span class="op">;</span></span>
-<span id="cb104-7"><a href="#cb104-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">close</span>() is <span class="kw">void</span> by origin<span class="op">;</span></span>
-<span id="cb104-8"><a href="#cb104-8" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<div class="sourceCode" id="cb105"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb105-1"><a href="#cb105-1" aria-hidden="true" tabindex="-1"></a><span class="kw">object</span> Conversation {</span>
+<span id="cb105-2"><a href="#cb105-2" aria-hidden="true" tabindex="-1"></a>    has origin is Connection<span class="op">;</span></span>
+<span id="cb105-3"><a href="#cb105-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb105-4"><a href="#cb105-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Conversation</span>(<span class="op">:</span>origin)<span class="op">;</span></span>
+<span id="cb105-5"><a href="#cb105-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb105-6"><a href="#cb105-6" aria-hidden="true" tabindex="-1"></a>    by origin {</span>
+<span id="cb105-7"><a href="#cb105-7" aria-hidden="true" tabindex="-1"></a>        <span class="fu">closed</span>() is bool<span class="op">;</span></span>
+<span id="cb105-8"><a href="#cb105-8" aria-hidden="true" tabindex="-1"></a>        <span class="fu">close</span>() is <span class="kw">void</span><span class="op">;</span></span>
+<span id="cb105-9"><a href="#cb105-9" aria-hidden="true" tabindex="-1"></a>    }</span>
+<span id="cb105-10"><a href="#cb105-10" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<p>Действия, которые передают вызов одному полю, можно объединить в блок
+<code>by origin</code>. Каждая сигнатура сохраняет свои значения по
+умолчанию и проходит те же проверки, что и отдельное действие. Доступны
+только перечисленные действия.</p>
 <p><code>closed() is bool by origin;</code> значит ровно
 <code>closed() is bool { origin.closed(); }</code>. Полная сигнатура
 остаётся на обёртке, поэтому её контракт читается без заглядывания в тип
@@ -11380,20 +11415,46 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb10
 <span class="c">// acquired explicitly with `::`, and nothing else of the owner.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
+<span class="c">// A customer who can pay without sharing the card number.</span>
 <span class="k">object</span> <span class="t">Customer</span> {
     <span class="k">has</span> given, family <span class="k">is</span> string;
     <span class="k">has</span> card_number <span class="k">is</span> string;
+
+    <span class="c">// Keep the payment details in the customer.</span>
     <span class="t">Customer</span>(:given, :family, :card_number);
+
+    <span class="c">// The two fields the printer may read.</span>
     cap <span class="t">BusinessCard</span> {
-        full_name <span class="k">is</span> string { given + <span class="s">&quot; &quot;</span> + family; }
-        initials <span class="k">is</span> string { given.slice(<span class="n">0</span>, <span class="n">1</span>) + family.slice(<span class="n">0</span>, <span class="n">1</span>); }
+        <span class="c">// Given and family names separated by a space.</span>
+        full_name <span class="k">is</span> string {
+            given + <span class="s">&quot; &quot;</span> + family;
+        }
+
+        <span class="c">// The first letter of each name.</span>
+        initials <span class="k">is</span> string {
+            given.slice(<span class="n">0</span>, <span class="n">1</span>) + family.slice(<span class="n">0</span>, <span class="n">1</span>);
+        }
     }
-    charge(amount <span class="k">is</span> int) <span class="k">is</span> string { <span class="s">&quot;charged &quot;</span> + amount.string() + <span class="s">&quot; to &quot;</span> + card_number.slice(card_number.length() - <span class="n">4</span>, card_number.length()); }
+
+    <span class="c">// A receipt identifying the card by its last four digits.</span>
+    charge(amount <span class="k">is</span> int) <span class="k">is</span> string {
+        <span class="s">&quot;charged &quot;</span> + amount.string() + <span class="s">&quot; to &quot;</span> + card_number.slice(
+            card_number.length() - <span class="n">4</span>,
+            card_number.length()
+        );
+    }
 }
 
+<span class="c">// Print a name without receiving the customer.</span>
 <span class="k">object</span> <span class="t">Printer</span> {
+    <span class="c">// A printer with no state.</span>
     <span class="t">Printer</span>();
-    print(card <span class="k">is</span> <span class="t">Customer</span>::<span class="t">BusinessCard</span>) <span class="k">is</span> string { card::full_name + <span class="s">&quot; (&quot;</span> + card::initials + <span class="s">&quot;)&quot;</span>; }
+
+    <span class="c">// Combine the two computed strings.</span>
+    print(card <span class="k">is</span> <span class="t">Customer</span>::<span class="t">BusinessCard</span>) <span class="k">is</span> string {
+        <span class="k">let</span> (:full_name <span class="k">as</span> label, :initials) = card;
+        label + <span class="s">&quot; (&quot;</span> + initials + <span class="s">&quot;)&quot;</span>;
+    }
 }
 
 main() <span class="k">is</span> int {
@@ -11425,6 +11486,21 @@ alt="Рисунок 12.1. Кап даёт именованный вид толь
 <p>cap — объектный ответ на «мне нужен геттер для этого одного
 вызывающего». Ответ не в том, чтобы открыть поле всем, а в том, чтобы
 выдать именованный типизированный вид тому, кому его вручили.</p>
+<h3 id="привязка-выбранных-полей">Привязка выбранных полей</h3>
+<p class="lead-in">Обе строки для печати можно получить с одной визитки в одном
+операторе.</p>
+<pre><code>let (:full_name as label, :initials) = customer::BusinessCard;</code></pre>
+<p>Выражение <code>customer::BusinessCard</code> вычисляется один раз.
+Сначала значение <code>full_name</code> получает локальное имя
+<code>label</code>, затем читается поле <code>initials</code> под своим
+именем. Типы сохраняются. Если первое чтение выбросит ошибку, второе не
+начнётся. Чтобы прочесть только инициалы из уже полученного вида, напиши
+<code>let (:initials) = card;</code>.</p>
+<p>Владелец живёт столько же, сколько при отдельных чтениях через
+локальную переменную с этим cap. Выбрать можно только поля данного cap.
+Приватное поле <code>card_number</code> недоступно. Повтор поля или
+локального имени — ошибка. Для двух визиток в одной области видимости
+задай разные имена через <code>as</code>.</p>
 <h3 id="внутри-объекта-или-рядом-с-ним">Внутри объекта или рядом с
 ним</h3>
 <p class="lead-in">Обычно cap объявляют внутри объекта, как выше. Его можно объявить и
@@ -12274,7 +12350,8 @@ quantity 0 refused</code></pre>
 </tr>
 <tr class="even">
 <td>Конструктор</td>
-<td>пишется руками; сокращение <code>(:x)</code></td>
+<td>автоматический по именам полей, сокращённый <code>(:x)</code> или
+полный</td>
 <td>порождённый канонический, может быть компактным</td>
 <td>первичный конструктор</td>
 <td>нет; функция <code>new</code> по соглашению</td>
@@ -12337,9 +12414,10 @@ href="#ref-jep395">Bierman 2021</a>]. Разница — в методах до�
 <li><strong>Нет наследования.</strong> Семейство похожих объектов делит
 код композицией, а контракты — ролями. Гибкости больше, но больше и кода
 перенаправления (глава 14).</li>
-<li><strong>Конструкторы пишут руками.</strong> Никакой синтаксис
-записей их не порождает. Сокращения делают обычный случай одной строкой,
-а остальные — явными.</li>
+<li><strong>Имя поля может стать частью договора.</strong> При
+автоматическом создании объекта переименование поля сломает вызовы, где
+оно названо. Полный конструктор может сохранить прежнее имя параметра и
+связать новое поле.</li>
 <li><strong>Нет изменения.</strong> Объект, который естественно
 меняется, — счётчик, буфер, — становится цепочкой преемников или держит
 изменяемую часть в специальной изменяемой ячейке из библиотеки
@@ -12351,8 +12429,8 @@ href="#ref-jep395">Bierman 2021</a>]. Разница — в методах до�
 <li>успешное создание устанавливает записанные инварианты;</li>
 <li>сравнимые обычные объекты сравниваются по значению; совместное
 использование подчиняется правилам владения;</li>
-<li>его поля могут сменить представление, не затронув ни одного
-вызывающего.</li>
+<li>явный конструктор позволяет менять поля, сохраняя прежний
+вызов.</li>
 </ul>
 <div class="tailpiece"><img class="drollery" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTIwIiB3aWR0aD0iMjAwIiBoZWlnaHQ9IjEyMCI+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzZjhmNmIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjAgMTA2KSByb3RhdGUoLTE1MCkgc2NhbGUoMC41NSAwLjU1KSI+PHBhdGggZD0iTTAsMCBDLTQsLTMgLTksLTMgLTksLTggQy05LC0xMiAtNCwtMTIgMCwtMTYgQzQsLTEyIDksLTEyIDksLTggQzksLTMgNCwtMyAwLDBaIiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMCwtMSBMMCwtMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDAgMTEwKSByb3RhdGUoMTUwKSBzY2FsZSgwLjU1IDAuNTUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwMCAxMTApIHJvdGF0ZSgxODApIHNjYWxlKDAuNSAwLjUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxjaXJjbGUgY3g9IjIwIiBjeT0iMTA0IiByPSIyLjIiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiLz48Y2lyY2xlIGN4PSIxODAiIGN5PSIxMDkiIHI9IjIuMiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDkyIDEwNCkgc2NhbGUoMS4yNSAxLjI1KSI+PHBhdGggZD0iTS04LDAgQy0xNCwtMTAgLTE0LC0zMCAtNiwtMzggQzIsLTQ0IDEwLC0zNiAxMCwtMjQgQzEwLC0xMiA4LC00IDQsMFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTAsMCBRLTEyLDQgLTIsMyBMLTEsLTFaIiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMiwwIFEyLDQgMTIsMyBMOCwtMVoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tNiwtNDAgQy0xNCwtNDYgLTE0LC01OCAtNiwtNjAgQy0yLC01OCAyLC01MCAyLC00NFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tNCwtNDIgQy04LC01MCAtNiwtNjYgLTIsLTcwIEMyLC02OCA0LC01NiAyLC00NFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMywtNDYgQy01LC01NCAtNCwtNjIgLTIsLTY2IiBmaWxsPSJub25lIiBzdHJva2U9IiNjMjViNzIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTIsLTQyIEMtMiwtNTAgOCwtNTIgMTIsLTQ2IEMxNCwtNDAgOCwtMzQgMiwtMzUgQy0yLC0zNiAtMywtMzkgLTIsLTQyWiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNSIgY3k9Ii00NCIgcj0iMS4zIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9IjEyLjUiIGN5PSItNDMiIHI9IjEiIGZpbGw9IiNjMjViNzIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTTEyLC00MiBMMTgsLTQ0IE0xMiwtNDEgTDE4LC00MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGNpcmNsZSBjeD0iLTEzIiBjeT0iLTE0IiByPSI0IiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS40Ii8+PHBhdGggZD0iTTgsLTMwIEMxNCwtMzAgMTgsLTMyIDIwLC0zNiBMMTcsLTM4IEMxNCwtMzUgMTEsLTM0IDcsLTM0WiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTE5LC0zOCBMMzQsLTYyIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTE5LC0zOCBMMzQsLTYyIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMTUsLTQxIEwyMywtMzUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSIyMCIgY3k9Ii0zNyIgcj0iMi4yIiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIi8+PHBhdGggZD0iTS0xNCwtMzQgTC0yLC0zNCBMLTIsLTI0IFEtMiwtMTYgLTgsLTEyIFEtMTQsLTE2IC0xNCwtMjRaIiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48Y2lyY2xlIGN4PSItOCIgY3k9Ii0yNiIgcj0iMiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNjAgMTA1KSBzY2FsZSgtMC42IDAuNikiPjxwYXRoIGQ9Ik0tMjQsMCBDLTI0LC00IC0xNCwtNiA2LC02IEMxNiwtNiAyMiwtMTIgMjYsLTIyIEwyOSwtMjEgQzI3LC0xMCAyNCwtMiAzMCwwWiIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTI0LC0xOSBMMjIsLTM0IE0yNywtMjAgTDMwLC0zNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGNpcmNsZSBjeD0iMjIiIGN5PSItMzUiIHI9IjEuOCIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiLz48Y2lyY2xlIGN4PSIzMCIgY3k9Ii0zNSIgcj0iMS44IiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9Ii0yIiBjeT0iLTIwIiByPSIxNiIgZmlsbD0iI2M4OGEyYiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuOCIvPjxwYXRoIGQ9Ik0tMiwtMjAgbTAsMCBjNCwwIDUsNCAyLDYgYy00LDMgLTEwLDAgLTksLTYgYzEsLTggMTIsLTExIDE3LC00IGM2LDggMCwxOSAtMTAsMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvZz48L3N2Zz4K" alt=""></div><h1 class="chapter" id="глава-13-действия-преемники-и-неизменяемость" data-running="Глава 13 · Действия, преемники и неизменяемость"><small>Глава 13</small>Действия, преемники и неизменяемость</h1><div class="plate"><img class="plate-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MDAgMjMwIiB3aWR0aD0iNjAwIiBoZWlnaHQ9IjIzMCI+PGRlZnM+PHBhdHRlcm4gaWQ9InAxM2QiIHdpZHRoPSIyMiIgaGVpZ2h0PSIyMiIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHJlY3Qgd2lkdGg9IjIyIiBoZWlnaHQ9IjIyIiBmaWxsPSIjYjMyNjFlIi8+PHBhdGggZD0iTTExLDMuMyBMMTguNywxMSBMMTEsMTguNyBMMy4zLDExWiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuNiIvPjxjaXJjbGUgY3g9IjExIiBjeT0iMTEiIHI9IjIuMiIgZmlsbD0iIzJhNGQ5YiIvPjxjaXJjbGUgY3g9IjAiIGN5PSIwIiByPSIyLjQiIGZpbGw9IiMyYTRkOWIiLz48Y2lyY2xlIGN4PSIyMiIgY3k9IjAiIHI9IjIuNCIgZmlsbD0iIzJhNGQ5YiIvPjxjaXJjbGUgY3g9IjAiIGN5PSIyMiIgcj0iMi40IiBmaWxsPSIjMmE0ZDliIi8+PGNpcmNsZSBjeD0iMjIiIGN5PSIyMiIgcj0iMi40IiBmaWxsPSIjMmE0ZDliIi8+PC9wYXR0ZXJuPjxjbGlwUGF0aCBpZD0icDEzYyI+PHJlY3QgeD0iMTIiIHk9IjEyIiB3aWR0aD0iNTc2IiBoZWlnaHQ9IjIwNiIvPjwvY2xpcFBhdGg+PC9kZWZzPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSI2MDAiIGhlaWdodD0iMjMwIiBmaWxsPSIjZmJmN2VjIi8+PHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjU5NCIgaGVpZ2h0PSIyMjQiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIyLjIiLz48cmVjdCB4PSI1LjUiIHk9IjUuNSIgd2lkdGg9IjU4OSIgaGVpZ2h0PSIyMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzljN2ExMiIgc3Ryb2tlLXdpZHRoPSIwLjgiLz48cmVjdCB4PSIxMiIgeT0iMTIiIHdpZHRoPSI1NzYiIGhlaWdodD0iMjA2IiBmaWxsPSJ1cmwoI3AxM2QpIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMiIvPjxyZWN0IHg9IjguNSIgeT0iOC41IiB3aWR0aD0iNTgzIiBoZWlnaHQ9IjIxMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjMyNjFlIiBzdHJva2Utd2lkdGg9IjEuNCIvPjxwYXRoIGQ9Ik0yMiw3LjVoMC4wMU0yMiwyMjIuNWgwLjAxTTM5LDcuNWgwLjAxTTM5LDIyMi41aDAuMDFNNTYsNy41aDAuMDFNNTYsMjIyLjVoMC4wMU03Myw3LjVoMC4wMU03MywyMjIuNWgwLjAxTTkwLDcuNWgwLjAxTTkwLDIyMi41aDAuMDFNMTA3LDcuNWgwLjAxTTEwNywyMjIuNWgwLjAxTTEyNCw3LjVoMC4wMU0xMjQsMjIyLjVoMC4wMU0xNDEsNy41aDAuMDFNMTQxLDIyMi41aDAuMDFNMTU4LDcuNWgwLjAxTTE1OCwyMjIuNWgwLjAxTTE3NSw3LjVoMC4wMU0xNzUsMjIyLjVoMC4wMU0xOTIsNy41aDAuMDFNMTkyLDIyMi41aDAuMDFNMjA5LDcuNWgwLjAxTTIwOSwyMjIuNWgwLjAxTTIyNiw3LjVoMC4wMU0yMjYsMjIyLjVoMC4wMU0yNDMsNy41aDAuMDFNMjQzLDIyMi41aDAuMDFNMjYwLDcuNWgwLjAxTTI2MCwyMjIuNWgwLjAxTTI3Nyw3LjVoMC4wMU0yNzcsMjIyLjVoMC4wMU0yOTQsNy41aDAuMDFNMjk0LDIyMi41aDAuMDFNMzExLDcuNWgwLjAxTTMxMSwyMjIuNWgwLjAxTTMyOCw3LjVoMC4wMU0zMjgsMjIyLjVoMC4wMU0zNDUsNy41aDAuMDFNMzQ1LDIyMi41aDAuMDFNMzYyLDcuNWgwLjAxTTM2MiwyMjIuNWgwLjAxTTM3OSw3LjVoMC4wMU0zNzksMjIyLjVoMC4wMU0zOTYsNy41aDAuMDFNMzk2LDIyMi41aDAuMDFNNDEzLDcuNWgwLjAxTTQxMywyMjIuNWgwLjAxTTQzMCw3LjVoMC4wMU00MzAsMjIyLjVoMC4wMU00NDcsNy41aDAuMDFNNDQ3LDIyMi41aDAuMDFNNDY0LDcuNWgwLjAxTTQ2NCwyMjIuNWgwLjAxTTQ4MSw3LjVoMC4wMU00ODEsMjIyLjVoMC4wMU00OTgsNy41aDAuMDFNNDk4LDIyMi41aDAuMDFNNTE1LDcuNWgwLjAxTTUxNSwyMjIuNWgwLjAxTTUzMiw3LjVoMC4wMU01MzIsMjIyLjVoMC4wMU01NDksNy41aDAuMDFNNTQ5LDIyMi41aDAuMDFNNTY2LDcuNWgwLjAxTTU2NiwyMjIuNWgwLjAxTTcuNSwyMmgwLjAxTTU5Mi41LDIyaDAuMDFNNy41LDM5aDAuMDFNNTkyLjUsMzloMC4wMU03LjUsNTZoMC4wMU01OTIuNSw1NmgwLjAxTTcuNSw3M2gwLjAxTTU5Mi41LDczaDAuMDFNNy41LDkwaDAuMDFNNTkyLjUsOTBoMC4wMU03LjUsMTA3aDAuMDFNNTkyLjUsMTA3aDAuMDFNNy41LDEyNGgwLjAxTTU5Mi41LDEyNGgwLjAxTTcuNSwxNDFoMC4wMU01OTIuNSwxNDFoMC4wMU03LjUsMTU4aDAuMDFNNTkyLjUsMTU4aDAuMDFNNy41LDE3NWgwLjAxTTU5Mi41LDE3NWgwLjAxTTcuNSwxOTJoMC4wMU01OTIuNSwxOTJoMC4wMU03LjUsMjA5aDAuMDFNNTkyLjUsMjA5aDAuMDEiIHN0cm9rZT0iIzljN2ExMiIgc3Ryb2tlLXdpZHRoPSIyLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik03LjUsLTEgUTEyLjIsMi44IDE2LDcuNSBRMTIuMiwxMi4yIDcuNSwxNiBRMi44LDEyLjIgLTEsNy41IFEyLjgsMi44IDcuNSwtMVoiIGZpbGw9IiNiMzI2MWUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjcuNSIgY3k9IjcuNSIgcj0iMy42IiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIi8+PGNpcmNsZSBjeD0iNy41IiBjeT0iNy41IiByPSIxLjMiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTTU5Mi41LC0xIFE1OTcuMiwyLjggNjAxLDcuNSBRNTk3LjIsMTIuMiA1OTIuNSwxNiBRNTg3LjgsMTIuMiA1ODQsNy41IFE1ODcuOCwyLjggNTkyLjUsLTFaIiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48Y2lyY2xlIGN4PSI1OTIuNSIgY3k9IjcuNSIgcj0iMy42IiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIi8+PGNpcmNsZSBjeD0iNTkyLjUiIGN5PSI3LjUiIHI9IjEuMyIgZmlsbD0iIzJhNGQ5YiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiLz48cGF0aCBkPSJNNy41LDIxMy45IFExMi4yLDIxNy44IDE2LDIyMi41IFExMi4yLDIyNy4yIDcuNSwyMzEuMSBRMi44LDIyNy4yIC0xLDIyMi41IFEyLjgsMjE3LjggNy41LDIxMy45WiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNy41IiBjeT0iMjIyLjUiIHI9IjMuNiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMiIvPjxjaXJjbGUgY3g9IjcuNSIgY3k9IjIyMi41IiByPSIxLjMiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTTU5Mi41LDIxMy45IFE1OTcuMiwyMTcuOCA2MDEsMjIyLjUgUTU5Ny4yLDIyNy4yIDU5Mi41LDIzMS4xIFE1ODcuOCwyMjcuMiA1ODQsMjIyLjUgUTU4Ny44LDIxNy44IDU5Mi41LDIxMy45WiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNTkyLjUiIGN5PSIyMjIuNSIgcj0iMy42IiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIi8+PGNpcmNsZSBjeD0iNTkyLjUiIGN5PSIyMjIuNSIgcj0iMS4zIiBmaWxsPSIjMmE0ZDliIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxnIGNsaXAtcGF0aD0idXJsKCNwMTNjKSI+PHBhdGggZD0iTTAsMTg4IFE1MCwxNzAgMTAwLDE4OCBRMTUwLDE3Ny4yIDIwMCwxODggUTI1MCwxNzAgMzAwLDE4OCBRMzUwLDE3Ny4yIDQwMCwxODggUTQ1MCwxNzAgNTAwLDE4OCBRNTUwLDE3Ny4yIDYwMCwxODggTDYwMCwzODggTDAsMzg4WiIgZmlsbD0iIzNmOGY2YiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTMwMCwxMjIgTDM1Ny4zLDE0NS43IE0zMDAsMTIyIEwzMjMuNywxNzkuMyBNMzAwLDEyMiBMMjc2LjMsMTc5LjMgTTMwMCwxMjIgTDI0Mi43LDE0NS43IE0zMDAsMTIyIEwyNDIuNyw5OC4zIE0zMDAsMTIyIEwyNzYuMyw2NC43IE0zMDAsMTIyIEwzMjMuNyw2NC43IE0zMDAsMTIyIEwzNTcuMyw5OC4zICIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0zMDAsMTIyIEwzNTcuMywxNDUuNyBNMzAwLDEyMiBMMzIzLjcsMTc5LjMgTTMwMCwxMjIgTDI3Ni4zLDE3OS4zIE0zMDAsMTIyIEwyNDIuNywxNDUuNyBNMzAwLDEyMiBMMjQyLjcsOTguMyBNMzAwLDEyMiBMMjc2LjMsNjQuNyBNMzAwLDEyMiBMMzIzLjcsNjQuNyBNMzAwLDEyMiBMMzU3LjMsOTguMyAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M4OGEyYiIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjMwMCIgY3k9IjEyMiIgcj0iNjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSI4Ii8+PGNpcmNsZSBjeD0iMzAwIiBjeT0iMTIyIiByPSI2MiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzg4YTJiIiBzdHJva2Utd2lkdGg9IjUiLz48Y2lyY2xlIGN4PSIzMDAiIGN5PSIxMjIiIHI9IjEyIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44Ii8+PGNpcmNsZSBjeD0iMzAwIiBjeT0iMTIyIiByPSI0IiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIvPjxwYXRoIGQ9Ik0yNjAsMjAwIEwzMDAsMTIyIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMjYwLDIwMCBMMzAwLDEyMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzg4YTJiIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTM0MCwyMDAgTDMwMCwxMjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0zNDAsMjAwIEwzMDAsMTIyIiBmaWxsPSJub25lIiBzdHJva2U9IiNjODhhMmIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMDAgNjMpIHNjYWxlKDAuNDYgMC40NikiPjxwYXRoIGQ9Ik0tMTEsLTIgUS0xMiwyIC01LDIgTC00LC0yWiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xMSwtMiBRMTIsMiA1LDIgTDQsLTJaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0yMCwwIEMtMTgsLTIwIC0xNiwtNDAgLTEzLC01OCBRLTksLTY2IDAsLTY2IFE5LC02NiAxMywtNTggQzE2LC00MCAxOCwtMjAgMjAsMCBRMCw0IC0yMCwwWiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS03LC00OCBDLTgsLTMwIC0xMCwtMTQgLTExLC0xIE0yLC00NiBDMiwtMzAgMywtMTUgMywwIE05LC00NCBDMTEsLTI4IDEyLC0xNCAxMywtMSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTQsLTQwIFEwLC0zNiAxNCwtNDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M5YTIyNyIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yLC0zOCBMMSwtMjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M5YTIyNyIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTAsLTcyIEMtMTEsLTg3IDExLC04NyAxMCwtNzIgWiIgZmlsbD0iI2M4OGEyYiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMCIgY3k9Ii03NCIgcj0iOSIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0tOC41LC03NSBDLTgsLTg0IDgsLTg0IDguNSwtNzUgQzIuNywtNzkgLTIuNywtNzkgLTguNSwtNzVaIiBmaWxsPSIjYzg4YTJiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTguMiwtNzEuNSBDLTgsLTU5IDgsLTU5IDguMiwtNzEuNSBDNCwtNjkuNSAyLC03MC44IDAsLTY5LjggQy0yLC03MC44IC00LC02OS41IC04LjIsLTcxLjVaIiBmaWxsPSIjYzg4YTJiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTAuNCwtNjggUTEuMiwtNjcuMiAyLjgsLTY4IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTMuOCwtNzQuNiBRLTIsLTc2LjIgLTAuMiwtNzQuNiBRLTIsLTczLjQgLTMuOCwtNzQuNloiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTMuOCwtNzYuOCBRLTIsLTc3LjggLTAuMiwtNzYuOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTIsLTc0LjYgUTMuOCwtNzYuMiA1LjYsLTc0LjYgUTMuOCwtNzMuNCAyLC03NC42WiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yLC03Ni44IFEzLjgsLTc3LjggNS42LC03Ni45IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC43IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMS43LC03NSBMMi44LC03MS40IEwxLjIsLTcxIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTksLTgxIEwtOSwtODkgTC00LjUsLTg1IEwwLC05MSBMNC41LC04NSBMOSwtODkgTDksLTgxWiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xMiwtNTggQy0yMCwtNjYgLTIyLC03NiAtMjAsLTg0IEwtMTUsLTgzIEMtMTUsLTc2IC0xMiwtNzAgLTcsLTY0WiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEyLC01OCBDMjAsLTY2IDIyLC03NiAyMCwtODQgTDE1LC04MyBDMTUsLTc2IDEyLC03MCA3LC02NFoiIGZpbGw9IiNiMzI2MWUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0xOCIgY3k9Ii04NiIgcj0iMi44IiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIi8+PGNpcmNsZSBjeD0iMTgiIGN5PSItODYiIHI9IjIuOCIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMzYgMTM2KSByb3RhdGUoLTYwKSBzY2FsZSgwLjUgMC41KSI+PHBhdGggZD0iTS0xMSwtMiBRLTEyLDIgLTUsMiBMLTQsLTJaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTExLC0yIFExMiwyIDUsMiBMNCwtMloiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTIwLDAgQy0xOCwtMjAgLTE2LC00MCAtMTMsLTU4IFEtOSwtNjYgMCwtNjYgUTksLTY2IDEzLC01OCBDMTYsLTQwIDE4LC0yMCAyMCwwIFEwLDQgLTIwLDBaIiBmaWxsPSIjM2Y4ZjZiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTcsLTQ4IEMtOCwtMzAgLTEwLC0xNCAtMTEsLTEgTTIsLTQ2IEMyLC0zMCAzLC0xNSAzLDAgTTksLTQ0IEMxMSwtMjggMTIsLTE0IDEzLC0xIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xNCwtNDAgUTAsLTM2IDE0LC00MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTIsLTM4IEwxLC0yNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xMCwtNzIgQy0xMSwtODcgMTEsLTg3IDEwLC03MiBaIiBmaWxsPSIjYzg4YTJiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4zIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48Y2lyY2xlIGN4PSIwIiBjeT0iLTc0IiByPSI5IiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggZD0iTS04LjUsLTc1IEMtOCwtODQgOCwtODQgOC41LC03NSBDMi43LC03OSAtMi43LC03OSAtOC41LC03NVoiIGZpbGw9IiNjODhhMmIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMy44LC03NC42IFEtMiwtNzYuMiAtMC4yLC03NC42IFEtMiwtNzMuNCAtMy44LC03NC42WiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMy44LC03Ni44IFEtMiwtNzcuOCAtMC4yLC03Ni45IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC43IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMiwtNzQuNiBRMy44LC03Ni4yIDUuNiwtNzQuNiBRMy44LC03My40IDIsLTc0LjZaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTIsLTc2LjggUTMuOCwtNzcuOCA1LjYsLTc2LjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xLjcsLTc1IEwyLjgsLTcxLjQgTDEuMiwtNzEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMC40LC02OSBRMS4yLC02OC4yIDIuOCwtNjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0zLjIiIGN5PSItNzAuOCIgcj0iMS4zIiBmaWxsPSIjYzI1YjcyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9IjUuMiIgY3k9Ii03MC44IiByPSIxLjMiIGZpbGw9IiNjMjViNzIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTS0xMiwtNTggQy0yMCwtNjYgLTIyLC03NiAtMjAsLTg0IEwtMTUsLTgzIEMtMTUsLTc2IC0xMiwtNzAgLTcsLTY0WiIgZmlsbD0iIzNmOGY2YiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEyLC01OCBDMjAsLTY2IDIyLC03NiAyMCwtODQgTDE1LC04MyBDMTUsLTc2IDEyLC03MCA3LC02NFoiIGZpbGw9IiMzZjhmNmIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0xOCIgY3k9Ii04NiIgcj0iMi44IiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIi8+PGNpcmNsZSBjeD0iMTgiIGN5PSItODYiIHI9IjIuOCIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzNjggMTI4KSByb3RhdGUoMTEwKSBzY2FsZSgwLjUgMC41KSI+PHBhdGggZD0iTS0xMSwtMiBRLTEyLDIgLTUsMiBMLTQsLTJaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTExLC0yIFExMiwyIDUsMiBMNCwtMloiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTIwLDAgQy0xOCwtMjAgLTE2LC00MCAtMTMsLTU4IFEtOSwtNjYgMCwtNjYgUTksLTY2IDEzLC01OCBDMTYsLTQwIDE4LC0yMCAyMCwwIFEwLDQgLTIwLDBaIiBmaWxsPSIjMmE0ZDliIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTcsLTQ4IEMtOCwtMzAgLTEwLC0xNCAtMTEsLTEgTTIsLTQ2IEMyLC0zMCAzLC0xNSAzLDAgTTksLTQ0IEMxMSwtMjggMTIsLTE0IDEzLC0xIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xNCwtNDAgUTAsLTM2IDE0LC00MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTIsLTM4IEwxLC0yNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xMCwtNzIgQy0xMSwtODcgMTEsLTg3IDEwLC03MiBaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4zIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48Y2lyY2xlIGN4PSIwIiBjeT0iLTc0IiByPSI5IiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggZD0iTS04LjUsLTc1IEMtOCwtODQgOCwtODQgOC41LC03NSBDMi43LC03OSAtMi43LC03OSAtOC41LC03NVoiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMy44LC03NC42IFEtMiwtNzYuMiAtMC4yLC03NC42IFEtMiwtNzMuNCAtMy44LC03NC42WiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMy44LC03Ni44IFEtMiwtNzcuOCAtMC4yLC03Ni45IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC43IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMiwtNzQuNiBRMy44LC03Ni4yIDUuNiwtNzQuNiBRMy44LC03My40IDIsLTc0LjZaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTIsLTc2LjggUTMuOCwtNzcuOCA1LjYsLTc2LjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xLjcsLTc1IEwyLjgsLTcxLjQgTDEuMiwtNzEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMC40LC02OSBRMS4yLC02OC4yIDIuOCwtNjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0zLjIiIGN5PSItNzAuOCIgcj0iMS4zIiBmaWxsPSIjYzI1YjcyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9IjUuMiIgY3k9Ii03MC44IiByPSIxLjMiIGZpbGw9IiNjMjViNzIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTS0xMiwtNTggQy0yMCwtNjYgLTIyLC03NiAtMjAsLTg0IEwtMTUsLTgzIEMtMTUsLTc2IC0xMiwtNzAgLTcsLTY0WiIgZmlsbD0iIzJhNGQ5YiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEyLC01OCBDMjAsLTY2IDIyLC03NiAyMCwtODQgTDE1LC04MyBDMTUsLTc2IDEyLC03MCA3LC02NFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0xOCIgY3k9Ii04NiIgcj0iMi44IiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIi8+PGNpcmNsZSBjeD0iMTgiIGN5PSItODYiIHI9IjIuOCIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMjAgMTk2KSBzY2FsZSgxLjEgMS4xKSI+PHBhdGggZD0iTS0xMSwtMiBRLTEyLDIgLTUsMiBMLTQsLTJaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTExLC0yIFExMiwyIDUsMiBMNCwtMloiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTIwLDAgQy0xOCwtMjAgLTE2LC00MCAtMTMsLTU4IFEtOSwtNjYgMCwtNjYgUTksLTY2IDEzLC01OCBDMTYsLTQwIDE4LC0yMCAyMCwwIFEwLDQgLTIwLDBaIiBmaWxsPSIjYzI1YjcyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTcsLTQ4IEMtOCwtMzAgLTEwLC0xNCAtMTEsLTEgTTIsLTQ2IEMyLC0zMCAzLC0xNSAzLDAgTTksLTQ0IEMxMSwtMjggMTIsLTE0IDEzLC0xIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xMywtNTggQy0yMCwtNDAgLTIyLC0xNiAtMjEsLTIgUS0xNywtMSAtMTQsLTMgQy0xMiwtMjAgLTksLTQwIC02LC02MFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTQsLTQwIFEwLC0zNiAxNCwtNDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M5YTIyNyIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yLC0zOCBMMSwtMjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M5YTIyNyIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTAsLTcyIEMtMTEsLTg3IDExLC04NyAxMCwtNzIgWiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMCIgY3k9Ii03NCIgcj0iOSIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIGQ9Ik0tOC41LC03NSBDLTgsLTg0IDgsLTg0IDguNSwtNzUgQzIuNywtNzkgLTIuNywtNzkgLTguNSwtNzVaIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4xIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTMuOCwtNzQuNiBRLTIsLTc2LjIgLTAuMiwtNzQuNiBRLTIsLTczLjQgLTMuOCwtNzQuNloiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTMuOCwtNzYuOCBRLTIsLTc3LjggLTAuMiwtNzYuOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTIsLTc0LjYgUTMuOCwtNzYuMiA1LjYsLTc0LjYgUTMuOCwtNzMuNCAyLC03NC42WiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yLC03Ni44IFEzLjgsLTc3LjggNS42LC03Ni45IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC43IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMS43LC03NSBMMi44LC03MS40IEwxLjIsLTcxIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTAuNCwtNjkgUTEuMiwtNjguMiAyLjgsLTY5IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSItMy4yIiBjeT0iLTcwLjgiIHI9IjEuMyIgZmlsbD0iI2MyNWI3MiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiLz48Y2lyY2xlIGN4PSI1LjIiIGN5PSItNzAuOCIgcj0iMS4zIiBmaWxsPSIjYzI1YjcyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxwYXRoIGQ9Ik0tOSwtODEgTC05LC04OSBMLTQuNSwtODUgTDAsLTkxIEw0LjUsLTg1IEw5LC04OSBMOSwtODFaIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4zIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTEzLC01NiBDLTE4LC00NiAtMTYsLTM4IC04LC0zNiBMLTYsLTQxIEMtMTAsLTQzIC0xMSwtNDcgLTksLTUyWiIgZmlsbD0iI2MyNWI3MiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iLTYiIGN5PSItMzgiIHI9IjIuOCIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxwYXRoIGQ9Ik0xMSwtNTggQzIwLC01OCAyOCwtNTYgMzMsLTUyIEwzMSwtNDcgQzI2LC01MCAxOSwtNTEgMTEsLTUwWiIgZmlsbD0iI2MyNWI3MiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMzQiIGN5PSItNTAiIHI9IjIuOCIgZmlsbD0iI2ZiZjdlYyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0ODAgMTY4KSBzY2FsZSgtMC41NSAwLjU1KSI+PHBhdGggZD0iTS02LC0yNCBDLTEwLC0zMCAtMTQsLTMwIC0xNiwtMjkgQy0xMiwtMjcgLTksLTI2IC03LC0yM1oiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMSwtMjQgQy0yLC0zMSAtNiwtMzYgLTksLTM3IEMtNiwtMzIgLTQsLTI4IC00LC0yNFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik00LC0yMyBDNSwtMjggMywtMzEgMSwtMzMgQzEsLTI5IDEsLTI2IDEsLTIzWiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xNiwyIEMtMjIsLTQgLTI4LC02IC0zMSwtNSBDLTI5LDEgLTI0LDcgLTE3LDlaIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTE1LDEwIEMtMjIsNyAtMjcsOCAtMjksMTAgQy0yNSwxNCAtMjAsMTUgLTE0LDE0WiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS05LDIzIEwtMTIsMjkgTC0zLDI4WiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTcsMjQgTDUsMjkgTDEzLDI5WiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGVsbGlwc2UgY3g9IjAiIGN5PSIwIiByeD0iMTYuNSIgcnk9IjIzLjUiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIyIi8+PGVsbGlwc2UgY3g9IjAiIGN5PSIxIiByeD0iOC41IiByeT0iMTIiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PGVsbGlwc2UgY3g9IjEiIGN5PSIxIiByeD0iNS42IiByeT0iOC44IiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxlbGxpcHNlIGN4PSIyLjIiIGN5PSIxIiByeD0iMy44IiByeT0iNiIgZmlsbD0iIzJiMWQxMiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAiLz48Y2lyY2xlIGN4PSIzLjIiIGN5PSItMS42IiByPSIxLjQiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PHBhdGggZD0iTS02LC0xMyBRLTEsLTE3IDQsLTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMTcsLTEgTDMxLC0xMyBRMzQsLTE1IDM0LC0xMiBMMzQsLTkgTDI0LDAgTDM0LDkgTDM0LDEyIFEzNCwxNSAzMSwxMyBMMTcsMVoiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1NDAgMTk0KSI+PHBhdGggZD0iTS00LDAgTC0zLC0zMCBRMCwtMzQgMywtMzAgTDQsMFoiIGZpbGw9IiNjODhhMmIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ii0xMCIgY3k9Ii00MCIgcj0iMTEiIGZpbGw9IiMzZjhmNmIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48Y2lyY2xlIGN4PSIxMCIgY3k9Ii00MCIgcj0iMTEiIGZpbGw9IiMzZjhmNmIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48Y2lyY2xlIGN4PSIwIiBjeT0iLTUyIiByPSIxMyIgZmlsbD0iIzNmOGY2YiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIvPjxwYXRoIGQ9Ik0tMTIsLTQyIHEzLC0zIDYsMCBNNiwtMzggcTMsLTMgNiwwIE0tNCwtNTQgcTMsLTMgNiwwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC45IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L2c+PC9nPjxyZWN0IHg9IjEyIiB5PSIxMiIgd2lkdGg9IjU3NiIgaGVpZ2h0PSIyMDYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+Cg==" alt=""></div>
 <p class="lead-in">Глава 12 построила объекты, которые никогда не меняются. Эта глава —
@@ -12594,7 +12672,7 @@ main() <span class="k">is</span> int {
     <span class="k">let</span> out = <span class="t">Stdout</span>();
     <span class="k">let</span> hello = <span class="t">Greeter</span>(greeting: <span class="s">&quot;Hello&quot;</span>);
     out.writeln(hello.greet(<span class="s">&quot;Ada&quot;</span>));
-    out.writeln(hello.greet(<span class="s">&quot;Ada&quot;</span>, <span class="s">&quot;?&quot;</span>));
+    out.writeln(hello.greet(<span class="s">&quot;Ada&quot;</span>, mark: <span class="s">&quot;?&quot;</span>));
     out.writeln(hello.greet(mark: <span class="s">&quot;.&quot;</span>, name: <span class="s">&quot;Alan&quot;</span>));
     out.writeln(hello.describe(<span class="n">7</span>) + <span class="s">&quot; / &quot;</span> + hello.describe(<span class="s">&quot;x&quot;</span>) + <span class="s">&quot; / &quot;</span> + hello.describe(<span class="n">1.5</span>));
     out.writeln(hello.total().string() + <span class="s">&quot; &quot;</span> + hello.total(<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>).string());
@@ -12614,10 +12692,15 @@ int 7 / string x / something else
 делят его: <code>full(separator, suffix is string)</code>. Группировка
 работает в любом списке параметров, кроме вариадического параметра, у
 которого свой тип.</li>
-<li><strong>Позиционные или именованные, но не вместе.</strong>
-<code>hello.greet("Ada", "?")</code> и
-<code>hello.greet(mark: ".", name: "Alan")</code> — вызовы; смесь —
-ошибка. Именованные аргументы можно давать в любом порядке.</li>
+<li><strong>Сначала позиционные аргументы.</strong>
+<code>hello.greet("Ada", "?")</code>,
+<code>hello.greet(mark: "?", name: "Ada")</code> и
+<code>hello.greet("Ada", mark: "?")</code> передают одни и те же
+значения. Позиционные аргументы заполняют параметры подряд с первого.
+После первого имени, включая <code>:name</code>, допустимы только
+именованные аргументы в любом порядке. В
+<code>hello.greet("Ada", name: "Alan")</code> один параметр задан
+дважды, это ошибка.</li>
 <li><strong>Сокращённые аргументы.</strong> <code>:name</code> — это
 именованный аргумент <code>name: name</code>, двойник сокращённого
 конструктора (раздел 12.4) на стороне вызова:
@@ -12667,9 +12750,10 @@ enum умолчаний нет.</p>
 другой не принимает число с плавающей точкой.</p>
 <p>Правила короткие и никогда не угадывают:</p>
 <ol type="1">
-<li>Отсеиваются кандидаты с неверной арностью и те, у кого нет параметра
-с каким-либо из имён именованного вызова. Затем типы аргументов
-сверяются с объявленными.</li>
+<li>Для каждого кандидата сначала связываются позиционные аргументы,
+затем по именам заполняются оставшиеся параметры. Пропуск обязательного
+параметра, лишний аргумент, неизвестное имя или повторное связывание
+исключают кандидата. Затем проверяются типы.</li>
 <li>Если подходит фиксированный кандидат, вариадические не
 рассматриваются. Среди оставшихся кандидат без пропущенных умолчаний
 выигрывает у кандидата, которому они нужны.</li>
@@ -12764,13 +12848,19 @@ main() <span class="k">is</span> int {
 alt="Рисунок 13.1. Преемник — новый объект. Исходный остаётся каким был, и пользоваться можно обоими." /></p>
 <p class="caption">Рисунок 13.1. Преемник — новый объект. Исходный остаётся каким был, и пользоваться можно обоими.</p>
 
-<pre class="okkama"><code>ordered(price <span class="k">is</span> int) <span class="k">is</span> ^<span class="t">Tab</span> {
+<pre class="okkama"><code>ordered(price <span class="k">is</span> int) <span class="k">is</span> ^<span class="t">Self</span> {
     <span class="k">confirm</span> open <span class="k">else</span> <span class="k">throw</span> <span class="t">TabError</span>.closed;
     <span class="k">confirm</span> total + price &lt;= limit <span class="k">else</span> <span class="k">throw</span> <span class="t">TabError</span>.over_limit(total + price);
     ^items = items + <span class="n">1</span>;
     ^total = total + price;
 }</code></pre>
 
+<p>В действии объекта <code>is ^Self</code> обозначает тип этого объекта
+с текущими аргументами типа. Например, в <code>Box&lt;T&gt;</code>
+действие <code>copy() is ^Self {}</code> возвращает преемника типа
+<code>Box&lt;T&gt;</code>. Только в этой позиции <code>Self</code> имеет
+особое значение. В сигнатуре роли указывают имя роли. Выражение
+<code>self</code> обозначает получателя.</p>
 <ul>
 <li><p class="lead-in"><code>^field = value;</code> <em>подготавливает</em> новое
 значение поля. Это разрешено только в действии-преемнике. Везде
@@ -12827,6 +12917,13 @@ alt="Рисунок 13.1. Преемник — новый объект. Исхо
 <code>^count = 10; ^count = 20;</code> даёт преемника с
 <code>count</code>, равным 20. Каждая подготовка заменяет предыдущую;
 ошибки нет.</p>
+<p><code>^count += 1;</code> подготавливает то же значение, что и
+<code>^count = self.count + 1;</code>. Доступны <code>+=</code>,
+<code>-=</code> и <code>*=</code>. Каждая операция читает исходное поле
+и вычисляет правый операнд один раз. Если в поле было 4, после
+<code>^count *= 10;</code> и <code>^count += 3;</code> у преемника будет
+7. При ошибке получатель остаётся прежним. Вызовы вида
+<code>^count.update();</code> недопустимы.</p>
 <h2 id="136-результат-нужно-использовать"><span class="num">13.6</span> Результат нужно использовать</h2>
 <p class="lead-in">Преемник, который вызвали и бросили, — почти всегда ошибка:
 вызывающий хотел изменить счёт и оставил старый. Okkama делает обычную
@@ -19565,20 +19662,20 @@ main() <span class="k">is</span> int {
 <code>blade new demo</code> создаёт его в новой папке <code>demo</code>
 (имя, которое уже есть, или не имя пакета, как <code>my-app</code>, он
 отвергает):</p>
-<div class="sourceCode" id="cb222"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb222-1"><a href="#cb222-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
-<span id="cb222-2"><a href="#cb222-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
-<span id="cb222-3"><a href="#cb222-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
-<span id="cb222-4"><a href="#cb222-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb222-5"><a href="#cb222-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
-<span id="cb222-6"><a href="#cb222-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
-<span id="cb222-7"><a href="#cb222-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
-<span id="cb222-8"><a href="#cb222-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb222-9"><a href="#cb222-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
-<span id="cb222-10"><a href="#cb222-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
-<span id="cb222-11"><a href="#cb222-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
-<span id="cb222-12"><a href="#cb222-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb222-13"><a href="#cb222-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb224"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb224-1"><a href="#cb224-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
+<span id="cb224-2"><a href="#cb224-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
+<span id="cb224-3"><a href="#cb224-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
+<span id="cb224-4"><a href="#cb224-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb224-5"><a href="#cb224-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
+<span id="cb224-6"><a href="#cb224-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
+<span id="cb224-7"><a href="#cb224-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
+<span id="cb224-8"><a href="#cb224-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb224-9"><a href="#cb224-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
+<span id="cb224-10"><a href="#cb224-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
+<span id="cb224-11"><a href="#cb224-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
+<span id="cb224-12"><a href="#cb224-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb224-13"><a href="#cb224-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
 <pre class="okkama"><code><span class="k">module</span> demo;
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -19621,16 +19718,16 @@ main() <span class="k">is</span> int {
 области. Каждая из них — приложение с именем-путём относительно проекта,
 и вместо <code>[build]</code> и <code>[run]</code> в манифесте стоит
 <code>[apps]</code>:</p>
-<div class="sourceCode" id="cb223"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb223-1"><a href="#cb223-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">]</span></span>
-<span id="cb223-2"><a href="#cb223-2" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/cmd/web.ok&quot;</span>         <span class="co"># по умолчанию src/ИМЯ.ok</span></span>
-<span id="cb223-3"><a href="#cb223-3" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/cmd/web.spb&quot;</span>    <span class="co"># по умолчанию target/ИМЯ.spb</span></span>
-<span id="cb223-4"><a href="#cb223-4" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;--port&quot;</span><span class="op">,</span> <span class="st">&quot;8080&quot;</span><span class="op">]</span></span>
-<span id="cb223-5"><a href="#cb223-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb223-6"><a href="#cb223-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/cli&quot;</span><span class="kw">]</span></span>
-<span id="cb223-7"><a href="#cb223-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb223-8"><a href="#cb223-8" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">.</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb223-9"><a href="#cb223-9" aria-hidden="true" tabindex="-1"></a><span class="dt">httpkit</span> <span class="op">=</span> <span class="st">&quot;2.0.0&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb225"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb225-1"><a href="#cb225-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">]</span></span>
+<span id="cb225-2"><a href="#cb225-2" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/cmd/web.ok&quot;</span>         <span class="co"># по умолчанию src/ИМЯ.ok</span></span>
+<span id="cb225-3"><a href="#cb225-3" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/cmd/web.spb&quot;</span>    <span class="co"># по умолчанию target/ИМЯ.spb</span></span>
+<span id="cb225-4"><a href="#cb225-4" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;--port&quot;</span><span class="op">,</span> <span class="st">&quot;8080&quot;</span><span class="op">]</span></span>
+<span id="cb225-5"><a href="#cb225-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb225-6"><a href="#cb225-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/cli&quot;</span><span class="kw">]</span></span>
+<span id="cb225-7"><a href="#cb225-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb225-8"><a href="#cb225-8" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">.</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb225-9"><a href="#cb225-9" aria-hidden="true" tabindex="-1"></a><span class="dt">httpkit</span> <span class="op">=</span> <span class="st">&quot;2.0.0&quot;</span></span></code></pre></div>
 <p><code>blade build cmd/web</code> и
 <code>blade run cmd/web -- АРГУМЕНТЫ</code> работают с одним
 приложением, названным ровно так, как объявлено: <code>web</code> — это
@@ -19687,9 +19784,9 @@ blade, но держит модули Okkama в <code>src/</code>, уже пак
 устанавливает её:</p>
 <pre><code>blade add json https://example.org/okkama/json 1.4.0</code></pre>
 <p class="lead-in">записывает</p>
-<div class="sourceCode" id="cb226"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb226-1"><a href="#cb226-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb226-2"><a href="#cb226-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb228"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb228-1"><a href="#cb228-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb228-2"><a href="#cb228-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
 <p>Без <code>MIN</code> минимумом становится самый новый тег
 репозитория, так что новая зависимость начинает с актуальной версии, и
 манифест говорит, какой именно. Локальная папка объявляется руками,
@@ -23242,9 +23339,9 @@ href="#ref-armstrong2003">Armstrong 2003</a>]: Erlang держит код на C
 <p class="lead-in"><strong>Загружать ли библиотеку, решает хост.</strong> Импорт не
 может выбрать или загрузить библиотеку. В командной строке каждую
 доверенную библиотеку указывают явно:</p>
-<div class="sourceCode" id="cb264"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb264-1"><a href="#cb264-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
-<span id="cb264-2"><a href="#cb264-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
+<div class="sourceCode" id="cb266"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb266-1"><a href="#cb266-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
+<span id="cb266-2"><a href="#cb266-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
 <p>На macOS у библиотеки обычно расширение <code>.dylib</code>. Флаг
 <code>--ext</code> можно повторять. <code>--no-native</code> запрещает
 загрузку расширений независимо от порядка флагов, но не отключает нативы
@@ -23252,14 +23349,14 @@ std. Объявление без провайдера по-прежнему да
 вызове.</p>
 <p class="lead-in">В Blade то же решение выражается через манифесты (глава 19). Пакет
 указывает крейт с исходным кодом расширения:</p>
-<div class="sourceCode" id="cb265"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb265-1"><a href="#cb265-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb265-2"><a href="#cb265-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb267"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb267-1"><a href="#cb267-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
+<span id="cb267-2"><a href="#cb267-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
 <p class="lead-in">Корневой проект явно разрешает пакеты с нативным кодом, которым
 доверяет. Это касается и транзитивных зависимостей:</p>
-<div class="sourceCode" id="cb266"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb266-1"><a href="#cb266-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb266-2"><a href="#cb266-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb268"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb268-1"><a href="#cb268-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
+<span id="cb268-2"><a href="#cb268-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
 <p><code>blade sync</code> учитывает нативные пакеты, но не собирает их.
 <code>blade build</code> собирает разрешённые библиотеки;
 <code>blade run</code> при необходимости собирает их и передаёт пути
@@ -23272,36 +23369,36 @@ crates.io, так что крейт подключает его как
 <code>okkama-ext = "0.1.0"</code>; подойдёт и checkout репозитория
 Okkama на теге выпуска, по пути. Минимальная библиотека — один крейт
 типа <code>cdylib</code>:</p>
-<div class="sourceCode" id="cb267"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb267-1"><a href="#cb267-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
-<span id="cb267-2"><a href="#cb267-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
-<span id="cb267-3"><a href="#cb267-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
-<span id="cb267-4"><a href="#cb267-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
-<span id="cb267-5"><a href="#cb267-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
-<span id="cb267-6"><a href="#cb267-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb267-7"><a href="#cb267-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
-<span id="cb267-8"><a href="#cb267-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
-<span id="cb267-9"><a href="#cb267-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb267-10"><a href="#cb267-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb267-11"><a href="#cb267-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span></code></pre></div>
-<div class="sourceCode" id="cb268"><pre
-class="sourceCode rust"><code class="sourceCode rust"><span id="cb268-1"><a href="#cb268-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
-<span id="cb268-2"><a href="#cb268-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
-<span id="cb268-3"><a href="#cb268-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb268-4"><a href="#cb268-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb268-5"><a href="#cb268-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
-<span id="cb268-6"><a href="#cb268-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
-<span id="cb268-7"><a href="#cb268-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb268-8"><a href="#cb268-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb268-9"><a href="#cb268-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb268-10"><a href="#cb268-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb268-11"><a href="#cb268-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
-<span id="cb268-12"><a href="#cb268-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
-<span id="cb268-13"><a href="#cb268-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb268-14"><a href="#cb268-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
-<span id="cb268-15"><a href="#cb268-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb268-16"><a href="#cb268-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb268-17"><a href="#cb268-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb269"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb269-1"><a href="#cb269-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
+<span id="cb269-2"><a href="#cb269-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
+<span id="cb269-3"><a href="#cb269-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
+<span id="cb269-4"><a href="#cb269-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
+<span id="cb269-5"><a href="#cb269-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
+<span id="cb269-6"><a href="#cb269-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb269-7"><a href="#cb269-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
+<span id="cb269-8"><a href="#cb269-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
+<span id="cb269-9"><a href="#cb269-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb269-10"><a href="#cb269-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb269-11"><a href="#cb269-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb270"><pre
+class="sourceCode rust"><code class="sourceCode rust"><span id="cb270-1"><a href="#cb270-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
+<span id="cb270-2"><a href="#cb270-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
+<span id="cb270-3"><a href="#cb270-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb270-4"><a href="#cb270-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb270-5"><a href="#cb270-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
+<span id="cb270-6"><a href="#cb270-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
+<span id="cb270-7"><a href="#cb270-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb270-8"><a href="#cb270-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb270-9"><a href="#cb270-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb270-10"><a href="#cb270-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb270-11"><a href="#cb270-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
+<span id="cb270-12"><a href="#cb270-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
+<span id="cb270-13"><a href="#cb270-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb270-14"><a href="#cb270-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
+<span id="cb270-15"><a href="#cb270-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb270-16"><a href="#cb270-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb270-17"><a href="#cb270-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
 <p><code>#[native]</code> выводит сигнатуру из типов Rust
 (<code>i64</code> — это <code>int</code>, <code>&amp;str</code> и
 <code>String</code> — <code>string</code>,
@@ -23316,14 +23413,14 @@ class="sourceCode rust"><code class="sourceCode rust"><span id="cb268-1"><a href
 <p class="lead-in"><code>okkama ext declare</code> загружает библиотеку, читает это
 описание, не вызывая ни одного её натива, и печатает модуль, с которого
 удобно начать:</p>
-<div class="sourceCode" id="cb269"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb269-1"><a href="#cb269-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
-<span id="cb269-2"><a href="#cb269-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
-<span id="cb269-3"><a href="#cb269-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
-<span id="cb269-4"><a href="#cb269-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb269-5"><a href="#cb269-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
-<span id="cb269-6"><a href="#cb269-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb269-7"><a href="#cb269-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb271"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb271-1"><a href="#cb271-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
+<span id="cb271-2"><a href="#cb271-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
+<span id="cb271-3"><a href="#cb271-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
+<span id="cb271-4"><a href="#cb271-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb271-5"><a href="#cb271-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
+<span id="cb271-6"><a href="#cb271-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb271-7"><a href="#cb271-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
 <p class="lead-in">Символы получаются <code>greet@0::add/2</code> и
 <code>greet@0::greeting/1</code>: у модуля без версии major 0, а для
 библиотеки с <code>module@N</code> заготовка начнётся с
@@ -23341,12 +23438,12 @@ main() <span class="k">is</span> int {
     <span class="n">0</span>;
 }</code></pre>
 
-<div class="sourceCode" id="cb270"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb270-1"><a href="#cb270-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
-<span id="cb270-2"><a href="#cb270-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
-<span id="cb270-3"><a href="#cb270-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
-<span id="cb270-4"><a href="#cb270-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
-<span id="cb270-5"><a href="#cb270-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
+<div class="sourceCode" id="cb272"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb272-1"><a href="#cb272-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
+<span id="cb272-2"><a href="#cb272-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
+<span id="cb272-3"><a href="#cb272-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
+<span id="cb272-4"><a href="#cb272-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
+<span id="cb272-5"><a href="#cb272-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
 <p><code>Failure</code> доходит до программы обычным
 <code>NativeFailure</code>: <code>greeting("")</code> отказывает с кодом
 <code>empty_name</code>, доменом <code>greet</code> и операцией
@@ -29212,43 +29309,43 @@ Handbook</a>]. <code>any</code> отключает проверку. Парам�
 <p class="lead-in">Правила проще всего сравнить на одном маленьком классе. Вот
 банковский счёт на Java, написанный так, как его написал бы учебный
 курс:</p>
-<div class="sourceCode" id="cb323"><pre
-class="sourceCode java"><code class="sourceCode java"><span id="cb323-1"><a href="#cb323-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
-<span id="cb323-2"><a href="#cb323-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
-<span id="cb323-3"><a href="#cb323-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-4"><a href="#cb323-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
-<span id="cb323-5"><a href="#cb323-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
-<span id="cb323-6"><a href="#cb323-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
-<span id="cb323-7"><a href="#cb323-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-8"><a href="#cb323-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb323-9"><a href="#cb323-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
-<span id="cb323-10"><a href="#cb323-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
-<span id="cb323-11"><a href="#cb323-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
-<span id="cb323-12"><a href="#cb323-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb323-13"><a href="#cb323-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-14"><a href="#cb323-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb323-15"><a href="#cb323-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
-<span id="cb323-16"><a href="#cb323-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
-<span id="cb323-17"><a href="#cb323-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb323-18"><a href="#cb323-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-19"><a href="#cb323-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
-<span id="cb323-20"><a href="#cb323-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-21"><a href="#cb323-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb323-22"><a href="#cb323-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
-<span id="cb323-23"><a href="#cb323-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
-<span id="cb323-24"><a href="#cb323-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
-<span id="cb323-25"><a href="#cb323-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
-<span id="cb323-26"><a href="#cb323-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb323-27"><a href="#cb323-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
-<span id="cb323-28"><a href="#cb323-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb323-29"><a href="#cb323-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
-<span id="cb323-30"><a href="#cb323-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
-<span id="cb323-31"><a href="#cb323-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb323-32"><a href="#cb323-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
-<span id="cb323-33"><a href="#cb323-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb323-34"><a href="#cb323-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb323-35"><a href="#cb323-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb323-36"><a href="#cb323-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb325"><pre
+class="sourceCode java"><code class="sourceCode java"><span id="cb325-1"><a href="#cb325-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
+<span id="cb325-2"><a href="#cb325-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
+<span id="cb325-3"><a href="#cb325-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-4"><a href="#cb325-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
+<span id="cb325-5"><a href="#cb325-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
+<span id="cb325-6"><a href="#cb325-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
+<span id="cb325-7"><a href="#cb325-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-8"><a href="#cb325-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb325-9"><a href="#cb325-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
+<span id="cb325-10"><a href="#cb325-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
+<span id="cb325-11"><a href="#cb325-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
+<span id="cb325-12"><a href="#cb325-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb325-13"><a href="#cb325-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-14"><a href="#cb325-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb325-15"><a href="#cb325-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
+<span id="cb325-16"><a href="#cb325-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
+<span id="cb325-17"><a href="#cb325-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb325-18"><a href="#cb325-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-19"><a href="#cb325-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
+<span id="cb325-20"><a href="#cb325-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-21"><a href="#cb325-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb325-22"><a href="#cb325-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
+<span id="cb325-23"><a href="#cb325-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
+<span id="cb325-24"><a href="#cb325-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
+<span id="cb325-25"><a href="#cb325-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
+<span id="cb325-26"><a href="#cb325-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb325-27"><a href="#cb325-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
+<span id="cb325-28"><a href="#cb325-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb325-29"><a href="#cb325-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb325-30"><a href="#cb325-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
+<span id="cb325-31"><a href="#cb325-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb325-32"><a href="#cb325-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
+<span id="cb325-33"><a href="#cb325-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb325-34"><a href="#cb325-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb325-35"><a href="#cb325-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb325-36"><a href="#cb325-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p class="lead-in">Запущенный на Java 26, он печатает:</p>
 <pre class="text"><code>ada 700
 no bob
@@ -29576,16 +29673,17 @@ future, привязанный к имени и так и не дождавши�
 сделать ни одна из имеющихся.</p>
 <p><strong>Сокращение для объектов-данных.</strong> Глава 3 признала,
 что некоторые объекты — просто данные: точка, дата, строка из базы. Для
-них действие на каждое поле — шаблонный код, и объявление, порождающее
-конструктор и действия-аксессоры, его бы убрало. Против стоит правило,
-которое оно бы согнуло. Манифест делает умолчанием «объект отвечает на
-вопросы о себе», а «объект отдаёт свои поля» — решением, записанным в
-объекте; синтаксис записей перевернул бы это для каждого объявленного им
-объекта, а <em>Elegant Objects</em> утверждает, что такие объекты зовут
-логику жить снаружи [<a href="#ref-bugayenko2016">Bugayenko 2016</a>].
-Сокращение, которое разворачивается в обычный объект, где нет ничего,
-чего читатель не увидел бы в развёрнутом виде, сущности не добавляет;
-добавит ли оно привычку — открытая часть вопроса.</p>
+них действие на каждое поле — шаблонный код. Автоматический конструктор
+(§12.3) уже принимает поля по имени. Если бы он порождал ещё и методы
+чтения, шаблонный код исчез бы, но изменилось бы и правило. Манифест
+делает умолчанием «объект отвечает на вопросы о себе», а «объект отдаёт
+свои поля» — решением, записанным в объекте; синтаксис записей
+перевернул бы это для каждого объявленного им объекта, а <em>Elegant
+Objects</em> утверждает, что такие объекты зовут логику жить снаружи [<a
+href="#ref-bugayenko2016">Bugayenko 2016</a>]. Сокращение, которое
+разворачивается в обычный объект, где нет ничего, чего читатель не
+увидел бы в развёрнутом виде, сущности не добавляет; добавит ли оно
+привычку — открытая часть вопроса.</p>
 <p><strong>Сужение <code>any</code>.</strong> <code>any</code>
 непрозрачен: код может его хранить и передавать, а открывает его только
 слой natives (раздел 4.6). Обобщённым передатчикам — записям журнала с
@@ -29888,7 +29986,9 @@ main_decl   = [ &quot;async&quot; ] &quot;main&quot; &quot;(&quot; &quot;)&quot;
 <h3 id="объекты">Объекты</h3>
 <pre class="text"><code>object_decl   = &quot;object&quot; TYPE_NAME [ generic_params ] [ &quot;does&quot; type { &quot;,&quot; type } ] object_body ;
 object_body   = &quot;{&quot; { object_member } &quot;}&quot; ;
-object_member = has_decl | constructor | action_decl | &quot;hidden&quot; action_decl
+delegation_group = &quot;by&quot; LOWER_NAME &quot;{&quot; delegated { delegated } &quot;}&quot; ;
+delegated = [ &quot;hidden&quot; ] [ &quot;async&quot; ] LOWER_NAME parameter_list &quot;is&quot; result &quot;;&quot; ;
+object_member = delegation_group | has_decl | constructor | action_decl | &quot;hidden&quot; action_decl
               | cap_decl | destroy_decl | test_decl ;
 has_decl      = &quot;has&quot; LOWER_NAME { &quot;,&quot; LOWER_NAME } [ &quot;is&quot; type ] [ &quot;=&quot; expression ] &quot;;&quot; ;
 destroy_decl  = [ &quot;async&quot; ] &quot;destroy&quot; block ;</code></pre>
@@ -29994,7 +30094,7 @@ type_param     = TYPE_NAME [ &quot;:&quot; type ] ;                          (* 
 объявления.</p>
 <h2 id="a3-инструкции"><span class="num">A.3</span> Инструкции</h2>
 <pre class="text"><code>block     = &quot;{&quot; { statement } &quot;}&quot; ;
-statement = let_stmt | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;</code></pre>
@@ -30004,11 +30104,13 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 <code>loop</code> и <code>try</code> принимают одну необязательную
 <code>;</code>.</p>
 <pre class="text"><code>let_stmt       = &quot;let&quot; BINDING [ &quot;is&quot; type ] &quot;=&quot; expression [ &quot;else&quot; let_exit ] &quot;;&quot; ;
+cap_bindings   = &quot;let&quot; &quot;(&quot; cap_binding { &quot;,&quot; cap_binding } [ &quot;,&quot; ] &quot;)&quot; &quot;=&quot; expression &quot;;&quot; ;
+cap_binding    = &quot;:&quot; BINDING [ &quot;as&quot; BINDING ] ;
 let_exit       = &quot;next&quot; | &quot;last&quot; [ expression ] | &quot;return&quot; [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = &quot;once&quot; let_stmt ;                  (* checker: only at top level of an object&#39;s action *)
 rebind         = BINDING &quot;=&quot; expression [ &quot;if&quot; expression ] &quot;;&quot; ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = &quot;self&quot; &quot;.&quot; LOWER_NAME &quot;=&quot; expression [ &quot;if&quot; expression ] &quot;;&quot; ;     (* checker: constructors only *)
-successor_bind = &quot;^&quot; LOWER_NAME &quot;=&quot; expression [ &quot;if&quot; expression ] &quot;;&quot; ;            (* checker: successor actions only *)</code></pre>
+successor_bind = &quot;^&quot; LOWER_NAME ( &quot;=&quot; | &quot;+=&quot; | &quot;-=&quot; | &quot;*=&quot; ) expression [ &quot;if&quot; expression ] &quot;;&quot; ;            (* checker: successor actions only *)</code></pre>
 <p class="lead-in"><code>other.field = value;</code> — синтаксическая ошибка: «Only
 "self.field" may be assigned; object fields are not mutable.» Имя
 локальной привязки может быть прописным (<code>let X = 1;</code>).</p>
@@ -33571,8 +33673,8 @@ without casts and written by the runtime in one call.</td>
 которое вычисляет компилятор из литералов, других констант и операторов.
 Константа публична, если не помечена <code>hidden</code> (§19.6).</p>
 <p><strong>конструктор</strong> (constructor) — способ создать объект.
-Каждый объект объявляет хотя бы один конструктор: полный, с параметрами
-и телом, или сокращённый <code>Name(:field)</code> (§12.3, §12.4).</p>
+Если объект не объявляет полных или сокращённых конструкторов, он
+принимает поля по имени (§12.3, §12.4).</p>
 <p><strong>короткая ветка</strong> (compact case) — ветка
 <code>match</code>, записанная одной строкой:
 <code>case образец: значение;</code> (§16.4).</p>
@@ -33596,8 +33698,7 @@ without casts and written by the runtime in one call.</td>
 типа объекта, роли или перечисления, например <code>T</code> в
 <code>Box&lt;T&gt;</code>. Выводится при конструировании (§17.1).</p>
 <p><strong>объект</strong> (object) — единственное место для поведения:
-приватные поля, явные конструкторы и действия, без наследования
-(§12.1).</p>
+приватные поля, конструкторы и действия, без наследования (§12.1).</p>
 <p><strong>объект-значение</strong> (value object) — объект, все поля
 которого — скаляры, перечисления или другие объекты-значения, без
 <code>destroy</code> и без cap. Он сравнивается по полям и может быть
