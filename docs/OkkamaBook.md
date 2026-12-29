@@ -3,7 +3,7 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: Okkama 0.12.6, the third stable line. An even minor version (0.8,
+Edition: Okkama 0.13.0-dev, the unstable line. An even minor version (0.8,
 0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,
@@ -104,6 +104,59 @@ most a second after the time is up. A BigInt product that cannot fit is
 refused before it is computed.
 
 ---
+
+### Migrating to 0.13
+
+Use a 0.13 nightly for these examples. In a delegating action, change
+`value() is int uses counter;` to `value() is int by counter;`.
+The compiler can make this edit. An action or variable named `uses` keeps its name.
+
+The program below exits with 7. The constructor takes the field by name.
+The call adds 2 three times, leaving `first` at 1. The display forwards two
+actions and grants a reading whose `count` is bound locally as `result`.
+
+<!-- check: run exit=7 -->
+```typescript okkama
+module app;
+
+object Counter {
+    has n is int;
+
+    add(step is int, times is int = 1) is ^Self {
+        ^n += step * times;
+    }
+
+    value() is int {
+        n;
+    }
+
+    empty() is bool {
+        n == 0;
+    }
+}
+
+object Display {
+    has counter is Counter;
+
+    by counter {
+        value() is int;
+        empty() is bool;
+    }
+
+    cap Reading {
+        count is int {
+            counter.value();
+        }
+    }
+}
+
+main() is int {
+    let first = Counter(n: 1);
+    let display = Display(counter: first.add(2, times: 3));
+    let (:count as result) = display::Reading;
+    result;
+}
+```
 
 ## Table of Contents
 
@@ -6587,7 +6640,7 @@ object Cash {
     has digit is int;                 // private field, required
     has cents is int = 0;             // private field, defaulted
 
-    Cash(digit is int, cents is int) {  // full ctor: positional or named
+    Cash(digit is int, cents is int) {  // full constructor, e.g. Cash(3, cents: 5)
         digit = digit;
         cents = cents;
         confirm self.digit >= 0;

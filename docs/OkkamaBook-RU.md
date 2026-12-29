@@ -3,7 +3,7 @@
 
 **Полное руководство по языку программирования Okkama**
 
-Редакция: Okkama 0.12.6, третья стабильная линия. Чётная минорная версия (0.8,
+Редакция: Okkama 0.13.0-dev, нестабильная линия. Чётная минорная версия (0.8,
 0.10, …) стабильна, нечётная — нестабильна; номер патча — для мелких исправлений.
 
 Эта книга — учебник. Она учит языку с первых принципов, объясняет, *почему*
@@ -105,6 +105,60 @@ Argon2) доходит до конца, но с `--timeout` командная �
 поместится, отвергается до вычисления.
 
 ---
+
+### Переход на 0.13
+
+Для этих примеров нужна ночная сборка 0.13. В делегирующем действии замени
+`value() is int uses counter;` на `value() is int by counter;`.
+Компилятор предложит эту правку. Имена действий и переменных `uses` менять не нужно.
+
+Программа ниже завершается с кодом 7. Конструктор принимает поле по имени.
+Вызов прибавляет 2 три раза, а значение `first` остаётся равным 1.
+Объект `Display` передаёт два действия счётчику и открывает поле `count`
+через cap. Внутри `main` это поле получает локальное имя `result`.
+
+<!-- check: run exit=7 -->
+```typescript okkama
+module app;
+
+object Counter {
+    has n is int;
+
+    add(step is int, times is int = 1) is ^Self {
+        ^n += step * times;
+    }
+
+    value() is int {
+        n;
+    }
+
+    empty() is bool {
+        n == 0;
+    }
+}
+
+object Display {
+    has counter is Counter;
+
+    by counter {
+        value() is int;
+        empty() is bool;
+    }
+
+    cap Reading {
+        count is int {
+            counter.value();
+        }
+    }
+}
+
+main() is int {
+    let first = Counter(n: 1);
+    let display = Display(counter: first.add(2, times: 3));
+    let (:count as result) = display::Reading;
+    result;
+}
+```
 
 ## Оглавление
 
@@ -6838,7 +6892,7 @@ object Cash {
     has digit is int;                 // приватное поле, обязательное
     has cents is int = 0;             // приватное поле, со значением по умолчанию
 
-    Cash(digit is int, cents is int) {  // полный конструктор: позиционные или именованные
+    Cash(digit is int, cents is int) {  // полный конструктор, например Cash(3, cents: 5)
         digit = digit;
         cents = cents;
         confirm self.digit >= 0;
