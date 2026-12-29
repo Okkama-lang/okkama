@@ -92,6 +92,11 @@ class CheckVsix(unittest.TestCase):
         entries = dict(self.entries, **{"extension/package.json": json.dumps(package).encode()})
         self.assert_fails(entries, "the language okkama-template with .tok files is not contributed")
 
+    def test_capability_snippets_ship_unchanged(self):
+        entries = dict(self.entries)
+        entries["extension/capabilities.code-snippets"] += b" "
+        self.assert_fails(entries, "capabilities.code-snippets differs")
+
     def test_the_licence_ships(self):
         entries = {k: v for k, v in self.entries.items() if k != "extension/LICENSE.txt"}
         self.assert_fails(entries, "LICENSE.txt is missing")
