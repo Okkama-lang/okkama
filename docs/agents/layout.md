@@ -174,7 +174,7 @@ evolve independently and require different knowledge of the developer.
 
 - Keep next to each other an object, its local alternatives, errors and hidden details, when they explain one behaviour. The number of lines and types is a reason to reread a file, not a way to draw a boundary.
 - Put a role next to the area that states the requirements for the behaviour. A concrete implementation depends on that contract. With several consumers, find out whether they really require the same guarantees.
-- Keep caps with the owner of the representation. Put the conversion to a particular external format where the rules of that format are known.
+- Keep views with the owner of the representation. Put the conversion to a particular external format where the rules of that format are known.
 - If the collaboration of objects has rules of its own, give them a place next to the operation they define. Do not spread one scenario over files only to pass through a set of layers.
 - Extract common code when consumers share one rule and must change together. A few matching lines do not yet establish such a link.
 

@@ -172,7 +172,7 @@
   - [12.5 Several constructors](#125-several-constructors)
   - [12.6 Validation belongs in the constructor](#126-validation-belongs-in-the-constructor)
   - [12.7 Actions and hidden actions](#127-actions-and-hidden-actions)
-  - [12.8 Caps: a read-only view of an object](#128-caps-a-read-only-view-of-an-object)
+  - [12.8 Views of an object](#128-views-of-an-object)
   - [12.9 Objects are values](#129-objects-are-values)
   - [12.10 Handing `self` out of a constructor](#1210-handing-self-out-of-a-constructor)
   - [12.11 When construction fails](#1211-when-construction-fails)
@@ -1937,7 +1937,7 @@ The table lists every kind of type a program can write.
 | Map | `%K:V` | `%string:int` | 8 |
 | Object | its name | `Bottle`, `Percent` | 12 |
 | Role | its name | `Price`, `Shape` | 14 |
-| Cap | `Owner::Cap` | `Vault::Reader` | 12.8 |
+| View | `Owner::View` | `Vault::Reader` | 12.8 |
 | Enum | its name | `Unknown`, `Maybe<int>` | 16 |
 | Applied generic | `Name<T>` | `Maybe<int>`, `List<string>` | 17 |
 | Successor | `^T` | `^Bottle` | 13 |
@@ -2077,7 +2077,7 @@ anonymous action may state it, `(n is int) is int { n * 2; }`.
 
 `any` accepts scalar values, enums, ranges, collections, objects and role
 values, subject to
-the Cell restrictions of Section 18.6. Action values, futures, caps and opaque
+the Cell restrictions of Section 18.6. Action values, futures, views and opaque
 handles cannot enter it. It exists for the places
 where heterogeneity is the point: a database row of mixed columns, a log
 record with fields of different kinds, a generic transport.
@@ -2182,7 +2182,7 @@ true true true
   is a compile-time error, and so is comparing an array, a map, an object or
   an enum payload that holds a role. The program compares what the role
   answers, `first.area() == second.area()`, or a value it chooses for the
-  purpose (Chapter 14). The same holds for an `any` and for a cap (Section
+  purpose (Chapter 14). The same holds for an `any` and for a view (Section
   12.8): they are opaque, and the compiler refuses a comparison that
   reaches one at any depth, naming the path to it ("Cannot compare Order
   and Order: Order.shape → Shape is a role"). Every operation that compares follows
@@ -5398,7 +5398,7 @@ recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
 and a variant with an array in any case's payload cannot key one, not even
 through a case without a payload (issue #289, since 0.7.9). Value objects
 are objects whose fields are all scalars (`byte` included), enums, such
-variants or such objects, with no `destroy` and no caps. Because objects are
+variants or such objects, with no `destroy` and no views. Because objects are
 immutable, an object key is its fields: two equal cards are one key, exactly
 as `==` says. The map keeps its keys **in sorted order** — objects field by
 field in declaration order, variants by case in declaration order and then by
@@ -9190,7 +9190,7 @@ identities, not names.
   and an `any` box hold the identities they contain. A fresh resource put
   into a fresh array is owned by whoever owns the array, and repeated
   references never duplicate ownership.
-- **A cap is its owner.** A cap (Section 12.8) carries the object it was
+- **A view is its owner.** A view (Section 12.8) carries the object it was
   taken from. Returned from an action, it moves the object and its
   resources to the caller; taken from an object a scope owns, it borrows.
 - **Successors are independent.** A successor action returns a new object
@@ -10766,17 +10766,17 @@ treatment, with overloading, default arguments and successors, is Chapter
   written body. `by` is a word only in this position; elsewhere it is an
   ordinary name.
 
-## 12.8 Caps: a read-only view of an object
+## 12.8 Views of an object
 
 Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-**capability** is a named contract of computed fields that the object grants
-explicitly:
+**view** is a named set of read-only computed fields. An object shows a
+view by declaring it with `shows`:
 
 ```typescript okkama
 module bible/caps v1.0.0;
 
-// A cap is a named, read-only view of an object: a few computed fields,
+// An object shows a named, read-only view: a few computed fields,
 // acquired explicitly with `::`, and nothing else of the owner.
 import "io/stdout" take Stdout;
 
@@ -10837,9 +10837,9 @@ Ada Lovelace (AL)
 charged 10 to 1234
 ```
 
-![Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.](figures/cap.svg)
+![Figure 12.1. The object shows a named, read-only view; nothing else of the object is reachable through it.](figures/cap.svg)
 
-*Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.*
+*Figure 12.1. The object shows a named, read-only view; nothing else of the object is reachable through it.*
 
 - `shows BusinessCard { full_name is string { … } }` declares the computed
   fields. Their bodies read the owner's fields by name, but have no `self`
@@ -10850,7 +10850,7 @@ charged 10 to 1234
   call `charge`, read `card_number`, or turn the view back into a
   `Customer`.
 
-Caps are the object-oriented answer to "I need a getter for this one
+Views are the object-oriented answer to "I need a getter for this one
 caller". The answer is not to open the field to everyone, but to grant a
 named, typed view to whoever is handed it.
 
@@ -10865,22 +10865,22 @@ of reading `full_name`, then binds `initials` under its own name. Both locals
 have the computed fields' types. If the first read throws, the second never
 runs. To read just one field of a stored view, write `let (:initials) = card;`.
 
-The cap keeps its owner alive exactly as in separate reads through a local
-view. Only fields of that cap can be selected. A private field such as
+The view keeps its owner alive exactly as in separate reads through a local
+view. Only fields of that view can be selected. A private field such as
 `card_number` is inaccessible. Repeating a field or a local name is an error.
 To read two cards in the same scope, use different aliases for their fields.
 
 ### Inside the object or beside it
 
-A cap is usually declared inside its object, as above. It can also be
+A view is usually declared inside its object, as above. It can also be
 declared at module scope, beside an object of the same module. Its body
 then names the owner's fields through the owner type, `Box::label`:
 
 ```typescript okkama
 module bible/cap_outside v1.0.0;
 
-// A cap declared beside its object, in the object's module: the body names
-// the owner's fields through the owner type. A generic owner's cap takes the
+// A view declared beside its object, in the object's module: the body names
+// the owner's fields through the owner type. A generic owner's view takes the
 // owner's type arguments.
 import "io/stdout" take Stdout;
 
@@ -10912,26 +10912,26 @@ Output:
 [answer]
 ```
 
-Both forms share one namespace, so an object cannot have two caps of the
-same name. An imported object cannot be given a cap: only the module that
-owns an object decides what it shows. A cap of a generic object takes the
+Both forms share one namespace, so an object cannot have two views of the
+same name. An imported object cannot be given a view: only the module that
+owns an object decides what it shows. A view of a generic object takes the
 object's type parameters. It is written `Box::Tag` where it is declared and
 `Box<int>::Tag` where it is used.
 
-### What a cap field may do
+### What a view field may do
 
-A cap field's body is an ordinary Okkama block, with local bindings,
+A view field's body is an ordinary Okkama block, with local bindings,
 `if`, `match`, `confirm` and errors. It reads the owner's private fields by
 name. Three things are missing on purpose.
 
 - There is no `self`, not even inside a nested anonymous action, so the
-  body cannot call the owner's actions. Writing `self.norm()` in a cap is
+  body cannot call the owner's actions. Writing `self.norm()` in a view is
   an error:
 
   ```typescript okkama
 module bible/cap_self v1.0.0;
 
-// A cap body has no `self` and cannot call the owner's actions.
+// A view body has no `self` and cannot call the owner's actions.
 object Point {
     has x, y is int;
     Point(:x, :y);
@@ -10945,26 +10945,26 @@ main() is int { Point(x: 1, y: 2)::Shown::norm; }
 The compiler answers:
 
 ```text
-12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field
+12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a view field
 ```
 
-- A field cannot name the cap's other fields. Each field stands on the
+- A field cannot name the view's other fields. Each field stands on the
   owner alone.
 - A field is synchronous: there is no `await`. It may still return a
   Future it makes explicitly.
 
-A cap cannot write fields or stage a successor. It may call actions of the
+A view cannot write fields or stage a successor. It may call actions of the
 objects its owner holds, as `Report` below calls `hits.value()`.
 
 ### Every read computes
 
-Acquiring a cap evaluates the owner expression once. Every read of a field
+Acquiring a view evaluates the owner expression once. Every read of a field
 runs its body again, and nothing is cached, neither a value nor an error:
 
 ```typescript okkama
 module bible/cap_reads v1.0.0;
 
-// A cap computes on every read: nothing is cached, neither a value nor an
+// A view computes on every read: nothing is cached, neither a value nor an
 // error.
 import "async/atomic" take Atomic;
 import "io/stdout" take Stdout;
@@ -11010,22 +11010,22 @@ no share yet
 ```
 
 The first read of `share` throws `NoHits.none`, and the read after two hits
-returns 50. A cap is a view, not a copy. A field whose answer is expensive
+returns 50. A view does not copy its owner. A field whose answer is expensive
 belongs in an action, where `once let` (Section 13.13) can keep it.
 
-### A cap keeps its owner whole
+### A view keeps its owner whole
 
-A cap holds its owner, the whole object with everything it owns,
-including resources in its fields. For ownership (Section 11.5) a cap is
-its owner. A cap of a fresh object that an action returns moves the object
-to the caller. A cap of an object that a scope already owns borrows it,
+A view holds its owner, the whole object with everything it owns,
+including resources in its fields. For ownership (Section 11.5) a view is
+its owner. A view of a fresh object that an action returns moves the object
+to the caller. A view of an object that a scope already owns borrows it,
 like an alias:
 
 ```typescript okkama
 module bible/cap_owner v1.0.0;
 
-// For ownership a cap is its owner: a cap of a fresh object moves the
-// object, resources and all, to whoever receives it; a cap of an object a
+// For ownership a view is its owner: a view of a fresh object moves the
+// object, resources and all, to whoever receives it; a view of an object a
 // scope already owns borrows it.
 
 import "io/stdout" take Stdout;
@@ -11075,17 +11075,17 @@ close ada
 ```
 
 `ada`'s log is closed when `main` ends, because her account came to `main`
-inside the cap. `bob`'s log is closed when the inner block that owns his
+inside the view. `bob`'s log is closed when the inner block that owns his
 account ends.
 
-A cap is also bound to the version it was taken from. A successor
-(Chapter 13) is a new version, with caps of its own:
+A view is also bound to the version it was taken from. A successor
+(Chapter 13) is a new version, with views of its own:
 
 ```typescript okkama
 module bible/cap_snapshot v1.0.0;
 
-// A cap stays bound to the version of the object it was taken from; a
-// successor has caps of its own.
+// A view stays bound to the version of the object it was taken from; a
+// successor has views of its own.
 import "io/stdout" take Stdout;
 
 object Order {
@@ -11120,23 +11120,23 @@ Output:
 
 `before` still reads the open order after `settled()` made the paid one.
 
-### What a cap is not
+### What a view is not
 
-A cap's type is exact. Locals, parameters, results, fields, collections,
+A view's type is exact. Locals, parameters, results, fields, collections,
 generics, closures and Futures keep `Customer::BusinessCard` as it is.
-A cap cannot be boxed as `any`. Nothing turns a cap back into its owner: there is no
+A view cannot be boxed as `any`. Nothing turns a view back into its owner: there is no
 conversion, and no pattern or reflection reaches the owner through it.
 
-A cap has no equality, no ordering and no hashing, so it cannot be a map
-key. Neither can anything that holds one: comparing an object with a cap
+A view has no equality, no ordering and no hashing, so it cannot be a map
+key. Neither can anything that holds one: comparing an object with a view
 field, or an array of such objects, is refused too, and the message walks
-the path to the cap, `Cannot compare @Holder and @Holder: @Holder → Holder.v
-→ Owner::View is a cap`. A cap is not formatted or serialized automatically:
+the path to the view, `Cannot compare @Holder and @Holder: @Holder → Holder.v
+→ Owner::View is a view`. A view is not formatted or serialized automatically:
 
 ```typescript okkama
 module bible/cap_compare v1.0.0;
 
-// A cap has no equality: two views are not values to compare.
+// A view has no equality: two views are not values to compare.
 object Point {
     has x, y is int;
     Point(:x, :y);
@@ -11152,17 +11152,17 @@ main() is int {
 The compiler answers:
 
 ```text
-12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a cap
+12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a view
 ```
 
-A cap cannot become a role, have constructors, actions, `has` fields or
-nested caps, or be constructed by hand. It is an interface boundary and
+A view cannot become a role, have constructors, actions, `has` fields or
+nested views, or be constructed by hand. It is an interface boundary and
 nothing more. It promises no secrecy against code that holds the full
 object, no purity, since a field may call actions of objects the owner
-holds, and no revocation: a cap handed out stays readable as long as it
+holds, and no revocation: a view handed out stays readable as long as it
 lives.
 
-### Cap, role or hidden action
+### View, role or hidden action
 
 Three tools look alike.
 
@@ -11170,22 +11170,22 @@ Three tools look alike.
 |---|---|---|
 | hidden action | what the object does inside | the object, for itself |
 | role (Chapter 14) | what any object of the role can do | the role, for every implementation |
-| cap | what this object shows to whoever it hands it | the object, for one view |
+| view | what this object shows to whoever it hands it | the object, for one view |
 
 A role is behaviour that many objects provide; a caller holding a role does
-not know which object it holds. A cap belongs to one object and shows its
+not know which object it holds. A view belongs to one object and shows its
 state; the caller knows exactly whose view it reads. A hidden action is not
 seen at all.
 
 The standard library follows one rule (Chapter 22): **an object reveals
-itself through a cap**. It declares about 130 caps, named for the part they
+itself through a view**. It declares about 130 views, named for the part they
 show: `page::Head::status`, `date::Calendar::year`, `range::Bounds::start`,
-`duration::Span::seconds`. A cap holds facts that are already computed, or
+`duration::Span::seconds`. A view holds facts that are already computed, or
 that are trivial to compute, such as a parsed part of a URL or a date's
 year. Anything that is work stays an action: `file.text()` reads a file and
-`response.body()` reads a body, so neither is a cap.
+`response.body()` reads a body, so neither is a view.
 
-### Caps elsewhere
+### Views elsewhere
 
 Most languages answer "show this caller a few facts" with accessors that
 everyone can call. A Java record gives every component a public accessor
@@ -11201,9 +11201,9 @@ gets the rest [[TypeScript Handbook](#ref-tscompat)].
 Object-capability languages take another view of what a reference
 means: holding one *is* the authority to use it, and a narrower facet is a
 separate object that forwards only some requests [[Miller 2006](#ref-miller2006)]. An Okkama
-cap is closer to such a facet than to a getter. It is a separate,
+view is closer to such a facet than to a getter. It is a separate,
 nominal type, the holder cannot widen it, and the owner chooses what it
-shows. It is not an authority boundary, though: a cap shows state and
+shows. It is not an authority boundary, though: a view shows state and
 grants no actions.
 
 ## 12.9 Objects are values
@@ -11222,7 +11222,7 @@ behind it (Section 4.7). The rule reaches through every level: an object
 that holds an `Order` with a role field is not comparable either, and the
 compiler names the path, `Cannot compare Basket and Basket: Basket.order →
 Order.pricing → Pricing is a role`. A field of type `any` does the same
-(`Box.v → any is opaque`), and so does a cap (§12.8).
+(`Box.v → any is opaque`), and so does a view (§12.8).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are
@@ -11231,7 +11231,7 @@ as map keys: a `%Card:int` keys on the card's fields, ordered by them, so
 `more[Card(10, Suit.hearts)]` finds an entry made with another `Card` of
 the same rank and suit. A key object must be a value through and through:
 every field a scalar, an enum or another such object, and no `destroy` and
-no caps. `%Tagged:int` for an object with a `tags is @string` field is
+no views. `%Tagged:int` for an object with a `tags is @string` field is
 rejected: `Map key type Tagged cannot be a key: field "tags" is @string`.
 Objects that should compare by something else, such as a business key,
 expose an action for it, and the map keys on that action's result instead.
@@ -13212,8 +13212,8 @@ a label. It cannot learn the balance, even with a cast, because the
 language has no cast to try.
 
 A role limits what a holder may *do*. To let a holder only *see* part of
-an object's state, the object grants a cap instead (Section 12.8): a named
-view of computed fields, with no actions at all.
+an object's state, the object shows a view (Section 12.8) with computed
+fields and no actions.
 
 Exceptions do not reopen the restriction either. Objects cannot do `Error`:
 
@@ -14244,7 +14244,7 @@ not imported; using its assertions outside a running test fails at run time:
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
   language's structural equality, deep through collections and objects,
-  with its limits: a value that holds a role, a cap or `any` is refused at
+  with its limits: a value that holds a role, a view or `any` is refused at
   compile time, as `==` refuses it (Section 4.7);
 - `test.close(actual, expected, tolerance)` compares two floats: they pass
   when equal or no further apart than the tolerance, and a NaN is never
@@ -16650,7 +16650,7 @@ in. The common case still works because inference reads the target first:
 
 ### A parameter that a body compares
 
-Equality is a static rule (Section 4.7): values of a role type, `any`, caps
+Equality is a static rule (Section 4.7): values of a role type, `any`, views
 and opaque handles do not compare, at any depth. A generic body does not know
 its `T`, so the rule is checked where `T` is known, at the specialization.
 When a declaration compares values whose type contains a parameter (with
@@ -16727,7 +16727,7 @@ Every generic error comes from one of a few checks, and its message says which:
 | `Cannot infer generic parameter "T" for object "X"` | no argument gives evidence (empty collections, no arguments) and no target is declared | declare the type of the binding, field or parameter |
 | `… has type A, which does not satisfy R<A>` | the inferred type does not implement the bound | implement the role, or wrap the value in an object that does |
 | `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, a string, an enum, a value object or a variant of key types |
-| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a cap, or something holding one) | compare what the role declares, or use a concrete type |
+| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a view, or something holding one) | compare what the role declares, or use a concrete type |
 | `Ambiguous construction of "X": constructors infer different generic arguments` | two constructors fit with different specializations | declare the target type |
 | `Generic type "X" expects N type argument(s), got M` | a written type has the wrong arity | write every argument |
 | `A type is not a value` | an attempt to specialize at the call, `Box<int>(…)` | move the type to the binding |
@@ -18784,7 +18784,7 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   converts back (Chapter 14), so outside code holds only the view.
 - **Public signatures cannot name hidden types.** Parameters and results of
   public actions, constructor parameters, role signatures, enum payloads,
-  generic arguments and bounds, cap fields and the types of public constants
+  generic arguments and bounds, view fields and the types of public constants
   are all public. Any of them that names or holds a hidden type is an error
   at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`
   (`Public constant "DEFAULT" exposes hidden type "Secret"`, #1435). Hidden actions,
@@ -22981,15 +22981,15 @@ Five rules follow from it.
   language takes from Elegant Objects [[Bugayenko 2016](#ref-bugayenko2016)].
 - **An object knows what it gives, and in what form.** A caller never wraps
   an answer in a decoder or a formatter to use it. A captured process
-  answers its output as text through a cap, `done::Captured::output`, and
+  answers its output as text through a view, `done::Captured::output`, and
   as exact bytes through another, `done::Bytes::output`; an instant answers
   `instant.string()`; a date answers `date.days_until(other)`. Decoders and
   formatters still exist for the rare explicit case, and the object uses
   them inside its own actions.
-- **An object reveals itself through a cap** (Section 12.8). What callers
-  may see of an object is a cap of computed fields, named for the part it shows:
+- **An object reveals itself through a view** (Section 12.8). What callers
+  may see of an object is a view of computed fields, named for the part it shows:
   `page::Head::status`, `date::Calendar::year`, `range::Bounds::start`. A
-  cap holds only what is already computed or trivially computable; work —
+  view holds only what is already computed or trivially computable; work —
   opening a stream, parsing a body — stays an action: `file.text()`,
   `response.body()`.
 - **Constructors bind; actions compute.** A constructor checks its
@@ -23374,7 +23374,7 @@ they should be named.
   them to name and to find, and `okkama man` is part of the answer to the
   finding.
 - **Less familiar shapes.** A programmer arriving from Java looks for
-  `getStatus()` and finds a cap, `page::Head::status`, or an action named
+  `getStatus()` and finds a view, `page::Head::status`, or an action named
   for its answer. The shape is learnt once, but it is learnt.
 - **Renames have a price.** Making one name mean one thing renamed 406
   actions across std in one review. Programs written before 0.5.4 had to
@@ -23569,7 +23569,7 @@ it has already given the earlier records when it meets a mistake.
 ```typescript okkama
 module bible/url v1.0.0;
 
-// A URL taken apart through its cap, its query read by name, and a relative
+// A URL taken apart through its view, its query read by name, and a relative
 // reference resolved against it (RFC 3986).
 import "url/value" take ParsedUrl;
 import "url/query" take ParsedQuery;
@@ -23599,7 +23599,7 @@ https://ada@example.org:8443/
 ```
 
 `ParsedUrl(text).parts()` takes a URL apart without changing it, and the
-parts are read through a cap (Section 12.8): `page::Parts::host` is a
+parts are read through a view (Section 12.8): `page::Parts::host` is a
 `Maybe<string>`, because a URL may have no host. The query is a separate
 object, read by name. `resolved` follows RFC 3986: `../api/ref` from
 `/docs/guide/intro` climbs out of `guide`, and the authority stays.
@@ -28361,7 +28361,7 @@ and what is missing.
 | Change | mutable fields; records with final components | `val`/`var`; `copy` on data classes [[Kotlin documentation](#ref-kotlindata)] | mutable | immutable bindings, `mut` | immutable; `IORef`, `ST` | immutable bindings; mutable fields and `ref` | successors; `Cell` in synchronous code (Chapter 13) |
 | Implementation inheritance | classes, single | classes, final unless `open` [[Kotlin documentation](#ref-kotlininheritance)] | none; embedding | none | none | classes, rarely used | none (Chapter 2) |
 | Contracts | interfaces, with default methods | interfaces | interfaces, structural | traits | type classes | module signatures | roles, nominal, no bodies (Chapter 14) |
-| Showing state | getters; record accessors [[Bierman 2021](#ref-jep395)] | properties | exported fields and methods | `pub` fields, methods | record fields, export lists | record fields, abstract types | caps the object grants (Section 12.8) |
+| Showing state | getters; record accessors [[Bierman 2021](#ref-jep395)] | properties | exported fields and methods | `pub` fields, methods | record fields, export lists | record fields, abstract types | views the object shows (Section 12.8) |
 | Failures | checked and unchecked exceptions | unchecked exceptions [[Kotlin documentation](#ref-kotlinexceptions)] | error values, `panic` | `Result`, `panic` | `Maybe`, `Either`; exceptions in `IO` | exceptions, `result` | typed errors and panics (Chapter 10) |
 | Resource release | `try`-with-resources | `use` [[Kotlin standard library](#ref-kotlinuse)] | `defer` | `Drop` | `bracket` [[Haskell base library](#ref-hsexception)] | `Fun.protect` [[OCaml Manual](#ref-ocamlfun)] | `destroy`, `defer` (Chapter 11) |
 | Integers | fixed width, wrap | fixed width, wrap | fixed width, wrap | panic in debug builds, wrap in release | `Int` bounded, `Integer` unbounded | fixed width, wrap [[OCaml Manual](#ref-ocamlint)] | unbounded (Chapter 5) |
@@ -28786,7 +28786,7 @@ Each change in the port is a decision that the Java version left implicit.
   `confirm … else throw`, and neither constructor accepts a negative initial balance.
 
 What the port did not need: getters (`shown()` is the one question the
-program asks; a caller that needed a few facts would get a cap, Section 12.8), a `final` keyword (every field is final), and a check that
+program asks; a caller that needed a few facts would get a view, Section 12.8), a `final` keyword (every field is final), and a check that
 `owner` is not null (a `string` cannot be absent). The port is about as long
 as the original; it says more about what can happen.
 
@@ -29082,7 +29082,7 @@ case by position, with three classes.
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, view and view-field names: any case *)
 ```
 
 A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
@@ -29112,7 +29112,7 @@ position:
 | Word | Meaning |
 |---|---|
 | `hidden` | before `object`, `role`, `enum` or `const` at module scope; before an action in an object |
-| `shows` | starts a capability when another identifier follows |
+| `shows` | starts a view declaration when another identifier follows |
 | `once` | only directly before `let` |
 | `void` | result marker after `is` |
 | `main` | the only action allowed at module scope |
@@ -29202,7 +29202,7 @@ module declarations."). A standard-library path such as
 
 ```text
 module_item = [ "hidden" ] ( object_decl | role_decl | enum_decl | const_decl )
-            | external_cap
+            | external_view
             | test_decl
             | native_decl
             | main_decl ;
@@ -29225,7 +29225,7 @@ object_body   = "{" { object_member } "}" ;
 delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
 delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
 object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
-              | cap_decl | destroy_decl | test_decl ;
+              | view_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
@@ -29233,7 +29233,7 @@ destroy_decl  = [ "async" ] "destroy" block ;
 - An object header takes no parameters: "Object headers do not accept
   parameters in v1.0."
 - `hidden` may stand only before an action. Before a constructor, a field, a
-  cap, `destroy` or a test it is a syntax error. `hidden(` is an action named
+  view, `destroy` or a test it is a syntax error. `hidden(` is an action named
   `hidden`, and `has(` is an action named `has`.
 - A field without a type takes it from its initializer, at compile time:
   `has x = 1;` is `has x is int = 1;`. With neither a type nor an initializer
@@ -29279,15 +29279,15 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 - Defaults are rejected by the checker in role signatures, enum payloads,
   natives (syntax error), and actions with a variadic parameter.
 
-### Caps
+### Views
 
 ```text
-cap_decl     = "shows" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "shows" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
-cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
+view_decl     = "shows" BINDING "{" { view_field } "}" ;               (* inside an object *)
+external_view = "shows" name "::" BINDING "{" { view_field } "}" ;     (* at module scope *)
+view_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 
-Inside an external cap, `Owner::field` reads a private field of the owner.
+Inside an external view, `Owner::field` reads a private field of the owner.
 
 ### Roles, fakes and enums
 
@@ -29299,7 +29299,7 @@ fake_decl   = "fake" object_body ;
 ```
 
 Role type parameters cannot have bounds: "Generic bounds are currently
-supported only on object declarations." A cap in a role or a fake is an
+supported only on object declarations." A view in a role or a fake is an
 error. A fake body uses the object-member grammar without the
 constructor-name check.
 
@@ -29345,7 +29345,7 @@ A parameter may not repeat or shadow the declaration's own name.
 
 ```text
 block     = "{" { statement } "}" ;
-statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | view_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
@@ -29357,8 +29357,8 @@ one optional `;`.
 
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
-cap_bindings   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expression ";" ;
-cap_binding    = ":" BINDING [ "as" BINDING ] ;
+view_bindings   = "let" "(" view_binding { "," view_binding } [ "," ] ")" "=" expression ";" ;
+view_binding    = ":" BINDING [ "as" BINDING ] ;
 let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
@@ -29621,8 +29621,8 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 - `void` is only a result marker: "void is only allowed as an action result
   marker."
 - Type arguments take no trailing comma.
-- `ns.Name` names a type through an import namespace. `Owner::Cap` and
-  `Box<int>::Tag` name cap types.
+- `ns.Name` names a type through an import namespace. `Owner::View` and
+  `Box<int>::Tag` name view types.
 - The built-in names are ordinary identifiers that the checker resolves:
   `int`, `float`, `rat`, `byte`, `bool`, `string`, `char`, `any`, and the
   generics `Future<T>`, `Maybe<T>` and `Presence<T>`.
@@ -29635,7 +29635,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `(int, int) is int` | synchronous action type |
 | `async (int) is string` | async action type (a bound async action) |
 | `Box<Maybe<int>>` | nested arguments (`>>` is split) |
-| `Customer::BusinessCard` | cap type |
+| `Customer::BusinessCard` | view type |
 
 # Appendix B. Builtin Actions
 
@@ -29752,7 +29752,7 @@ convert.
 
 `contains`, `index_of` and `-` compare with `==`, so they take only elements
 that compare: on an array of a role, or of anything that holds a role, `any`
-or a cap, they are refused at compile time, as `==` is (`Cannot compare R
+or a view, they are refused at compile time, as `==` is (`Cannot compare R
 and R: R is a role`, Section 4.7).
 
 ## B.5 Maps `%K:V`
@@ -30380,7 +30380,7 @@ it (§11.5).
 (§18.1), and may be async (§18.7).
 
 **any** — An opaque common type for admissible values (excluding direct
-action values, futures, caps and native handles). A value put into `any`
+action values, futures, views and native handles). A value put into `any`
 becomes an opaque box: it can
 be stored and passed on, but not narrowed back to what it was, and it does
 not compare with `==` (§4.6, §4.7).
@@ -30425,10 +30425,6 @@ standard declarations in scope, such as `Comparing` for object ordering
 
 **Cancelled** — The built-in failure that `await` throws for a future whose
 cancellation has finished (§20.5).
-
-**cap** — A named contract of computed fields that an object grants: a
-read-only view, acquired with `object::Cap` and read with `card::field`
-(§12.8).
 
 **Cell** — `cell`'s `Cell<T>`: a mutable container confined to synchronous code.
 It cannot be a field and cannot be used in async code (§13.11).
@@ -30629,11 +30625,15 @@ a `Type` and returns the error caught (§15.2).
 transition returns the role of the next state (§14.5).
 
 **value object** — An object whose fields are scalars, enums or other value
-objects, with no `destroy` and no caps. It compares by its fields and can
+objects, with no `destroy` and no views. It compares by its fields and can
 be a map key (§12.9).
 
 **variadic parameter** — A last parameter `values is ...T` that takes zero or
 more positional arguments, unpacked with `values...` (§13.4).
+
+**view** — A named set of read-only computed fields. An object declares
+a view with `shows Card { … }`. Use `object::Card` to obtain it and `card::field` to read it
+(§12.8).
 
 **void** — The marker for an action that returns no value. It is not a type
 (§13.1).

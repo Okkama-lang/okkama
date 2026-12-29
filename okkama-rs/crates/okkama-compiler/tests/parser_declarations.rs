@@ -644,11 +644,11 @@ fn roles_fakes_and_tests() {
         ),
         (
             "role Named { shows Card {} }",
-            "Caps are only allowed inside objects.",
+            "Declare a view inside an object or at module scope.",
         ),
         (
             "role Named { fake { shows Card {} } }",
-            "Caps are only allowed inside objects.",
+            "Declare a view inside an object or at module scope.",
         ),
         (
             "role Named { value() is int { 1; } }",
@@ -837,7 +837,7 @@ fn old_capability_declarations_point_to_shows() {
     for declaration in ["object C { cap Card {} }", "cap C::Card {}"] {
         assert_rejects(
             &format!("module app v1.0.0; {declaration}"),
-            "Replace 'cap' with 'shows' to declare a capability.",
+            "Replace 'cap' with 'shows' to declare a view.",
         );
     }
 }
@@ -878,13 +878,13 @@ fn caps_and_owner_field_reads() {
             "module app v1.0.0; object Owner {{ Owner(); shows Card {member} }}"
         ));
         assert!(
-            message.contains("cap") || message.contains("computed field"),
+            message.contains("view") || message.contains("computed field"),
             "{member}: {message}"
         );
     }
     assert_rejects(
         "module app v1.0.0; shows Card {}",
-        "A module-level cap requires Owner::Name.",
+        "A module-level view requires Owner::Name.",
     );
     // `shows`, `cap` and `view` stay ordinary identifiers elsewhere.
     parse_ok(
@@ -902,16 +902,16 @@ fn removed_object_views() {
             &format!(
                 "module app v1.0.0; object Customer {{ has email is string; Customer(:email); {declaration} }}"
             ),
-            "Object views have been removed.",
+            "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
         );
     }
     assert_rejects(
         "module app v1.0.0; view Public(email);",
-        "Object views have been removed.",
+        "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
     );
     assert_rejects(
         "module app v1.0.0; role R { view Public(email); }",
-        "Object views have been removed.",
+        "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
     );
 }
 

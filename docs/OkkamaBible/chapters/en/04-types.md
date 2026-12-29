@@ -43,7 +43,7 @@ The table lists every kind of type a program can write.
 | Map | `%K:V` | `%string:int` | 8 |
 | Object | its name | `Bottle`, `Percent` | 12 |
 | Role | its name | `Price`, `Shape` | 14 |
-| Cap | `Owner::Cap` | `Vault::Reader` | 12.8 |
+| View | `Owner::View` | `Vault::Reader` | 12.8 |
 | Enum | its name | `Unknown`, `Maybe<int>` | 16 |
 | Applied generic | `Name<T>` | `Maybe<int>`, `List<string>` | 17 |
 | Successor | `^T` | `^Bottle` | 13 |
@@ -141,7 +141,7 @@ anonymous action may state it, `(n is int) is int { n * 2; }`.
 
 `any` accepts scalar values, enums, ranges, collections, objects and role
 values, subject to
-the Cell restrictions of Section 18.6. Action values, futures, caps and opaque
+the Cell restrictions of Section 18.6. Action values, futures, views and opaque
 handles cannot enter it. It exists for the places
 where heterogeneity is the point: a database row of mixed columns, a log
 record with fields of different kinds, a generic transport.
@@ -185,7 +185,7 @@ when they currently hold equal values.
   is a compile-time error, and so is comparing an array, a map, an object or
   an enum payload that holds a role. The program compares what the role
   answers, `first.area() == second.area()`, or a value it chooses for the
-  purpose (Chapter 14). The same holds for an `any` and for a cap (Section
+  purpose (Chapter 14). The same holds for an `any` and for a view (Section
   12.8): they are opaque, and the compiler refuses a comparison that
   reaches one at any depth, naming the path to it ("Cannot compare Order
   and Order: Order.shape → Shape is a role"). Every operation that compares follows

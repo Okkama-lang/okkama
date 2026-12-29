@@ -2318,7 +2318,7 @@ object RequestHead {
     }
 }
 
-// An HTTP request: its head through the cap `Head`, and its body.
+// An HTTP request: its head through the view `Head`, and its body.
 object Request does Adding<Header, Request> {
     has head is RequestHead;
     has body is BodyOpening;
@@ -2606,7 +2606,7 @@ object ResponseHead {
     }
 }
 
-// An HTTP response: its head through the cap `Head`, and its body.
+// An HTTP response: its head through the view `Head`, and its body.
 //
 //     let head = ResponseHead(status: Status.created, headers: location);
 //     Response(head: head, content: JsonBody(order));     // a Content

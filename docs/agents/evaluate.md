@@ -203,7 +203,7 @@ decision was handed over.
 
 ### What does not affect a score by itself
 
-The size of a file, the number of objects, roles and caps, the share of one-line
+The size of a file, the number of objects, roles and views, the share of one-line
 methods, the presence or absence of `^Type`, the number of `match` variants, the
 choice of a concrete type instead of a role and the number of tests give no
 automatic points. A short delegation may protect an important boundary. A
@@ -367,9 +367,9 @@ someone else's format.
 - **N/A** — No representation is handed over.
 - **Insufficient evidence** — By the general rule: the question is significant and the missing evidence could change the mark.
 
-**Keep in mind.** A cap, a direct argument, or the owner calling a collaborator
+**Keep in mind.** A view, a direct argument, or the owner calling a collaborator
 itself is permissible when the information is sufficiently limited. A common
-source fact may be shared. Justify splitting a shared cap by a permissible
+source fact may be shared. Justify splitting a shared view by a permissible
 change of one representation that would break the guarantee of the other.
 
 ### OI-013 · Minimal Behavioral Contracts
@@ -1013,7 +1013,7 @@ the superiority of an author or a method.
 |---|---|
 | A client reads one number | For OI-002, find out whose decision follows the read. The client's own decision is permissible. If it reconstructs the owner's rule, check the scope of the deviation. |
 | A narrow role returns a concrete object | For OI-013, check the actions available on the result and the meaning of the transition. Obtaining a new authority may be the purpose of the operation. The name of a type alone is not enough. |
-| The owner calls a collaborator itself | For OI-009, check the information actually passed. The absence of a cap does not prevent a 2. For OI-065, establish separately to whom the initiative belongs. |
+| The owner calls a collaborator itself | For OI-009, check the information actually passed. The absence of a view does not prevent a 2. For OI-065, establish separately to whom the initiative belongs. |
 | An intermediary delegates a single call | For OI-060, compare the dependencies before and after removal. Isolation from a technical contract justifies the intermediary. A mere change of name that leaves the client's knowledge the same does not. |
 | Two consumers use one representation | For OI-009, change the permitted precision or form of one answer. If the other consumer has to keep the original fact, establish where it gets it from. |
 | No `fake` is found in the code | If no behaviour is substituted, OI-064 gets N/A. If the relevant sources are unavailable, record insufficient evidence. If there is a simplified implementation, assess its contract regardless of the syntax. |
@@ -1085,7 +1085,7 @@ not ask for a reference key, statistics or a second run.
 
 1. **Fix the key before handing out the task.** For every sample, authors who are independent of the reviewer write down the promise, the applicable IDs, the decisive observation, the permissible score or range, the grounds for the neighbouring level and a plausible false remark. Resolve a disagreement about the promise itself before the measurement, or leave the case as exploratory. The answer of most participants does not by itself establish the reference.
 2. **Divide the examples by family.** Keep variants of one solution in one group. Use one group to refine the wording, and hold another out to check the fixed edition. Do not include private keys in the reviewer's materials. After tuning on the results of the held-out set, a new independent set is needed.
-3. **Provide variety.** Include cases of 0, 1 and 2 for every idiom, permissible exceptions, situations of N/A and incomplete sources for insufficient evidence. Check strong and weak solutions, especially the borders 6/7, 7/8 and 8/9 of D. Add control cases where keeping a shared cap, a simple type, a direct delegation or building files together is justified. Write down the expected scope of evaluation for every fragment.
+3. **Provide variety.** Include cases of 0, 1 and 2 for every idiom, permissible exceptions, situations of N/A and incomplete sources for insufficient evidence. Check strong and weak solutions, especially the borders 6/7, 7/8 and 8/9 of D. Add control cases where keeping a shared view, a simple type, a direct delegation or building files together is justified. Write down the expected scope of evaluation for every fragment.
 4. **Change one factor at a time.** Fix the input files, the mode of access, the task, the versions of the texts, the model and the reasoning mode. Use clean sessions and a balanced order of presentation. First compare the availability of the definitions, then the influence of the guides, and separately the change of the scale. For repeatability, give the same snapshot to the same reviewer again without the former answer.
 5. **Keep the primary data.** For every row store the identifiers of the example, the snapshot, the reviewer and the run, the version of the scale, the ID of the criterion, the status or number, the references to observations and the border of the choice. Record the agreed resolution separately. A statement that a guide was read confirms access. Assess understanding by the decision and its grounds.
 

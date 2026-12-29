@@ -152,7 +152,7 @@ results on every path: a dropped successor is a compile error. Combined with
 roles they give [state views](#state-views--typestate-without-new-syntax).
 
 <details>
-<summary><b>Object capabilities (`shows`): computed consumer contracts</b></summary>
+<summary><b>Object views (`shows`): computed consumer contracts</b></summary>
 
 ```typescript
 object Customer {
@@ -169,13 +169,13 @@ card::full_name;
 
 The same contract can be declared at module scope as
 `shows Customer::BusinessCard { full_name is string { Customer::given_name + " " + Customer::family_name; } }`.
-External caps require a local owner type and qualify private-field reads with
+External views require a local owner type and qualify private-field reads with
 that type. Both declaration forms share the same nominal namespace.
 
-Each read recomputes the field against the original immutable owner. Caps
+Each read recomputes the field against the original immutable owner. Views
 retain the owner safely and expose only their declared computed fields.
-Owners never convert implicitly to caps. See the working example
-and Capabilities 0.0.1 guide.
+Owners never convert implicitly to views. See [the working example](../examples/bible/12-cap.ok)
+and [the Book, §16.3](OkkamaBook.md#163-object-views-shows).
 
 </details>
 

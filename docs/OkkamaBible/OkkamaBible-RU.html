@@ -1911,8 +1911,8 @@ Release of Resource after Effective Lifetime</td>
 <td>14</td>
 </tr>
 <tr class="even">
-<td>Cap</td>
-<td><code>Владелец::Cap</code></td>
+<td>View</td>
+<td><code>Владелец::View</code></td>
 <td><code>Vault::Reader</code></td>
 <td>12.8</td>
 </tr>
@@ -2083,7 +2083,7 @@ href="#ref-milner1978">Milner 1978</a>]. Глобальный вывод мощ�
 <h2 id="46-верхний-тип-any"><span class="num">4.6</span> Верхний тип <code>any</code></h2>
 <p><code>any</code> принимает скаляры, перечисления, диапазоны,
 коллекции, объекты и значения ролей с учётом ограничений Cell из раздела
-18.6. Значения действий, будущие значения, cap и непрозрачные
+18.6. Значения действий, будущие значения, представления и непрозрачные
 дескрипторы в него войти не могут. Он существует для мест, где
 разнородность и есть суть: строка базы данных из столбцов разных видов,
 запись лога с полями разных типов, обобщённый транспорт.</p>
@@ -2178,14 +2178,14 @@ true true true</code></pre>
 полезной нагрузки варианта, которые держат роль. Программа сравнивает
 то, что отвечает роль, <code>first.area() == second.area()</code>, или
 значение, которое она выбрала для этой цели (глава 14). То же верно для
-<code>any</code> и для cap (раздел 12.8): они непрозрачны, и компилятор
-отвергает сравнение, которое добирается до них на любой глубине, называя
-путь к ним («Cannot compare Order and Order: Order.shape → Shape is a
-role»). Этому правилу следует каждая операция, которая сравнивает, —
-<code>contains</code>, <code>index_of</code>, <code>-</code> для
-массивов, шаблоны-значения, — а обобщённый объект, тело которого
-сравнивает параметр типа, принимает только сравнимые аргументы
-типа.</li>
+<code>any</code> и для представления (раздел 12.8): они непрозрачны, и
+компилятор отвергает сравнение, которое добирается до них на любой
+глубине, называя путь к ним («Cannot compare Order and Order:
+Order.shape → Shape is a role»). Этому правилу следует каждая операция,
+которая сравнивает, — <code>contains</code>, <code>index_of</code>,
+<code>-</code> для массивов, шаблоны-значения, — а обобщённый объект,
+тело которого сравнивает параметр типа, принимает только сравнимые
+аргументы типа.</li>
 <li><strong>Конструктор перечисления направляет сравнение.</strong>
 Против явно написанного случая, с любой стороны <code>==</code>,
 сравнение сравнивает случай, а затем только полезную нагрузку этого
@@ -5875,18 +5875,18 @@ main() <span class="k">is</span> int {
 нагрузке любого случая ключом быть не может, даже через случай без
 нагрузки (тикет #289, с 0.7.9). Объекты-значения — это объекты, все поля
 которых — скаляры (включая <code>byte</code>), перечисления, такие
-варианты или такие же объекты, без <code>destroy</code> и без cap.
-Объекты неизменяемы, поэтому объект-ключ — это его поля: две равные
-карты — один ключ, ровно как говорит <code>==</code>. Словарь хранит
-ключи <strong>в отсортированном порядке</strong> — объекты по полям в
-порядке объявления, варианты по случаю в порядке объявления, а затем по
-нагрузке. <code>keys()</code> и <code>values()</code> возвращают массивы
-в этом порядке, и каждая функциональная операция обходит записи в нём.
-Поэтому порядок обхода никогда не зависит от хэширования, истории
-вставок или раскладки памяти конкретного запуска: одна и та же программа
-при каждом запуске печатает одно и то же. Python в версии 3.7 стал
-сохранять в словарях порядок вставки по той же причине —
-предсказуемости, — а многие наборы тестов в языках с неупорядоченными
+варианты или такие же объекты, без <code>destroy</code> и без
+представлений. Объекты неизменяемы, поэтому объект-ключ — это его поля:
+две равные карты — один ключ, ровно как говорит <code>==</code>. Словарь
+хранит ключи <strong>в отсортированном порядке</strong> — объекты по
+полям в порядке объявления, варианты по случаю в порядке объявления, а
+затем по нагрузке. <code>keys()</code> и <code>values()</code>
+возвращают массивы в этом порядке, и каждая функциональная операция
+обходит записи в нём. Поэтому порядок обхода никогда не зависит от
+хэширования, истории вставок или раскладки памяти конкретного запуска:
+одна и та же программа при каждом запуске печатает одно и то же. Python
+в версии 3.7 стал сохранять в словарях порядок вставки по той же причине
+— предсказуемости, — а многие наборы тестов в языках с неупорядоченными
 словарями содержат обходные пути для недетерминированного вывода.</p>
 <p>Литерал называет каждый ключ один раз. Два ключа, которые компилятор
 может вычислить и которые оказываются одним ключом, —
@@ -9938,10 +9938,10 @@ alt="Рисунок 11.2. Кто чем владеет: привязка вла�
 идентичности. Новым ресурсом, положенным в новый массив, владеет тот,
 кто владеет массивом, а повторные ссылки никогда не удваивают
 владение.</li>
-<li><strong>cap — это его владелец.</strong> cap (раздел 12.8) несёт
-объект, с которого взят. Возвращённый из действия, он переносит объект и
-его ресурсы к вызывающему; взятый с объекта, которым владеет область,
-заимствует его.</li>
+<li><strong>Представление удерживает владельца.</strong> Представление
+(раздел 12.8) несёт объект, с которого взято. Возвращённое из действия,
+оно переносит объект и его ресурсы к вызывающему; взятое с объекта,
+которым владеет область, заимствует его.</li>
 <li><strong>Преемники независимы.</strong> Действие-преемник возвращает
 новый объект с новой идентичностью и собственным временем жизни (глава
 13).</li>
@@ -11457,14 +11457,15 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb10
 тела. <code>by</code> — слово только в этой позиции; в остальных местах
 это обычное имя.</p></li>
 </ul>
-<h2 id="128-cap-вид-объекта-только-для-чтения"><span class="num">12.8</span> cap: вид объекта только для чтения</h2>
+<h2 id="128-представления-объекта-view"><span class="num">12.8</span> Представления объекта (view)</h2>
 <p class="lead-in">Иногда вызывающему нужно увидеть несколько производных фактов об
 объекте и ничего больше. Передача всего объекта отдаёт всё его
-поведение. <strong>capability</strong> — именованный контракт
-вычисляемых полей, который объект явно выдаёт:</p>
+поведение. <strong>Представление (view)</strong> — именованный набор
+вычисляемых полей. Объект показывает его с помощью
+<code>shows</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/caps v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap is a named, read-only view of an object: a few computed fields,</span>
+<span class="c">// An object shows a named, read-only view: a few computed fields,</span>
 <span class="c">// acquired explicitly with `::`, and nothing else of the owner.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
@@ -11521,8 +11522,8 @@ main() <span class="k">is</span> int {
 <pre class="text"><code>Ada Lovelace (AL)
 charged 10 to 1234</code></pre>
 <p><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NjAgMjEwIiB3aWR0aD0iNzYwIiBoZWlnaHQ9IjIxMCIgcm9sZT0iaW1nIj4KPHJlY3Qgd2lkdGg9Ijc2MCIgaGVpZ2h0PSIyMTAiIHJ4PSIxNCIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjZGRlMmU4Ii8+CjxkZWZzPjxtYXJrZXIgaWQ9Im0wIiB2aWV3Qm94PSIwIDAgMTAgMTAiIHJlZlg9IjkiIHJlZlk9IjUiIG1hcmtlcldpZHRoPSI3IiBtYXJrZXJIZWlnaHQ9IjciIG9yaWVudD0iYXV0byI+PHBhdGggZD0iTTAsMCBMMTAsNSBMMCwxMCB6IiBmaWxsPSIjNmI1ZmIwIi8+PC9tYXJrZXI+PC9kZWZzPgo8cmVjdCB4PSIyNCIgeT0iMjQiIHdpZHRoPSIyNjAiIGhlaWdodD0iMTYwIiByeD0iMTIiIGZpbGw9IiNmYmVlZTYiIHN0cm9rZT0iI2MyNTcxYSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz4KPHRleHQgeD0iNDAiIHk9IjQ4IiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+Q3VzdG9tZXI8L3RleHQ+Cjx0ZXh0IHg9IjQwIiB5PSI2OCIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmhhcyBuYW1lLCBzdXJuYW1lPC90ZXh0Pgo8dGV4dCB4PSI0MCIgeT0iODYiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5oYXMgY2FyZF9udW1iZXI8L3RleHQ+Cjx0ZXh0IHg9IjQwIiB5PSIxMDQiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5jaGFyZ2Uoc3VtKSBpcyBeQ3VzdG9tZXI8L3RleHQ+CjxyZWN0IHg9IjM4MCIgeT0iMjQiIHdpZHRoPSIyMDAiIGhlaWdodD0iODYiIHJ4PSIxMiIgZmlsbD0iI2VmZWRmOCIgc3Ryb2tlPSIjNmI1ZmIwIiBzdHJva2Utd2lkdGg9IjEuNiIvPgo8dGV4dCB4PSIzOTYiIHk9IjQ4IiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+Q3VzdG9tZXI6OkJ1c2luZXNzQ2FyZDwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSI2OCIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmZ1bGxfbmFtZTwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSI4NiIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmluaXRpYWxzPC90ZXh0Pgo8cmVjdCB4PSIzODAiIHk9IjEyOCIgd2lkdGg9IjIwMCIgaGVpZ2h0PSI1NiIgcng9IjEyIiBmaWxsPSIjZWFmMWY5IiBzdHJva2U9IiMyZjZmYjMiIHN0cm9rZS13aWR0aD0iMS42Ii8+Cjx0ZXh0IHg9IjM5NiIgeT0iMTUyIiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+UHJpbnRlci5wcmludChjYXJkKTwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSIxNzIiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij7Rh9C40YLQsNC10YIgY2FyZDo6ZnVsbF9uYW1lPC90ZXh0Pgo8cGF0aCBkPSJNMjg0LDY2IEwzNzgsNjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzZiNWZiMCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjbTApIi8+Cjx0ZXh0IHg9IjMzMSIgeT0iNTYiIGZpbGw9IiM2YjVmYjAiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iNTAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5jdXN0b21lcjo6QnVzaW5lc3NDYXJkPC90ZXh0Pgo8cGF0aCBkPSJNNDgwLDExMCBMNDgwLDEyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNmI1ZmIwIiBzdHJva2Utd2lkdGg9IjEuOCIgbWFya2VyLWVuZD0idXJsKCNtMCkiLz4KPHJlY3QgeD0iNjEyIiB5PSIyNCIgd2lkdGg9IjEyNCIgaGVpZ2h0PSIxNjAiIHJ4PSIxMiIgZmlsbD0iI2Y5ZTllOCIgc3Ryb2tlPSIjYjMyNjFlIiBzdHJva2Utd2lkdGg9IjEuNiIvPgo8dGV4dCB4PSI2MjgiIHk9IjQ4IiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+0L3QtdC00L7RgdGC0YPQv9C90L48L3RleHQ+Cjx0ZXh0IHg9IjYyOCIgeT0iNjgiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5jaGFyZ2UoKTwvdGV4dD4KPHRleHQgeD0iNjI4IiB5PSI4NiIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmNhcmRfbnVtYmVyPC90ZXh0Pgo8dGV4dCB4PSI2MjgiIHk9IjEwNCIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPtGB0LDQvCBDdXN0b21lcjwvdGV4dD4KPC9zdmc+"
-alt="Рисунок 12.1. Кап даёт именованный вид только для чтения; больше ничего от объекта через него не достать." /></p>
-<p class="caption">Рисунок 12.1. Кап даёт именованный вид только для чтения; больше ничего от объекта через него не достать.</p>
+alt="Рисунок 12.1. Объект показывает именованное представление только для чтения; больше ничего от объекта через него не достать." /></p>
+<p class="caption">Рисунок 12.1. Объект показывает именованное представление только для чтения; больше ничего от объекта через него не достать.</p>
 
 <ul>
 <li><code>shows BusinessCard { full_name is string { … } }</code>
@@ -11536,7 +11537,7 @@ alt="Рисунок 12.1. Кап даёт именованный вид толь
 прочесть <code>card_number</code> или превратить вид обратно в
 <code>Customer</code>.</li>
 </ul>
-<p>cap — объектный ответ на «мне нужен геттер для этого одного
+<p>Представление — объектный ответ на «мне нужен геттер для этого одного
 вызывающего». Ответ не в том, чтобы открыть поле всем, а в том, чтобы
 выдать именованный типизированный вид тому, кому его вручили.</p>
 <h3 id="привязка-выбранных-полей">Привязка выбранных полей</h3>
@@ -11550,19 +11551,20 @@ alt="Рисунок 12.1. Кап даёт именованный вид толь
 начнётся. Чтобы прочесть только инициалы из уже полученного вида, напиши
 <code>let (:initials) = card;</code>.</p>
 <p>Владелец живёт столько же, сколько при отдельных чтениях через
-локальную переменную с этим cap. Выбрать можно только поля данного cap.
-Приватное поле <code>card_number</code> недоступно. Повтор поля или
-локального имени — ошибка. Для двух визиток в одной области видимости
-задай разные имена через <code>as</code>.</p>
+локальную переменную с этим представлением. Выбрать можно только поля
+данного представления. Приватное поле <code>card_number</code>
+недоступно. Повтор поля или локального имени — ошибка. Для двух визиток
+в одной области видимости задай разные имена через <code>as</code>.</p>
 <h3 id="внутри-объекта-или-рядом-с-ним">Внутри объекта или рядом с
 ним</h3>
-<p class="lead-in">Обычно cap объявляют внутри объекта, как выше. Его можно объявить и
-на уровне модуля, рядом с объектом того же модуля. Тогда тело называет
-поля владельца через тип владельца, <code>Box::label</code>:</p>
+<p class="lead-in">Обычно представление объявляют внутри объекта, как выше. Его можно
+объявить и на уровне модуля, рядом с объектом того же модуля. Тогда тело
+называет поля владельца через тип владельца,
+<code>Box::label</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_outside v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap declared beside its object, in the object&#x27;s module: the body names</span>
-<span class="c">// the owner&#x27;s fields through the owner type. A generic owner&#x27;s cap takes the</span>
+<span class="c">// A view declared beside its object, in the object&#x27;s module: the body names</span>
+<span class="c">// the owner&#x27;s fields through the owner type. A generic owner&#x27;s view takes the</span>
 <span class="c">// owner&#x27;s type arguments.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
@@ -11589,26 +11591,26 @@ main() <span class="k">is</span> int {
 
 <p class="lead-in">Вывод:</p>
 <pre class="text"><code>[answer]</code></pre>
-<p>У обеих форм одно пространство имён: двух cap с одним именем у
-объекта не бывает. Импортированному объекту cap не добавить: что
-показывает объект, решает только модуль, которому он принадлежит. cap
-обобщённого объекта берёт параметры типа объекта. Там, где его
-объявляют, он пишется <code>Box::Tag</code>, а там, где используют, —
-<code>Box&lt;int&gt;::Tag</code>.</p>
-<h3 id="что-может-поле-cap">Что может поле cap</h3>
-<p>Тело поля cap — обычный блок Okkama, с локальными привязками,
-<code>if</code>, <code>match</code>, <code>confirm</code> и ошибками.
-Приватные поля владельца оно читает по имени. Трёх вещей нет
+<p>У обеих форм одно пространство имён: двух представлений с одним
+именем у объекта не бывает. Импортированному объекту представление не
+добавить: что показывает объект, решает только модуль, которому он
+принадлежит. Представление обобщённого объекта берёт параметры типа
+объекта. Там, где его объявляют, он пишется <code>Box::Tag</code>, а
+там, где используют, — <code>Box&lt;int&gt;::Tag</code>.</p>
+<h3 id="что-может-поле-представления">Что может поле представления</h3>
+<p>Тело поля представления — обычный блок Okkama, с локальными
+привязками, <code>if</code>, <code>match</code>, <code>confirm</code> и
+ошибками. Приватные поля владельца оно читает по имени. Трёх вещей нет
 намеренно.</p>
 <ul>
 <li><p class="lead-in">Нет <code>self</code>, даже во вложенном анонимном действии,
 поэтому тело не может вызвать действия владельца.
-<code>self.norm()</code> в cap — ошибка:</p>
+<code>self.norm()</code> в представлении — ошибка:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_self v1.<span class="n">0.0</span>;
 
 </li>
 </ul>
-<p><span class="c">// A cap body has no <code>self</code> and cannot
+<p><span class="c">// A view body has no <code>self</code> and cannot
 call the owner's actions.</span> <span class="k">object</span>
 <span class="t">Point</span> { <span class="k">has</span> x, y
 <span class="k">is</span> int; <span class="t">Point</span>(:x, :y);
@@ -11620,24 +11622,24 @@ norm() <span class="k">is</span> int { x * x + y * y; } shows
 <span class="n">2</span>)::<span class="t">Shown</span>::norm;
 }</code></pre></p>
 <p class="lead-in">Ответ компилятора:</p>
-<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field</code></pre>
+<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a view field</code></pre>
 <ul>
-<li>Поле не может назвать другие поля того же cap. Каждое поле опирается
-только на владельца.</li>
+<li>Поле не может назвать другие поля того же представления. Каждое поле
+опирается только на владельца.</li>
 <li>Поле синхронно: <code>await</code> в нём нет. Оно может вернуть
 Future, которую создаёт явно.</li>
 </ul>
-<p>cap не может писать поля или готовить преемника. Он может вызывать
-действия объектов, которыми владеет его владелец: так
+<p>Представление не может писать поля или готовить преемника. Оно может
+вызывать действия объектов, которыми владеет его владелец: так
 <code>Report</code> ниже вызывает <code>hits.value()</code>.</p>
 <h3 id="каждое-чтение-вычисляет-заново">Каждое чтение вычисляет
 заново</h3>
-<p class="lead-in">Получение cap вычисляет выражение владельца один раз. Каждое чтение
-поля заново выполняет его тело, и ничего не кешируется, ни значение, ни
-ошибка:</p>
+<p class="lead-in">Получение представления вычисляет выражение владельца один раз.
+Каждое чтение поля заново выполняет его тело, и ничего не кешируется, ни
+значение, ни ошибка:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_reads v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap computes on every read: nothing is cached, neither a value nor an</span>
+<span class="c">// A view computes on every read: nothing is cached, neither a value nor an</span>
 <span class="c">// error.</span>
 <span class="k">import</span> <span class="s">&quot;async/atomic&quot;</span> <span class="k">take</span> <span class="t">Atomic</span>;
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -11678,19 +11680,21 @@ no share yet
 2 hits
 50</code></pre>
 <p>Первое чтение <code>share</code> бросает <code>NoHits.none</code>, а
-чтение после двух попаданий возвращает 50. cap — вид, а не копия. Полю с
-дорогим ответом место в действии, где его может сохранить
-<code>once let</code> (раздел 13.13).</p>
-<h3 id="cap-держит-владельца-целиком">cap держит владельца целиком</h3>
-<p class="lead-in">cap держит своего владельца, весь объект со всем, чем тот владеет,
-включая ресурсы в его полях. С точки зрения владения (раздел 11.5) cap —
-это сам владелец. cap свежего объекта, который возвращает действие,
-переносит объект к вызывающему. cap объекта, которым уже владеет
-область, заимствует его, как псевдоним:</p>
+чтение после двух попаданий возвращает 50. Представление не копирует
+владельца. Полю с дорогим ответом место в действии, где его может
+сохранить <code>once let</code> (раздел 13.13).</p>
+<h3 id="представление-держит-владельца-целиком">Представление держит
+владельца целиком</h3>
+<p class="lead-in">Представление держит своего владельца, весь объект со всем, чем тот
+владеет, включая ресурсы в его полях. С точки зрения владения (раздел
+11.5) представление — это сам владелец. Представление свежего объекта,
+который возвращает действие, переносит объект к вызывающему.
+Представление объекта, которым уже владеет область, заимствует его, как
+псевдоним:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_owner v1.<span class="n">0.0</span>;
 
-<span class="c">// For ownership a cap is its owner: a cap of a fresh object moves the</span>
-<span class="c">// object, resources and all, to whoever receives it; a cap of an object a</span>
+<span class="c">// For ownership a view is its owner: a view of a fresh object moves the</span>
+<span class="c">// object, resources and all, to whoever receives it; a view of an object a</span>
 <span class="c">// scope already owns borrows it.</span>
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -11735,15 +11739,15 @@ close bob
 after inner
 close ada</code></pre>
 <p>Журнал <code>ada</code> закрывается, когда кончается
-<code>main</code>: её счёт пришёл в <code>main</code> внутри cap. Журнал
-<code>bob</code> закрывается, когда кончается внутренний блок, которому
-принадлежит его счёт.</p>
-<p class="lead-in">cap привязан и к той версии, с которой его взяли. Преемник (глава 13)
-— новая версия со своими cap:</p>
+<code>main</code>: её счёт пришёл в <code>main</code> внутри
+представления. Журнал <code>bob</code> закрывается, когда кончается
+внутренний блок, которому принадлежит его счёт.</p>
+<p class="lead-in">Представление привязано и к той версии, с которой его взяли. Преемник
+(глава 13) — новая версия со своими представлениями:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_snapshot v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap stays bound to the version of the object it was taken from; a</span>
-<span class="c">// successor has caps of its own.</span>
+<span class="c">// A view stays bound to the version of the object it was taken from; a</span>
+<span class="c">// successor has views of its own.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
 <span class="k">object</span> <span class="t">Order</span> {
@@ -11773,22 +11777,23 @@ main() <span class="k">is</span> int {
 #7 paid</code></pre>
 <p><code>before</code> по-прежнему читает открытый заказ после того, как
 <code>settled()</code> сделал оплаченный.</p>
-<h3 id="чем-cap-не-является">Чем cap не является</h3>
-<p>Тип cap точен. Локальные привязки, параметры, результаты, поля,
-коллекции, обобщения, замыкания и Future сохраняют
-<code>Customer::BusinessCard</code> как есть. В <code>any</code> его
-хранить нельзя: cap не упаковывается в <code>any</code>. Ничто не
-превращает cap обратно во владельца: преобразования нет, и никакой
-образец или рефлексия не доходят через него до владельца.</p>
-<p class="lead-in">У cap нет равенства, порядка и хеширования, поэтому ключом мапы он
-быть не может. Не может и всё, что его держит: сравнение объекта с
-полем-cap или массива таких объектов тоже отвергается, и сообщение
-проходит путь до cap,
-<code>Cannot compare @Holder and @Holder: @Holder → Holder.v → Owner::View is a cap</code>.
-Автоматически cap не форматируется и не сериализуется:</p>
+<h3 id="чем-представление-не-является">Чем представление не
+является</h3>
+<p>Тип представления точен. Локальные привязки, параметры, результаты,
+поля, коллекции, обобщения, замыкания и Future сохраняют
+<code>Customer::BusinessCard</code> как есть. Представление нельзя
+упаковать в <code>any</code> или превратить обратно во владельца:
+преобразования нет, и никакой образец или рефлексия не доходят через
+него до владельца.</p>
+<p class="lead-in">У представления нет равенства, порядка и хеширования, поэтому ключом
+мапы оно быть не может. Не может и всё, что его держит: сравнение
+объекта с полем типа представления или массива таких объектов тоже
+отвергается, и сообщение проходит путь до представления,
+<code>Cannot compare @Holder and @Holder: @Holder → Holder.v → Owner::View is a view</code>.
+Автоматически представление не форматируется и не сериализуется:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_compare v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap has no equality: two views are not values to compare.</span>
+<span class="c">// A view has no equality: two views are not values to compare.</span>
 <span class="k">object</span> <span class="t">Point</span> {
     <span class="k">has</span> x, y <span class="k">is</span> int;
     <span class="t">Point</span>(:x, :y);
@@ -11801,15 +11806,15 @@ main() <span class="k">is</span> int {
 }</code></pre>
 
 <p class="lead-in">Ответ компилятора:</p>
-<pre class="text"><code>12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a cap</code></pre>
-<p>cap не может стать ролью, иметь конструкторы, действия, поля
-<code>has</code> или вложенные cap, и его нельзя создать вручную. Это
-граница интерфейса, и только. Он не обещает тайны от кода, у которого
-есть весь объект. Не обещает чистоты: поле может вызывать действия
-объектов владельца. Не обещает отзыва: выданный cap читается, пока
-жив.</p>
-<h3 id="cap-роль-или-скрытое-действие">cap, роль или скрытое
-действие</h3>
+<pre class="text"><code>12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a view</code></pre>
+<p>Представление не может стать ролью, иметь конструкторы, действия,
+поля <code>has</code> или вложенные представления, и его нельзя создать
+вручную. Это граница интерфейса, и только. Оно не обещает тайны от кода,
+у которого есть весь объект. Не обещает чистоты: поле может вызывать
+действия объектов владельца. Не обещает отзыва: выданное представление
+читается, пока живо.</p>
+<h3 id="представление-роль-или-скрытое-действие">Представление, роль или
+скрытое действие</h3>
 <p class="lead-in">Три инструмента похожи.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -11831,27 +11836,28 @@ main() <span class="k">is</span> int {
 <td>роль, для всех реализаций</td>
 </tr>
 <tr class="odd">
-<td>cap</td>
+<td>представление</td>
 <td>что этот объект показывает тому, кому его вручил</td>
-<td>объект, для одного вида</td>
+<td>объект, для одного представления</td>
 </tr>
 </tbody>
 </table></div>
 <p>Роль — поведение, которое дают многие объекты; вызывающий, у которого
-роль, не знает, какой объект держит. cap принадлежит одному объекту и
-показывает его состояние; вызывающий точно знает, чей вид читает.
-Скрытое действие не видно вовсе.</p>
+роль, не знает, какой объект держит. Представление принадлежит одному
+объекту и показывает его состояние; вызывающий точно знает, чьё
+представление читает. Скрытое действие не видно вовсе.</p>
 <p>Стандартная библиотека следует одному правилу (глава 22):
-<strong>объект раскрывает себя через cap</strong>. В ней около 130 cap,
-и каждый назван по части, которую показывает:
+<strong>объект раскрывает себя через представление</strong>. В ней около
+130 представлений, и каждое названо по части, которую показывает:
 <code>page::Head::status</code>, <code>date::Calendar::year</code>,
 <code>range::Bounds::start</code>, <code>duration::Span::seconds</code>.
-В cap лежат факты, уже вычисленные или вычисляемые тривиально:
+В представлении лежат факты, уже вычисленные или вычисляемые тривиально:
 разобранная часть URL, год даты. Всё, что требует работы, остаётся
 действием: <code>file.text()</code> читает файл,
 <code>response.body()</code> читает тело, поэтому ни то ни другое не
-cap.</p>
-<h3 id="cap-в-других-языках">cap в других языках</h3>
+представление.</p>
+<h3 id="представления-в-других-языках">Представления в других
+языках</h3>
 <p>Большинство языков отвечает на «покажи этому вызывающему несколько
 фактов» методами доступа, которые может вызвать любой. Запись Java даёт
 каждому компоненту публичный метод доступа [<a
@@ -11867,10 +11873,10 @@ TypeScript называют более узкую форму. Они струк�
 <p>Объектно-возможностные языки смотрят на ссылку иначе: иметь её и
 значит иметь право ею пользоваться, а более узкая грань — отдельный
 объект, пересылающий лишь часть запросов [<a
-href="#ref-miller2006">Miller 2006</a>]. cap в Okkama ближе к такой
-грани, чем к геттеру. Это отдельный номинальный тип, держатель не может
-его расширить, и что показывать, выбирает владелец. Но границей
-полномочий он не является: cap показывает состояние и не даёт
+href="#ref-miller2006">Miller 2006</a>]. Представление в Okkama ближе к
+такой грани, чем к геттеру. Это отдельный номинальный тип, держатель не
+может его расширить, и что показывать, выбирает владелец. Но границей
+полномочий он не является: представление показывает состояние и не даёт
 действий.</p>
 <h2 id="129-объекты--значения"><span class="num">12.9</span> Объекты — значения</h2>
 <p>Два объекта <code>Cash</code> с одинаковыми полями равны:
@@ -11890,7 +11896,7 @@ href="#ref-miller2006">Miller 2006</a>]. cap в Okkama ближе к такой
 полем-ролью, тоже несравним, и компилятор называет путь,
 <code>Cannot compare Basket and Basket: Basket.order → Order.pricing → Pricing is a role</code>.
 Так же действует поле типа <code>any</code>
-(<code>Box.v → any is opaque</code>) и cap (§12.8).</p>
+(<code>Box.v → any is opaque</code>) и представление (§12.8).</p>
 <p>Это соответствует тому, как используют неизменяемые объекты.
 Значение, которое не может измениться, характеризуется тем, что оно
 держит. Две копии одной суммы денег — одна и та же сумма, где бы их ни
@@ -11899,7 +11905,7 @@ href="#ref-miller2006">Miller 2006</a>]. cap в Okkama ближе к такой
 поэтому <code>more[Card(10, Suit.hearts)]</code> находит запись,
 созданную другим <code>Card</code> того же достоинства и масти.
 Объект-ключ должен быть значением насквозь: каждое поле — скаляр, enum
-или такой же объект, без <code>destroy</code> и без cap.
+или такой же объект, без <code>destroy</code> и без представлений.
 <code>%Tagged:int</code> для объекта с полем
 <code>tags is @string</code> отвергается:
 <code>Map key type Tagged cannot be a key: field "tags" is @string</code>.
@@ -13866,8 +13872,8 @@ main() <span class="k">is</span> int {
 приведения, которое можно было бы попробовать.</p>
 <p>Роль ограничивает то, что держатель может <em>делать</em>. Чтобы
 держатель мог только <em>видеть</em> часть состояния объекта, объект
-выдаёт cap (раздел 12.8): именованный вид вычисляемых полей, вовсе без
-действий.</p>
+показывает представление (раздел 12.8): именованный набор вычисляемых
+полей, вовсе без действий.</p>
 <p class="lead-in">Исключения тоже не снимают ограничения. Объекты не могут делать
 <code>Error</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/object_error v1.<span class="n">0.0</span>;
@@ -14929,8 +14935,9 @@ JUnit с <code>--report</code> (раздел 15.9).</p>
 <li><code>test.is(actual, expected)</code> и
 <code>test.isnt(actual, expected)</code> используют структурное
 равенство языка, вглубь коллекций и объектов, с его ограничениями:
-значение, которое держит роль, cap или <code>any</code>, отвергается при
-компиляции, как его отвергает <code>==</code> (раздел 4.7);</li>
+значение, которое держит роль, представление или <code>any</code>,
+отвергается при компиляции, как его отвергает <code>==</code> (раздел
+4.7);</li>
 <li><code>test.close(actual, expected, tolerance)</code> сравнивает два
 float: они проходят, если равны или отличаются не больше допуска, а NaN
 не близок ничему;</li>
@@ -17421,14 +17428,14 @@ main() <span class="k">is</span> int {
 <h3 id="параметр-который-тело-сравнивает">Параметр, который тело
 сравнивает</h3>
 <p class="lead-in">Равенство — статическое правило (раздел 4.7): значения ролевого типа,
-<code>any</code>, cap и непрозрачные дескрипторы не сравниваются ни на
-какой глубине. Обобщённое тело своего <code>T</code> не знает, поэтому
-правило проверяется там, где <code>T</code> известен, — в специализации.
-Если объявление сравнивает значения, в тип которых входит параметр
-(через <code>==</code> или <code>!=</code>, <code>contains</code>,
-<code>index_of</code>, <code>-</code> над массивами,
-<code>test.is</code>, шаблон-значение), каждая специализация обязана
-дать этому параметру сравнимый тип. Обязательство идёт вместе с
+<code>any</code>, представления и непрозрачные дескрипторы не
+сравниваются ни на какой глубине. Обобщённое тело своего <code>T</code>
+не знает, поэтому правило проверяется там, где <code>T</code> известен,
+— в специализации. Если объявление сравнивает значения, в тип которых
+входит параметр (через <code>==</code> или <code>!=</code>,
+<code>contains</code>, <code>index_of</code>, <code>-</code> над
+массивами, <code>test.is</code>, шаблон-значение), каждая специализация
+обязана дать этому параметру сравнимый тип. Обязательство идёт вместе с
 параметром в те обобщённые объекты, которым он передан дальше (#1350, с
 0.7.9):</p>
 <pre class="okkama"><code><span class="k">module</span> bible/compared v1.<span class="n">0.0</span>;
@@ -17521,7 +17528,7 @@ main() <span class="k">is</span> int {
 <tr class="odd">
 <td><code>Generic parameter "T" for object "X" is compared (…): Cannot compare …</code></td>
 <td>параметр, который объявление сравнивает, получил несравнимый тип
-(роль, <code>any</code>, cap или то, что их держит)</td>
+(роль, <code>any</code>, представление или то, что их держит)</td>
 <td>сравнивать то, что объявляет роль, или взять конкретный тип</td>
 </tr>
 <tr class="even">
@@ -19572,8 +19579,8 @@ main() <span class="k">is</span> int {
 <li><strong>Публичные сигнатуры не называют скрытые типы.</strong>
 Параметры и результаты публичных действий, параметры конструкторов,
 сигнатуры ролей, полезная нагрузка вариантов enum, обобщённые аргументы
-и ограничения, поля cap и типы публичных констант — всё это публично.
-Любое из них, назвавшее или содержащее скрытый тип, — ошибка в
+и ограничения, поля представления и типы публичных констант — всё это
+публично. Любое из них, назвавшее или содержащее скрытый тип, — ошибка в
 объявлении: <code>const DEFAULT = [Secret.a];</code> должна быть
 <code>hidden const</code>
 (<code>Public constant "DEFAULT" exposes hidden type "Secret"</code>,
@@ -23894,19 +23901,19 @@ href="#ref-bugayenko2016">Bugayenko 2016</a>].</li>
 <li><strong>Объект сам знает, что и в каком виде отдать.</strong>
 Вызывающий никогда не оборачивает ответ в декодер или форматтер, чтобы
 им воспользоваться. Захваченный процесс отдаёт свой вывод текстом через
-cap <code>done::Captured::output</code>, а точными байтами — через
-другой cap, <code>done::Bytes::output</code>; момент времени отвечает
-<code>instant.string()</code>; дата —
+представление <code>done::Captured::output</code>, а точными байтами —
+через другое представление, <code>done::Bytes::output</code>; момент
+времени отвечает <code>instant.string()</code>; дата —
 <code>date.days_until(other)</code>. Декодеры и форматтеры остаются для
 редкого явного случая, и объект пользуется ими внутри своих
 действий.</li>
-<li><strong>Объект раскрывает себя через cap</strong> (раздел 12.8). То,
-что вызывающий может видеть в объекте, — cap вычисленных полей,
-названный по части, которую он показывает:
+<li><strong>Объект раскрывает себя через представление</strong> (раздел
+12.8). То, что вызывающий может видеть в объекте, — представление
+вычисленных полей, названное по части, которую он показывает:
 <code>page::Head::status</code>, <code>date::Calendar::year</code>,
-<code>range::Bounds::start</code>. В cap только то, что уже вычислено
-или вычисляется тривиально; работа — открыть поток, разобрать тело —
-остаётся действием: <code>file.text()</code>,
+<code>range::Bounds::start</code>. В представлении только то, что уже
+вычислено или вычисляется тривиально; работа — открыть поток, разобрать
+тело — остаётся действием: <code>file.text()</code>,
 <code>response.body()</code>.</li>
 <li><strong>Конструктор связывает, действия вычисляют.</strong>
 Конструктор проверяет аргументы через <code>confirm</code>, чтобы
@@ -24374,7 +24381,7 @@ Python [<a href="#ref-peters2004">Peters 2004</a>], которую сама
 <code>(b - a).days</code>. Каждый мал, но их больше — больше называть и
 больше искать, и <code>okkama man</code> — часть ответа на поиск.</li>
 <li><strong>Менее привычные формы.</strong> Программист, пришедший из
-Java, ищет <code>getStatus()</code> и находит cap,
+Java, ищет <code>getStatus()</code> и находит представление,
 <code>page::Head::status</code>, или действие, названное по своему
 ответу. Форму учат один раз, но её учат.</li>
 <li><strong>У переименований есть цена.</strong> Сделать так, чтобы одно
@@ -24566,7 +24573,7 @@ quote,1,&quot;say &quot;&quot;hi&quot;&quot;&quot;</code></pre>
 <h3 id="адреса-url">Адреса: <code>url</code></h3>
 <pre class="okkama"><code><span class="k">module</span> bible/url v1.<span class="n">0.0</span>;
 
-<span class="c">// A URL taken apart through its cap, its query read by name, and a relative</span>
+<span class="c">// A URL taken apart through its view, its query read by name, and a relative</span>
 <span class="c">// reference resolved against it (RFC 3986).</span>
 <span class="k">import</span> <span class="s">&quot;url/value&quot;</span> <span class="k">take</span> <span class="t">ParsedUrl</span>;
 <span class="k">import</span> <span class="s">&quot;url/query&quot;</span> <span class="k">take</span> <span class="t">ParsedQuery</span>;
@@ -24591,7 +24598,7 @@ lang en, v 2
 https://ada@example.org:8443/docs/api/ref
 https://ada@example.org:8443/</code></pre>
 <p><code>ParsedUrl(text).parts()</code> разбирает URL, ничего в нём не
-меняя, а части читаются через cap (раздел 12.8):
+меняя, а части читаются через представление (раздел 12.8):
 <code>page::Parts::host</code> — это <code>Maybe&lt;string&gt;</code>,
 потому что у URL может не быть хоста. Запрос — отдельный объект, который
 читают по имени. <code>resolved</code> следует RFC 3986:
@@ -29355,7 +29362,7 @@ href="#ref-kotlininheritance">Kotlin documentation</a>]</td>
 <td>поля <code>pub</code>, методы</td>
 <td>поля записей, списки экспорта</td>
 <td>поля записей, абстрактные типы</td>
-<td>cap, которые выдаёт объект (раздел 12.8)</td>
+<td>представления, которые показывает объект (раздел 12.8)</td>
 </tr>
 <tr class="even">
 <td>Отказы</td>
@@ -29841,11 +29848,11 @@ in the updated map: ada 700</code></pre>
 </ul>
 <p>Чего перенос не потребовал: геттеров (<code>shown()</code> —
 единственный вопрос, который задаёт программа; вызывающий, которому
-нужно несколько фактов, получил бы cap, раздел 12.8), ключевого слова
-<code>final</code> (все поля и так неизменяемы) и проверки, что
-<code>owner</code> не null (<code>string</code> не может отсутствовать).
-Перенос примерно той же длины, что и оригинал; он больше говорит о том,
-что может произойти.</p>
+нужно несколько фактов, получил бы представление, раздел 12.8),
+ключевого слова <code>final</code> (все поля и так неизменяемы) и
+проверки, что <code>owner</code> не null (<code>string</code> не может
+отсутствовать). Перенос примерно той же длины, что и оригинал; он больше
+говорит о том, что может произойти.</p>
 <h2 id="2615-что-показывает-сравнение"><span class="num">26.15</span> Что показывает сравнение</h2>
 <p>Выделяются три вещи.</p>
 <ul>
@@ -30213,7 +30220,7 @@ block_comment = &quot;/*&quot; { any character } &quot;*/&quot; ;      (* does n
 <pre class="text"><code>WORD       = ( letter | &quot;_&quot; ) { letter | digit | &quot;_&quot; } ;   (* ASCII only *)
 LOWER_NAME = ( &quot;a&quot;…&quot;z&quot; | &quot;_&quot; ) { letter | digit | &quot;_&quot; } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = &quot;A&quot;…&quot;Z&quot; { letter | digit | &quot;_&quot; } ;            (* objects, roles, enums, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)</code></pre>
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, view and view-field names: any case *)</code></pre>
 <p>Одиночный <code>_</code> не может именовать переменную или параметр;
 <code>_name</code> и образцы wildcard/остатка допустимы.</p>
 <ul>
@@ -30254,7 +30261,8 @@ next object panic return role self spawn take test throw true try</code></pre>
 </tr>
 <tr class="even">
 <td><code>shows</code></td>
-<td>начинает cap, если за ним идёт ещё один идентификатор</td>
+<td>начинает объявление представления, если за ним идёт ещё один
+идентификатор</td>
 </tr>
 <tr class="odd">
 <td><code>once</code></td>
@@ -30385,7 +30393,7 @@ import_decl = &quot;import&quot; STRING [ &quot;as&quot; LOWER_NAME ] [ &quot;ta
 библиотеки вида <code>std.io.stdout.Stdout()</code> — обычное выражение
 (A.4), а не форма импорта.</p>
 <pre class="text"><code>module_item = [ &quot;hidden&quot; ] ( object_decl | role_decl | enum_decl | const_decl )
-            | external_cap
+            | external_view
             | test_decl
             | native_decl
             | main_decl ;
@@ -30404,15 +30412,15 @@ object_body   = &quot;{&quot; { object_member } &quot;}&quot; ;
 delegation_group = &quot;by&quot; LOWER_NAME &quot;{&quot; delegated { delegated } &quot;}&quot; ;
 delegated = [ &quot;hidden&quot; ] [ &quot;async&quot; ] LOWER_NAME parameter_list &quot;is&quot; result &quot;;&quot; ;
 object_member = delegation_group | has_decl | constructor | action_decl | &quot;hidden&quot; action_decl
-              | cap_decl | destroy_decl | test_decl ;
+              | view_decl | destroy_decl | test_decl ;
 has_decl      = &quot;has&quot; LOWER_NAME { &quot;,&quot; LOWER_NAME } [ &quot;is&quot; type ] [ &quot;=&quot; expression ] &quot;;&quot; ;
 destroy_decl  = [ &quot;async&quot; ] &quot;destroy&quot; block ;</code></pre>
 <ul>
 <li>Заголовок объекта не принимает параметров: «Object headers do not
 accept parameters in v1.0.»</li>
 <li><code>hidden</code> допустим только перед действием; перед
-конструктором, полем, cap, <code>destroy</code> или тестом это
-синтаксическая ошибка. <code>hidden(</code> — действие с именем
+конструктором, полем, представлением, <code>destroy</code> или тестом
+это синтаксическая ошибка. <code>hidden(</code> — действие с именем
 <code>hidden</code>, <code>has(</code> — действие с именем
 <code>has</code>.</li>
 <li>Поле без типа получает его от инициализатора во время компиляции:
@@ -30458,21 +30466,21 @@ parameter      = LOWER_NAME &quot;is&quot; [ &quot;...&quot; ] type [ &quot;=&qu
 вариантов перечислений и в действиях с вариативным параметром; в натив-
 объявлениях это синтаксическая ошибка.</li>
 </ul>
-<h3 id="cap">Cap</h3>
-<pre class="text"><code>cap_decl     = &quot;shows&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
-external_cap = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
-cap_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
-<p>Внутри внешнего cap <code>Owner::field</code> читает приватное поле
-владельца.</p>
+<h3 id="представления-view">Представления (view)</h3>
+<pre class="text"><code>view_decl     = &quot;shows&quot; BINDING &quot;{&quot; { view_field } &quot;}&quot; ;               (* inside an object *)
+external_view = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { view_field } &quot;}&quot; ;     (* at module scope *)
+view_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
+<p>Внутри внешнего представления <code>Owner::field</code> читает
+приватное поле владельца.</p>
 <h3 id="роли-фейки-и-перечисления">Роли, фейки и перечисления</h3>
 <pre class="text"><code>role_decl   = &quot;role&quot; TYPE_NAME [ generic_params ] &quot;{&quot; { role_member } &quot;}&quot; ;
 role_member = signature | fake_decl | test_decl ;
 signature   = [ &quot;async&quot; ] LOWER_NAME parameter_list &quot;is&quot; result &quot;;&quot; ;
 fake_decl   = &quot;fake&quot; object_body ;</code></pre>
 <p class="lead-in">У параметров типа роли не бывает ограничений: «Generic bounds are
-currently supported only on object declarations.» Cap в роли или фейке —
-ошибка. Тело фейка использует грамматику членов объекта без проверки
-имени конструктора.</p>
+currently supported only on object declarations.» Представление в роли
+или фейке — ошибка. Тело фейка использует грамматику членов объекта без
+проверки имени конструктора.</p>
 <pre class="text"><code>enum_decl = &quot;enum&quot; TYPE_NAME [ generic_params ] [ &quot;is&quot; TYPE_NAME ] &quot;=&quot;
             &quot;(&quot; [ enum_case { &quot;,&quot; enum_case } [ &quot;,&quot; ] ] &quot;)&quot; &quot;;&quot; ;
 enum_case = LOWER_NAME [ parameter_list ] ;                        (* payload fields *)</code></pre>
@@ -30509,7 +30517,7 @@ type_param     = TYPE_NAME [ &quot;:&quot; type ] ;                          (* 
 объявления.</p>
 <h2 id="a3-инструкции"><span class="num">A.3</span> Инструкции</h2>
 <pre class="text"><code>block     = &quot;{&quot; { statement } &quot;}&quot; ;
-statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | view_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;</code></pre>
@@ -30519,8 +30527,8 @@ statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_
 <code>loop</code> и <code>try</code> принимают одну необязательную
 <code>;</code>.</p>
 <pre class="text"><code>let_stmt       = &quot;let&quot; BINDING [ &quot;is&quot; type ] &quot;=&quot; expression [ &quot;else&quot; let_exit ] &quot;;&quot; ;
-cap_bindings   = &quot;let&quot; &quot;(&quot; cap_binding { &quot;,&quot; cap_binding } [ &quot;,&quot; ] &quot;)&quot; &quot;=&quot; expression &quot;;&quot; ;
-cap_binding    = &quot;:&quot; BINDING [ &quot;as&quot; BINDING ] ;
+view_bindings   = &quot;let&quot; &quot;(&quot; view_binding { &quot;,&quot; view_binding } [ &quot;,&quot; ] &quot;)&quot; &quot;=&quot; expression &quot;;&quot; ;
+view_binding    = &quot;:&quot; BINDING [ &quot;as&quot; BINDING ] ;
 let_exit       = &quot;next&quot; | &quot;last&quot; [ expression ] | &quot;return&quot; [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = &quot;once&quot; let_stmt ;                  (* checker: only at top level of an object&#39;s action *)
 rebind         = BINDING &quot;=&quot; expression [ &quot;if&quot; expression ] &quot;;&quot; ;       (* local rebind, or constructor field bind: the names a binding takes *)
@@ -30833,8 +30841,8 @@ result      = &quot;void&quot; | &quot;^&quot; type | type ;                    
 as an action result marker.»</li>
 <li>В аргументах типа нет завершающей запятой.</li>
 <li><code>ns.Name</code> называет тип через пространство имён импорта;
-<code>Owner::Cap</code> и <code>Box&lt;int&gt;::Tag</code> — типы
-cap.</li>
+<code>Owner::View</code> и <code>Box&lt;int&gt;::Tag</code> — типы
+представлений.</li>
 <li>Встроенные имена — обычные идентификаторы, которые разрешает
 проверка: <code>int</code>, <code>float</code>, <code>rat</code>,
 <code>byte</code>, <code>bool</code>, <code>string</code>,
@@ -30874,7 +30882,7 @@ cap.</li>
 </tr>
 <tr class="even">
 <td><code>Customer::BusinessCard</code></td>
-<td>тип cap</td>
+<td>тип представления</td>
 </tr>
 </tbody>
 </table></div>
@@ -31255,7 +31263,7 @@ float обязан быть конечным, иначе операция зав
 <p><code>contains</code>, <code>index_of</code> и <code>-</code>
 сравнивают через <code>==</code>, поэтому принимают только сравнимые
 элементы: на массиве роли или того, что держит роль, <code>any</code>
-или cap, они отвергаются при компиляции, как и <code>==</code>
+или представление, они отвергаются при компиляции, как и <code>==</code>
 (<code>Cannot compare R and R: R is a role</code>, раздел 4.7).</p>
 <h2 id="b5-словари-kv"><span class="num">B.5</span> Словари <code>%K:V</code></h2>
 <div class="table-wrap"><table>
@@ -33445,10 +33453,11 @@ consumer.</td>
 или больше позиционных аргументов. Распаковывается записью
 <code>values...</code> (§13.4).</p>
 <p><strong>тип <code>any</code></strong> (any) — общий тип для
-допустимых значений, кроме самих значений-действий, future, cap и
-нативных дескрипторов. Значение в <code>any</code> становится
-непрозрачной коробкой: его можно хранить и передавать дальше, но нельзя
-сузить обратно и нельзя сравнить через <code>==</code> (§4.6, §4.7).</p>
+допустимых значений, кроме самих значений-действий, future,
+представлений и нативных дескрипторов. Значение в <code>any</code>
+становится непрозрачной коробкой: его можно хранить и передавать дальше,
+но нельзя сузить обратно и нельзя сравнить через <code>==</code> (§4.6,
+§4.7).</p>
 <p><strong>владелец</strong> (owner) — область, которая уничтожает
 объект, когда заканчивается. Связывание владеет переданным ему новым
 объектом, а возвращённый объект переходит к вызывающему (§11.5).</p>
@@ -33525,8 +33534,8 @@ consumer.</td>
 приватные поля, конструкторы и действия, без наследования (§12.1).</p>
 <p><strong>объект-значение</strong> (value object) — объект, все поля
 которого — скаляры, перечисления или другие объекты-значения, без
-<code>destroy</code> и без cap. Он сравнивается по полям и может быть
-ключом словаря (§12.9).</p>
+<code>destroy</code> и без представлений. Он сравнивается по полям и
+может быть ключом словаря (§12.9).</p>
 <p><strong>остановка по бюджету</strong> (budget stop) — конец запуска,
 потому что исчерпан бюджет шагов, памяти или вывода либо сработал срок
 хоста по реальному времени. Её нельзя перехватить, и это не отказ
@@ -33651,10 +33660,6 @@ future внутри асинхронного действия. Он возвра
 <p><strong><code>Cancelled</code></strong> — встроенный отказ, который
 бросает <code>await</code> для future, чья отмена завершилась
 (§20.5).</p>
-<p><strong>cap</strong> — именованный контракт вычисляемых полей,
-который предоставляет объект: вид только для чтения. Берётся записью
-<code>object::Cap</code>, читается записью <code>card::field</code>
-(§12.8).</p>
 <p><strong><code>confirm</code></strong> — инструкция проверки условия.
 Без <code>else</code> ложное условие вызывает panic, а с
 <code>else throw …</code> бросается типизированная ошибка (§10.9).</p>
@@ -33708,6 +33713,11 @@ future внутри асинхронного действия. Он возвра
 <p><strong>typestate</strong> — протокол, записанный как одна роль на
 состояние; каждый переход возвращает роль следующего состояния
 (§14.5).</p>
+<p><strong>view</strong> — представление объекта, набор вычисляемых
+полей только для чтения. Объявляется через
+<code>shows Card { … }</code>, выбирается записью
+<code>object::Card</code>, читается записью <code>card::field</code>
+(§12.8).</p>
 <p><strong><code>void</code></strong> — маркер действия, которое не
 возвращает значения. Это не тип (§13.1).</p>
 <div class="tailpiece"><img class="drollery" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTIwIiB3aWR0aD0iMjAwIiBoZWlnaHQ9IjEyMCI+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzZjhmNmIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjAgMTA2KSByb3RhdGUoLTE1MCkgc2NhbGUoMC41NSAwLjU1KSI+PHBhdGggZD0iTTAsMCBDLTQsLTMgLTksLTMgLTksLTggQy05LC0xMiAtNCwtMTIgMCwtMTYgQzQsLTEyIDksLTEyIDksLTggQzksLTMgNCwtMyAwLDBaIiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMCwtMSBMMCwtMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDAgMTEwKSByb3RhdGUoMTUwKSBzY2FsZSgwLjU1IDAuNTUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwMCAxMTApIHJvdGF0ZSgxODApIHNjYWxlKDAuNSAwLjUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxjaXJjbGUgY3g9IjIwIiBjeT0iMTA0IiByPSIyLjIiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiLz48Y2lyY2xlIGN4PSIxODAiIGN5PSIxMDkiIHI9IjIuMiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYyIDEwNCkgc2NhbGUoMC44MiAwLjgyKSI+PHBhdGggZD0iTS05LC0zNCBMLTExLC0yIEwtMywtMiBMLTEsLTMwWiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTksLTM0IEwxMSwtMiBMMywtMiBMMSwtMzBaIiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTksLTI4IGw2LDEgTS0xMCwtMjAgbDYsMSBNLTEwLC0xMiBsNiwxIE00LC0yNyBsNiwtMSBNNCwtMTkgbDYsLTEgTTQsLTExIGw2LC0xIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTEzLC0zIEwtMiwtMyBMLTEsMSBMLTE0LDFaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEzLC0zIEwyLC0zIEwxLDEgTDE0LDFaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xNSwtNjIgTDE1LC02MiBMMTgsLTMwIEwxMiwtMjYgTDAsLTMwIEwtMTIsLTI2IEwtMTgsLTMwWiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0yLC01OCBMMiwtNTggTDIsLTUwIEw4LC01MCBMOCwtNDYgTDIsLTQ2IEwyLC0zNCBMLTIsLTM0IEwtMiwtNDYgTC04LC00NiBMLTgsLTUwIEwtMiwtNTBaIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xNSwtNDQgTDE1LC00NCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzlhMjI3IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xMCwtNjQgTC0xMCwtODIgUS0xMCwtOTAgMCwtOTAgUTEwLC05MCAxMCwtODIgTDEwLC02NFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tOSwtNzggTDksLTc4IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTEsLTc0IEwtMSwtNjYgTTMsLTc0IEwzLC02NiBNNywtNzQgTDcsLTY3IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMCwtOTAgTDAsLTY0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMCwtOTAgQy00LC0xMDAgNCwtMTA2IDEyLC0xMDIgQzYsLTEwMCA0LC05NiA0LC05MFoiIGZpbGw9IiNiMzI2MWUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMjcsLTU4IEwtOSwtNTggTC05LC00NCBRLTksLTMwIC0xOCwtMjQgUS0yNywtMzAgLTI3LC00NFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMjMsLTUyIEwtMTMsLTUyIEwtMTgsLTQwWiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xNCwtNTggQzIwLC02MCAyNCwtNjQgMjYsLTcwIEwyMiwtNzIgQzIwLC02NyAxNywtNjMgMTIsLTYyWiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSItNzIiIHI9IjIuNiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxwYXRoIGQ9Ik0yNCwtNzQgTDM2LC0xMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yNCwtNzQgTDM2LC0xMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xOSwtNzcgTDMwLC03MSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSItNzEiIHI9IjEuNiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDAgMTA1KSBzY2FsZSgtMS4zNSAxLjM1KSI+PHBhdGggZD0iTS0yNCwwIEMtMjQsLTQgLTE0LC02IDYsLTYgQzE2LC02IDIyLC0xMiAyNiwtMjIgTDI5LC0yMSBDMjcsLTEwIDI0LC0yIDMwLDBaIiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMjQsLTE5IEwyMiwtMzQgTTI3LC0yMCBMMzAsLTM0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSIyMiIgY3k9Ii0zNSIgcj0iMS44IiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9IjMwIiBjeT0iLTM1IiByPSIxLjgiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PGNpcmNsZSBjeD0iLTIiIGN5PSItMjAiIHI9IjE2IiBmaWxsPSIjYzg4YTJiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44Ii8+PHBhdGggZD0iTS0yLC0yMCBtMCwwIGM0LDAgNSw0IDIsNiBjLTQsMyAtMTAsMCAtOSwtNiBjMSwtOCAxMiwtMTEgMTcsLTQgYzYsOCAwLDE5IC0xMCwxOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjwvc3ZnPgo=" alt=""></div><h1 class="appendix" id="приложение-e-литература" data-running="Приложение E · Литература"><small>Приложение E</small>Литература</h1>

@@ -1,7 +1,7 @@
 module bible/cap_owner v1.0.0;
 
-// For ownership a cap is its owner: a cap of a fresh object moves the
-// object, resources and all, to whoever receives it; a cap of an object a
+// For ownership a view is its owner: a view of a fresh object moves the
+// object, resources and all, to whoever receives it; a view of an object a
 // scope already owns borrows it.
 
 import "io/stdout" take Stdout;

@@ -48,13 +48,13 @@ So:
   (`cents() is int { cents; }`) is an accessor. Add one only when there is no
   other way, and ask whether the caller should instead hand the object its
   task.
-- **An object reveals itself through a cap** (the owner, 2026-11-11: «объект
+- **An object reveals itself through a view** (the owner, 2026-11-11: «объект
   раскрывает себя с помощью публичного апи и только так, как он хочет»). What
-  callers may see of an object is a cap of synchronous computed fields, named
+  callers may see of an object is a view of synchronous computed fields, named
   for the part it shows: `page::Head::status`, `date::Calendar::year`,
   `range::Bounds::start`. A view or an opening to read stays an action,
   because it is work: `file.text()`, `response.body()`, `page.reading()`.
-- **What goes in a cap** (the owner, wave-2 review). A cap holds fields that
+- **What goes in a view** (the owner, wave-2 review). A view holds fields that
   are already computed, or computable statically and trivially: a
   concatenation, a multiplication. It does no runtime work and calls no
   other object. Preferably it exposes no field that is another object: a
@@ -274,7 +274,7 @@ code before they are made.
 1. **Pin it.** Characterization tests first, if it has none (§7).
 2. **Formatted** with `okkama fmt -w` (§3).
 3. **Surface.** Each public action is a command (verb), an answer (noun or
-   adjective), or a view. Accessors become caps or move into the object as
+   adjective), or a view. Accessors become views or move into the object as
    actions; records gain behaviour or fold away; withers and mutators go
    (§1).
 4. **Answers are named.** No `value()` or `result()` outside name/value pairs

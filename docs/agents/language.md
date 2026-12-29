@@ -207,7 +207,7 @@ not check on its own.
 ### 3.1 Objects and fields
 
 An object holds fields (`has`), optional constructors, actions, at most
-one `destroy`, caps and tests. The header takes no parameters and there is
+one `destroy`, views and tests. The header takes no parameters and there is
 no `extends`: behaviour is shared by holding another object, contracts by
 roles (3.5).
 
@@ -1086,25 +1086,26 @@ main() is int { 0; }
 PASS
 ```
 
-### 3.13 Caps
+### 3.13 Views
 
-A capability is a named, read-only view of computed fields that an object grants:
+An object shows a **view**, a named set of read-only computed fields.
+The declaration starts with `shows`, for example
 `shows Card { name is string { … } }`. `object::Card` acquires it (type
-`Object::Card`) and `card::name` reads a field. A capability body reads the owner's
-fields but has no `self` and calls no owner action. A capability has no equality. It
+`Object::Card`) and `card::name` reads a field. A view body reads the owner's
+fields but has no `self` and calls no owner action. A view has no equality. It
 is taken from a reference of the object's own type, not of a role. It may call
 actions of composed objects, and the compiler does not stop one with effects:
-keep a cap free of them. A capability may also be declared outside its object, in the
+keep a view free of them. A view may also be declared outside its object, in the
 same module, as `shows Customer::Label { … }`; its body then writes a field as
 `Customer::given`.
 
 `let (:id as key, :name) = customer::Card;` binds `key` and `name` with their
-field types. The source must be a cap and can be a stored view. It runs once.
+field types. The source must be a view, possibly stored in a local. It runs once.
 Only the selected computed fields run, once each from left to right until
 a read fails. Each field and each local name may appear only once.
 
 ```typescript okkama,run
-module caps;
+module views;
 
 import "io/stdout" take Stdout;
 
@@ -1237,7 +1238,7 @@ bound types, a missing inclusive end and a mismatched fallback are errors.
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
 by key. Keys are expressions: `[name: 1]` uses the variable `name`. A key is
 a scalar (not `byte` or `any`), a payload-free enum, a value object (only
-scalar, enum, value-object or key-variant fields, no `destroy`, no caps) or a
+scalar, enum, value-object or key-variant fields, no `destroy`, no views) or a
 variant whose every payload of every case is a key type, recursively (#289):
 `[Reading.value(1): "one"]`. Variant keys order by case declaration, then by
 payloads. A repeated key in a literal is an error.
@@ -2146,7 +2147,7 @@ The rules follow objects, not names:
 - **A returned object moves** to the caller with everything it reaches; so
   does a value produced by `last value`, a branch or `map`/`reduce`.
 - **Containers carry what they hold:** whoever owns an array, map, field,
-  closure, `Maybe` or cap owns its contents. Removing a map entry builds a
+  closure, `Maybe` or view owns its contents. Removing a map entry builds a
   new map; the old one, still owned, keeps the resource.
 - **An owner is destroyed before its fields**, and fields newest first.
 - **A rebind does not destroy the old value early**; it lives until its scope

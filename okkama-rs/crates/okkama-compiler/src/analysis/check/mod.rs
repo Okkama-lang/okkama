@@ -648,7 +648,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             BodyOwner::Destroy { .. } => "destroy".to_string(),
             BodyOwner::CapField { object, cap, field } => {
                 let cap = &self.reg.objects[object.0].caps[*cap];
-                format!("cap field \"{}::{}\"", cap.name, cap.fields[*field].0)
+                format!("view field \"{}::{}\"", cap.name, cap.fields[*field].0)
             }
             BodyOwner::Closure => "an anonymous action".to_string(),
             BodyOwner::Entry | BodyOwner::Test(_) | BodyOwner::ParamDefault => "a body".to_string(),

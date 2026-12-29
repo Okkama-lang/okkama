@@ -1,1 +1,1 @@
-12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field
+12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a view field

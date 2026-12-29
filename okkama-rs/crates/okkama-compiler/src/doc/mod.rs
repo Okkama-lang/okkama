@@ -93,7 +93,7 @@ impl ItemKind {
             ItemKind::Const => "const",
             ItemKind::Native => "native",
             ItemKind::NativeObject => "native object",
-            ItemKind::Cap => "cap",
+            ItemKind::Cap => "view",
         }
     }
 }

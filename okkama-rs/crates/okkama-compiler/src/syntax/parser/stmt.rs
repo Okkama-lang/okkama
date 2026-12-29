@@ -316,7 +316,7 @@ impl Parser<'_> {
     fn cap_bindings(&mut self) -> PResult<StmtKind> {
         let mut fields = Vec::new();
         loop {
-            let colon = self.consume(TokenKind::Colon, "Expect ':field' in a cap binding.")?;
+            let colon = self.consume(TokenKind::Colon, "Expect ':field' in a view binding.")?;
             let field = self.consume_binding_name("Expect a computed field name after ':'.")?;
             let alias = if self.eat(TokenKind::As) {
                 Some(self.consume_binding_name("Expect a local name after 'as'.")?)
@@ -328,10 +328,10 @@ impl Parser<'_> {
                 break;
             }
         }
-        self.consume(TokenKind::RightParen, "Expect ')' after cap bindings.")?;
-        self.consume(TokenKind::Equal, "Expect '=' after cap bindings.")?;
+        self.consume(TokenKind::RightParen, "Expect ')' after view bindings.")?;
+        self.consume(TokenKind::Equal, "Expect '=' after view bindings.")?;
         let value = self.expression()?;
-        self.consume(TokenKind::Semicolon, "Expect ';' after cap bindings.")?;
+        self.consume(TokenKind::Semicolon, "Expect ';' after view bindings.")?;
         Ok(StmtKind::CapBindings { fields, value })
     }
 

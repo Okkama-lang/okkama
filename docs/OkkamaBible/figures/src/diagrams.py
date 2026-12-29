@@ -282,7 +282,7 @@ d.text(189, 150, t("Choose the payload when the caller", "Нагрузка — �
 d.text(189, 170, t("needs the cause to decide.", "нужна причина, чтобы решить."), INK, 500, 12.5, anchor="middle")
 d.save()
 
-# 12.8 — a cap is a named, read-only view.
+# 12.8 — an object shows a named, read-only view.
 d = Diagram("cap", 760, 210)
 d.box(24, 24, 260, 160, "res", "Customer", ["has name, surname", "has card_number", "charge(sum) is ^Customer"], mono=True)
 d.box(380, 24, 200, 86, "view", "Customer::BusinessCard", ["full_name", "initials"], mono=True)

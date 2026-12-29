@@ -411,7 +411,7 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   converts back (Chapter 14), so outside code holds only the view.
 - **Public signatures cannot name hidden types.** Parameters and results of
   public actions, constructor parameters, role signatures, enum payloads,
-  generic arguments and bounds, cap fields and the types of public constants
+  generic arguments and bounds, view fields and the types of public constants
   are all public. Any of them that names or holds a hidden type is an error
   at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`
   (`Public constant "DEFAULT" exposes hidden type "Secret"`, #1435). Hidden actions,

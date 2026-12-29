@@ -13,7 +13,7 @@ import "async/atomic" take Atomic;
 //
 //     Record(Field("name", "Ada"), Field("active", true)).describe(receiver);
 //
-// A domain object can offer a Representation from an action or a cap, without
+// A domain object can offer a Representation from an action or a view, without
 // exposing its other roles.
 // Repeated describe/fields/items calls may repeat work; no implicit snapshot,
 // memoization, transaction, or authorization is supplied by this protocol.
