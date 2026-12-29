@@ -92,6 +92,13 @@ let checks = 0;
   // A case guard (#1242): `if` after the patterns is the conditional keyword, the patterns keep their scopes.
   check('match o { case Order.paid(amount) if amount > 1000: review(o); }', 0, 'if', 'keyword.control.conditional.okkama');
   check('match o { case Order.paid(amount) if amount > 1000 { review(o); } }', 0, 'paid', 'constant.other.enum.okkama');
+  // #1807: a line break after a local must not start a capability header.
+  const continued = 'let shows = 7;\nlet x = shows\n    + 1;\nlet next_value = x;';
+  check(continued, 1, 'shows', 'keyword.declaration.cap.okkama', true);
+  check(continued, 3, 'let', 'keyword.declaration.okkama');
+  check(continued, 3, 'next_value', 'entity.name.type.cap.okkama', true);
+  check('shows\n    + 1;\nlet next_value = 2;', 2, 'let', 'keyword.declaration.okkama');
+  check('object C { shows\n  Card {\n    n is int { 1; }\n  }\n}', 2, 'n', 'variable.other.property.cap.okkama');
   for (const declaration of ['shows Card {', 'shows Customer::Card {', 'shows Box::lowercase {', 'shows\nCustomer::Card\n{']) {
     const source = declaration + '\n label is string { "}"; }\n}';
     check(source, 0, 'shows', 'keyword.declaration.cap.okkama');

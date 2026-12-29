@@ -21,7 +21,7 @@ use okkama_compiler::codegen;
 use okkama_compiler::commands;
 use okkama_compiler::lowering::ModuleLoader;
 use okkama_compiler::source::SourceFile;
-use okkama_compiler::syntax::{self, ParseOptions, ast};
+use okkama_compiler::syntax::{self, ParseOptions, ast, lexer, token::TokenKind};
 use sparrow_core::program::Loaded;
 use sparrow_core::runtime::{Capacities, Runtime};
 use sparrow_core::word::{Repr, Word};
@@ -271,6 +271,11 @@ impl Session {
             // Tests and fakes run in test mode only (#1017: they reached the
             // cell and failed as a statement).
             "test" | "fake" => eprintln!("okkama: {first} declarations belong to test mode (`okkama run -t`); the REPL runs none"),
+            // Like the parser, route only a keyword followed by a name to the
+            // declaration path. The parser supplies the migration error for cap.
+            "shows" | "cap" if lexer::lex(text).tokens.get(1).is_none_or(|t| t.kind != TokenKind::Identifier) => {
+                self.statements(text);
+            }
             "object" | "enum" | "role" | "native" | "shows" | "cap" | "const" | "hidden" => {
                 self.decls.push(text.to_string());
                 if let Err(errors) = self.load(None) {

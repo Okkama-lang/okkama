@@ -578,13 +578,17 @@
         },
         {
           "name": "meta.declaration.cap.okkama",
-          "begin": "\\b(shows)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$)|[ \\t]*$)",
+          "comment": "A bare shows at end of line can start a split declaration only at a declaration boundary.",
+          "begin": "\\b(shows)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$))|(?:^|(?<=[;{}]))[ \\t]*(shows)[ \\t]*$",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.cap.okkama"
+            },
+            "2": {
+              "name": "keyword.declaration.cap.okkama"
             }
           },
-          "end": "(?<=\\})",
+          "end": "(?<=\\})|^(?=[ \\t]*(?:[^\\sA-Za-z_{/]|let\\b))",
           "patterns": [
             {
               "include": "#comments"
