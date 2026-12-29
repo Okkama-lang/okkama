@@ -308,11 +308,17 @@ impl Checker<'_, '_> {
     }
 
     /// Связать поле строящегося объекта или staged-поле successor.
-    fn bind_field(&mut self, field: usize, value: &ast::Expr, staged: bool) -> (StmtKind, Flow) {
+    fn bind_field(&mut self, field: usize, value: &ast::Expr, staged: bool, compound: Option<(ast::BinaryOp, Span)>) -> (StmtKind, Flow) {
         let ty = self.field_type(field);
-        let checked = match &strip_grouping(value).kind {
-            ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
-            _ => self.value(value, Expected::Required(&ty)),
+        let checked = if let Some((op, span)) = compound {
+            // A parameter can shadow a field. The read always belongs to the receiver.
+            let lhs = Self::typed(ExprKind::Field(field), ty.clone(), span);
+            self.compound_value(op, lhs, value)
+        } else {
+            match &strip_grouping(value).kind {
+                ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
+                _ => self.value(value, Expected::Required(&ty)),
+            }
         };
         let object = self.object.expect("field binds belong to an object");
         let name = self.reg.objects[object.0].fields[field].name.clone();
@@ -471,7 +477,7 @@ impl Checker<'_, '_> {
                 // В конструкторе имя поля важнее одноимённой локальной привязки.
                 if self.kind == Kind::Ctor
                     && let Some(field) = self.own_field(&name.text) {
-                        return self.bind_field(field, value, false);
+                        return self.bind_field(field, value, false, None);
                     }
                 self.rebind(name, value)
             }
@@ -487,7 +493,7 @@ impl Checker<'_, '_> {
                     (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
                 } else {
                     match self.own_field(&name.text) {
-                        Some(field) => self.bind_field(field, value, false),
+                        Some(field) => self.bind_field(field, value, false, None),
                         None => {
                             self.no_field(name);
                             let _ = self.value(value, Expected::Free);
@@ -496,7 +502,7 @@ impl Checker<'_, '_> {
                     }
                 }
             }
-            ast::StmtKind::SuccessorAssign { name, value, .. } => {
+            ast::StmtKind::SuccessorAssign { name, compound, value, .. } => {
                 let allowed = match self.kind {
                     Kind::Destroy => {
                         self.error(span, "Successor assignment is not allowed inside destroy");
@@ -512,7 +518,7 @@ impl Checker<'_, '_> {
                     }
                 };
                 match self.own_field(&name.text) {
-                    Some(field) if allowed => self.bind_field(field, value, true),
+                    Some(field) if allowed => self.bind_field(field, value, true, compound.map(|op| (op, name.span))),
                     found => {
                         if allowed && found.is_none() {
                             self.no_field(name);

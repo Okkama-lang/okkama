@@ -195,10 +195,23 @@ impl Parser<'_> {
         if self.eat(TokenKind::If) { self.expression().map(Some) } else { Ok(None) }
     }
 
-    /// `^ name = expr (if cond)? ;`
+    /// `^ name (= | += | -= | *=) expr (if cond)? ;`
     fn successor_assignment(&mut self) -> PResult<StmtKind> {
         self.advance();
         let name = self.consume_member_identifier("Expect successor field name after \"^\".")?;
+        use crate::syntax::ast::BinaryOp;
+        let compound = match self.peek_kind() {
+            TokenKind::Plus => Some(BinaryOp::Add),
+            TokenKind::Minus => Some(BinaryOp::Subtract),
+            TokenKind::Star => Some(BinaryOp::Multiply),
+            _ => None,
+        };
+        if compound.is_some() {
+            let op = self.advance();
+            if !self.check(TokenKind::Equal) || op.span.end != self.peek().span.start {
+                return Err(self.error_here("Write +=, -= or *= as one operator after a successor field."));
+            }
+        }
         self.consume(TokenKind::Equal, "Expect \"=\" after successor field name.")?;
         let value = self.expression()?;
         let condition = self.postfix_condition()?;
@@ -206,7 +219,7 @@ impl Parser<'_> {
             TokenKind::Semicolon,
             "Expect \";\" after successor assignment.",
         )?;
-        Ok(StmtKind::SuccessorAssign { name, value, condition })
+        Ok(StmtKind::SuccessorAssign { name, compound, value, condition })
     }
 
     /// A nested `{ ... }` block statement; the nesting guard bounds depth.

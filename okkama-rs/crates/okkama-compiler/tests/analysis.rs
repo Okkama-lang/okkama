@@ -4429,3 +4429,18 @@ fn membership_review_panic_right() {
     let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn compound_successor_checks() {
+    let errors_for = |result: &str, body: &str| {
+        messages(&format!("object C {{ has n is int = 4; C(); change() is {result} {{ {body} }} }}"))
+    };
+    for (short, long) in [("^n += 2;", "^n = n + 2;"), ("^n -= 1;", "^n = n - 1;"),
+        ("^n *= 2 if true;", "^n = n * 2 if true;"), ("^n += false;", "^n = n + false;")] {
+        let errors = errors_for("^C", short);
+        assert_eq!(errors, errors_for("^C", long));
+        assert_eq!(errors.is_empty(), !short.contains("false"));
+    }
+    assert_eq!(errors_for("void", "^n += 1;"), ["`^field = value` is allowed only in successor actions"]);
+    assert_eq!(errors_for("^C", "^missing += 1;"), errors_for("^C", "^missing = 1;"));
+}

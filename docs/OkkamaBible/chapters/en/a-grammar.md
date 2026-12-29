@@ -304,7 +304,7 @@ let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (*
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
+successor_bind = "^" LOWER_NAME ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;

@@ -53,6 +53,7 @@ pub enum StmtKind {
     /// `^field = value;`, with an optional postfix `if cond` (#1535).
     SuccessorAssign {
         name: Name,
+        compound: Option<super::BinaryOp>,
         value: Expr,
         condition: Option<Expr>,
     },

@@ -214,17 +214,10 @@ impl Checker<'_, '_> {
                     (self.value(left, Expected::required(expected.as_ref())), rhs)
                 } else {
                     let lhs = self.value(left, Expected::Free);
-                    // An object, a role or a role-bounded type on the left: the
-                    // operator role it declares (#215).
                     if Self::operator_operand(*op, &lhs) {
                         return self.operator_call(*op, lhs, right, span);
                     }
-                    let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
-                        let ty = Self::ty_of(&lhs).taken();
-                        self.value(right, Expected::Required(&ty))
-                    } else {
-                        self.value(right, Expected::Free)
-                    };
+                    let rhs = self.binary_rhs(&lhs, right);
                     (lhs, rhs)
                 };
                 let selected = if equality {
@@ -603,6 +596,24 @@ impl Checker<'_, '_> {
         let ty = Self::ty_of(&result);
         stmts.push(Stmt { kind: StmtKind::Expr(result), span });
         Self::typed(ExprKind::Block(crate::analysis::thir::Block { stmts, span }), ty, span)
+    }
+
+    fn binary_rhs(&mut self, lhs: &Expr, right: &ast::Expr) -> Expr {
+        if matches!(lhs.ty, Some(Ty::Variant(..))) {
+            let ty = Self::ty_of(lhs).taken();
+            self.value(right, Expected::Required(&ty))
+        } else {
+            self.value(right, Expected::Free)
+        }
+    }
+
+    pub(super) fn compound_value(&mut self, op: ast::BinaryOp, lhs: Expr, right: &ast::Expr) -> Expr {
+        let span = lhs.span.to(right.span);
+        if Self::operator_operand(op, &lhs) {
+            return self.operator_call(op, lhs, right, span);
+        }
+        let rhs = self.binary_rhs(&lhs, right);
+        self.binary_values(op, lhs, rhs, span)
     }
 
     /// Бинарный оператор над проверенными операндами. Разные числовые

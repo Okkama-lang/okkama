@@ -262,6 +262,12 @@ change what the reads see.
 `count` 20. Each staging statement replaces the value staged before it;
 there is no error.
 
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
+
 ## 13.6 The result must be used
 
 A successor that is called and then dropped is almost always a bug: the

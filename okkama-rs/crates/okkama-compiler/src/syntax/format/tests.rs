@@ -924,3 +924,11 @@ fn metaoperator_grouping_round_trip() {
     assert!(text.contains("@+ xs[..3] else 0"));
     assert_eq!(fmt(&text), text);
 }
+
+#[test]
+fn compound_successor_round_trip() {
+    let text = fmt("module app; object C { C(); change() is ^C { ^n+=1; ^n-=2; ^n*=3 if true; } }");
+    for line in ["^n += 1;", "^n -= 2;", "^n *= 3 if true;"] {
+        assert!(text.contains(line), "{text}");
+    }
+}

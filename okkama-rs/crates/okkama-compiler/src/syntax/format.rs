@@ -1355,10 +1355,14 @@ impl<'s> Printer<'s> {
                 }
                 self.word(";");
             }
-            StmtKind::SuccessorAssign { name, value, condition } => {
+            StmtKind::SuccessorAssign { name, compound, value, condition } => {
                 self.word("^");
                 self.word(&name.text);
-                self.word(" = ");
+                self.word(" ");
+                if let Some(op) = compound {
+                    self.word(op.symbol());
+                }
+                self.word("= ");
                 self.expr(value);
                 self.postfix_if(condition.as_ref());
                 self.word(";");
