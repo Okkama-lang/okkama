@@ -348,7 +348,8 @@ Hello, Ada! Hello, Alan?
 
 ### 3.4 Successors and rebinding
 
-A successor is an action declared `is ^Self`. It stages new field values
+An object successor can declare `is ^Self` or name its own type explicitly.
+In `Box<T>`, `^Self` means `^Box<T>`. A role signature still names the role. It stages new field values
 with `^field = value;`; the result is a new object with those fields
 replaced and the rest copied. The receiver is untouched, and reads in the
 body see its old values. The body's last expression is discarded.

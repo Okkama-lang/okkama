@@ -8,7 +8,7 @@ object Bottle {
     has opened is bool = false;
     has sips is int = 0;
     Bottle() {}
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw AlreadyOpen.already_open;
         ^opened = true;
     }

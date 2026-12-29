@@ -931,3 +931,9 @@ fn automatic_constructor_keeps_the_declaration_implicit() {
     assert!(result.contains("Point(y: 2, x: 1)"));
     assert_eq!(result.matches("Point(").count(), 1);
 }
+
+#[test]
+fn successor_self_alias_round_trip() {
+    let text = fmt("module app; object C<T> { C(); copy() is ^Self {} }");
+    assert!(text.contains("copy() is ^Self"));
+}

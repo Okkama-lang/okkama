@@ -1597,3 +1597,13 @@ fn automatic_constructor_uses_the_object_definition_and_named_field_parameters()
     let rejected = inspect(&text.replace("x: 2", "2"));
     assert!(rejected.diagnostics.iter().any(|d| d.message.contains("takes named arguments only")));
 }
+
+#[test]
+fn successor_self_alias_goes_to_its_object() {
+    let text = "module app;\nobject Self { Self(); }\nobject Box<T> { Box(); copy() is ^Self {} other() is Self { Self(); } }";
+    let inspection = inspect(text);
+    for (needle, line) in [("^Self", 2), ("is Self", 1)] {
+        let symbol = at(&inspection, text, needle, 0, needle.len() as u32 - 2);
+        assert_eq!(symbol.definition.as_ref().unwrap().range.start.line, line);
+    }
+}

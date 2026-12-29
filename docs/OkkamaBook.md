@@ -3507,12 +3507,18 @@ object Bottle {
 
     Bottle() {}
 
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 Semantics:
 

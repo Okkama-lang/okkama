@@ -3627,12 +3627,17 @@ object Bottle {
 
     Bottle() {}
 
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
 ```
+
+В действии объекта `is ^Self` обозначает тип этого объекта с текущими
+аргументами типа. Например, в `Box<T>` действие `copy() is ^Self {}` возвращает
+преемника типа `Box<T>`. Только в этой позиции `Self` имеет особое значение.
+В сигнатуре роли указывают имя роли. Выражение `self` обозначает получателя.
 
 Семантика:
 

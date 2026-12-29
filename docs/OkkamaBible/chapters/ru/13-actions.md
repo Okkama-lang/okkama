@@ -227,13 +227,18 @@ version {}", id, id.version())` заполняет свои места. Прео
 {{figure:successor|Рисунок 13.1. Преемник — новый объект. Исходный остаётся каким был, и пользоваться можно обоими.}}
 
 ```typescript okkama
-ordered(price is int) is ^Tab {
+ordered(price is int) is ^Self {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
     ^items = items + 1;
     ^total = total + price;
 }
 ```
+
+В действии объекта `is ^Self` обозначает тип этого объекта с текущими
+аргументами типа. Например, в `Box<T>` действие `copy() is ^Self {}` возвращает
+преемника типа `Box<T>`. Только в этой позиции `Self` имеет особое значение.
+В сигнатуре роли указывают имя роли. Выражение `self` обозначает получателя.
 
 - `^field = value;` *подготавливает* новое значение поля. Это разрешено
   только в действии-преемнике. Везде остальном — ошибка:
