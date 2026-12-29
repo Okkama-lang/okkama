@@ -972,6 +972,11 @@ A cap is a named, read-only view of computed fields that an object grants:
 `Object::Card`) and `card::name` reads a field. A cap body reads the owner's
 fields but has no `self` and calls no owner action. A cap has no equality.
 
+`let (:id as key, :name) = customer::Card;` binds `key` and `name` with their
+field types. The source must be a cap and can be a stored view. It runs once.
+Only the selected computed fields run, once each from left to right until
+a read fails. Each field and each local name may appear only once.
+
 ```typescript okkama,run
 module caps;
 
@@ -987,7 +992,8 @@ object Customer {
 
 main() is int {
     let card is Customer::Card = Customer(given: "Ada", family: "Lovelace", card_number: "4111")::Card;
-    Stdout().writeln(card::full_name);
+    let (:full_name as label) = card;
+    Stdout().writeln(label);
     0;
 }
 ```
@@ -2112,7 +2118,9 @@ generics    = "<" Name [ ":" type ] { "," Name [ ":" type ] } ">" ;
 test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
-statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
+cap_binding = ":" NAME [ "as" NAME ] ;
+statement   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expression ";"
+            | [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
             | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)

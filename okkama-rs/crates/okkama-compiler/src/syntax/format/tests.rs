@@ -924,3 +924,12 @@ fn metaoperator_grouping_round_trip() {
     assert!(text.contains("@+ xs[..3] else 0"));
     assert_eq!(fmt(&text), text);
 }
+
+#[test]
+fn cap_bindings_round_trip() {
+    let formatted = fmt("module app; main() is int {let(:id as customerId,:name)=customer::Public; customerId;}");
+    assert!(formatted.contains("let (:id as customerId, :name) = customer::Public;"));
+    let multiline = fmt("module app; main() is int {let(:id as key,\n/* two */ :name,)=card; key;}");
+    assert!(multiline.contains("/* two */"));
+    assert!(multiline.contains(":id as key,"));
+}

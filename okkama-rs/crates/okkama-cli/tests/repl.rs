@@ -351,3 +351,14 @@ fn a_session_in_a_blade_project_imports_its_files() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!((out.as_str(), err.as_str()), ("42 (int)\nx\n", ""));
 }
+
+#[test]
+fn cap_bindings_keep_only_the_local_names_between_cells() {
+    let (out, err) = repl(&[
+        "object Card { Card(); cap Public { id is int { 3; } name is string { \"Ada\"; } } }",
+        "let (:id as key, :name) = Card()::Public",
+        "key + name.length()",
+        ":vars",
+    ]);
+    assert_eq!(out, "6 (int)\nkey: int\nname: string\n", "{err}");
+}

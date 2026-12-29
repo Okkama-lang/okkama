@@ -1,0 +1,20 @@
+module app v1.0.0;
+
+hidden object Card {
+    Card();
+
+    cap Public {
+        id is int {
+            1;
+        }
+
+        code is int {
+            2;
+        }
+    }
+}
+
+main() is int {
+    let (:id as a, :id as b) = Card()::Public;
+    a + b;
+}

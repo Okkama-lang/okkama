@@ -861,7 +861,7 @@ impl Server {
         let edits = found
             .iter()
             .map(|symbol| {
-                let (span, new_text) = ide::rename_edit(&text, symbol.span, name);
+                let (span, new_text) = symbol.rename_edit(&text, name);
                 lsp_types::TextEdit {
                     range: lsp_range(lines.range(span)),
                     new_text,

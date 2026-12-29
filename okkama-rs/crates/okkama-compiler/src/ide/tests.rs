@@ -1579,3 +1579,41 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+#[test]
+fn cap_bindings_distinguish_computed_fields_and_local_renames() {
+    let text = r#"module app;
+object Card {
+    Card();
+    cap Public {
+        id is int { 1; }
+        name is string { "Ada"; }
+    }
+}
+main() is int {
+    let (:id as key, :name) = Card()::Public;
+    key + name.length();
+}"#;
+    let inspection = inspect(text);
+    let field = at(&inspection, text, ":id as", 0, 1);
+    assert!(!field.local);
+    assert!(field.hover.contains("Public::id is int"));
+    assert_eq!(field.definition.as_ref().unwrap().range.start.line, 4);
+    let alias = at(&inspection, text, "key +", 0, 0);
+    assert!(alias.local);
+    assert_eq!(alias.definition.as_ref().unwrap().range.start.line, 9);
+    let mut edited = text.to_owned();
+    for (occurrence, new) in [("key +", "number"), ("name.length", "label")] {
+        let position = edited.find(occurrence).unwrap() as u32;
+        let fresh = inspect(&edited);
+        let occurrences = fresh.occurrences(position);
+        assert_eq!(occurrences.len(), 2);
+        for symbol in occurrences.into_iter().rev() {
+            let (span, replacement) = symbol.rename_edit(&edited, new);
+            edited.replace_range(span.range(), &replacement);
+        }
+    }
+    assert!(edited.contains("let (:id as number, :name as label) = Card()::Public;"));
+    assert!(edited.contains("number + label.length();"));
+    assert!(!inspect(&edited).diagnostics.iter().any(|d| d.severity == Severity::Error));
+}

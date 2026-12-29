@@ -164,15 +164,17 @@ impl<'r, 'a> Builder<'r, 'a> {
             definition,
             ty,
             local: false,
+            cap_shorthand: false,
         });
     }
 
     /// Символ локальной: переименование меняет все её вхождения в файле.
-    fn push_local(&mut self, span: Span, hover: String, definition: Option<Location>, ty: &Ty) {
+    fn push_local(&mut self, span: Span, hover: String, definition: Option<Location>, ty: &Ty, cap_shorthand: bool) {
         self.push_typed(span, hover, definition, Some(ty));
         if let Some(symbol) = self.symbols.last_mut()
             && symbol.span == span {
                 symbol.local = true;
+                symbol.cap_shorthand = cap_shorthand;
             }
     }
 
@@ -622,7 +624,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                 .push((local.name.clone(), self.ty(&local.ty), local.span.start));
             let hover = self.local_hover(body, index);
             let definition = self.location(self.root, local.span);
-            self.push_local(local.span, hover, definition, &local.ty);
+            self.push_local(local.span, hover, definition, &local.ty, local.cap_shorthand);
         }
         self.scopes.push(scope);
         self.block(&body.block, body, object);
@@ -655,7 +657,13 @@ impl<'r, 'a> Builder<'r, 'a> {
 
     fn stmt(&mut self, stmt: &thir::Stmt, body: &Body, object: Option<ObjectId>) {
         match &stmt.kind {
-            StmtKind::Let { value, .. } => self.expr(value, body, object),
+            StmtKind::Let { local, value, .. } => {
+                // The unaliased field token already names the local. Its source
+                // is checked separately in the preceding hidden binding.
+                if !body.locals[local.0].cap_shorthand {
+                    self.expr(value, body, object);
+                }
+            }
             StmtKind::Expr(value) | StmtKind::Throw(value) | StmtKind::Defer(value) => {
                 self.expr(value, body, object)
             }
@@ -696,7 +704,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     let hover = self.local_hover(body, local.0);
                     let definition = self.location(self.root, body.locals[local.0].span);
                     let ty = body.locals[local.0].ty.clone();
-                    self.push_local(span, hover, definition, &ty);
+                    self.push_local(span, hover, definition, &ty, false);
                 }
                 self.expr(value, body, object);
             }
@@ -777,7 +785,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                         None => None,
                     };
                     let ty = decl.ty.clone();
-                    self.push_local(expr.span, hover, definition, &ty);
+                    self.push_local(expr.span, hover, definition, &ty, false);
                 }
             }
             ExprKind::Field(field)
@@ -942,7 +950,20 @@ impl<'r, 'a> Builder<'r, 'a> {
                 self.expr(source, body, object);
             }
             ExprKind::CapSelect { owner, .. } => self.expr(owner, body, object),
-            ExprKind::CapRead { cap, .. } => self.expr(cap, body, object),
+            ExprKind::CapRead { cap, object: owner, index, field } => {
+                self.expr(cap, body, object);
+                let info = &self.registry.objects[owner.0];
+                let view = &info.caps[*index];
+                let name = &view.fields[*field].0;
+                let span = Span::new(expr.span.end.saturating_sub(name.len() as u32), expr.span.end);
+                if self.names_at(span, name)
+                    && let Some(decl) = view.decl.fields.iter().find(|item| item.name.text == *name)
+                {
+                    let hover = format!("{}::{} is {}", view.name, name, self.result_name(&expr.ty));
+                    let definition = self.location(info.module, decl.name.span);
+                    self.push_typed(span, hover_text(&hover, ""), definition, expr.ty.as_ref());
+                }
+            }
         }
     }
 

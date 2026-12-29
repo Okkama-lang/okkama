@@ -62,6 +62,7 @@ impl Checker<'_, '_> {
     ) -> (Stmt, Flow) {
         let span = stmt.span;
         let (kind, flow) = match &stmt.kind {
+            ast::StmtKind::CapBindings { fields, value } => self.cap_bindings(fields, value),
             ast::StmtKind::Let { name, ty, value, once, exit } => {
                 self.let_stmt(name, ty.as_ref(), value, *once, exit.as_deref())
             }
@@ -206,6 +207,37 @@ impl Checker<'_, '_> {
     pub(super) fn field_type(&self, field: usize) -> Ty {
         let object = self.object.expect("fields belong to an object");
         self.reg.objects[object.0].fields[field].ty.clone()
+    }
+
+    /// #1803: the same sequence as a single cap acquisition and ordinary
+    /// `let x = card::field;` declarations, including the last let's value.
+    fn cap_bindings(&mut self, fields: &[ast::CapBinding], value: &ast::Expr) -> (StmtKind, Flow) {
+        let source = self.value(value, Expected::Free);
+        let diverges = source.diverges;
+        if !matches!(source.ty, Some(Ty::Cap(..) | Ty::Error)) && !diverges {
+            self.error(value.span, "Cap bindings require an explicit cap value");
+        }
+        let (mut binding, card) = self.selection_bind(source, value.span);
+        let mut selected = std::collections::HashSet::new();
+        let mut flow = Flow::unit();
+        for field in fields {
+            self.before.push(binding);
+            let name = &field.field;
+            let read = if selected.insert(&name.text) {
+                self.read_cap(card.clone(), name, name.span)
+            } else {
+                self.error(name.span, format!("Cap field \"{}\" is selected more than once", name.text));
+                Self::poisoned(name.span)
+            };
+            let local = self.declare(field.binding(), Self::ty_of(&read), false);
+            self.locals[local.0].cap_shorthand = field.alias.is_none();
+            flow = Flow::of(&read);
+            binding = Stmt {
+                kind: StmtKind::Let { local, value: read, once: false },
+                span: field.span,
+            };
+        }
+        (binding.kind, if diverges { Flow::diverged() } else { flow })
     }
 
     fn let_stmt(
