@@ -206,8 +206,9 @@ A constructor has the object's name; none is generated.
   `confirm … else throw …`. It cannot call the object's own actions.
 - **Shorthand:** `Name(:a, :b);` takes one *named* argument per listed field
   and may have a body. `Name();` is the constructor of a stateless object.
-- Constructors overload by parameter count and types. A call is positional
-  or named, never mixed.
+- Constructors overload by parameter count and types. A full constructor
+  accepts positional arguments followed by named ones, as in
+  `Cash(3, cents: 25)`. Field constructors take names only.
 
 ```typescript okkama,run
 module cash;
@@ -282,9 +283,11 @@ for an action called for its effect. The value is the last expression.
 
 - `a, b is int` shares a type. Trailing parameters may have defaults,
   evaluated at each call in the declaring module.
-- Calls are positional or named (any order), never mixed. Arguments run as
-  written, named ones too; the defaults a call leaves out run after them, in
-  declaration order.
+- Positional arguments fill consecutive parameters from the first. After
+  the first name, including `:name`, use only names, in any order. For
+  example, `hello.greet("Ada", mark: "?")` binds each parameter once.
+  Supplied arguments run once as written, followed by omitted defaults in
+  declaration order. Each overload must accept the bindings independently.
 - `:name` is the named argument `name: name` (#1567), legal wherever that is:
   `Article(:id, :title, published: true)`, `mailer.send(:to, body: text)`. It
   is one plain name (`:a.b`, `:42` and `: a` are syntax errors) and resolves as

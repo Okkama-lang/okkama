@@ -834,6 +834,7 @@ const NAMED: &str = r#"module app v1.0.0;
 object Box {
     Box();
     action(name is string, zip is int) is void {}
+    send(subject is string, copies is int = 1, zip is int = 0) is void {}
     size(width is int) is int { width; }
     size(label is string) is int { 0; }
     many(values is ...string) is void {}
@@ -896,9 +897,17 @@ fn argument_names_complete_unnamed_parameters() {
 }
 
 #[test]
+fn positional_prefix_leaves_only_unbound_names() {
+    assert_eq!(argument_names_at("b.action(\"x\", "), ["zip:"]);
+    assert_eq!(argument_names_at("b.send(\"x\", "), ["copies:", "zip:"]);
+    assert_eq!(argument_names_at("b.send(\"x\", :zip, "), ["copies:"]);
+    assert_eq!(active_at("b.send(\"x\", :zip").1, 2);
+    assert_eq!(active_at("b.send(\"x\", zip: 2, ").1, 1);
+}
+
+#[test]
 fn argument_names_are_not_offered_where_names_are_rejected() {
-    // Уже позиционный вызов: смешивать нельзя.
-    assert!(argument_names_at("b.action(\"x\", ").is_empty());
+    assert!(argument_names_at("b.action(\"x\", :zip, ").is_empty());
     // Значение аргумента, а не его начало.
     assert!(argument_names_at("b.action(zip: ").is_empty());
     // Variadic-хвост и встроенные действия — только позиционные.

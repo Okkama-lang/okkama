@@ -299,16 +299,22 @@ impl Checker<'_, '_> {
                         )
                     })
                     .collect(),
-                // A parameter with a default value may be left out (#149, #1681).
-                CtorShape::Full { params, defaults, variadic: false, .. }
-                    if params.iter().zip(defaults).all(|((name, _), default)| {
-                        default.is_some() || call.values.iter().any(|arg| arg.name.as_ref() == Some(name))
-                    }) =>
-                {
-                    params.clone()
+                CtorShape::Full { params, defaults, variadic: false, .. } => {
+                    let slots = call.slots(params, |i| defaults[i].is_some())?;
+                    let mut patterns = vec![None; count];
+                    for (index, position) in slots.into_iter().enumerate() {
+                        if let Some(position) = position {
+                            patterns[position] = Some(params[index].1.clone());
+                        }
+                    }
+                    return Some((patterns, None));
                 }
                 CtorShape::Full { .. } => return None,
             };
+            // Shorthand and implicit field constructors hide field order.
+            if call.values.iter().any(|arg| arg.name.is_none()) {
+                return None;
+            }
             let names = call.names();
             if !names
                 .iter()

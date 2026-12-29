@@ -1319,8 +1319,10 @@ for actions and for a constructor of one value (`Path("notes.txt")`,
 `Port(8080)`). Every part with a sensible default has one, so the plain
 construction works and a special case names only what differs. One
 constructor with defaults beats a family of overloads. A shorthand
-constructor (`Name(:a, :b)`) accepts only named arguments, and no call may
-mix the two kinds.
+constructor (`Name(:a, :b)`) accepts only named arguments. In a full
+constructor or an action, you may give the subject positionally and name
+the options, as in `mailer.send(message, copies: 2)`. After the first
+name, give all remaining arguments by name.
 
 ```typescript okkama,fail
 module mixed;
@@ -1339,7 +1341,7 @@ main() is int {
 }
 ```
 ```error
-example.ok:11:13: semantic error: A call cannot mix positional and named arguments
+example.ok:11:19: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 example.ok:12:13: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 ```
 
@@ -3023,7 +3025,7 @@ Run them after every change (`okkama agents workflow`):
     the note marks the decision for the reviewer.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
-  arguments for shorthand constructors, no mixed calls, no `Cell` in fields
+  arguments for shorthand constructors, positional arguments before named ones, no `Cell` in fields
   or async code, no self calls in constructors. It also warns about a string
   literal given to `Regex(expression)` that is not Regex Dialect 1 (the
   constructor would throw at its first use); a warning keeps exit status 0.

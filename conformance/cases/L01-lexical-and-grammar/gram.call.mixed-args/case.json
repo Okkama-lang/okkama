@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
   "id": "L01.gram.call.mixed-args",
-  "title": "positional and named arguments cannot be mixed",
-  "purpose": "Mixed argument styles never execute the call.",
+  "title": "a positional argument cannot follow a named one",
+  "purpose": "A positional argument after a named one prevents execution.",
   "level": "L01",
   "contracts": [
     {
@@ -52,7 +52,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 8.10: positional and named arguments MUST NOT be mixed in one call. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
+    "expected_basis": "Bible 13.2 (#1805) permits a positional prefix only. A positional argument after a named one fails during semantic checking."
   },
   "status": "mandatory",
   "control_of": "L01.gram.call.mixed-args.control"

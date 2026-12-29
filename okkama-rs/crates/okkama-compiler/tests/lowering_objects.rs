@@ -186,6 +186,30 @@ main() is int {
 }
 
 #[test]
+fn positional_prefix_runs_once_before_names_then_defaults() {
+    let text = "module app;
+object T { T(); a() is int { 1; } b() is int { 2; } c() is int { 3; } da() is int { 4; } db() is int { 5; } }
+object K {
+    K(x is int, y is int = T().da(), z is int = T().db(), u is int = 0, v is int = 0) {}
+    f(x is int, y is int = T().da(), z is int = T().db(), u is int = 0, v is int = 0) is int { x + y + z + u + v; }
+}
+main() is int {
+    let t = T();
+    let k = K(t.a(), v: t.c(), u: t.b());
+    k.f(t.a(), v: t.c(), u: t.b());
+}";
+    let module = lower(text).unwrap_or_else(|error| panic!("{error}"));
+    ir::verify(&module).unwrap();
+    let main = function(&module, "main");
+    let calls: Vec<_> = main.lines()
+        .filter_map(|line| line.split("call @T.").nth(1))
+        .map(|rest| rest.split(['(', '#']).next().unwrap_or(rest))
+        .filter(|name| *name != "new")
+        .collect();
+    assert_eq!(calls, ["a", "c", "b", "da", "db", "a", "c", "b", "da", "db"], "{main}");
+}
+
+#[test]
 fn shorthand_constructors_are_specialized_by_given_fields() {
     let text = "module app v1.0.0;
 object P { has a is int; has b is int = 2; P(:a, :b); sum() is int { a + b; } }

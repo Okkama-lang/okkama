@@ -42,6 +42,7 @@ main() is int {
     let out = Stdout();
     out.writeln(Cash(1, 50).total().string());
     out.writeln(Cash(cents: 5, digit: 2).total().string());
+    out.writeln(Cash(3, cents: 25).total().string());
     out.writeln(Cash(digit: 4).total().string());
     out.writeln(Point().sum().string());
     out.writeln(Point(3).sum().string());

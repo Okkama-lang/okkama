@@ -152,9 +152,10 @@ Cash(digit is int, cents is int) {
   `Object "Cash" field "cents" was not initialized`.
 - Parameters may have defaults, as an action's may (Section 13.2):
   `Cash(digit is int, cents is int = 0)` is called as `Cash(3)`.
-- The call uses positional or named arguments, never a mix:
-  `Cash(3, 25)` or `Cash(digit: 3, cents: 25)`. Positional arguments bind to
-  the constructor's *parameters*, not to the order of the fields.
+- `Cash(3, 25)`, `Cash(digit: 3, cents: 25)` and `Cash(3, cents: 25)` bind
+  the same two constructor *parameters*. Positional arguments fill them
+  consecutively from the first. After the first name, use only names.
+  Field order stays private.
 
 ## 12.4 Shorthand constructors
 

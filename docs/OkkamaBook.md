@@ -1397,7 +1397,11 @@ cash.add_bonus(10);
 cash.add_bonus(bonus: 10);
 ```
 
-- Positional and named arguments must not be mixed in one call.
+- Positional arguments fill consecutive parameters from the first. Once a
+  name appears, including `:name`, give every remaining argument by name.
+  For example, `hello.greet("Ada", mark: "?")` supplies the first parameter
+  positionally. The named arguments can come in any order and cannot bind
+  a parameter twice.
 - Duplicate named arguments, wrong arity, and unknown action names are
   errors.
 - Receiver and arguments evaluate exactly once, left to right as written
@@ -2709,8 +2713,9 @@ Cash(value is int) {
 ```
 
 - The constructor's name must equal the object's name.
-- Calls use named **or** positional arguments — never mixed. Positional
-  arguments bind to constructor *parameters* (never to field order).
+- Positional arguments bind to constructor *parameters* in order, starting
+  with the first. A call may then name any remaining parameters, as in
+  `Cash(3, cents: 25)` for `Cash(digit is int, cents is int)`.
 - The body consists of ordinary statements plus **field bind statements**:
   `field = expr;` or `self.field = expr;`. Field binds are valid only in
   constructor bodies (and their lexical children); a bind anywhere else is a

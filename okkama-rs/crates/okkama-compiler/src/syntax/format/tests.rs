@@ -815,6 +815,15 @@ fn a_regex_is_copied_as_written() {
 }
 
 #[test]
+fn positional_prefix_round_trips() {
+    let source = "module app; main() is int { let p=Payment(buyer,amount:1500,:currency); p.send(1,:target); 0; }";
+    let formatted = fmt(source);
+    assert!(formatted.contains("Payment(buyer, amount: 1500, :currency)"));
+    assert!(formatted.contains("p.send(1, :target)"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+#[test]
 fn a_shorthand_argument_keeps_its_form() {
     // #1567: `:name` stays short and `name: name` stays long; fmt rewrites neither.
     let text = "module app v1.0.0;\n\nmain() is int {\n    let a = Article(:id, title: title, :published);\n    let b = Mailer().send(\n        :recipient,\n        body: rendered,\n    );\n    0;\n}\n";

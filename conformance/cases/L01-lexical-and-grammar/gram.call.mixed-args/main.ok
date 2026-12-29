@@ -6,5 +6,5 @@ object Calc {
 }
 
 main() is int {
-    Calc().sub(10, right: 3);
+    Calc().sub(left: 10, 3);
 }

@@ -78,7 +78,7 @@
     },
     {
       "id": "OBJ.CONSTRUCTORS",
-      "title": "Full constructors: selection by arity, names and parameter types, named or positional, complete initialization",
+      "title": "Full constructors: selection by arity, names and parameter types, positional arguments before named ones, complete initialization",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.2",

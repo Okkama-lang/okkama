@@ -33,7 +33,7 @@ main() is int {
     let out = Stdout();
     let hello = Greeter(greeting: "Hello");
     out.writeln(hello.greet("Ada"));
-    out.writeln(hello.greet("Ada", "?"));
+    out.writeln(hello.greet("Ada", mark: "?"));
     out.writeln(hello.greet(mark: ".", name: "Alan"));
     let name = "Grace";
     out.writeln(hello.greet(:name, mark: "?"));
