@@ -81,7 +81,7 @@ use a name such as `ignored`. Wildcard/remainder patterns and `_name` remain val
 name): `as async await case catch confirm const defer destroy does else enum
 false fake for has if import is last let loop match module native next object
 panic return role self spawn take test throw true try`. Contextual: `hidden`,
-`cap`, `once`, `void`, `main`, `_`. The parser rejects, with a message:
+`shows`, `once`, `void`, `main`, `_`. The parser rejects, with a message:
 `null`, `nil`, `none` as a value, `super`, `abstract`, `protected`, `with`,
 `finally`, `?`, `??`, `?.`, `**`, `class`, `interface`, `while`, `do`,
 `x += 1`, `x++`. An action may not be named `with` or `with_…`.
@@ -984,10 +984,11 @@ PASS
 
 ### 3.13 Caps
 
-A cap is a named, read-only view of computed fields that an object grants:
-`cap Card { name is string { … } }`. `object::Card` acquires it (type
-`Object::Card`) and `card::name` reads a field. A cap body reads the owner's
-fields but has no `self` and calls no owner action. A cap has no equality.
+A capability is a named, read-only view of computed fields that an object grants:
+`shows Card { name is string { … } }`. `object::Card` acquires it (type
+`Object::Card`) and `card::name` reads a field. A capability body reads the owner's
+fields but has no `self` and calls no owner action. A capability has no equality.
+At module scope write `shows Customer::Card { name is string { Customer::name; } }`.
 
 `let (:id as key, :name) = customer::Card;` binds `key` and `name` with their
 field types. The source must be a cap and can be a stored view. It runs once.
@@ -1002,7 +1003,7 @@ import "io/stdout" take Stdout;
 object Customer {
     has given, family, card_number is string;
     Customer(:given, :family, :card_number);
-    cap Card {
+    shows Card {
         full_name is string { given + " " + family; }
     }
 }
@@ -2111,7 +2112,7 @@ rules of the sections above.
 program     = "module" path [ "v" INT "." INT "." INT ] ";" { import } { item } ;
 import      = "import" STRING [ "as" name ] [ "take" NAME { "," NAME } ] ";" ;
 item        = [ "hidden" ] ( object | role | enum | const ) | test | main | native
-            | "cap" Name "::" NAME "{" { NAME "is" type block } "}" ;
+            | "shows" Name "::" NAME "{" { NAME "is" type block } "}" ;
 native      = "native" "object" Name ";" | "native" [ "async" ] name params "is" result ";" ;
 main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
@@ -2121,7 +2122,7 @@ delegated   = [ "hidden" ] [ "async" ] name params "is" result ";" ;
 member      = "by" name "{" delegated { delegated } "}"
             | "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
             | constructor | [ "hidden" ] action | [ "async" ] "destroy" block
-            | "cap" NAME "{" { NAME "is" type block } "}" | test ;
+            | "shows" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
 action      = [ "async" ] name params "is" result ( block | "by" name ";" ) ;

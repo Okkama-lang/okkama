@@ -155,7 +155,7 @@ impl TokenKind {
     /// The kind for an exact keyword spelling, if the word is a keyword.
     ///
     /// Keyword-ness depends on the exact text only. Contextual words such as
-    /// `cap`, `view`, `void`, `projected`, `main` or `any` are identifiers;
+    /// `shows`, `cap`, `view`, `void`, `projected`, `main` or `any` are identifiers;
     /// the parser gives them meaning by position.
     pub fn keyword(text: &str) -> Option<TokenKind> {
         use TokenKind::*;
@@ -503,6 +503,7 @@ mod tests {
         assert_eq!(TokenKind::keyword("native"), Some(TokenKind::Native));
         assert_eq!(TokenKind::keyword("native_clock"), Option::None);
         assert_eq!(TokenKind::keyword("Native"), Option::None);
+        assert_eq!(TokenKind::keyword("shows"), Option::None);
         assert_eq!(TokenKind::keyword("cap"), Option::None);
         assert_eq!(TokenKind::keyword("void"), Option::None);
         assert_eq!(TokenKind::keyword("destroy"), Some(TokenKind::Destroy));

@@ -55,7 +55,7 @@ object MediaTypeExtension {
     }
 
     // The extension, without the dot.
-    cap Extension {
+    shows Extension {
         extension is string {
             suffix;
         }

@@ -65,7 +65,7 @@ object Date does Comparing<Date> {
     }
 
     // The parts of the date, already checked by the constructor.
-    cap Calendar {
+    shows Calendar {
         year is int {
             year_value;
         }

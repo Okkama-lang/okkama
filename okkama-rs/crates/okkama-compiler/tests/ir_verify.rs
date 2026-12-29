@@ -807,7 +807,7 @@ fn a_catch_handler_edge_keeps_the_successor_obligation() {
 }
 
 const CAPS: &str = "module app v1.0.0;
-object W { has n is int; W(:n); cap View { count is int { n; } } }
+object W { has n is int; W(:n); shows View { count is int { n; } } }
 object V { V(); }
 main() is int { W(n: 1)::View::count; }";
 

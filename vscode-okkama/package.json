@@ -2,7 +2,7 @@
   "name": "okkama-vscode",
   "displayName": "Okkama",
   "description": "Okkama: syntax highlighting and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "publisher": "Okkama-lang",
   "license": "GPL-3.0-only",
   "repository": {
@@ -33,6 +33,9 @@
         ],
         "configuration": "./language-configuration.json"
       }
+    ],
+    "snippets": [
+      { "language": "okkama", "path": "./capabilities.code-snippets" }
     ],
     "grammars": [
       {

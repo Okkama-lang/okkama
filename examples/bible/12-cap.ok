@@ -13,7 +13,7 @@ object Customer {
     Customer(:given, :family, :card_number);
 
     // The two fields the printer may read.
-    cap BusinessCard {
+    shows BusinessCard {
         // Given and family names separated by a space.
         full_name is string {
             given + " " + family;

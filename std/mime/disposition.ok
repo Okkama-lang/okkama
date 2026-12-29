@@ -70,7 +70,7 @@ object ContentDisposition {
     }
 
     // `inline`, `attachment` or another kind.
-    cap Disposition {
+    shows Disposition {
         kind is string {
             token;
         }

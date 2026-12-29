@@ -42,7 +42,7 @@ object DbLimits {
     }
 
     // Values, bytes of values and bytes of SQL.
-    cap Limits {
+    shows Limits {
         values is int {
             values;
         }

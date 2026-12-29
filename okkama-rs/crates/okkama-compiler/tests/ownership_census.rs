@@ -347,7 +347,7 @@ fn collection_copies_borrow_contents_and_preserve_source_owners() {
 #[test]
 fn caps_apply_the_computed_fields_owner_summary() {
     let report = census(&format!("{RES} object Box {{ has item is Res; Box(:item); \
-        cap View {{ item is Res {{ item; }} count is int {{ item.read(); }} }} }} \
+        shows View {{ item is Res {{ item; }} count is int {{ item.read(); }} }} }} \
         main() is int {{ let b = Box(item: Res(n: 1)); let cap = b::View; \
         cap::item.read(); cap::count; }}"));
     let main = function(&report, "main");

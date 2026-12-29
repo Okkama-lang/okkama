@@ -26,7 +26,7 @@ object Weight does Comparing<Weight> {
         low <= self < high;
     }
 
-    cap At {
+    shows At {
         grams is int {
             grams
         }

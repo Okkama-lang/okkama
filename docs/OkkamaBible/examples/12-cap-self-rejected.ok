@@ -5,7 +5,7 @@ object Point {
     has x, y is int;
     Point(:x, :y);
     norm() is int { x * x + y * y; }
-    cap Shown { norm is int { self.norm(); } }
+    shows Shown { norm is int { self.norm(); } }
 }
 
 main() is int { Point(x: 1, y: 2)::Shown::norm; }

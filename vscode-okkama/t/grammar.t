@@ -110,12 +110,12 @@ for my $operator (
 ok(!section_matches('operators', 'xor'), 'xor remains an ordinary identifier');
 ok(!section_matches('keywords', 'view Presentation'), 'removed view is not a keyword');
 ok(!section_matches('declarations', 'view Presentation('), 'removed view declaration has no highlighting');
-ok(section_matches('keywords', 'cap BusinessCard {'), 'contextual cap keyword');
-ok(section_matches('declarations', 'cap BusinessCard {'), 'cap declaration');
-ok(section_matches('declarations', 'cap Customer::BusinessCard {'), 'external cap declaration');
-ok(section_matches('keywords', 'cap Customer::BusinessCard {'), 'external contextual cap keyword');
+ok(section_matches('keywords', 'shows BusinessCard {'), 'contextual cap keyword');
+ok(section_matches('declarations', 'shows BusinessCard {'), 'cap declaration');
+ok(section_matches('declarations', 'shows Customer::BusinessCard {'), 'external cap declaration');
+ok(section_matches('keywords', 'shows Customer::BusinessCard {'), 'external contextual cap keyword');
 ok(section_matches('capAccess', 'Customer::first_name'), 'qualified owner field');
-ok(section_matches('declarations', 'cap lowercase {'), 'cap names do not require case-based dispatch');
+ok(section_matches('declarations', 'shows lowercase {'), 'cap names do not require case-based dispatch');
 ok(section_matches('capAccess', '::BusinessCard'), 'cap selection');
 ok(section_matches('capAccess', '::full_name'), 'computed field selection');
 ok(section_matches('capAccess', '::UPPER'), 'uppercase computed field');
@@ -186,11 +186,12 @@ ok(
     'editor configuration can surround text with a raw string fence',
 );
 
-for my $ordinary_identifier (qw(while in constructor adjust view mask cap)) {
+for my $ordinary_identifier (qw(while in constructor adjust view mask cap shows)) {
     ok(!section_matches('keywords', $ordinary_identifier),
         qq{bare word "$ordinary_identifier" is not highlighted as a keyword});
 }
 
+ok(!section_matches('declarations', 'cap Card {'), 'old declaration has no highlighting');
 ok(!section_matches('declarations', 'mask Card {'), 'former mask declaration has no cap highlighting');
 
 # #1570: strings and regexes precede operators in the grammar.

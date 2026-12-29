@@ -150,7 +150,7 @@ object DigestCredentials {
     }
 
     // The username.
-    cap Credentials {
+    shows Credentials {
         username is string {
             username;
         }
@@ -244,7 +244,7 @@ object DigestChallenge {
 
     // The realm, nonce, algorithm and opaque, and its opaque, userhash, stale
     // and charset=UTF-8 flags.
-    cap Challenge {
+    shows Challenge {
         realm is string {
             realm;
         }

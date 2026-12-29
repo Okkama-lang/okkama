@@ -128,7 +128,7 @@ object PostgresCredentials {
     }
 
     // The user.
-    cap Credentials {
+    shows Credentials {
         user is string {
             user;
         }
@@ -175,7 +175,7 @@ object PostgresOptions {
 
     // The database, application name, whether MD5 and cleartext passwords are
     // allowed, and rows per batch.
-    cap Settings {
+    shows Settings {
         database is string {
             database;
         }

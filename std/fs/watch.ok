@@ -79,7 +79,7 @@ object FileEvent {
     }
 
     // What happened to the path.
-    cap Change {
+    shows Change {
         kind is FileEventKind {
             change;
         }

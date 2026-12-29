@@ -50,7 +50,7 @@ object SmtpDataLimits {
     }
 
     // Message bytes, wire bytes and line bytes.
-    cap Limits {
+    shows Limits {
         message_bytes is int {
             message_bytes;
         }

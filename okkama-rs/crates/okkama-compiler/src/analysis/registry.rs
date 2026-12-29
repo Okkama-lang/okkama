@@ -194,7 +194,7 @@ pub struct CapInfo<'a> {
     pub name: String,
     pub fields: Vec<(String, Ty, &'a ast::Block)>,
     pub span: Span,
-    /// `cap Owner::Name` на уровне модуля: поля владельца — `Owner::field`.
+    /// `shows Owner::Name` на уровне модуля: поля владельца — `Owner::field`.
     pub external: bool,
     pub decl: &'a ast::CapDecl,
 }

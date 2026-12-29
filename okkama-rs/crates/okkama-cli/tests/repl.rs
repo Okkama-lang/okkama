@@ -355,7 +355,7 @@ fn a_session_in_a_blade_project_imports_its_files() {
 #[test]
 fn cap_bindings_keep_only_the_local_names_between_cells() {
     let (out, err) = repl(&[
-        "object Card { Card(); cap Public { id is int { 3; } name is string { \"Ada\"; } } }",
+        "object Card { Card(); shows Public { id is int { 3; } name is string { \"Ada\"; } } }",
         "let (:id as key, :name) = Card()::Public",
         "key + name.length()",
         ":vars",

@@ -49,7 +49,7 @@ object YearMonth does Comparing<YearMonth> {
     }
 
     // The month as given.
-    cap Calendar {
+    shows Calendar {
         year is int {
             year_value;
         }
@@ -361,7 +361,7 @@ object IsoWeek does Comparing<IsoWeek> {
     }
 
     // The week as given: its week-year and its number in it.
-    cap Calendar {
+    shows Calendar {
         year is int {
             year_value;
         }

@@ -70,7 +70,7 @@ object EntityTag {
     }
 
     // The value and whether it is weak.
-    cap Tag {
+    shows Tag {
         opaque is string {
             opaque;
         }
@@ -100,7 +100,7 @@ object ConditionalLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         bytes is int {
             bytes;
         }

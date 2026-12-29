@@ -12,7 +12,7 @@ const POINTERS: &str = "object Pointers {
     left() is int { left; }
     right() is int { right; }
     crossed() is bool { left >= right; }
-    cap Pairs {
+    shows Pairs {
         left is int { left }
         right is int { right }
         crossed is bool { left >= right }

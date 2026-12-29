@@ -424,7 +424,7 @@ object TcpListener does Closing {
     }
 
     // The port it listens on, also when 0 asked the system to pick.
-    cap Local {
+    shows Local {
         port is int {
             local::Parts::port;
         }

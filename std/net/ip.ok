@@ -223,7 +223,7 @@ object IpNetwork {
     }
 
     // The prefix length in bits.
-    cap Mask {
+    shows Mask {
         prefix is int {
             length;
         }

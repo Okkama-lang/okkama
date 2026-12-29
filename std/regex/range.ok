@@ -33,7 +33,7 @@ object RegexRange {
     }
 
     // start, end and their difference.
-    cap Bounds {
+    shows Bounds {
         start is int {
             first;
         }

@@ -36,7 +36,7 @@ object SettingSource {
     }
 
     // Its kind and name.
-    cap Source {
+    shows Source {
         kind is SettingSourceKind {
             category;
         }

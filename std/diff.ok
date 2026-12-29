@@ -94,7 +94,7 @@ object DiffEdit {
 
     // One line of the comparison: kept, removed or added, with its text and
     // its index on each side.
-    cap Line {
+    shows Line {
         kind is DiffEditKind {
             kind;
         }

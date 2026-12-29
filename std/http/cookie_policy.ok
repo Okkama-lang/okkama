@@ -47,7 +47,7 @@ object CookieContext {
     }
 
     // Whether it is top-level, the method, and the site key.
-    cap Context {
+    shows Context {
         top_level is bool {
             top_level;
         }
@@ -129,7 +129,7 @@ object CookieOrigin {
 
     // The domain, the site, the default path, whether the host is an address,
     // and whether it is https.
-    cap Origin {
+    shows Origin {
         domain is string {
             domain;
         }

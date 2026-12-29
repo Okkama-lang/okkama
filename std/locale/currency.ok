@@ -85,7 +85,7 @@ object CurrencyFormat {
     }
 
     // The display, accounting and currency digits.
-    cap Settings {
+    shows Settings {
         display is CurrencyDisplay {
             display;
         }

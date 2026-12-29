@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.caps.external-for-imported-owner-name.control",
   "title": "positive control of L04.caps.external-for-imported-owner-name",
-  "purpose": "The fixture of L04.caps.external-for-imported-owner-name with its one offending expression repaired (`object Unknown {\n    Unknown();\n}\n\ncap Unknown::View {` for `cap Unknown::View {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "purpose": "The fixture of L04.caps.external-for-imported-owner-name with its one offending expression repaired (`object Unknown {\n    Unknown();\n}\n\nshows Unknown::View {` for `shows Unknown::View {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
   "level": "L04",
   "contracts": [
     {
@@ -30,7 +30,7 @@
   },
   "provenance": {
     "origin": "authored for #1400 (MECH-16) as the positive control of L04.caps.external-for-imported-owner-name",
-    "expected_basis": "The program of L04.caps.external-for-imported-owner-name with `object Unknown {\n    Unknown();\n}\n\ncap Unknown::View {` in place of `cap Unknown::View {`; the cited reference accepts it, as check mode observes."
+    "expected_basis": "The program of L04.caps.external-for-imported-owner-name with `object Unknown {\n    Unknown();\n}\n\nshows Unknown::View {` in place of `shows Unknown::View {`; the cited reference accepts it, as check mode observes."
   },
   "status": "mandatory"
 }

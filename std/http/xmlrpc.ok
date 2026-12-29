@@ -900,7 +900,7 @@ object XmlRpcFault {
     }
 
     // The code and the message.
-    cap Fault {
+    shows Fault {
         code is int {
             code;
         }
@@ -1045,7 +1045,7 @@ object XmlRpcLimits {
     }
 
     // The depth, the number of values and whether nil is allowed.
-    cap Limits {
+    shows Limits {
         depth is int {
             depth;
         }

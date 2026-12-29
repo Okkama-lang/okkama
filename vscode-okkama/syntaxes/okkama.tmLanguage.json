@@ -578,7 +578,7 @@
         },
         {
           "name": "meta.declaration.cap.okkama",
-          "begin": "\\b(cap)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$)|[ \\t]*$)",
+          "begin": "\\b(shows)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$)|[ \\t]*$)",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.cap.okkama"
@@ -704,7 +704,7 @@
         },
         {
           "name": "keyword.declaration.cap.okkama",
-          "match": "\\bcap\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*\\{)"
+          "match": "\\bshows\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*\\{)"
         },
         {
           "name": "keyword.control.conditional.okkama",

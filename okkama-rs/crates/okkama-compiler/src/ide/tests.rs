@@ -698,7 +698,7 @@ object Tab does Labelled {
         self.kept();
         total;
     }
-    cap Card {
+    shows Card {
         total is int { total; }
     }
     test "tab" {
@@ -1631,7 +1631,7 @@ fn cap_bindings_distinguish_computed_fields_and_local_renames() {
     let text = r#"module app;
 object Card {
     Card();
-    cap Public {
+    shows Public {
         id is int { 1; }
         name is string { "Ada"; }
     }
@@ -1662,4 +1662,11 @@ main() is int {
     assert!(edited.contains("let (:id as number, :name as label) = Card()::Public;"));
     assert!(edited.contains("number + label.length();"));
     assert!(!inspect(&edited).diagnostics.iter().any(|d| d.severity == Severity::Error));
+}
+
+#[test]
+fn completion_offers_only_the_current_capability_keyword() {
+    let words = complete::keywords();
+    assert!(words.iter().any(|word| word.label == "shows"));
+    assert!(!words.iter().any(|word| word.label == "cap"));
 }

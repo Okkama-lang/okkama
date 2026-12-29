@@ -4,7 +4,7 @@ module bible/cap_compare v1.0.0;
 object Point {
     has x, y is int;
     Point(:x, :y);
-    cap Shown { text is string { x.string() + "," + y.string(); } }
+    shows Shown { text is string { x.string() + "," + y.string(); } }
 }
 
 main() is int {

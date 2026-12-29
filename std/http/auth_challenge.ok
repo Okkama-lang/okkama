@@ -91,7 +91,7 @@ object AuthenticationChallenge {
     }
 
     // The scheme, lowercase, and the token68 ("" for none).
-    cap Challenge {
+    shows Challenge {
         scheme is string {
             scheme;
         }

@@ -239,7 +239,7 @@ object SqliteOptions {
     }
 
     // Read-only, creation, foreign keys and the journal mode.
-    cap Settings {
+    shows Settings {
         read_only is bool {
             read_only;
         }

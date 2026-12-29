@@ -143,7 +143,7 @@ object Display {
         empty() is bool;
     }
 
-    cap Reading {
+    shows Reading {
         count is int {
             counter.value();
         }
@@ -2621,7 +2621,7 @@ Object names are type names (uppercase). Two objects with the same name in
 one module are forbidden. Object headers take no parameters (state is never
 declared in the header).
 
-An object body may contain: `has` and `cap` declarations, constructors, at most one
+An object body may contain: `has` and `shows` declarations, constructors, at most one
 `destroy` block, test blocks and actions; an action marked `hidden` is callable
 only through `self`.
 
@@ -2662,7 +2662,7 @@ This is Elegant Objects' "no getters" rule made mechanical: if a caller needs
 something derived from state, the object exposes a *behavior* (`total_cents()`)
 — never the raw state.
 
-### 16.3 Object capabilities (`cap`)
+### 16.3 Object capabilities (`shows`)
 
 An object may declare a named contract of synchronous computed fields:
 
@@ -2671,17 +2671,17 @@ An object may declare a named contract of synchronous computed fields:
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
-    cap BusinessCard {
+    shows BusinessCard {
         full_name is string { given_name + " " + family_name; }
     }
 }
 ```
 
-A cap may also be declared at module scope for an object owned by that module:
+A capability may also be declared at module scope for an object owned by that module:
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```typescript okkama
-cap Customer::BusinessCard {
+shows Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
 }
 ```
@@ -2691,8 +2691,8 @@ The external body requires owner-type qualification for private fields.
 owner methods or sibling caps. Internal declarations keep short field names.
 Both forms share one nominal namespace, so duplicates are errors. Declaration
 order is irrelevant, and linked files of the same module may differ; imports
-resolve in the cap's defining file. Imported objects cannot be extended.
-An external `cap Box::Public` inherits the parameters of `object Box<T>` and
+resolve in the capability's defining file. Imported objects cannot be extended.
+An external `shows Box::Public` inherits the parameters of `object Box<T>` and
 uses `Box::item` in its body; consumers still use `Box<int>::Public`.
 
 Inside `Customer`, this declares the nominal type `Customer::BusinessCard`.
@@ -2708,7 +2708,7 @@ This introduces only `label`, with the type of `full_name`. With a stored
 view, `let (:full_name) = card;` keeps the field name. Separate selections
 with commas. Both the fields and the local names must be distinct.
 
-The source must be a cap. It runs once and keeps its owner alive just as a
+The source must be a capability. It runs once and keeps its owner alive just as a
 local cap would. Each selected field is read once in the order written.
 An error stops the remaining reads. Unselected fields never run.
 
@@ -2722,7 +2722,7 @@ forbidden. Each field has a synchronous context with no `await`; explicit
 capabilities may still have effects. A field may explicitly return a Future.
 
 Acquisition is lazy; every read recomputes its body, with no value/error cache.
-Typed errors and panic retain their existing categories. A cap retains the
+Typed errors and panic retain their existing categories. A capability retains the
 entire owner lifetime graph, including hidden resources, and remains bound to
 its original immutable snapshot after a successor. Locals, parameters, returns,
 object fields, collections, generics, closures and local async/Future transport
@@ -6548,7 +6548,7 @@ Keyword inventory in active use: `module`, `import`, `as`, `take`, `object`,
 Keyword-shaped names are accepted where a member or label is expected:
 module path segments such as `test` in `module test/more`, declared action
 labels such as `is` and `has`, `fake` in `Role.fake()` and assertion names in
-`test.ok(...)`. `cap`, `once` (before `let`) and `void` (after `is`) are
+`test.ok(...)`. `shows`, `once` (before `let`) and `void` (after `is`) are
 contextual words, not reserved ones. Builtin action names such as `size`,
 `slice`, `length`, `trim`, `keys`, `values`, `less` and `greater` are ordinary
 identifiers that have a builtin meaning on particular receivers.

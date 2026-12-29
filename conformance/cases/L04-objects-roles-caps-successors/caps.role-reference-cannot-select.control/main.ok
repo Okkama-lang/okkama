@@ -10,7 +10,7 @@ object Customer does Named {
     has given is string;
     Customer(:given);
     name() is string { given; }
-    cap Card {
+    shows Card {
         title is string { "card of " + given; }
     }
 }

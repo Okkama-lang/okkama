@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31489 lines
+## front — 46 files, 31494 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -33,13 +33,13 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/mod.rs` 65 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 242 — Production pruning: removing test-only declarations from a parsed tree.
 - `okkama-compiler/src/syntax/regex.rs` 492 — Regex literals (#1546): `m/…/`, `s/…/…/` and `qr/…/`, each also with braces (`m{…}`, `s{…}{…}`, `qr{…}`).
-- `okkama-compiler/src/syntax/token.rs` 450 — Tokens produced by the lexer.
+- `okkama-compiler/src/syntax/token.rs` 451 — Tokens produced by the lexer.
 - `okkama-compiler/src/syntax/ast/expr.rs` 412 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 297 — The typed abstract syntax tree.
 - `okkama-compiler/src/syntax/ast/stmt.rs` 139 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 54 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 867 — The Okkama lexer.
-- `okkama-compiler/src/syntax/parser/decl.rs` 936 — Module items and object/role members.
+- `okkama-compiler/src/syntax/parser/decl.rs` 940 — Module items and object/role members.
 - `okkama-compiler/src/syntax/parser/expr.rs` 1517 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 603 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 669 — Blocks and statements.

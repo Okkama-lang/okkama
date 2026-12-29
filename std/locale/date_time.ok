@@ -41,7 +41,7 @@ object DateTimeStyle {
     }
 
     // The date and time styles.
-    cap Styles {
+    shows Styles {
         date is DateStyle {
             date;
         }

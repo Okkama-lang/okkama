@@ -54,7 +54,7 @@ object Http1Limits {
     }
 
     // The head, line, field and body limits.
-    cap Limits {
+    shows Limits {
         head_bytes is int {
             head_bytes;
         }
@@ -310,7 +310,7 @@ object Http1RequestHead {
     }
 
     // The method and the version.
-    cap Head {
+    shows Head {
         method is Method {
             method;
         }
@@ -347,7 +347,7 @@ object Http1ResponseHead {
     }
 
     // The status and the version.
-    cap Head {
+    shows Head {
         status is Status {
             status;
         }

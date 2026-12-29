@@ -149,7 +149,7 @@ fn async_main_and_unseen_entries_keep_adopts() {
 #[test]
 fn cap_computed_field_borrows_its_owned_owner() {
     let mut module = module(&format!("{RES} object Box {{ has item is Res; Box(:item); \
-        cap View {{ count is int {{ item.read(); }} }} }} \
+        shows View {{ count is int {{ item.read(); }} }} }} \
         main() is int {{ let b = Box(item: Res(n: 1)); let view = b::View; view::count; }}"));
     let target = module.caps[0].fields[0].1.0;
     let symbol = module.functions[target].symbol.clone();

@@ -55,7 +55,7 @@ object Http1BodyPlan {
     }
 
     // The kind and whether the connection may be reused after a clean end.
-    cap Plan {
+    shows Plan {
         kind is Http1BodyKind {
             kind;
         }

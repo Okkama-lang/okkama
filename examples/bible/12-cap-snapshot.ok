@@ -11,7 +11,7 @@ object Order {
 
     settled() is ^Order { ^paid = true; }
 
-    cap Status {
+    shows Status {
         line is string { "#" + number.string() + (if paid { " paid"; } else { " open"; }); }
     }
 }

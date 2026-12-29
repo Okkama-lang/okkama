@@ -263,7 +263,7 @@ hidden object PortRequest {
     PortRequest(:name, :form, :json, :cbor, :bytes);
 
     // What a failure names.
-    cap Call {
+    shows Call {
         method is string {
             name;
         }

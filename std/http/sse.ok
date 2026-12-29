@@ -133,7 +133,7 @@ object ServerEvent {
 
     // Its data, type, id and whether one was given, and whether it is a
     // comment.
-    cap Event {
+    shows Event {
         data is string {
             data;
         }

@@ -190,7 +190,7 @@ object NegotiationLimits {
     }
 
     // The bytes, entries and available choices.
-    cap Limits {
+    shows Limits {
         bytes is int {
             bytes;
         }
@@ -1024,7 +1024,7 @@ object MediaRange {
     }
 
     // The type and subtype, either of which may be `*`.
-    cap Range {
+    shows Range {
         type is string {
             major;
         }
@@ -1152,7 +1152,7 @@ object MediaNegotiationLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         bytes is int {
             bytes;
         }

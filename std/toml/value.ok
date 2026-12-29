@@ -870,7 +870,7 @@ object TomlLocalDate does TomlValue {
     }
 
     // The date as written.
-    cap Calendar {
+    shows Calendar {
         year is int {
             yyyy;
         }
@@ -924,7 +924,7 @@ object TomlLocalTime does TomlValue {
     }
 
     // The time as written; the second may be 60.
-    cap Clock {
+    shows Clock {
         hour is int {
             hh;
         }
@@ -1028,7 +1028,7 @@ object TomlOffset {
     }
 
     // The displacement, and whether it is known (`-00:00` is not UTC).
-    cap Offset {
+    shows Offset {
         minutes is int {
             amount;
         }

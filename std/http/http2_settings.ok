@@ -39,7 +39,7 @@ object Http2Settings {
     }
 
     // The table size, initial window, frame size and stream count.
-    cap Settings {
+    shows Settings {
         header_table is int {
             header_table;
         }

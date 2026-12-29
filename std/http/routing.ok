@@ -151,7 +151,7 @@ object RouteSegment {
     }
 
     // Its kind and its text or parameter name.
-    cap Segment {
+    shows Segment {
         kind is RouteSegmentKind {
             kind;
         }

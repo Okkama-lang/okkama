@@ -10539,7 +10539,7 @@ object Cash {
 - ноль или несколько объявлений конструкторов;
 - действия, публичные или с пометкой `hidden`;
 - не больше одного `destroy` (глава 11);
-- контракты `cap` (§12.8);
+- контракты `shows` (§12.8);
 - блоки тестов.
 
 Порядок этих частей компилятору не важен. Стиль стандартной библиотеки и
@@ -10860,7 +10860,7 @@ Okkama после создания не меняются, инвариант д�
 ## 12.8 cap: вид объекта только для чтения
 
 Иногда вызывающему нужно увидеть несколько производных фактов об объекте и
-ничего больше. Передача всего объекта отдаёт всё его поведение. **cap** —
+ничего больше. Передача всего объекта отдаёт всё его поведение. **capability** —
 именованный контракт вычисляемых полей, который объект явно выдаёт:
 
 ```typescript okkama
@@ -10879,7 +10879,7 @@ object Customer {
     Customer(:given, :family, :card_number);
 
     // The two fields the printer may read.
-    cap BusinessCard {
+    shows BusinessCard {
         // Given and family names separated by a space.
         full_name is string {
             given + " " + family;
@@ -10931,7 +10931,7 @@ charged 10 to 1234
 
 *Рисунок 12.1. Кап даёт именованный вид только для чтения; больше ничего от объекта через него не достать.*
 
-- `cap BusinessCard { full_name is string { … } }` объявляет вычисляемые
+- `shows BusinessCard { full_name is string { … } }` объявляет вычисляемые
   поля. Их тела читают поля владельца по имени, но у них нет `self` и они
   не могут вызывать действия владельца.
 - `customer::BusinessCard` получает вид, и его тип —
@@ -10981,7 +10981,7 @@ object Box<T> {
     Box(:item, :label);
 }
 
-cap Box::Tag {
+shows Box::Tag {
     text is string { "[" + Box::label + "]"; }
 }
 
@@ -11026,7 +11026,7 @@ object Point {
     has x, y is int;
     Point(:x, :y);
     norm() is int { x * x + y * y; }
-    cap Shown { norm is int { self.norm(); } }
+    shows Shown { norm is int { self.norm(); } }
 }
 
 main() is int { Point(x: 1, y: 2)::Shown::norm; }
@@ -11035,7 +11035,7 @@ main() is int { Point(x: 1, y: 2)::Shown::norm; }
 Ответ компилятора:
 
 ```text
-12-cap-self-rejected.ok:8:31: semantic error: self is not available inside a cap field
+12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field
 ```
 
 - Поле не может назвать другие поля того же cap. Каждое поле опирается
@@ -11068,7 +11068,7 @@ object Counter {
 
     hit() is void { hits.replace(hits.value() + 1); }
 
-    cap Report {
+    shows Report {
         seen is string { hits.value().string() + " hits"; }
         share is rat {
             confirm hits.value() > 0 else throw NoHits.none;
@@ -11131,7 +11131,7 @@ object Account {
     has log is Log;
     has owner is string;
     Account(:owner) { log = Log(name: owner); }
-    cap Label { text is string { "account of " + owner; } }
+    shows Label { text is string { "account of " + owner; } }
 }
 
 object Bank {
@@ -11186,7 +11186,7 @@ object Order {
 
     settled() is ^Order { ^paid = true; }
 
-    cap Status {
+    shows Status {
         line is string { "#" + number.string() + (if paid { " paid"; } else { " open"; }); }
     }
 }
@@ -11233,7 +11233,7 @@ module bible/cap_compare v1.0.0;
 object Point {
     has x, y is int;
     Point(:x, :y);
-    cap Shown { text is string { x.string() + "," + y.string(); } }
+    shows Shown { text is string { x.string() + "," + y.string(); } }
 }
 
 main() is int {
@@ -29031,7 +29031,7 @@ next object panic return role self spawn take test throw true try
 | Слово | Значение |
 |---|---|
 | `hidden` | перед `object`, `role`, `enum` или `const` на уровне модуля; перед действием в объекте |
-| `cap` | начинает cap, если за ним идёт ещё один идентификатор |
+| `shows` | начинает cap, если за ним идёт ещё один идентификатор |
 | `once` | только непосредственно перед `let` |
 | `void` | маркер результата после `is` |
 | `main` | единственное действие, допустимое на уровне модуля |
@@ -29202,8 +29202,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Cap
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
+cap_decl     = "shows" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "shows" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 

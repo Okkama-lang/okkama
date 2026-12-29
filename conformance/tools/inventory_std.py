@@ -149,7 +149,7 @@ def scan_body(toks, j, owner_name):
             members["has_destroy"] = True
             j = skip_block(toks, j + 1)
             continue
-        if v == "cap" and j + 1 < end and toks[j + 1][0] == "ident":
+        if v == "shows" and j + 1 < end and toks[j + 1][0] == "ident":
             members["caps"].append(toks[j + 1][1])
             j += 2
             if toks[j][1] == "{":
@@ -311,7 +311,7 @@ def scan_module(path):
                                         "result": result, "async": is_async, "line": line})
             i = nj + 1
             continue
-        if v == "cap" and i + 3 < len(toks) and toks[i + 2][1] == "::":
+        if v == "shows" and i + 3 < len(toks) and toks[i + 2][1] == "::":
             mod["declarations"].append({"kind": "external-cap", "owner": toks[i + 1][1], "name": toks[i + 3][1], "line": line})
             j = i + 4
             while j < len(toks) and toks[j][1] != "{":

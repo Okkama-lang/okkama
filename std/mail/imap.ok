@@ -63,7 +63,7 @@ object ImapCapabilityLimits {
     }
 
     // Tokens, bytes per token and bytes in all.
-    cap Limits {
+    shows Limits {
         tokens is int {
             tokens;
         }

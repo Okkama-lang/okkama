@@ -44,7 +44,7 @@ object TransactionOptions {
     }
 
     // The isolation, read-only and deferrable.
-    cap Mode {
+    shows Mode {
         isolation is Isolation {
             isolation;
         }

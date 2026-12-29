@@ -914,7 +914,7 @@ impl<'s> Printer<'s> {
     }
 
     fn cap(&mut self, cap: &CapDecl) {
-        self.word("cap ");
+        self.word("shows ");
         if let Some(owner) = &cap.owner {
             self.word(&owner.text);
             self.word("::");

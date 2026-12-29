@@ -1,6 +1,6 @@
 //! `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 //!
-//! **Input.** Declarations (`object`, `enum`, `role`, `const`, `native`, `cap`, including
+//! **Input.** Declarations (`object`, `enum`, `role`, `const`, `native`, `shows`, including
 //! `hidden` declarations) and imports accumulate in a `<repl>` file. `test` and `fake`
 //! declarations are refused. Statements become a cell: an action `ReplCellN.run(<previous variables>)`
 //! in a second file of the same module (spec §5.1), which returns its variables as `ReplKeep<T>` values.
@@ -37,7 +37,7 @@ const CAPACITIES: Capacities = Capacities { functions: 16_384, objects: 4_096 };
 
 const HELP: &str = "\
 Enter statements, expressions, declarations (object, enum, role, const, native,
-cap, hidden ones too) or imports. An input that ends inside brackets, a fenced
+shows, hidden ones too) or imports. An input that ends inside brackets, a fenced
 raw string or a block comment, or on an operator, goes on on the next line.
 The value of a trailing expression is dumped; variables live on between inputs.
 
@@ -271,7 +271,7 @@ impl Session {
             // Tests and fakes run in test mode only (#1017: they reached the
             // cell and failed as a statement).
             "test" | "fake" => eprintln!("okkama: {first} declarations belong to test mode (`okkama run -t`); the REPL runs none"),
-            "object" | "enum" | "role" | "native" | "cap" | "const" | "hidden" => {
+            "object" | "enum" | "role" | "native" | "shows" | "cap" | "const" | "hidden" => {
                 self.decls.push(text.to_string());
                 if let Err(errors) = self.load(None) {
                     self.decls.pop();

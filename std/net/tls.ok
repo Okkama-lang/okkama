@@ -599,7 +599,7 @@ object TlsDetails {
     }
 
     // What the handshake agreed on.
-    cap Session {
+    shows Session {
         version is TlsVersion {
             version;
         }

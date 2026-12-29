@@ -908,7 +908,7 @@ object PoComment {
     }
 
     // The kind and the text.
-    cap Comment {
+    shows Comment {
         kind is PoCommentKind {
             kind;
         }
@@ -1101,7 +1101,7 @@ object PoEntry {
 
     // The context, identity, plural identity, whether a context was given, and
     // the translations.
-    cap Entry {
+    shows Entry {
         context is string {
             context;
         }

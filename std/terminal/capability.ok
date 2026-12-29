@@ -34,7 +34,7 @@ object TerminalSize {
     }
 
     // The columns and rows.
-    cap Size {
+    shows Size {
         columns is int {
             width;
         }
@@ -70,7 +70,7 @@ object TerminalCapabilities {
     }
 
     // Whether input and output are interactive, and the color depth.
-    cap Support {
+    shows Support {
         input_interactive is bool {
             input;
         }

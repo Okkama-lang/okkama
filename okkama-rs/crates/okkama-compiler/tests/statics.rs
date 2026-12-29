@@ -253,7 +253,7 @@ fn borrowing(module: &mut ir::Module, symbol_name: &str) {
 #[test]
 fn the_linearity_check_accepts_borrowed_call_results_and_adopted_arguments() {
     let programs = [
-        format!("{RES} object Box {{ has item is Res; Box(:item); cap View {{ item is Res {{ item; }} \
+        format!("{RES} object Box {{ has item is Res; Box(:item); shows View {{ item is Res {{ item; }} \
             fresh is Res {{ Res(n: 7); }} }} }} main() is int {{ let b = Box(item: Res(n: 1)); let v = b::View; \
             v::item.read() + v::fresh.read(); }}"),
         format!("{RES} object Use {{ Use(); alias() is Res {{ let f = (v is Res) is Res {{ v; }}; f(Res(n: 2)); }} \
@@ -450,7 +450,7 @@ fn the_statics_pass_alone_leaves_no_emptied_region() {
 /// identity, and leaves a borrowed one (the owner's field, the closure's argument) untracked, as before.
 #[test]
 fn closure_and_cap_results_are_tracked_only_when_they_are_new() {
-    let module = lowered(&format!("{RES} object Box {{ has item is Res; Box(:item); cap View {{ item is Res {{ item; }} \
+    let module = lowered(&format!("{RES} object Box {{ has item is Res; Box(:item); shows View {{ item is Res {{ item; }} \
         fresh is Res {{ Res(n: 7); }} }} }} object Use {{ Use(); \
         run(b is Box) is int {{ let v = b::View; v::item; v::fresh; let f = () is Res {{ Res(n: 5); }}; f(); \
         let same = (r is Res) is Res {{ r; }}; same(Res(n: 6)); 0; }} }} main() is int {{ 0; }}"), "none");

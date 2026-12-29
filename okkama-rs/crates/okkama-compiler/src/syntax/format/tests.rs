@@ -404,12 +404,12 @@ fn deeply_nested_calls_format_in_linear_time() {
 /// it; a truly empty body is still `{}`.
 #[test]
 fn comments_in_empty_bodies_stay_inside() {
-    let source = "module m v1.0.0;\nrole Marker {\n    // nothing yet\n}\nrole Empty {}\nrole Counter {\n    count() is int;\n    fake {\n        // no state\n    }\n}\nobject Thing {\n    Thing();\n    cap Extra {\n        // to be filled\n    }\n}\nobject Bare {\n    // only a note\n}\nmain() is int {\n    0;\n}\n";
+    let source = "module m v1.0.0;\nrole Marker {\n    // nothing yet\n}\nrole Empty {}\nrole Counter {\n    count() is int;\n    fake {\n        // no state\n    }\n}\nobject Thing {\n    Thing();\n    shows Extra {\n        // to be filled\n    }\n}\nobject Bare {\n    // only a note\n}\nmain() is int {\n    0;\n}\n";
     let out = fmt(source);
     assert!(out.contains("role Marker {\n    // nothing yet\n}"), "{out}");
     assert!(out.contains("role Empty {}"), "{out}");
     assert!(out.contains("fake {\n        // no state\n    }"), "{out}");
-    assert!(out.contains("cap Extra {\n        // to be filled\n    }"), "{out}");
+    assert!(out.contains("shows Extra {\n        // to be filled\n    }"), "{out}");
     assert!(out.contains("object Bare {\n    // only a note\n}"), "{out}");
     assert_eq!(fmt(&out), out, "idempotent");
 }
@@ -419,7 +419,7 @@ fn comments_in_empty_bodies_stay_inside() {
 /// one line: its end is the real `)`, so it never takes the comment in.
 #[test]
 fn block_comments_in_headers_stay_on_the_header_line() {
-    let text = "module app v1.0.0;\nobject A /* object */ {\nA(x is int) /* ctor */ {\nx;\n}\nA(:x) /* short */;\ngo(a is int) is int /* result */ {\na;\n}\nempty() /* none */ is void {}\ntest \"t\" /* test */ {\ntest.ok(true);\n}\ncap Extra /* cap */ {\nsize is int /* field */ {\n1;\n}\n}\n}\nrole R /* role */ {\nsig(a is int) is int /* sig */;\n}\nnative host(a is int, b is string) is int /* host */;\nmain() is int {\nlet f = (a is int) is int /* closure */ { a; };\n0;\n}\n";
+    let text = "module app v1.0.0;\nobject A /* object */ {\nA(x is int) /* ctor */ {\nx;\n}\nA(:x) /* short */;\ngo(a is int) is int /* result */ {\na;\n}\nempty() /* none */ is void {}\ntest \"t\" /* test */ {\ntest.ok(true);\n}\nshows Extra /* cap */ {\nsize is int /* field */ {\n1;\n}\n}\n}\nrole R /* role */ {\nsig(a is int) is int /* sig */;\n}\nnative host(a is int, b is string) is int /* host */;\nmain() is int {\nlet f = (a is int) is int /* closure */ { a; };\n0;\n}\n";
     assert_eq!(
         fmt(text),
         "module app v1.0.0;
@@ -441,7 +441,7 @@ object A /* object */ {
         test.ok(true);
     }
 
-    cap Extra /* cap */ {
+    shows Extra /* cap */ {
         size is int /* field */ {
             1;
         }
@@ -970,4 +970,12 @@ fn cap_bindings_round_trip() {
     let multiline = fmt("module app; main() is int {let(:id as key,\n/* two */ :name,)=card; key;}");
     assert!(multiline.contains("/* two */"));
     assert!(multiline.contains(":id as key,"));
+}
+
+#[test]
+fn shows_round_trips_both_declarations_and_access() {
+    let out = fmt("module app; object C{has x is int;shows Card{a is int{x;}}}shows C::Data{b is int{C::x;}}main() is int{let card is C::Card=C(x:1)::Card;card::a;}");
+    for part in ["shows Card {", "shows C::Data {", "C::x", "C::Card", "::Card", "card::a"] {
+        assert!(out.contains(part), "{out}");
+    }
 }
