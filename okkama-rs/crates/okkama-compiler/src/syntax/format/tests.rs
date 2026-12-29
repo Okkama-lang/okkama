@@ -924,3 +924,10 @@ fn metaoperator_grouping_round_trip() {
     assert!(text.contains("@+ xs[..3] else 0"));
     assert_eq!(fmt(&text), text);
 }
+
+#[test]
+fn automatic_constructor_keeps_the_declaration_implicit() {
+    let result = fmt("module app;object Point{has x is int;has y is int=0;}main() is int{let p=Point(y:2,x:1);0;}");
+    assert!(result.contains("Point(y: 2, x: 1)"));
+    assert_eq!(result.matches("Point(").count(), 1);
+}

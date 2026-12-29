@@ -632,3 +632,16 @@ fn by_delegation_generic_role_oir() {
         assert_eq!(compile(delegated), compile(&handwritten), "passes={passes}");
     }
 }
+
+#[test]
+fn automatic_constructor_has_the_same_oir_as_an_all_fields_shorthand() {
+    let text = "module app;
+        object Point { has x is int; has y is int = 2; sum() is int { x + y; } }
+        main() is int { Point(x: 1).sum() + Point(y: 3, x: 4).sum(); }";
+    let automatic = lower(text).unwrap();
+    let explicit = lower(&text.replace("sum() is", "Point(:x, :y); sum() is")).unwrap();
+    ir::verify(&automatic).unwrap();
+    for name in ["Point.new#0", "Point.new#0.x", "main"] {
+        assert_eq!(function(&automatic, name), function(&explicit, name));
+    }
+}

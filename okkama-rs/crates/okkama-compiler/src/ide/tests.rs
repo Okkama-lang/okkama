@@ -1579,3 +1579,21 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+#[test]
+fn automatic_constructor_uses_the_object_definition_and_named_field_parameters() {
+    let text = "module app;\nobject Point { has x is int; has y is int = 0; }\nmain() is int { let p = Point(x: 2); 0; }";
+    let inspection = inspect(text);
+    let ctor = at(&inspection, text, "Point(x:", 0, 1);
+    assert!(ctor.hover.contains("Point(:x is int, :y is int)"), "{}", ctor.hover);
+    assert_eq!(ctor.definition.as_ref().unwrap().range.start.line, 1);
+    let offset = text.find("); 0;").unwrap() as u32;
+    let (label, _, _) = inspection.signature(text, text, offset).unwrap();
+    assert_eq!(label, "Point(:x is int, :y is int)");
+    let edited = text.replace("x: 2", "x: 2, ");
+    let offset = edited.find("); 0;").unwrap() as u32;
+    let names = inspection.argument_names(text, &edited, offset);
+    assert_eq!(names.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["y:"]);
+    let rejected = inspect(&text.replace("x: 2", "2"));
+    assert!(rejected.diagnostics.iter().any(|d| d.message.contains("takes named arguments only")));
+}

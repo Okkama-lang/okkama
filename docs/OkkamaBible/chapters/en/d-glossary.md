@@ -88,9 +88,8 @@ condition panics, and with `else throw …` it throws a typed error (§10.9).
 **const** — A module constant: a value the compiler computes from literals,
 other constants and operators. It is public unless marked `hidden` (§19.6).
 
-**constructor** — How an object is made. Every object declares at least one
-constructor, either a full one with parameters and a body or a shorthand
-`Name(:field)` (§12.3, §12.4).
+**constructor** — How an object is made. An object may declare full or
+shorthand constructors. Without either it takes its fields by name (§12.3, §12.4).
 
 **defer** — An expression registered to run when its scope ends, newest
 first, before the scope's objects are destroyed (§11.3).
@@ -178,7 +177,7 @@ only a native can make. A program stores it and passes it back to natives
 nominal (§4.4), and an object implements a role only by declaring `does`
 (§14.2).
 
-**object** — The only place for behaviour: private fields, explicit
+**object** — The only place for behaviour: private fields,
 constructors and actions, with no inheritance (§12.1).
 
 **once let** — A binding computed once per object, on first use, and kept

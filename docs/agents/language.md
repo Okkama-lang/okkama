@@ -184,7 +184,7 @@ declare the same module and version; each file keeps its own imports.
 
 ### 3.1 Objects and fields
 
-An object holds fields (`has`), at least one constructor, actions, at most
+An object holds fields (`has`), optional constructors, actions, at most
 one `destroy`, caps and tests. The header takes no parameters and there is
 no `extends`: behaviour is shared by holding another object, contracts by
 roles (3.5).
@@ -199,7 +199,13 @@ roles (3.5).
 
 ### 3.2 Constructors
 
-A constructor has the object's name; none is generated.
+A constructor has the object's name. With no constructor declaration an
+ordinary object takes all its fields by name, just like an all-fields
+shorthand. Supply each field without a default exactly once. Others may be
+omitted or overridden. A stateless `object Marker {}` accepts `Marker()`.
+This exposes field names and types to callers, without generating accessors.
+To keep a default private, write a shorthand listing only the public inputs.
+Any explicit constructor disables the automatic one, even on an overload miss.
 
 - **Full:** `Name(params) { … }` binds every field without a default, as
   `self.field = value;` or `field = value;`, and may validate with

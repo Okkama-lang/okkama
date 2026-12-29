@@ -326,8 +326,7 @@ main() is int {
 Everything essential about Okkama is already visible here:
 
 - `has opened is bool = false;` declares private state with a default.
-- `Bottle() {}` — every object must declare at least one explicit
-  constructor; nothing is generated from fields.
+- `Bottle() {}` keeps the initial value private. A caller cannot pass `opened: true`.
 - `open() is ^Bottle` declares a **successor action**: it does not mutate the
   bottle, it returns a *new* `Bottle` whose `opened` field is `true`.
 - `confirm !opened;` fails fast if the bottle is already open.
@@ -2680,21 +2679,51 @@ separate contracts. Objects and caps compile like everything else;
 
 ## Chapter 17. Constructors
 
-### 17.1 Constructors are mandatory and explicit
+### 17.1 Automatic and explicit constructors
 
-Every object must declare at least one constructor. Constructors are never
-generated from `has` fields — an object without one is a registration error
-even if never constructed. A stateless object still writes one:
+An ordinary object with no declared constructor accepts its fields by name,
+as if it declared `Customer(:id, :name, :active);` in this example.
 
-<!-- check: decls -->
+<!-- check: run output -->
 ```typescript okkama
-object Marker {
-    Marker() {}
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has id is int;
+    has name is string;
+    has active is bool = true;
+
+    label() is string {
+        if active: name else: "#" + id.string();
+    }
+}
+
+main() is int {
+    let first = Customer(id: 1, name: "Alex");
+    let second = Customer(name: "John", active: false, id: 2);
+    Stdout().writeln(first.label(), " ", second.label());
+    0;
 }
 ```
 
-Construction is call-based: `Cash(digit: 1, cents: 25)`. There is no
-construction block: `Cash { digit = 1; }` is a syntax error.
+```text
+Alex #2
+```
+
+Supply each required field exactly once, in any order. A field with a default
+can be omitted or overridden. Defaults still run before the supplied values
+replace them. A stateless `object Marker {}` accepts `Marker()`.
+
+The field names and types are now part of the construction API. The fields
+stay private and no accessors are generated. To keep `active` internal, write
+`Customer(:id, :name);`. Any explicit constructor disables automatic
+construction, even when no overload matches. A validating `Money(value is int)`
+that binds `amount` therefore rejects `Money(amount: -1)`.
+
+Construction uses a call such as `Cash(digit: 1, cents: 25)`. A construction
+block such as `Cash { digit = 1; }` is a syntax error.
 
 ### 17.2 Full constructors
 
@@ -6458,7 +6487,7 @@ conformance cases under `conformance/cases/` and implementation tests under
 - `confirm`, valued/bare `throw`, string-only `panic`, typed `try`/`catch`;
 - optional single-value `return` from the current action;
 - `defer` (LIFO on normal, return, failure and loop-control exits);
-- mandatory explicit constructors: full (typed parameters with optional
+- automatic named field constructors or explicit constructors: full (typed parameters with optional
   trailing defaults), field shorthand (named-only) and variadic; field
   defaults; construction by explicit calls;
 - actions: typed parameters with optional trailing defaults, named arguments,

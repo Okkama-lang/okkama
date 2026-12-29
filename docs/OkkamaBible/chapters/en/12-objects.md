@@ -39,7 +39,7 @@ type name and starts with an upper-case letter. Two objects of one module
 cannot share a name. The body may hold:
 
 - `has` fields;
-- constructors, at least one;
+- zero or more constructor declarations;
 - actions, public or marked `hidden`;
 - at most one `destroy` (Chapter 11);
 - `cap` contracts (§12.8);
@@ -112,22 +112,22 @@ each construction, before the constructor body, in the scope of the
 declaration: a default may use literals, other declarations and imports,
 but not the caller's locals and not other fields of the object being built.
 
-## 12.3 Constructors are explicit
+## 12.3 Automatic and explicit constructors
 
-Every object declares at least one constructor, even an object without
-fields. None is generated from the fields:
+An ordinary object with no declared constructor accepts its fields by name,
+as if it declared `Customer(:id, :name, :active);` in this example.
 
-```typescript okkama
-object Marker {
-    Marker();
-}
-```
+{{example:12-automatic-constructor}}
 
-An object with fields and no constructor is an error, `Object "Marker" must
-declare a constructor`, even if nothing ever constructs it. The rule is
-deliberate. A generated constructor would make the field list part of every
-caller's code, and adding a field would silently change how the object is
-made.
+Supply each required field exactly once, in any order. A field with a default
+can be omitted or overridden. Defaults still run before the supplied values
+replace them. A stateless `object Marker {}` accepts `Marker()`.
+
+The field names and types are now part of the construction API. The fields
+stay private and no accessors are generated. To keep `active` internal, write
+`Customer(:id, :name);`. Any explicit constructor disables automatic
+construction, even when no overload matches. A validating `Money(value is int)`
+that binds `amount` therefore rejects `Money(amount: -1)`.
 
 A **full constructor** has parameters and a body. The body binds fields, with
 `field = value;` or `self.field = value;`, and may use local bindings,
@@ -656,7 +656,7 @@ leave out.
 | | Okkama object | Java record | Kotlin data class | Rust struct |
 |---|---|---|---|---|
 | Fields readable from outside | never | via generated accessors | yes (properties) | within the module, or if `pub` |
-| Constructor | written by hand; shorthand `(:x)` | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
+| Constructor | automatic by field name, shorthand `(:x)` or full | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
 | Validation | `confirm` in each constructor | in the compact constructor | `init` block | in the `new` function |
 | Equality | structural when permitted; runtime-backed state by identity | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
 | Mutation | none | none (fields `final`) | `var` allowed | `mut` binding |
@@ -688,9 +688,9 @@ discipline here: the language allows nothing else [@bloch2018].
 - **No inheritance.** A family of similar objects shares code by
   composition and contracts by roles. The flexibility is greater, and so is
   the amount of forwarding code (Chapter 14).
-- **Constructors are written by hand.** No record syntax generates them.
-  Shorthands make the common case one line, and every other case is
-  explicit.
+- **Field names can become a commitment.** With automatic construction,
+  renaming a field breaks callers that name it. A full constructor can
+  keep the old parameter and bind the renamed field.
 - **No mutation.** An object that would naturally change — a counter, a
   buffer — becomes a chain of successors, or holds its changing part in a
   dedicated mutable cell from the library (`Atomic` in `async/atomic`).
@@ -700,5 +700,4 @@ In return:
 
 - successful construction establishes the written invariants;
 - comparable ordinary objects compare by value; sharing follows the ownership rules;
-- its fields can change their representation without touching a single
-  caller.
+- an explicit constructor can keep the call stable when the fields change.
