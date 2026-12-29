@@ -2,8 +2,9 @@
 
 ## [0.13 language work](language-013.md) (2026-12-29)
 
-All seven features are on batch/013-language. Focused checks passed on the feature branches.
-See language-013.md for the combined release and develop checks.
+All seven changes passed the release and integration checks. The release branch started at main
+465d9f5b1. The develop integration includes the newer std and keyed actions. See the linked record
+for checks, performance measurements and the known locale test on the older branch.
 
 ## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
 
