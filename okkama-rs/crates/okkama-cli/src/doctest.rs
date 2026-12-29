@@ -111,7 +111,9 @@ fn prepare(source: &SourceFile, program: &ast::Program, example: &Example) -> Pr
         }
         let declaration = tokens.get(index).is_some_and(|token| {
             matches!(token.kind, TokenKind::Object | TokenKind::Role | TokenKind::Enum | TokenKind::Native | TokenKind::Const | TokenKind::Async | TokenKind::Test | TokenKind::Fake)
-                || ["main", "cap", "hidden"].contains(&&example.code[token.span.range()])
+                || ["main", "hidden"].contains(&&example.code[token.span.range()])
+                || (matches!(&example.code[token.span.range()], "shows" | "cap")
+                    && tokens.get(index + 1).is_some_and(|next| next.kind == TokenKind::Identifier))
         });
         if declaration { return Prepared { source: SourceFile::new(format!("{}.doctest.ok", source.name()), text).unwrap(), offsets, standalone }; }
         let at = header_len + imports_end;
