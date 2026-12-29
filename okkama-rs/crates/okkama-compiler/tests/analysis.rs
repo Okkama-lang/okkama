@@ -4504,3 +4504,18 @@ fn successor_self_alias() {
     assert_eq!(messages("object C { C(); copy() is ^Self {} } main() is int { C().copy(); 0; }"),
         ["Successor action result must be used"]);
 }
+
+#[test]
+fn compound_successor_checks() {
+    let errors_for = |result: &str, body: &str| {
+        messages(&format!("object C {{ has n is int = 4; C(); change() is {result} {{ {body} }} }}"))
+    };
+    for (short, long) in [("^n += 2;", "^n = n + 2;"), ("^n -= 1;", "^n = n - 1;"),
+        ("^n *= 2 if true;", "^n = n * 2 if true;"), ("^n += false;", "^n = n + false;")] {
+        let errors = errors_for("^C", short);
+        assert_eq!(errors, errors_for("^C", long));
+        assert_eq!(errors.is_empty(), !short.contains("false"));
+    }
+    assert_eq!(errors_for("void", "^n += 1;"), ["`^field = value` is allowed only in successor actions"]);
+    assert_eq!(errors_for("^C", "^missing += 1;"), errors_for("^C", "^missing = 1;"));
+}

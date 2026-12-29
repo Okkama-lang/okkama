@@ -937,3 +937,11 @@ fn successor_self_alias_round_trip() {
     let text = fmt("module app; object C<T> { C(); copy() is ^Self {} }");
     assert!(text.contains("copy() is ^Self"));
 }
+
+#[test]
+fn compound_successor_round_trip() {
+    let text = fmt("module app; object C { C(); change() is ^C { ^n+=1; ^n-=2; ^n*=3 if true; } }");
+    for line in ["^n += 1;", "^n -= 2;", "^n *= 3 if true;"] {
+        assert!(text.contains(line), "{text}");
+    }
+}

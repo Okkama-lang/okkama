@@ -13,7 +13,7 @@ object Bottle {
         ^opened = true;
     }
     sip() is ^Bottle {
-        ^sips = sips + 1;
+        ^sips += 1;
     }
     state() is string { (if opened { "open"; } else { "closed"; }) + "/" + sips.string(); }
 }

@@ -3540,6 +3540,12 @@ Semantics:
   staging context is cleared. Its owned resources are destroyed, including
   staged field objects; resources borrowed from the original remain borrowed.
 
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
+
 **The result must be consumed.** Statically visible loss is a semantic error,
 because the caller would silently keep operating on stale state:
 

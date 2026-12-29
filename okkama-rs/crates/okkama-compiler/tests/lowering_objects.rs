@@ -645,3 +645,12 @@ fn automatic_constructor_has_the_same_oir_as_an_all_fields_shorthand() {
         assert_eq!(function(&automatic, name), function(&explicit, name));
     }
 }
+
+#[test]
+fn compound_successor_reads_receiver() {
+    let program = "module app; object C { has n is int = 4; C(); change(n is int) is ^C {
+        ^n = 80; ^n += n * 2; } value() is int { n; } }
+        main() is int { let c = C(); let d = c.change(3); c.value() * 10 + d.value(); }";
+    let expanded = program.replace("^n += n * 2", "^n = self.n + n * 2");
+    assert_eq!(lower(program).unwrap().to_string(), lower(&expanded).unwrap().to_string());
+}

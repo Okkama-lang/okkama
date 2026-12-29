@@ -406,12 +406,13 @@ fn stmt_node(stmt: &Stmt) -> Node {
                 .field("condition", Value::node(expr_node(condition)))
                 .field("fallback", fallback)
         }
-        StmtKind::SuccessorAssign { name: field, value, condition } => postfix(
-            Node::new("SuccessorAssignStatement", span)
-                .field("name", name(field))
-                .field("value", Value::node(expr_node(value))),
-            condition.as_ref(),
-        ),
+        StmtKind::SuccessorAssign { name: field, compound, value, condition } => {
+            let mut node = Node::new("SuccessorAssignStatement", span).field("name", name(field));
+            if let Some(op) = compound {
+                node = node.field("operator", Value::Word(format!("{}=", op.symbol())));
+            }
+            postfix(node.field("value", Value::node(expr_node(value))), condition.as_ref())
+        }
         StmtKind::Block(block) => {
             Node::new("BlockStatement", span).field("statements", list(&block.stmts, stmt_node))
         }

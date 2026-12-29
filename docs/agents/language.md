@@ -352,7 +352,13 @@ An object successor can declare `is ^Self` or name its own type explicitly.
 In `Box<T>`, `^Self` means `^Box<T>`. A role signature still names the role. It stages new field values
 with `^field = value;`; the result is a new object with those fields
 replaced and the rest copied. The receiver is untouched, and reads in the
-body see its old values. The body's last expression is discarded.
+body see its old values.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid. The body's last expression is discarded.
 
 - The result **must be used**: returned, passed, stored, called on or
   rebound.
@@ -2122,7 +2128,7 @@ block       = "{" { statement } "}" ;
 statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
-            | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
+            | "^" name ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME block
             | "loop" block | if | "if" "let" NAME "=" expression block [ "else" ( if | block ) ]
             | match | try | block
