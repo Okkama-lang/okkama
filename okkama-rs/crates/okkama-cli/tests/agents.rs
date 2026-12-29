@@ -46,6 +46,49 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
     }
 }
 
+#[test]
+fn both_entry_points_require_existing_solutions_before_extensions() {
+    let dir = std::env::temp_dir().join(format!("okkama-agents-std-lookup-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let (code, _, err) = agents(&["init", dir.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let (code, page, err) = agents(&[]);
+    assert_eq!(code, Some(0), "{err}");
+    for text in [&page, &written] {
+        assert!(text.len() < 24 * 1024, "{} bytes", text.len());
+        for needle in [
+            "Check builtins and std before writing a custom helper",
+            "Before proposing an extension",
+            "show the simplest existing solution",
+            "Apply the same check when reviewing an extension",
+            "proposes no extension",
+            "`okkama agents workflow 8`",
+        ] {
+            assert!(text.contains(needle), "{needle}: {text}");
+        }
+    }
+
+    let (code, workflow, err) = agents(&["workflow", "8"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(workflow.len() <= 24 * 1024);
+    for needle in [
+        "`okkama --version`",
+        "`okkama env`",
+        "`okkama agents language --index`",
+        "`okkama agents std --index`",
+        "`okkama man -k QUERY`",
+        "`okkama man MODULE [NAME]`",
+        "show it and stop",
+        "name the exact",
+        "Reviewers apply the same criterion",
+    ] {
+        assert!(workflow.contains(needle), "{needle}: {workflow}");
+    }
+}
+
 fn ids(prefix: &str, count: u32) -> Vec<String> {
     (1..=count).map(|number| format!("{prefix}-{number:02}")).collect()
 }
@@ -274,6 +317,7 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(written.starts_with(&format!("<!-- written by `okkama agents init`, okkama {} -->", env!("CARGO_PKG_VERSION"))));
     for route in [
+        "okkama man -k QUERY",
         "okkama agents language",
         "okkama agents workflow",
         "okkama agents style",
