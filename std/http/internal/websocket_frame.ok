@@ -1,320 +1,233 @@
 module http/internal/websocket_frame v1.0.0;
 
-// WebSocket frames (RFC 6455 §5): headers, masking and payloads.
+// WebSocket frames (RFC 6455, 5): the bytes of one, and the head of one that comes.
+//
+// The opcodes: 0 continues a message, 1 is text, 2 is bytes, 8 closes, 9 is a ping and 10 its answer.
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/websocket" take WebSocketFailure;
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "encoding/utf" take ByteOrder;
-import "http/internal/wire_bytes" take HttpWireBytes;
+import "encoding/binary" take ByteRange, IntegerBytes;
+import "http/websocket" take WebSocketError;
+import "io" take ByteBuffer;
 import "runtime/binary" take binary_masked_slice;
-import "io/buffer" take ByteBuffer;
 
-// A frame header: opcode, FIN, payload length and whether it is masked.
-object WebSocketFrameHeader {
-    has opcode, length is int;
-    has final, masked is bool;
-
-    // As given; WebSocketFailure for an opcode or length the protocol refuses.
-    WebSocketFrameHeader(opcode is int, final is bool, length is int, masked is bool) {
-        confirm opcode == 0
-            || opcode == 1
-            || opcode == 2
-            || opcode == 8
-            || opcode == 9
-            || opcode == 10
-            else throw WebSocketFailure.because("unknown opcode");
-        confirm length >= 0 else throw WebSocketFailure.because("negative frame length");
-        if opcode >= 8 {
-            confirm final && length <= 125
-                else throw WebSocketFailure.because("control frame finality or length");
-        }
-        self.opcode = opcode;
-        self.final = final;
-        self.length = length;
-        self.masked = masked;
-    }
-
-    // The opcode.
-    opcode() is int {
-        opcode;
-    }
-
-    // The payload length.
-    length() is int {
-        length;
-    }
-
-    // Whether FIN is set.
-    final() is bool {
-        final;
-    }
-
-    // Whether the payload is masked.
-    masked() is bool {
-        masked;
-    }
-
-    // The header's bytes, with mask when masked.
-    bytes(mask is @byte) is @byte {
-        confirm mask.size() == if masked {
-            4;
-        }
-        else {
-            0;
-        }
-            else throw WebSocketFailure.because("mask width");
-        let first = (opcode + if final {
-            128;
-        }
-        else {
-            0;
-        }).byte();
-        let indicator = if length <= 125 {
-            length;
-        }
-        else {
-            if length <= 65535 {
-                126;
-            }
-            else {
-                127;
-            }
-        };
-        let second = (indicator + if masked {
-            128;
-        }
-        else {
-            0;
-        }).byte();
-        let extended is @byte = if indicator == 126 {
-            IntegerBytes(
-                value: length,
-                size: 2,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes();
-        }
-        else {
-            if indicator == 127 {
-                IntegerBytes(
-                    value: length,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
-            }
-            else {
-                let empty is @byte = [];
-                empty;
-            }
-        };
-        HttpWireBytes(chunks: [[first, second], extended, mask], maximum: 14).bytes();
-    }
-}
-
-// Validate everything already decidable from the first two bytes before any
-// extended-length or payload read can block on the peer.
-object WebSocketHeaderPrefix {
-    has origin is @byte;
-    has masked is bool;
-
-    // The two bytes; masked says whether frames must be masked.
-    WebSocketHeaderPrefix(origin is @byte, masked is bool) {
-        self.origin = origin;
-        self.masked = masked;
-    }
-
-    // Throws WebSocketFailure for reserved bits, an unknown opcode or the wrong
-    // masking.
-    checked() is void {
-        confirm origin.size() >= 2 else throw WebSocketFailure.because("incomplete frame header");
-        let first = origin[0].int();
-        let second = origin[1].int();
-        confirm (first & 112) == 0
-            else throw WebSocketFailure.because("unnegotiated reserved bits");
-        confirm ((second & 128) != 0) == masked
-            else throw WebSocketFailure.because("peer masking direction");
-        let opcode = first & 15;
-        confirm opcode == 0
-            || opcode == 1
-            || opcode == 2
-            || opcode == 8
-            || opcode == 9
-            || opcode == 10
-            else throw WebSocketFailure.because("unknown opcode");
-        if opcode >= 8 {
-            confirm (first & 128) != 0 && (second & 127) <= 125
-                else throw WebSocketFailure.because("control frame finality or length");
-        }
-    }
-}
-
-// A frame header read from bytes.
-object ParsedWebSocketFrameHeader {
-    has origin is @byte;
-    has masked is bool;
-    has maximum is int;
-
-    // Reads origin, expecting masking or not, payloads up to maximum bytes.
-    ParsedWebSocketFrameHeader(origin is @byte, masked is bool, maximum is int) {
-        self.origin = origin;
-        self.masked = masked;
-        confirm maximum > 0 && maximum <= 1048576
-            else throw WebSocketFailure.because("frame budget");
-        self.maximum = maximum;
-    }
-
-    // The header; WebSocketFailure when it is not valid.
-    header() is WebSocketFrameHeader {
-        WebSocketHeaderPrefix(origin: origin, masked: masked).checked();
-        let first = origin[0].int();
-        let second = origin[1].int();
-        let indicator = second & 127;
-        let width = if indicator == 126 {
-            2;
-        }
-        else {
-            if indicator == 127 {
-                8;
-            }
-            else {
-                0;
-            }
-        };
-        confirm origin.size() == 2 + width
-            else throw WebSocketFailure.because("exact frame header required");
-        if width == 8 {
-            confirm origin[2].int() < 128
-                else throw WebSocketFailure.because("payload length sign bit");
-        }
-        let length = if width == 0 {
-            indicator;
-        }
-        else {
-            Binary(bytes: origin.slice(2, 2 + width), order: ByteOrder.big)
-                .int(Signedness.unsigned);
-        };
-        confirm (indicator != 126 || length >= 126) && (indicator != 127 || length >= 65536)
-            else throw WebSocketFailure.because("nonminimal payload length");
-        let opcode = first & 15;
-        if opcode < 8 {
-            confirm length <= maximum else throw WebSocketFailure.because("data frame byte limit");
-        }
-        WebSocketFrameHeader(
-            opcode: opcode,
-            final: (first & 128) != 0,
-            length: length,
-            masked: masked
-        );
-    }
-}
-
-hidden object WebSocketMaskPosition {
-    has index is int;
-
-    WebSocketMaskPosition(index is int) {
-        self.index = index;
-    }
-
-    index() is int {
-        index;
-    }
-
-    following(index is int) is ^WebSocketMaskPosition {
-        ^index = index;
-    }
-}
-
-// Bytes XORed with a 4-byte mask.
-object WebSocketMaskedBytes {
-    has origin, mask is @byte;
-    has offset is int;
-
-    // origin masked with mask, starting at offset in the mask.
-    WebSocketMaskedBytes(origin is @byte, mask is @byte, offset is int) {
-        confirm mask.size() == 4 && offset >= 0 && offset < 4
-            else throw WebSocketFailure.because("mask coordinates");
-        self.origin = origin;
-        self.mask = mask;
-        self.offset = offset;
-    }
-
-    // The masked bytes; masking twice gives the original.
-    bytes() is @byte {
-        let output = ByteBuffer();
-        defer output.closing().close();
-        let writing = output.writing();
-        let position = WebSocketMaskPosition(0);
-        loop {
-            let start = position.index();
-            last if start == origin.size();
-            let count = if origin.size() - start > 65536 {
-                65536;
-            }
-            else {
-                origin.size() - start;
-            };
-            writing.write(binary_masked_slice(origin, mask, offset, start, count));
-            position = position.following(start + count);
-        }
-        output.content().bytes();
-    }
-}
-
-// A whole frame.
+// One frame.
 object WebSocketFrame {
     has opcode is int;
     has final is bool;
     has payload is @byte;
 
-    // A frame of opcode with payload; final sets FIN.
+    // A frame with payload; final when no other frame continues it.
     WebSocketFrame(opcode is int, final is bool, payload is @byte) {
-        WebSocketFrameHeader(opcode: opcode, final: final, length: payload.size(), masked: false);
         self.opcode = opcode;
         self.final = final;
         self.payload = payload;
     }
 
-    // The opcode.
-    opcode() is int {
-        opcode;
+    // Its parts; the payload is unmasked.
+    shows Frame {
+        opcode is int {
+            opcode;
+        }
+
+        final is bool {
+            final;
+        }
+
+        payload is @byte {
+            payload;
+        }
     }
 
-    // Whether FIN is set.
-    final() is bool {
-        final;
-    }
-
-    // The payload, unmasked.
-    payload() is @byte {
-        payload;
-    }
-
-    // The frame's bytes, masked with mask when it is not empty.
+    // Its bytes on the wire; masked with mask, four bytes, unless that is empty.
     bytes(mask is @byte) is @byte {
-        confirm mask.size() == 0 || mask.size() == 4
-            else throw WebSocketFailure.because("mask width");
-        let header = WebSocketFrameHeader(
-            opcode: opcode,
-            final: final,
-            length: payload.size(),
-            masked: mask.size() == 4
-        ).bytes(
-            mask
-        );
-        let data = if mask.size() == 4 {
-            WebSocketMaskedBytes(origin: payload, mask: mask, offset: 0).bytes();
+        let size = payload.size();
+        let first = (if final: opcode + 128 else: opcode).byte();
+        let marked = if mask.size() == 0: 0 else: 128;
+        let head = if size < 126 {
+            [first, (marked + size).byte()];
         }
         else {
-            payload;
+            if size < 65536 {
+                [first, (marked + 126).byte(), (size >> 8).byte(), (size & 255).byte()];
+            }
+            else {
+                [first, (marked + 127).byte()] + IntegerBytes(size, 8).bytes();
+            }
         };
-        HttpWireBytes(chunks: [header, data], maximum: 14 + data.size()).bytes();
+        if mask.size() == 0: head + payload else: head + mask + WebSocketMaskedBytes(
+            payload,
+            mask,
+            0,
+            size
+        ).bytes();
     }
 }
 
-test "WebSocket server frame contains no mask" {
-    let frame = WebSocketFrame(opcode: 2, final: true, payload: [0.byte(), 255.byte()]);
-    test.is(frame.bytes([]), [130.byte(), 2.byte(), 0.byte(), 255.byte()]);
+// A range of bytes with every four of them XORed with the mask. Masking twice gives the bytes back.
+object WebSocketMaskedBytes {
+    has origin, mask is @byte;
+    has start, size is int;
+
+    // size bytes of origin from start, with the four of mask.
+    WebSocketMaskedBytes(origin is @byte, mask is @byte, start is int, size is int) {
+        self.origin = origin;
+        self.mask = mask;
+        self.start = start;
+        self.size = size;
+    }
+
+    // The bytes. The runtime masks 64 KiB at a time.
+    bytes() is @byte {
+        // The mask begins at start, wherever that is in origin.
+        let phase = 3 - (start + 3) % 4;
+        if size <= 65536 {
+            return binary_masked_slice(origin, mask, phase, start, size);
+        }
+        let output = ByteBuffer();
+        defer output.close();
+        for 0..((size + 65535) >> 16) -> part {
+            let done = part * 65536;
+            let count = if size - done < 65536: size - done else: 65536;
+            output.write(binary_masked_slice(origin, mask, phase, start + done, count));
+        }
+        output.content();
+    }
+}
+
+// The head of a frame that comes: the first two bytes say how long it is, and which rules it breaks.
+object WebSocketFrameHead {
+    has opcode, length, width is int;
+    has final, masked is bool;
+
+    // The first two bytes; masked says whether frames from this side must be. WebSocketError.violation for one that breaks the
+    // rules, before anything more is read.
+    WebSocketFrameHead(first is int, second is int, masked is bool) {
+        let kind = first & 15;
+        let whole = first >= 128;
+        let short = second & 127;
+        confirm (first & 112) == 0
+            else throw WebSocketError.violation(1002, "a reserved bit is set");
+        confirm (second >= 128) == masked
+            else throw WebSocketError.violation(
+                1002,
+                if masked: "a client's frame is not masked" else: "a server's frame is masked"
+            );
+        confirm kind <= 2 || (kind >= 8 && kind <= 10)
+            else throw WebSocketError.violation(1002, "an unknown opcode");
+        confirm kind < 8 || (whole && short < 126)
+            else throw WebSocketError.violation(1002, "a control frame is long or in parts");
+        opcode = kind;
+        final = whole;
+        length = short;
+        width = if short < 126: 0 else: if short == 126: 2 else: 8;
+        self.masked = masked;
+    }
+
+    // Its parts.
+    shows Head {
+        opcode is int {
+            opcode;
+        }
+
+        final is bool {
+            final;
+        }
+
+        // How many bytes it takes, the two, the long length and the mask.
+        size is int {
+            2 + width + if masked: 4 else: 0;
+        }
+
+        // Where the mask begins.
+        mask is int {
+            2 + width;
+        }
+    }
+
+    // The length of the payload, for the head that begins at start in bytes. WebSocketError.violation for one written longer
+    // than it needs, or over maximum.
+    length(bytes is @byte, start is int, maximum is int) is int {
+        if width == 0 {
+            confirm length <= maximum || opcode >= 8 else throw self.long(maximum);
+            return length;
+        }
+        confirm width == 2 || bytes[start + 2].int() < 128
+            else throw WebSocketError.violation(1002, "a negative length");
+        let long = ByteRange(bytes, start + 2, start + 2 + width).int();
+        let least = if width == 2: 126 else: 65536;
+        confirm long >= least
+            else throw WebSocketError.violation(1002, "a length is written longer than it needs");
+        confirm long <= maximum else throw self.long(maximum);
+        long;
+    }
+
+    hidden long(maximum is int) is WebSocketError {
+        WebSocketError.violation(1009, "a frame is longer than " + maximum.string() + " bytes");
+    }
+}
+
+test "a frame is written with the shortest length, masked by a client" {
+    let bytes = [0.byte(), 255.byte()];
+    test.is(
+        WebSocketFrame(opcode: 2, final: true, payload: bytes).bytes([]),
+        [130.byte(), 2.byte(), 0.byte(), 255.byte()]
+    );
+    let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
+    test.is(
+        WebSocketFrame(opcode: 1, final: false, payload: bytes).bytes(mask),
+        [1.byte(), 130.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 1.byte(), 253.byte()]
+    );
+    let payload = (size is int) is @byte {
+        (0..size).map() -> index {
+            (index % 256).byte();
+        };
+    };
+    let middle = WebSocketFrame(opcode: 2, final: true, payload: payload(300)).bytes([]);
+    test.is(middle.slice(0, 4), [130.byte(), 126.byte(), 1.byte(), 44.byte()]);
+    test.is(middle.size(), 304);
+    let long = payload(70000);
+    let sent = WebSocketFrame(opcode: 2, final: true, payload: long).bytes(mask);
+    test.is(sent.slice(0, 2), [130.byte(), 255.byte()]);
+    test.is(sent.size(), 70014);
+    test.is(WebSocketMaskedBytes(sent, mask, 14, 70000).bytes(), long);
+}
+
+test "the head of a frame breaks a rule at once" {
+    let good = WebSocketFrameHead(first: 129, second: 5, masked: false);
+    test.is(good::Head::opcode, 1);
+    test.ok(good::Head::final);
+    test.is(good::Head::size, 2);
+    test.is(good.length([], 0, 5), 5);
+    let refused = (first is int, second is int, masked is bool) is int {
+        try {
+            WebSocketFrameHead(first: first, second: second, masked: masked);
+            0;
+        }
+        catch WebSocketError.violation(code, _) {
+            code;
+        };
+    };
+    test.is(refused(193, 0, false), 1002);
+    test.is(refused(129, 0, true), 1002);
+    test.is(refused(129, 128, false), 1002);
+    test.is(refused(131, 0, false), 1002);
+    test.is(refused(8, 0, false), 1002);
+    test.is(refused(137, 126, false), 1002);
+    let length = (bytes is @byte, maximum is int) is int {
+        try {
+            WebSocketFrameHead(first: bytes[0].int(), second: bytes[1].int(), masked: false).length(
+                bytes,
+                0,
+                maximum
+            );
+        }
+        catch WebSocketError.violation(code, _) {
+            code;
+        };
+    };
+    test.is(length([130.byte(), 126.byte(), 1.byte(), 44.byte()], 300), 300);
+    test.is(length([130.byte(), 126.byte(), 1.byte(), 44.byte()], 299), 1009);
+    test.is(length([130.byte(), 126.byte(), 0.byte(), 125.byte()], 300), 1002);
+    test.is(length([130.byte(), 6.byte()], 5), 1009);
 }

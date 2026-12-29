@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "fs/stat" take FileTimes, PermissionMode, Permissions;
+import "fs" take FileStat, PermissionMode, Permissions;
 
 // rwx as 4, 2, 1.
 hidden object Bits {
@@ -18,11 +18,12 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
-        let times = FileTimes(access: 1000 + i, modification: 2000 + v, change: 3000, creation: 4000 + i % 5);
+        let times = FileStat([1, 0, 420, (1000 + i) * 1000000000, (2000 + v) * 1000000000, 3000000000000, (4000 + i % 5) * 1000000000, 1, 2]);
+        let made = times.created() else panic "it is there";
         let mode = PermissionMode(bits: (i * 37) % 512);
         let b = Bits();
-        let total = times.access().unix_duration()::Span::seconds.int() + times.modification().unix_duration()::Span::seconds.int()
-            + times.change().unix_duration()::Span::seconds.int() + times.creation().unix_duration()::Span::seconds.int()
+        let total = times.accessed().unix_duration()::Span::seconds.int() + times.modified().unix_duration()::Span::seconds.int()
+            + times.changed().unix_duration()::Span::seconds.int() + made.unix_duration()::Span::seconds.int()
             + 10000 * b.of(mode.owner()) + 100000 * b.of(mode.group()) + 1000000 * b.of(mode.others());
         self.run(i + 1, n, acc + total % 7);
     }

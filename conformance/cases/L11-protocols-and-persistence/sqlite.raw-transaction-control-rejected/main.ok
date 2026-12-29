@@ -1,14 +1,8 @@
 module app v1.0.0;
 
-import "io/stdout" take Stdout;
+import "db" take DbError;
 import "db/sqlite" take SqliteMemory;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbInteger, DbText, DbDecimal, DbNull, ObservedDbValue;
-import "db/row" take RowsEnded;
-import "db/error" take DbFailure;
-import "math/decimal" take Decimal;
-import "compare" take Order;
+import "io/stdout" take Stdout;
 
 async main() is int {
     let out = Stdout();
@@ -16,10 +10,10 @@ async main() is int {
     defer await connection.settled();
     defer connection.close();
     let outcome = try {
-        await connection.execution(Statement("BEGIN"));
+        await connection.execution("BEGIN");
         "accepted";
     }
-    catch e is DbFailure {
+    catch e is DbError {
         "rejected";
     };
     out.writeln(outcome);

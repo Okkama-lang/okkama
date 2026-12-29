@@ -87,8 +87,9 @@ fn std_and_examples_parse_in_both_modes() {
     for dir in ["std", "okkama-rs/examples"] {
         ok_files(&root.join(dir), &mut files);
     }
+    // Guards against scanning the wrong directory; the revision of std joins modules, so the count goes down.
     assert!(
-        files.len() > 500,
+        files.len() > 300,
         "suspiciously small corpus: {}",
         files.len()
     );

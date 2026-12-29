@@ -2,9 +2,9 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/ed25519" take Ed25519PrivateKey, Ed25519PublicKey;
+import "crypto/key" take Ed25519PrivateKey, Ed25519PublicKey;
 import "crypto/x25519" take X25519PrivateKey, X25519PublicKey;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
 
 // Ed25519 keys from 16 seeds: PKCS#8 holds the seed, the public key rebuilt from its raw bytes verifies; an X25519 shared secret.
 object Bench {
@@ -14,15 +14,15 @@ object Bench {
         let s = i % 16;
         let seed is @byte = (0..32).map() -> k { byte((k * 11 + s) % 256); };
         let other is @byte = (0..32).map() -> k { byte((k * 13 + s + 1) % 256); };
-        let key = Ed25519PrivateKey(seed: SecretBytes(seed));
+        let key = Ed25519PrivateKey(SecretBytes(seed));
         let message is @byte = [byte(s), byte(1), byte(2)];
         let signature = key.signature(message);
-        let public = Ed25519PublicKey(raw: key.public_key().bytes().slice(12, 44));
+        let public = Ed25519PublicKey(key.public_key().bytes().slice(12, 44));
         let good = if public.verified(message, signature) { 1; } else { 0; };
         let bad = if public.verified([byte(9)], signature) { 2; } else { 0; };
-        let seeded = if key.pkcs8().export_bytes().slice(16, 48) == seed { 4; } else { 0; };
-        let peer = X25519PublicKey(raw: X25519PrivateKey(secret: SecretBytes(other)).public_key().raw());
-        let shared = X25519PrivateKey(secret: SecretBytes(seed)).shared_secret(peer).export_bytes();
+        let seeded = if key.pkcs8().bytes().slice(16, 48) == seed { 4; } else { 0; };
+        let peer = X25519PublicKey(X25519PrivateKey(SecretBytes(other)).public_key().bytes());
+        let shared = X25519PrivateKey(SecretBytes(seed)).shared_secret(peer).bytes();
         let total = good + bad + seeded + 10 * public.bytes().size() + 1000 * public.bytes()[43].int() + 100000 * shared[0].int();
         self.run(i + 1, n, acc + total % 7);
     }

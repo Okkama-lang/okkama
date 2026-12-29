@@ -1,9 +1,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
+import "io" take ByteBuffer, ReadUntilEnd;
 
-import "io/transfer" take ReadUntilEnd;
-import "io/buffer" take ByteBuffer;
 
 object Sum {
     has total is int;
@@ -17,7 +16,7 @@ object Bench {
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
-            let text = await ReadUntilEnd(origin: ByteBuffer("line " + i.string() + "\nend").reading(), limit: 1024).text();
+            let text = await ReadUntilEnd(origin: ByteBuffer("line " + i.string() + "\nend"), limit: 1024).text();
             sum = sum.add(text.length() % 7);
         }
         sum.total();

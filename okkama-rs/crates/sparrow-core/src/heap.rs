@@ -44,7 +44,8 @@ const BUILDER_WORDS: usize = 4;
 const BUILDER_FIRST: usize = 4;
 
 const MARK: u64 = 1 << 8;
-/// An array of bytes stored one per byte (`@byte`), not one per word.
+/// An array of bytes stored one per byte (`@byte`), not one per word. With [`SHARED`] it is a version in a byte
+/// buffer or a slice of a flat byte array (#1690), with word 1 the address of its first byte.
 pub const PACKED: u64 = 1 << 11;
 /// Temporary mark of graph walks outside collection (`resource_graph`); always
 /// cleared before the walk returns.
@@ -76,7 +77,8 @@ pub const CHAIN_MIN: usize = 32;
 /// whose next `+` gets a text buffer. A string version in a text buffer is
 /// [`SHARED`]: word 1 the address of its first byte, word 2 the buffer.
 pub const TEXT_CHAIN_MIN: usize = 256;
-/// #1176: string slices shorter than this, in bytes, are copied: three words of view cost more than the bytes.
+/// #1176: slices of strings and of byte arrays (#1690) shorter than this, in bytes, are copied: three words of view
+/// cost more than the bytes.
 pub const SLICE_MIN: usize = 64;
 /// An array version kept as a 32-way trie (#250): word 1 is the root branch,
 /// word 2 the tail (the last 1–32 elements), word 3 the root's shift; the
@@ -1205,7 +1207,9 @@ impl Heap {
         if kind(header) != ARRAY || header & PACKED == 0 { return None; }
         let words = 1 + (payload(header) as usize).div_ceil(8);
         if Self::class_of(words).is_some() { return None; }
-        let block = self.large.iter_mut().find(|block| block.base == array)?;
+        // #1690: a version or a slice pins the block of its storage; bytes below a buffer's frontier never change.
+        let storage = if header & SHARED != 0 { self.bytes_shared(array).0 } else { array };
+        let block = self.large.iter_mut().find(|block| block.base == storage)?;
         // One pin per array, counting its views; a pin whose views all ended is replaced.
         let pin = match &block.pin {
             Some(pin) if !pin.is_released() => pin.clone(),
@@ -2640,8 +2644,78 @@ impl Heap {
     pub fn bytes(&self, array: Word) -> &[u8] {
         let header = self.header_of(array);
         debug_assert!(header & PACKED != 0, "not a byte array");
-        // SAFETY: a packed array holds `length` bytes after its header.
-        unsafe { std::slice::from_raw_parts((array + 8) as *const u8, payload(header) as usize) }
+        // SAFETY: a flat packed array holds `length` bytes after its header; a version (#1690) has the address of its
+        // first byte in word 1, and nothing writes the bytes it covers again.
+        unsafe {
+            let first = if header & SHARED != 0 { *((array + 8) as *const u64) } else { array + 8 };
+            std::slice::from_raw_parts(first as *const u8, payload(header) as usize)
+        }
+    }
+
+    // ---- byte buffers (#1690) ----
+
+    /// A byte buffer with room for `capacity` bytes (rounded up to a power of two) holding `parts` in order: a packed
+    /// array whose payload is its frontier, as [`BUFFER`] says. Bytes below the frontier are never written again.
+    pub fn allocate_byte_buffer(&mut self, parts: &[&[u8]], capacity: usize) -> Word {
+        let capacity = capacity.next_power_of_two().max(8);
+        let used: usize = parts.iter().map(|part| part.len()).sum();
+        assert!(used <= capacity, "byte buffer too small");
+        let words = 1 + capacity / 8;
+        self.counted("byte buffer", 0, words);
+        let buffer = self.allocate(words);
+        // SAFETY: room for the header and `capacity` bytes; the parts lie in other objects.
+        unsafe {
+            *(buffer as *mut u64) = header(ARRAY, Repr::Raw, length(used))
+                | PACKED
+                | BUFFER
+                | (u64::from(capacity.trailing_zeros()) << CAPACITY_SHIFT);
+            let mut at = (buffer + 8) as *mut u8;
+            for part in parts {
+                std::ptr::copy_nonoverlapping(part.as_ptr(), at, part.len());
+                at = at.add(part.len());
+            }
+        }
+        buffer
+    }
+
+    /// The storage of a [`SHARED`] byte array and the position of its first byte there.
+    pub fn bytes_shared(&self, array: Word) -> (Word, usize) {
+        // SAFETY: a shared array has three words.
+        unsafe {
+            let (first, storage) = (*((array + 8) as *const u64), *((array + 16) as *const u64));
+            (storage, (first - storage - 8) as usize)
+        }
+    }
+
+    /// Write the bytes of `part`, any packed array, at the frontier of `buffer` (the caller checked the room). `part`
+    /// may be a version of the same buffer: it lies below the frontier, the write above it.
+    pub fn byte_buffer_extend(&mut self, buffer: Word, part: Word) {
+        let (used, capacity) = self.buffer_room(buffer);
+        let (from, count) = {
+            let bytes = self.bytes(part);
+            (bytes.as_ptr(), bytes.len())
+        };
+        assert!(self.is_buffer(buffer) && used + count <= capacity, "byte buffer overflow");
+        // SAFETY: the bytes past the frontier are inside the buffer and no version covers them yet.
+        unsafe {
+            std::ptr::copy_nonoverlapping(from, (buffer + 8 + used as Word) as *mut u8, count);
+            let header = &mut *(buffer as *mut u64);
+            *header = (*header & 0xffff_ffff) | (u64::from(length(used + count)) << 32);
+        }
+    }
+
+    /// A byte array of `length` bytes of `storage` (a flat byte array or a byte buffer) from byte `start`: never a
+    /// view of a view.
+    pub fn allocate_byte_view(&mut self, storage: Word, start: usize, length: usize) -> Word {
+        self.counted("bytes view", 0, 3);
+        let view = self.allocate(3);
+        // SAFETY: three words.
+        unsafe {
+            *(view as *mut u64) = header(ARRAY, Repr::Raw, self::length(length)) | PACKED | SHARED;
+            *((view + 8) as *mut u64) = storage + 8 + start as u64;
+            *((view + 16) as *mut u64) = storage;
+        }
+        view
     }
 
     // ---- integers ----

@@ -4,9 +4,7 @@ module http/internal/trailers v1.0.0;
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/header" take Header;
-import "http/message" take InvalidHttpMessage;
-import "http/header" take HeaderName;
+import "http" take Header, HttpError;
 
 // Shared conservative trailer policy for HTTP1 and HTTP2. HTTP1 additionally
 // provides Connection-nominated names; HTTP2 forbids Connection altogether.
@@ -58,27 +56,27 @@ object HttpTrailerRules {
         ];
     }
 
-    // Throws InvalidHttpMessage when entry may not be a trailer.
+    // Throws HttpError.message when entry may not be a trailer.
     check(entry is Header) is void {
-        let name = entry.name().lowercase();
+        let name = entry.lowercase();
         let banned is bool = forbidden.contains(name);
-        confirm !banned else throw InvalidHttpMessage.because("forbidden trailer field");
+        confirm !banned else throw HttpError.message("forbidden trailer field");
         let connection is bool = nominated.contains(name);
         confirm !connection
-            else throw InvalidHttpMessage.because("Connection nominated trailer field");
+            else throw HttpError.message("Connection nominated trailer field");
     }
 }
 
 test "trailers refuse framing and routing fields, and the ones Connection nominates" {
     let rules = HttpTrailerRules(["x-debug"]);
-    rules.check(Header(name: HeaderName("X-Checksum"), value: "abc"));
-    test.throws(InvalidHttpMessage) {
-        rules.check(Header(name: HeaderName("Content-Length"), value: "3"));
+    rules.check(Header(name: "X-Checksum", value: "abc"));
+    test.throws(HttpError) {
+        rules.check(Header(name: "Content-Length", value: "3"));
     };
-    test.throws(InvalidHttpMessage) {
-        rules.check(Header(name: HeaderName("Set-Cookie"), value: "a=b"));
+    test.throws(HttpError) {
+        rules.check(Header(name: "Set-Cookie", value: "a=b"));
     };
-    test.throws(InvalidHttpMessage) {
-        rules.check(Header(name: HeaderName("X-Debug"), value: "1"));
+    test.throws(HttpError) {
+        rules.check(Header(name: "X-Debug", value: "1"));
     };
 }

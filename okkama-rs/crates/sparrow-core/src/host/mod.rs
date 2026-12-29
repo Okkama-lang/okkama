@@ -21,10 +21,12 @@ mod handle;
 pub(crate) mod native_binary;
 pub(crate) mod native_buffer;
 pub(crate) mod native_cbor;
+pub(crate) mod native_csv;
 pub(crate) mod native_crypto;
 pub(crate) mod native_data;
 pub(crate) mod native_db;
 pub(crate) mod native_debug;
+pub(crate) mod native_diff;
 #[cfg(feature = "host")]
 pub(crate) mod native_directory;
 #[cfg(feature = "host")]
@@ -51,6 +53,8 @@ pub(crate) mod native_multicast;
 pub(crate) mod native_net;
 #[cfg(feature = "host")]
 pub(crate) mod native_network;
+#[cfg(all(feature = "host", unix))]
+pub(crate) use native_network::{BIND_STAGES, bound_listener};
 pub(crate) mod native_numbers;
 pub(crate) mod native_origin;
 pub(crate) mod native_postgres;
@@ -234,8 +238,6 @@ pub(crate) struct Heap {
     pub(crate) arguments: Vec<Vec<u8>>,
     /// Descriptor of the builtin NativeFailure object.
     native_failure: Option<u32>,
-    /// Provider state of the bridged origin natives (`native_origin`).
-    pub(crate) origin: okkama_runtime_core::native::Context,
     pub(crate) regex_room: native_regex::Room,
     /// #1324: the `bytes` the live extension states declared. Here, not in the core heap: the heap sits in the
     /// runtime's hot part, and only collections and state creation and release read this.
@@ -247,7 +249,6 @@ impl Heap {
         let mut heap = Self {
             rt: std::ptr::null_mut(),
             handles: Arena::default(),
-            origin: Default::default(),
             regex_room: Default::default(),
             json_nodes: Arena::default(),
             futures: Arena::default(),
@@ -660,6 +661,9 @@ enum Provider {
     Db,
     Json,
     Cbor,
+    Csv,
+    Debug,
+    Diff,
     Regex,
     Idna,
     Net,
@@ -717,6 +721,12 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Json
     } else if native_cbor::handles(native) {
         Provider::Cbor
+    } else if native_csv::handles(native) {
+        Provider::Csv
+    } else if native_debug::handles(native) {
+        Provider::Debug
+    } else if native_diff::handles(native) {
+        Provider::Diff
     } else if native_regex::handles(native) {
         Provider::Regex
     } else if native_idna::handles(native) {
@@ -817,6 +827,9 @@ impl Heap {
             Some(Provider::Db) => return self.native_db(native, args),
             Some(Provider::Json) => return self.native_json(native, args),
             Some(Provider::Cbor) => return self.native_cbor(native, args),
+            Some(Provider::Csv) => return self.native_csv(native, args),
+            Some(Provider::Debug) => return self.native_debug(native, args),
+            Some(Provider::Diff) => return self.native_diff(native, args),
             Some(Provider::Regex) => return self.native_regex(native, args),
             Some(Provider::Idna) => return self.native_idna(native, args),
             Some(Provider::Net) => return self.native_net(native, args),
@@ -923,6 +936,10 @@ fn needs_tokio(native: Native) -> bool {
         provider(native),
         Some(
             Provider::Json
+                | Provider::Cbor
+                | Provider::Csv
+                | Provider::Debug
+                | Provider::Diff
                 | Provider::Regex
                 | Provider::Idna
                 | Provider::Net

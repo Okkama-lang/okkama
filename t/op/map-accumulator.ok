@@ -1,0 +1,145 @@
+module t v1.0.0;
+
+// A map accumulator that its own block reads (#1698): the map grows in place,
+// and no step may tell it from a copy.
+
+import "collections/iteration" take Iterating, Cursor;
+import "tap" take Tap;
+
+enum Colour = (red, green, blue);
+
+object Point {
+    has x is int;
+    has y is int;
+
+    Point(:x, :y);
+}
+
+object Refused {
+    has limit is int;
+
+    Refused(:limit);
+
+    // Counts until a word is seen more than limit times.
+    counted(words is @string) is %string:int {
+        words.reduce([:]) -> found, word {
+            let seen = found[word] else 0;
+            confirm seen < limit else throw Overflow.at(word, found.size());
+            found + [word: seen + 1];
+        };
+    }
+}
+
+enum Overflow is Error = (at(word is string, distinct is int));
+
+main() is int {
+    let t = Tap(16);
+    let words = ["b", "a", "b", "c", "b", "a"];
+
+    let counts is %string:int = words.reduce([:]) -> found, word {
+        found + [word: (found[word] else 0) + 1];
+    };
+    t = t.is(counts.keys().join(","), "a,b,c", "keys are in order");
+    t = t.ok(counts.values() == [2, 3, 1], "each word counted");
+
+    let firsts is %string:int = words.reduce([:]) -> found, word {
+        if found.has(word) {
+            found;
+        }
+        else {
+            found + [word: found.size()];
+        }
+    };
+    t = t.ok(
+        [firsts["b"], firsts["a"], firsts["c"]] == [0, 1, 2],
+        "size() is the size before the step"
+    );
+
+    let parts is %string:int = ["x", "y"].reduce([:]) -> found, word {
+        found + [word: found.size()] + [word + "!": found.size()];
+    };
+    t = t.ok(parts.values() == [0, 0, 2, 2], "a later part does not see an earlier one");
+
+    let own is %int:int = (0..3).reduce([:]) -> found, n {
+        found + [n: 10] + [n + 100: found[n] else -1];
+    };
+    t = t.ok([own[100], own[101], own[102]] == [-1, -1, -1], "a step does not see its own entry");
+
+    let groups is %int:@string = words.reduce([:]) -> found, word {
+        let nothing is @string = [];
+        found + [word.length(): (found[word.length()] else nothing) + [word]];
+    };
+    t = t.is(groups[1].join(""), "babcba", "arrays grow inside the map");
+
+    let seeded is %string:string = words.reduce(["seed": "s"]) -> found, word {
+        found + [word: found["seed"] + word];
+    };
+    t = t.is(seeded["a"], "sa", "a map that starts with entries is read too");
+
+    let colours = [Colour.red, Colour.blue, Colour.red];
+    let shades is %Colour:int = colours.reduce([:]) -> found, colour {
+        found + [colour: (found[colour] else 0) + 1];
+    };
+    t = t.ok([shades[Colour.red], shades[Colour.blue]] == [2, 1], "enum keys");
+    let corners = [Point(x: 1, y: 2), Point(x: 1, y: 2), Point(x: 2, y: 1)];
+    let places is %Point:int = corners.reduce([:]) -> found, point {
+        found + [point: (found[point] else 0) + 1];
+    };
+    t = t.is(places[Point(x: 1, y: 2)], 2, "object keys");
+
+    let sums is %int:int = (0..5).reduce([:]) -> found, n {
+        found + [n: (0..n).reduce(1) -> sum, k {
+            sum + (found[k] else 0);
+        }];
+    };
+    t = t.ok(sums.values() == [1, 2, 4, 8, 16], "read by a loop inside the block");
+
+    let kept is @%int:int = [];
+    let steps = (0..3).reduce(kept) -> all, n {
+        let one is %int:int = (0..=n).reduce([:]) -> found, k {
+            found + [k: found.size()];
+        };
+        all + [one];
+    };
+    t = t.ok(
+        steps.map() -> step {
+            step.size();
+        } == [1, 2, 3],
+        "each loop has its own map"
+    );
+
+    let many is %int:int = (0..20000).reduce([:]) -> found, n {
+        found + [n % 700: (found[n % 700] else 0) + n];
+    };
+    t = t.is(many.size(), 700, "past the size a map turns persistent at");
+    t = t.is(
+        many.values().reduce(0) -> sum, n {
+            sum + n;
+        },
+        199990000,
+        "and nothing is lost"
+    );
+    let texts is %string:string = (0..3000).reduce([:]) -> found, n {
+        let key = "k" + (n % 90).string();
+        found + [key: (found[key] else "") + "x"];
+    };
+    t = t.is(texts["k7"].length(), 34, "texts made while the map grows live");
+
+    t = t.is(
+        try {
+            Refused(limit: 2).counted(words).size().string();
+        }
+        catch Overflow.at(word, distinct) {
+            word + distinct.string();
+        },
+        "b3",
+        "a failure in the block sees the map as it was",
+    );
+    let twice = Refused(limit: 9);
+    t = t.is(
+        twice.counted(words)["b"] + twice.counted(words)["b"],
+        6,
+        "the loop runs again from nothing"
+    );
+    t.done();
+}

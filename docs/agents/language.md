@@ -1,10 +1,22 @@
 # Okkama for agents: the language
 
+**This guide is 93 KB, more than many tools show of one command.** Read it in
+steps, one command per tool call and no filter: start with
+`okkama agents language 0-2`, each step ends with the command of the next one.
+`okkama agents language --index` lists the steps and every section with its size;
+`okkama agents language 3.5` prints one section alone.
+
 A compact reference of Okkama for a reader who has never seen it. Every
 example here is compiled, and run where it shows output, by
 `docs/agents/check.py` against the compiler it ships with; a block marked
 `okkama,fail` shows code the compiler rejects, followed by its exact
-diagnostic. The reasons behind each rule are in the Okkama Bible.
+diagnostic. The reasons behind each rule are in the Okkama Bible
+(`docs/OkkamaBible/` of the Okkama repository; you do not need it to write code).
+
+This reference is what the compiler accepts. How to write it well is
+`okkama agents style`, how objects work together `okkama agents design`, where
+code lives `okkama agents layout`, the commands `okkama agents workflow`.
+Sections 1 to 8 are the basics to read before writing code.
 
 Okkama is an object language without classes, inheritance, null, mutable
 fields, free functions or implicit conversions. These rules are where code
@@ -131,7 +143,13 @@ types: `v1` and `v2` of one module declare different types.
 **Imports** come before every declaration. The path is a file path without
 `.ok`, looked up in the importing file's directory, the package root (the
 nearest directory with `blade.toml`), `OKKAMA_IMPORT_DIRS`, then the bundled
-standard library.
+standard library. Without a `blade.toml` there is no package root: a file in a
+subdirectory cannot import a sibling directory by its project path. The
+package root is the directory of `blade.toml`, not `src/`: from
+`src/shop/cart.ok`, the module in `src/stock/count.ok` is
+`import "src/stock/count"` (or `"../stock/count"`), while `src/main.ok` may
+write `"stock/count"`, relative to its own directory. An imported
+module is one file; the other files of the same module are not joined to it.
 
 | Form | Brings in |
 |---|---|
@@ -178,7 +196,11 @@ implementation and a public action returning the role is the usual way to
 hide an implementation.
 
 **One module, several files:** `okkama run main.ok part.ok` joins files that
-declare the same module and version; each file keeps its own imports.
+declare the same module and version; each file keeps its own imports, and they
+see each other's `hidden` declarations. `check`, `run -t` and `build` take all
+the files too, and in a Blade project `[build] entry` may list them. Only the
+module being run or built can be split this way. A file of such a module does
+not check on its own.
 
 ## 3. Declarations
 
@@ -215,6 +237,9 @@ Any explicit constructor disables the automatic one, even on an overload miss.
 - Constructors overload by parameter count and types. A full constructor
   accepts positional arguments followed by named ones, as in
   `Cash(3, cents: 25)`. Field constructors take names only.
+- `confirm` in a constructor states an invariant of the object: a refused
+  construction produces no object. It holds for constructors only; a successor
+  (3.4) does not run one.
 
 ```typescript okkama,run
 module cash;
@@ -350,6 +375,78 @@ Hello, Ada! Hello, Alan?
 2432902008176640000, ready: true
 ```
 
+
+#### Actions selected by a static key
+
+An object family consists of all flat keyed actions with the same name,
+wherever they appear in the object. Each declaration gives its own parameters
+and explicit result. All keys in the family have one type and all results agree:
+
+```typescript okkama,run
+module keys;
+
+import "io/stdout" take Stdout;
+
+const NOT_FOUND = 404;
+
+object Messages {
+    Messages();
+    text(=> "hello", name is string) is string { "Hello, " + name; }
+    text(=> "debug" as key, message is string) is string { key + ": " + message; }
+    text(=> "pair", left is string, right is string) is string { left + right; }
+    text(=> "empty") is string { ""; }
+    status(=> NOT_FOUND as code) is int { code; }
+    status(=> 200) is int { 200; }
+}
+
+main() is int {
+    let messages = Messages();
+    let name = "Ada";
+    Stdout().writeln(messages.text(=> "hello", :name), " ", messages.status(=> 0x194));
+    Stdout().writeln(messages.text(=> "pair", "Hi ", right: name));
+    0;
+}
+```
+```output
+Hello, Ada 404
+Hi Ada
+```
+
+The static receiver, name and canonical key select one action before ordinary
+argument checking. Parameter names and shapes do not select keys. Every body
+is checked, including unused actions, with ordinary access to fields and `self`.
+
+Keys are `string`, arbitrary precision `int` (including negatives and all
+integer bases), `char`, `bool`, or qualified cases of an enum without payloads.
+A visible `const`, including an imported one, may supply any of these values.
+Expressions belong in the const initializer, never directly at a key site.
+Variables, fields, calls, conversions, other types and entire enums with any
+payload are refused. Enum identity belongs to its declaration. There is no
+coercion between `1`, `"1"`, `'1'` and `true`, and no path normalization.
+`404`, `0x194` and a const equal to 404 denote the same key; declaring them
+twice reports both positions, even when the parameter lists differ.
+
+Only a declaration may give the optional `as name` binding. It is an immutable
+local constant of the exact key type, cannot clash with a parameter and is
+substituted in the body. Without `as` there is no implicit name. The binding
+adds no argument, arity or public API parameter.
+
+The key consumes no parameter. After it, positional arguments may precede
+named ones. Once a name appears, all later arguments need names. Shorthand `:name`,
+reordered names, trailing defaults and the ordinary evaluation order remain:
+receiver and explicit expressions once in source order, then omitted defaults
+in declaration order. An ordinary same-name action may coexist; the arrow
+selects the family and its absence selects the ordinary action. A missing
+arrow when only a family exists gets a fix-it hint. Families exist only on
+objects and cannot be passed as action values. Calls lower to direct methods,
+with no hidden key parameter, runtime lookup or new VM instruction.
+
+Short declarations and calls stay on one line; a split list keeps `=> key,`
+on its own line. Formatting preserves flat declaration order and comments.
+Editor completion distinguishes strings, characters and enum cases, signature
+help and navigation use the selected action, and unknown keys offer a spelling
+fix and an editable separate action stub. Documentation shows flat signatures.
+
 ### 3.4 Successors and rebinding
 
 An object successor can declare `is ^Self` or name its own type explicitly.
@@ -370,6 +467,10 @@ unchanged. Calls such as `^count.update();` are invalid. The body's last express
   type has a `^` successor. Scalars, arrays, maps and enums are never
   rebound. A rebind inside a loop body updates the outer local.
 - A failing successor produces nothing; the receiver stays as it was.
+- A successor does **not** run a constructor: it copies the object and
+  replaces the staged fields. Check every invariant in the action itself.
+- A local of a role type cannot be rebound, even when the role declares a
+  successor: bind the next state to a new name.
 - Name it after the event (`ordered`), not as a setter; `with…` is rejected.
 
 ```typescript okkama,run
@@ -905,7 +1006,7 @@ object Least<T: Comparing<T>> {
         self.first = first;
         self.rest = rest...;
     }
-    value() is T {
+    smallest() is T {
         rest.reduce(first) -> best, item { if item.order(best) == Order.less { item; } else { best; }; };
     }
 }
@@ -913,7 +1014,7 @@ object Least<T: Comparing<T>> {
 main() is int {
     let empty is @int = [];
     let typed is Pair<string, @int> = Pair(key: "none", value: empty);
-    Stdout().writeln(typed.entry().keys()[0], " ", Least(3, 9, 1).value().string(), " ", Least("pear", "fig").value());
+    Stdout().writeln(typed.entry().keys()[0], " ", Least(3, 9, 1).smallest().string(), " ", Least("pear", "fig").smallest());
     0;
 }
 ```
@@ -924,7 +1025,10 @@ none 1 fig
 ### 3.12 Tests and fakes
 
 `test "name" { … }` stands at module scope, in an object or in a role.
-`okkama run -t file.ok` runs the tests (not `main`) in order. Inside, the
+`okkama run -t file.ok` runs the tests (not `main`) in order: those of the
+files named on the command line, never those of imported modules (`okkama
+agents workflow` shows how to run them all). A test has no `self` and cannot
+call a `hidden` action. Inside, the
 binding `test` offers `test.ok(bool)`, `test.is(actual, expected)`,
 `test.isnt`, `test.close(a, b, tolerance)`, `test.text`, `test.bytes`,
 `test.fail(reason)`, `test.skip(reason)`, `test.throws(Type) { … }` (returns
@@ -987,8 +1091,12 @@ PASS
 A capability is a named, read-only view of computed fields that an object grants:
 `shows Card { name is string { … } }`. `object::Card` acquires it (type
 `Object::Card`) and `card::name` reads a field. A capability body reads the owner's
-fields but has no `self` and calls no owner action. A capability has no equality.
-At module scope write `shows Customer::Card { name is string { Customer::name; } }`.
+fields but has no `self` and calls no owner action. A capability has no equality. It
+is taken from a reference of the object's own type, not of a role. It may call
+actions of composed objects, and the compiler does not stop one with effects:
+keep a cap free of them. A capability may also be declared outside its object, in the
+same module, as `shows Customer::Label { … }`; its body then writes a field as
+`Customer::given`.
 
 `let (:id as key, :name) = customer::Card;` binds `key` and `name` with their
 field types. The source must be a cap and can be a stored view. It runs once.
@@ -1099,7 +1207,8 @@ text literally; patterns are regexes (4.1). Long text is built with `strings/buf
 **Arrays `@T`:** `size()`, `xs[i]` (fails out of range; `xs[i] else v`),
 `first()`, `last()`, `slice`, `take(n)`, `drop(n)`, `reversed()`,
 `replaced(i, v)`, `removed_at(i)`, `contains(v)`, `index_of(v)`, `join(sep)`,
-`ordering()` (stable sort; import `compare`'s `Comparing`), `+`
+`ordering()` (stable sort; import `compare`'s `Comparing`; by a key
+`SortedBy(xs, key)`, with `Descending(k)` and `Keys(a, b)` of `compare`), `+`
 (concatenate), `-` (remove equal elements). A range inside a literal is
 spread: `[0, 2..=4]` has four elements. An empty literal needs a declared
 type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
@@ -1343,21 +1452,25 @@ with no value. **`let`** declares and binds at once (`let x = e;`,
 `let x is T = e;`); a name is not declared twice in one scope, and an inner
 block may shadow it.
 
-**Prefix collection metaoperators** (#1571). A flat `@T` or integer range may
-use `@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|`, `@^`: fold left from the
+**Bracketed collection metaoperators** (#1571, #1661). A binary operator in
+brackets before a collection: `[+] [a, b, c] else 0` is `a + b + c`,
+`[<] [a, b, c]` is `a < b < c`. A flat `@T` or integer range may
+use `[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]`, `[^]`: fold left from the
 first element into `Maybe<T>` (empty: none; singleton: some(element), no
 operator call). No implicit identity; `else` is lazy and only handles empty
 input, never operator errors. Ordinary roles apply and `T op T → T` must
-hold exactly, even for empty/singleton input: `@int` cannot use `@/` because
-`int / int → rat`. `@<`, `@<=`, `@>`, `@>=` compare adjacent elements
+hold exactly, even for empty/singleton input: `@int` cannot use `[/]` because
+`int / int → rat`. `[<]`, `[<=]`, `[>]`, `[>=]` compare adjacent elements
 with ordinary ordering/`Comparing<T>`, return strict `bool`, give true for
 empty/singleton input and stop at the first failed pair. Source once,
 iteration order, one pass, constant auxiliary traversal space; no range
 materialization. Maps need `.keys()`/`.values()`; nested collections, strings
 as sources, `any` elements and arbitrary iteration sources are rejected.
-The `@` and operator must be adjacent; `xs[-1]`
-and `xs[i + 1]` stay indexing. Equality, logical operators and shifts are
-not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
+`[+]` is one unit, without spaces or comments inside, and has unary prefix
+precedence: `[+] matrix[0]` is `[+] (matrix[0])`, `![<] xs` negates, `else`
+belongs to the reduction. `[-1]` and `[-x]` stay arrays, `xs[-1]` and
+`xs[i + 1]` stay indexing. `@+ xs` and `xs[+]` are errors with a quick fix.
+Equality, logical operators and shifts are not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
 operators are not action arguments.
 
 ```typescript okkama,run
@@ -1365,8 +1478,8 @@ module postfix_operators;
 import "io/stdout" take Stdout;
 main() is int {
     let empty is @int = [];
-    Stdout().writeln((@- [10, 3, 2] else 0).string(), " ", (@+ empty else 17).string());
-    Stdout().writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string(), " ", (@> empty).string());
+    Stdout().writeln(([-] [10, 3, 2] else 0).string(), " ", ([+] empty else 17).string());
+    Stdout().writeln(([<] [1, 2, 2]).string(), " ", ([<=] [1, 2, 2]).string(), " ", ([>] empty).string());
     0;
 }
 ```
@@ -1771,6 +1884,48 @@ main() is int {
 nobody; hello, Ada; none
 ```
 
+**Set, clear or leave.** `Presence<T>` is `Presence.some(v)`,
+`Presence<T>.none` (clear it) or `Presence<T>.missing` (say nothing about
+it): the three answers of a partial update, which `Maybe` cannot tell apart.
+
+```typescript okkama,run
+module patching;
+
+import "io/stdout" take Stdout;
+
+object Note {
+    has text is Maybe<string>;
+    Note(text is Maybe<string>) {
+        self.text = text;
+    }
+    patched(to is Presence<string>) is ^Note {
+        match to {
+            case Presence.some(value) {
+                ^text = Maybe.some(value);
+            }
+            case Presence.none {
+                ^text = Maybe<string>.none;
+            }
+            case Presence.missing { }
+        }
+    }
+    shown() is string { text else "-"; }
+}
+
+main() is int {
+    let note = Note(Maybe.some("a"));
+    Stdout().writeln(
+        note.patched(Presence.some("b")).shown(),
+        note.patched(Presence<string>.none).shown(),
+        note.patched(Presence<string>.missing).shown()
+    );
+    0;
+}
+```
+```output
+b-a
+```
+
 **`return value;`** leaves the action from any depth; it is not allowed in a
 constructor, a `destroy`, a test body or inside a `defer` (`` `return` cannot
 leave the action from a `defer`; … ``; an anonymous action inside a `defer`
@@ -2064,8 +2219,8 @@ end of main
   (`semantic error: Program requires main() declaration`); `okkama check`
   accepts such a module, which is only imported, and `okkama run -t` runs its
   tests.
-- Arguments: `cli/arguments`'s `ProcessArguments().strings()` (without the
-  program name); `cli/command` parses options.
+- Arguments: `cli` declares options, operands and subcommands and reads them (`command.invocation()`);
+  `cli/arguments`'s `ProcessArguments().strings()` are the raw ones, without the program name.
 - Output: `io/stdout` has `Stdout` and `Stderr`, whose `write(…)` and
   `writeln(…)` take any number of values with `string()`, and the stream
   operator `Stdout() <- "text" <- endl`.
@@ -2099,8 +2254,8 @@ main() is int {
 | `okkama build app.ok -o app.spb`, `okkama exec app.spb` | compile to bytecode, run it |
 | `okkama run --max-steps N --max-memory 64M --timeout 5 app.ok` | run under budgets |
 
-A good loop: `okkama check`, `okkama run -t`, then `okkama fmt -w` and
-`okkama lint`.
+A good loop: `okkama check`, `okkama fmt -w`, `okkama lint`, then
+`okkama run -t` for every module that has tests (`okkama agents workflow`).
 
 ## 9. Grammar summary
 
@@ -2125,7 +2280,9 @@ member      = "by" name "{" delegated { delegated } "}"
             | "shows" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
-action      = [ "async" ] name params "is" result ( block | "by" name ";" ) ;
+action      = keyed_action | [ "async" ] name params "is" result ( block | "by" name ";" ) ;
+keyed_action = [ "async" ] name "(" "=>" key [ "as" name ] [ "," group { "," group } ] ")" "is" result block ;
+key         = STRING | [ "-" ] INT | CHAR | "true" | "false" | NAME { "." NAME } ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
 group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)
@@ -2144,7 +2301,7 @@ statement   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expressi
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
             | "^" name ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";"          (* successors only *)
-            | "for" [ "await" ] expression "->" NAME block
+            | "for" [ "await" ] expression "->" NAME [ "if" expression ] block
             | "loop" block | if | "if" "let" NAME "=" expression block [ "else" ( if | block ) ]
             | match | try | block
             | ( "next" | "last" [ expression ] | "return" [ expression ]
@@ -2158,17 +2315,21 @@ expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: th
 fallback    = "throw" expression | expression ;
 binary      = matched { operator matched } ;
 matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
-unary       = "@" collection_op unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
+unary       = "[" collection_op "]" unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
 postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "..."
-                      | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
-                        [ "->" name { "," name } block ] } ;
+                      | "(" [ call_args ] ")" [ "->" name { "," name } block ] } ;
+call_args   = "=>" key [ "," arguments ] | arguments ;
+arguments   = argument { "," argument } [ "," ] ;
+argument    = ":" name | [ name ":" ] expression ;
 selector    = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+part        = expression [ "if" expression ] ;          (* false: the part is absent *)
+entry       = expression ":" expression [ "if" expression ] ;
 bound       = expression ;  (* outer .. / ..= separate bounds *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | "<=" | ">" | ">=" ;
 primary     = "#" | literal | "qr/…/" | NAME | "self" | "$" | "(" expression ")"
             | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
-            | "[" [ expression { "," expression } ] "]"
-            | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"
+            | "[" [ part { "," part } ] "]"
+            | "[" ":" "]" | "[" entry { "," entry } "]"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;

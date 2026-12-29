@@ -14,7 +14,7 @@
 #     <prefix>/bin/sparrow                                 VM байткода Sparrow (.spb)
 #     <prefix>/bin/blade                                   менеджер проектов (`blade new`)
 #     <prefix>/lib/okkama/std/                             стандартная библиотека
-#     <prefix>/lib/okkama/icu-76.1/lib/                    ICU для locale/collation (если собрана)
+#     <prefix>/lib/okkama/icu-76.1/lib/                    ICU для locale/sorting (если собрана)
 #     <prefix>/lib/okkama/uninstall.sh
 #
 # `okkama` находит std и ICU относительно себя; криптография встроена в Sparrow.
@@ -87,13 +87,13 @@ mkdir -p "$BIN" "$LIB"
 
 # std — копия текущей версии репозитория (лишние старые файлы удаляются).
 rsync -a --delete "$ROOT/std/" "$LIB/std/"
-# ICU 76.1 для locale/collation, если собрана (tools/build-icu-collation.sh).
+# ICU 76.1 для locale/sorting, если собрана (tools/build-icu-collation.sh).
 ICU="$ROOT/.runtime/icu-76.1/lib"
 if [[ -d "$ICU" ]]; then
     mkdir -p "$LIB/icu-76.1"
     rsync -a --delete "$ICU/" "$LIB/icu-76.1/lib/"
 else
-    warn "ICU 76.1 is not built: locale/collation will report unsupported (tools/build-icu-collation.sh)"
+    warn "ICU 76.1 is not built: locale/sorting will report unsupported (tools/build-icu-collation.sh)"
 fi
 
 # Бинарник: через временный файл и rename — замена работающего файла на месте

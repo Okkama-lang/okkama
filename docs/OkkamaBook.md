@@ -798,8 +798,8 @@ Portable builtin behaviors are available on every string (Chapter 10):
 ```
 
 Case that depends on the language, such as the Turkish dotted and dotless i,
-is `LocalizedCase(text:, locale:)` from `locale/case`, with `lower()`,
-`upper()` and `title()`.
+is `LocaleCase("tr")` from `locale/case`, with `lower(text)`, `upper(text)` and
+`title(text)`.
 
 A `char` is one code point. `"Жук".characters()` is the `@char` of a string,
 `letter.code()` its code point, `letter.string()` (or `string(letter)`) its
@@ -1129,10 +1129,10 @@ let empty_map = [:];
 
   The error names the parameter: `Generic parameter "T" for object "Index"
   is a map key: Map key type @int is not a scalar key type`. The standard
-  library's `KeyedSet<T>` (`collections/set`) and `KeyedFrequencies<T>`
-  (`collections/frequencies`) are built this way: logarithmic membership and
-  counting, traversal in key order. `OrderedSet` and `Frequencies` take any
-  `T` with equality, arrays included, and search linearly.
+  library's `KeyedSet<T>` and `OrderedSet<T>` (`collections/set`) and
+  `Frequencies<T>` (`collections/frequencies`) are built this way: logarithmic
+  membership and counting. `LinearSet` and `LinearFrequencies` take any `T`
+  with equality, arrays included, and search linearly.
 
 ### 8.2a `+` and `-` on collections
 
@@ -1548,28 +1548,40 @@ only the chosen branch runs.
 `match` may also be used in expression position with the same syntax as the
 match statement (Chapter 12).
 
-### 11.7 Prefix metaoperator reductions and collection comparisons
+### 11.7 Bracketed metaoperators: reductions and collection comparisons
 
-A prefix metaoperator processes a flat array or integer range:
+A binary operator in square brackets before a flat array or an integer range
+applies to its elements, as the plain operator applies to operands written out:
+
+```typescript
+a + b + c + d        [+] [a, b, c, d] else 0
+a * b * c * d        [*] [a, b, c, d] else 1
+a < b < c < d        [<] [a, b, c, d]
+a <= b <= c <= d     [<=] [a, b, c, d]
+```
+
+The first two are reductions and return `Maybe<T>`; the last two are chained
+comparisons and return `bool`. The notation is Raku's; its further reduction
+rules are not part of Okkama.
 
 <!-- check: body -->
 ```typescript okkama
 let values = [1, 2, 3];
-let total = @+ values else 0;
-let product = @* (1..6) else 1;
-let difference = @- [10, 3, 2] else 0;
-let text = @+ ["Hello", ", ", "world!"] else "";
+let total = [+] values else 0;
+let product = [*] (1..6) else 1;
+let difference = [-] [10, 3, 2] else 0;
+let text = [+] ["Hello", ", ", "world!"] else "";
 let empty is @int = [];
-let missing is Maybe<int> = @+ empty;
-let singleton is Maybe<int> = @+ [42];
-let ordered is bool = @< values;
-let repeated = @<= [1, 2, 2];
-let vacuous = @>= empty;
+let missing is Maybe<int> = [+] empty;
+let singleton is Maybe<int> = [+] [42];
+let ordered is bool = [<] values;
+let repeated = [<=] [1, 2, 2];
+let vacuous = [>=] empty;
 let prices = ["apple": 100, "banana": 200];
-let selected = @+ prices.values() else 0;
+let selected = [+] prices.values() else 0;
 ```
 
-`@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|` and `@^` fold left,
+`[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]` and `[^]` fold left,
 starting with the first element. `difference` is `(10 - 3) - 2`, or 5;
 `product` is 120. A reduction returns `Maybe<T>`: none for empty input,
 some(element) for a singleton without calling the operator, some(result)
@@ -1579,23 +1591,23 @@ errors propagate and never select the fallback.
 
 Each ordinary operation must satisfy `T op T → T`, without promotion,
 including object operator roles such as `Adding<T, T>`. Thus `@string` may
-use `@+`, but `@int` may not use `@/`, because integer division gives `rat`:
+use `[+]`, but `@int` may not use `[/]`, because integer division gives `rat`:
 
 <!-- check: error "Cannot reduce @int with `/`" wrap=body -->
 ```typescript okkama
 let values = [10, 2, 5];
-let result = @/ values;
+let result = [/] values;
 ```
 
 The element type must be statically known and different from `any`; checks
 apply even to empty and singleton inputs. Maps and nested collections are
 rejected: select `.keys()` or `.values()`, or process individual flat rows
-with `matrix.map() -> row { @+ row else 0; }`. A string itself and arbitrary
+with `matrix.map() -> row { [+] row else 0; }`. A string itself and arbitrary
 iteration sources are not supported.
 
-`@<`, `@<=`, `@>` and `@>=` return strict `bool` by comparing adjacent
+`[<]`, `[<=]`, `[>]` and `[>=]` return strict `bool` by comparing adjacent
 pairs, as in `a < b < c`. Empty and singleton inputs give true for all four.
-`@< [1, 2, 2]` is false, `@<= [1, 2, 2]` true. Ordinary ordering rules,
+`[<] [1, 2, 2]` is false, `[<=] [1, 2, 2]` true. Ordinary ordering rules,
 including `Comparing<T>`, apply, and the first failed pair ends traversal.
 
 The source is evaluated once. Traversal keeps iteration order, makes one
@@ -1604,9 +1616,11 @@ collection, including for ranges. A non-empty reduction calls the operator
 exactly `n - 1` times, a comparison at most `n - 1`; no reassociation or
 reordering may change observable behavior.
 
-The notation has unary prefix precedence: `@+ order.prices() else 0` and
-`!@< timestamps` compose normally. `xs[0]`, `xs[i + 1]` and `xs[-1]` remain
-indexing, with their own index fallback. Equality, logical operators and
+The notation has unary prefix precedence: `[+] order.prices() else 0` and
+`![<] timestamps` compose normally, and `[+] matrix[0]` is `[+] (matrix[0])`.
+The brackets and the operator are one unit, so `[ + ] xs` is an error. `[-1]`
+and `[-x]` remain arrays; `xs[0]`, `xs[i + 1]` and `xs[-1]` remain indexing,
+with their own index fallback. Equality, logical operators and
 shifts are not collection metaoperators. A seed still
 uses `values.reduce(100) -> sum, value { sum + value; }` (Chapter 13);
 `values.reduce(0, +)` and seeds inside the metaoperator are not forms
@@ -3430,7 +3444,7 @@ The rules keep the stored value right for every later call:
   whole program, so a generic library may keep a closure or a role value in
   a `once let` for every caller that passes plain ones (#520).
 
-A slot is not part of the object's value. `==`, map keys and `Dumper` ignore
+A slot is not part of the object's value. `==`, map keys and `Dump` ignore
 it, so an object compares equal before and after its first answer. A
 successor (`^field = …`) starts with empty slots: its fields changed, so the
 old answers no longer hold. When the value throws, the slot stays empty and
@@ -4129,9 +4143,10 @@ total > Money(cents: 300);                           // order() == Order.greater
   (`+ Duration`, `- Duration`, `- Instant`, ordering), `Decimal` (ordering).
 
 Ordinary std integer quantities use arbitrary-precision `int` (#511):
-`Json.integer()` and `Row.integer(name)` return `int`, their optional readers
+`Row.int(name)` returns an integer of any size and `Json.int()` one of up to
+4096 bits, since a document may come from anybody; their optional readers
 return `Maybe<int>` or `Presence<int>`, and `Duration.nanoseconds()` returns
-`int`. `Json.int()` and `Row.int(name)` still require the signed 64-bit range.
+`int`.
 `Decimal.coefficient()`, `BigRational.numerator()` / `denominator()`, HTTP body
 lengths, plist integers and UIDs, sizes and counters also use `int`. Domain
 objects and the explicit `BigInt` numeric wrapper remain available.
@@ -4762,7 +4777,7 @@ without `blade.toml` is installed with a generated one (`[module] name` and
 
 `blade` manages a project:
 
-- `blade new NAME` creates one (`blade.toml`, `src/main.ok`);
+- `blade new NAME` creates one (`blade.toml`, `src/main.ok` with a first test);
 - `blade add NAME GIT [MIN]` declares a dependency on the package in git
   repository `GIT`, version `MIN` or later (by default its newest tag), and
   installs it into `pkg/`, recording it in `blade.lock`; adding it again with
@@ -4836,6 +4851,68 @@ An import cycle is a compile-time error that names the chain
 (`Import cycle detected: lib/a -> b -> a`). A program's import graph is bounded:
 at most 1024 nested imports from the root, 16384 modules and 256 MiB of module
 sources; past a bound, the import that crosses it is a compile-time error.
+
+### Code generation before compilation
+
+Declare trusted Okkama generators at project level, including in a project
+with `[apps]`:
+
+```toml
+[[generate]]
+inputs = ["data/**/*.txt"]
+generator = "generate.ok"        # or "std:MODULE" (MODULE.ok in toolchain std)
+```
+
+`inputs` is an array of package-relative globs: `*`, `?`, character classes
+and `**` as a whole directory segment. Absolute paths and `..` are errors;
+unknown keys are refused. A local generator is a relative `.ok` path and
+may live under `pkg/`. Steps run in declaration order. They are trusted
+build code, with no sandbox.
+
+`blade generate` runs only generation; `blade build`, `blade run`,
+`blade test` and `blade check` generate first. Test and check accept an app
+name or `--all`, like build; test runs `okkama run -t` on the entry files.
+The compiler and LSP see the outputs as ordinary source modules.
+Dependencies' hooks are not run: published packages ship generated files.
+
+For each input, replace the extension with `.ok`: `data/value.txt` produces
+`target/generated/data/value.ok`. Import it as `"data/value"`: the compiler
+and LSP search the project's generated tree, like project packages in `pkg/`.
+A real `data/value.ok` conflicts with its generated module. These are build
+artifacts; ignore `target/` in git. Blade creates the output directories.
+Its first line must be exactly:
+
+```text
+// Generated by generate.ok from data/value.txt. Do not edit.
+```
+
+The generator writes that line. Blade checks it after success and refuses
+to overwrite an existing output without it, naming input and output. When
+an input or step disappears, Blade deletes its old output only if its header
+still matches and no current step claims it. This history is shared across
+apps and build output locations. The generation record stays in `target/blade-generate.json`.
+Blade refuses symlink outputs and symlink directories on their paths.
+Output paths must be distinct even when compared without case. Discovered
+input paths must follow the same portable path rules as the input globs;
+a file whose name has a backslash or a colon, or is not valid UTF-8, is never an input.
+
+Blade runs the toolchain's `okkama` in the package root:
+
+```sh
+okkama run GENERATOR -- PACKAGE_ROOT INPUT1 OUTPUT1 INPUT2 OUTPUT2
+```
+
+For `std:MODULE`, GENERATOR here is the resolved module file. PACKAGE_ROOT
+is absolute; input/output pairs are relative, sorted and deduplicated.
+Generators write diagnostics such as `FILE:LINE:COL: message` to stderr;
+Blade passes stderr through and stops on nonzero status with
+`generate: GENERATOR failed`. No matching inputs means no invocation.
+
+Blade remembers what each step was generated from: the contents of its
+inputs, the generator with the modules it imports and the toolchain, as a build
+does. A step where none of them changed is skipped; a missing output is generated again.
+Hidden directories, `target/` and `pkg/` are never searched for inputs.
+
 
 ### 26.3 What an import exposes
 
@@ -4982,52 +5059,55 @@ null. Objects are walked by name, `for doc.names() -> name { doc.get(name) }`, a
 that goes wrong is one `JsonError`, whose reading cases carry the RFC 6901
 pointer of the value: `catch JsonError.missing(pointer)`.
 
-`template/engine` is the one template engine, over `Json`:
-`Template(source:, escaping:, partials:, limits:)` compiles once and answers
-`string(data)` or `write(data, destination)`. The language is small:
-`{{path}}`, `{{.}}`, sections `{{#list}}…{{/list}}` and inverted ones,
-`{{>partial}}` from `TemplatePartials(["name": source])`, comments; no
-expressions. `TemplateEscaping.html` escapes each value for where it lands —
-HTML text, or a quoted ordinary attribute — and refuses every other place
-before anything is written, also across sections and partials, which must leave
-the HTML context as they found it. `TemplateLimits` bounds the source, nesting,
-iterations, partials and output. `TextTemplate`, `SectionTemplate` and
-`HtmlTemplate` remain as adapters; `examples/template/` renders an escaped list.
+`template` renders text at run time in the Mojolicious style.
+`TextTemplate(source:, includes:, filters:, limits:)` and `HtmlTemplate(…)` fill
+a template from a `%string:string` map and answer `string(values)` or
+`write(values, destination)`; `keys()` lists what a template needs. `<%= key %>`
+inserts a value (HTML-escaped in `HtmlTemplate`), `<%== key %>` inserts it raw,
+`<%= include "name" %>` inserts a source from `includes`. Filters run left to right
+before that escaping: `<%= q | url %>`. `template/filter` ships `html`, `url`,
+`json`, `js` and `safe_url`; a custom filter does `TemplateFilter`. There are no
+rules about where a value may go and no implicit checks. `TemplateFailure`
+carries the template position; `TemplateLimits` bounds source, includes, filter
+work and output. `examples/template/` renders a page and a mail.
 
-`fs/file` makes a file a resource read through two symmetric views; the first
-one used picks the mode. `File(path: Path("notes.txt"))` opens for reading;
-`for file.text() -> line` walks the lines in batches, `lines()` and
-`content()` give the rest at once, and `writeln`, `write` and `rewrite`
-write. `file.binary()` gives bytes: `for`, `byte()`, `bytes(n)`, `bytes()`,
-`seek`, `truncate`. `replace(…)` on either view swaps the whole file in one
-step: a temporary file beside it is synchronized and renamed over it, so a
-reader or a crash finds the old file or the new one, never a part. `sync()`
-makes written data durable; `flush()` only hands it to the system.
-`file.lock(FileLockMode.exclusive)` is a `Maybe` — a lock
-in the way is `Maybe.none` — and `file.locked(mode)` tells what holds the
-file. Every fs failure is one `FileError` from `fs/error`; `FileEntry` (a
-path on disk) lives in `fs/entry`. `examples/fs/file/` shows each task as a
-program.
+`fs` reads and writes files by their path, a string or a `Path`.
+`File("notes.txt").text()`, `lines()` and `bytes()` give a whole file;
+`write(…)` and `append(…)` take strings, bytes or a `ByteSource`, and each call
+opens the file and closes it. `replace(…)` swaps the whole file in one step: a
+temporary file beside it is synchronized and renamed over it, so a reader or a
+crash finds the old file or the new one, never a part. The same object answers
+`exists()`, `size()`, `kind()` and `stat()`, and does `copy(to)`, `move(to)`,
+`link(to)`, `change_mode(…)` and `remove()`; `copy` and `move` replace nothing
+unless `overwrite: true`.
 
-The rest of `fs` names a path and acts on it. `Path` is lexical and never
-touches the disk: `Path("var").child("log")`, `parent()`, `absolute()`, and
-`Path("etc", "app", "config.toml")` to join parts. The host's grammar is
-part of its value (`path::Grammar::style`). A foreign one is named
-explicitly, as in `Path("C:\\x", PathStyle.windows)`. A root is its own
-parent, and the paths it makes are tidy: `.` and repeated separators go
-away, and `..` stays. `FileEntry(path:)` answers `existence()`, `stat()`,
-`move(to)` and `remove()`. A stat shows `stat::Shape::kind` and `::size`,
-and its `mode()` and `times()` answer objects. `Directory(path:)` creates,
-removes and moves one level. `DirectoryEntries(origin:)` walks one level
-sorted by name, `Descendants(origin:)` walks a tree in preorder, and
-`DirectoryTree(origin:).remove()` deletes one. A directory symlink is a
-leaf: it is listed but never entered. `MatchingPaths(root:, pattern:)`
-globs (`*`, `?`, classes, `**`). `SymbolicLink(path:)` and
-`HardLink(source:, destination:)` are commands. `TemporaryFile` and
-`TemporaryDirectory` delete themselves on `close()`. `FileWatch(path:)`
-answers `await watch.event()` with a `FileEvent`, whose kind is in
-`event::Change::kind`. `examples/fs/directory/` shows each task as a
-program.
+A file read or written in pieces is opened: `File("big.txt").opened()` or
+`.opened(FileMode.appending)`. `for file -> line` walks the lines in batches;
+`line()`, `lines()`, `content()`, `byte()`, `bytes(n)` and `bytes()` read text
+and bytes in any order; `write`, `writeln` and `rewrite` write; `seek` and
+`truncate` move and cut. What is written goes out with `flush()`, `sync()`,
+which also makes it durable, or `close()`. `file.lock(FileLockMode.exclusive)`
+is a `Maybe`: a lock in the way is `Maybe.none`. A charset other than UTF-8 is
+given to `opened`: `opened(charset: Charset("latin1"))`.
+
+`Directory("src")` creates, removes and moves a directory. `entries()` is what
+is in it, sorted by name, each entry with its `name()`, `path()` and `kind()`;
+`descendants()` walks the tree, a directory before what is in it;
+`matching("**/*.ok")` finds paths by a glob; `file(name)` and `directory(name)`
+name what is inside; `remove(contents: true)` takes everything with it.
+`SymbolicLink` makes and reads links; one to a directory is listed and not
+entered. `TemporaryFile` and `TemporaryDirectory` delete themselves on
+`close()`. Every failure is one `FileError` and names the path.
+
+`fs/path` holds `Path`, which works a path out as text and never asks the disk:
+`Path("var").child("log")`, `parent()`, `name()`, `extension()`, `absolute()`,
+and `Path("etc", "app", "config.toml")` to join parts. The host's grammar is
+part of its value (`path::Grammar::style`); a foreign one is named, as in
+`Path("C:\\x", PathStyle.windows)`. A root is its own parent, and the paths it
+makes are tidy: `.` and repeated separators go away, and `..` stays.
+`FileWatch(path)` of `fs/watch` answers `await watch.event()` with a
+`FileEvent`, whose kind is in `event::Change::kind`. `examples/fs/` shows each
+task as a program.
 
 `os` runs programs and reads the system without a shell. `Command(program:,
 environment:, directory:, arguments: = [])` keeps an explicit context, while
@@ -5068,30 +5148,49 @@ writes one.
 `XmlText`, `XmlComment`, `XmlProcessingInstruction` and other elements.
 `XmlName(namespace:, local:, prefix:)` binds a namespace. A node refuses bad
 names and characters when made, and an element writes itself on the first
-`xml()`. `XmlDocument(root).xml()` adds the declaration. `html/events` reads
-HTML as a stream of events (`for HtmlEvents(origin: page) -> event`), and
-`event.dispatch(handler)` sends each to its `handle`. Text, comments and
-declarations answer `text()`. `EscapedHtml` and `UnescapedHtml` cover the
-character references.
+`xml()`. `XmlDocument(root).xml()` adds the declaration.
 
-`csv` reads and writes RFC 4180 text. `for CsvRows(text) -> row` walks the
-rows (`@string`), checking the whole document on each walk.
-`CsvString(rows).string()` writes rows back, and `CsvRecord(fields:)`
-writes one. `CsvDialect(";", "'", "\n")` changes the separator, the quote
-and the line ending. `CsvStream(reading).row()` reads one row at a time from
-a byte source, until `EndOfCsv`. Every limit (input, field, rows, columns,
-output) is a named argument, and `InvalidCsv.at(offset)` names the first
-bad character. `examples/csv/` shows each task.
+`html` reads a page as a browser splits it into tags and text.
+`for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`
+walks its links, `text()` is its words, and `for ParsedHtml(page) -> event`
+gives every `HtmlEvent`: `start(tag)`, `end(name)`, `text`, `raw` (a script or
+a style), `comment`, `doctype` and `instruction`. `HtmlTag("a", ["href": url])`
+writes a tag, `EscapedHtml(text)` makes text safe between tags and in a quoted
+attribute, and `UnescapedHtml(text)` reads the character references.
 
-`archive` builds and reads TAR in memory. An entry is a value:
-`ArchiveFile(path:, metadata:, data:)`, `ArchiveDirectory`, links and
-devices. `TarArchive(entries).bytes()` writes, and `TarWriting(sink)`
-streams. `ParsedTar(origin:, limits: ArchiveLimits(entries:, entry_size:,
-total_size:, path_length:)).entries()` reads within limits, which show
-through `limits::Limits`. `ArchivePath` refuses `..`, absolute and other
-unsafe paths. `compression` wraps a `Compressing` or `Decompressing` codec as
-a reading stream: `CompressedReading(origin:, compressor:)`.
-`examples/archive/` shows a round trip.
+`csv` reads and writes RFC 4180 text. `for CsvRecords(text) -> record` takes
+the names of the columns from the first row, and a record answers by them:
+`record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
+A file or an upload too long to hold is read in the same words with
+`CsvReading(file)`, which `for` walks, and `for await` when the
+source is waited for. `CsvRows(text)` gives the rows as arrays. Lines end with
+LF or CRLF, and the byte order mark of a spreadsheet is skipped.
+`Csv().row("name", "age").row("Ada", 36).string()` writes, and
+`Csv(rows).string()` writes rows made before. `CsvDialect(delimiter: ";")`
+names another delimiter, quote or line end, `CsvLimits(rows: 1000)` bounds
+what is read, and a `CsvError` says at which row or line and why.
+`examples/csv/` shows each task.
+
+`archive` holds what goes into an archive, the same for TAR and ZIP:
+`ArchiveFile(path, text)` or `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,
+`ArchiveLink(path, target)`, pipes and devices, each with an `ArchiveMetadata(mode:,
+owner:, modified:, comment:)` when it needs one. `archive/tar` and `archive/zip` make
+and read the archives in the same way: `TarArchive(entries).bytes()` and
+`ZipArchive(entries).bytes()` write one in memory, `TarWriting(sink)` and `ZipWriting(sink)`
+entry by entry; `ParsedTar(bytes)` and `ParsedZip(bytes)` answer `entries()`, `has(path)` and
+`get(path)`, and `for TarReading(input) -> entry` reads a stream. Every reader stays within
+`ArchiveLimits`, which have defaults (`limits: ArchiveLimits(entry_size: 10485760)`), and
+throws one error, `ArchiveError`. `ArchivePath` refuses `..`, absolute and other
+unsafe paths. `examples/archive/` shows a round trip.
+
+`compression/gzip`, `/zlib`, `/deflate`, `/zstd` and `/brotli` are used alike:
+`GzipCompressed(text).bytes()` packs text or bytes, `GzipDecompressed(packed)`
+answers `bytes()` and `text()` and stops at 1 GiB or at the `limit` it is given.
+`CodedReading(input, GzipDecompressor())` and `CodedWriting(sink, GzipCompressor())`
+of `compression` put a codec on a stream, so a `.tar.gz` is
+`TarWriting(CodedWriting(file, GzipCompressor()))`. A codec by hand answers each
+`write(piece)` with the bytes that are ready and `finish()` with the last ones.
+Everything that goes wrong is a `CompressionError`.
 
 `statistics` describes floats. `Sample(values:)` answers `mean()`,
 `median()`, `median_low()`, `median_high()`, `geometric_mean()`,
@@ -5103,11 +5202,15 @@ a `FittedLine` with `prediction(at:)` and `fit::Line::slope`. `Modes(values:)`
 lists the most frequent values in first-seen order. Too few values throw
 `StatisticsError`. `examples/statistics/` shows each.
 
-`diff` compares two sequences of lines once. `Diff(left:, right:)` answers
-`unified()` or `unified(context)`, `contextual()` (the older context format),
-`ratio()` (0.0 to 1.0, as difflib computes it) and `edits()`. Each edit
-shows `edit::Line::kind` (equal, removed or added), `::text`, and its index
-on each side. `examples/diff/` shows each.
+`diff` compares two texts, or two arrays of lines, of any size.
+`Diff(before, after)` answers `unified()` as `diff -u` writes it, `contextual()`
+(the older context format), `ratio()` (0.0 to 1.0) and `lines()`. Both texts
+take how many equal lines to show around a change, 3 unless told:
+`unified(0)`. With the names of the files, `Diff(before: old, after: new,
+from: "a/app.ok", to: "b/app.ok")`, the result is a patch for `git apply`.
+A line is `DiffLine.kept(text, before, after)`, `removed(text, before)` or
+`added(text, after)`, with its number in each text, from 1. `examples/diff/`
+shows each.
 
 `uuid` makes UUIDs, and each maker is a `Uuid` that answers `string()`,
 `bytes()`, `version()`, `variant()` and `order()`. `UuidText(origin:)`
@@ -5116,29 +5219,36 @@ reads canonical text strictly, and `UuidBytes(origin:)` reads sixteen bytes.
 low:)` packs custom bits, and `Uuid4s(random:).sample()` draws a random one.
 Compare two UUIDs by `bytes()` or `order()`. `examples/uuid/` shows each.
 
-`calendar` lays out Gregorian months. `YearMonth(year:, month:)` shows
-`month::Calendar::year` and `::month`. `MonthDates(origin:)` walks the month's
-dates, and `CalendarMonth(origin:, first_weekday:)` walks whole seven-day rows
-for a wall calendar. `IsoWeek(year:, week:)` refuses a week its year does not
-have, shows `week::Calendar::week`, and answers `first()` and `last()`.
-`Year(2028).leap()` tells a leap year. `examples/calendar/` prints a month.
+`calendar` has the years, months and weeks of the Gregorian calendar.
+`Month(2026, 8)`, or `Month(date)`, walks its dates and answers `size()`,
+`first()`, `last()`, `contains(date)` and `shifted(months)`. `month.weeks()`
+gives whole seven-day rows for a wall calendar, from Monday or from the day
+you name: `month.weeks(Weekday.sunday)`. `Week(date)` is the week around a
+date. `IsoWeek(2026, 53)`, or `IsoWeek(date)`, is an ISO 8601 week: it prints
+as `2026-W53` and shows `week::Calendar::year` and `::week`.
+`Year(2028).leap()` tells a leap year. What does not exist is `InvalidDate`.
+`examples/calendar/` prints a month.
 
 `cli` declares a command line and reads it.
 `CliCommand(name:, summary:, options: [Option(name: "name", short: "n", value:
-"NAME", help: "…")], flags: [Flag(name: "help", short: "h")], operands:
+"NAME", help: "…")], flags: [Flag(name: "loud", short: "l")], operands:
 [Operand(name: "FILE", count: OperandCount.repeated)], commands: [ … ])` is
-data, with no callbacks. `command.invocation(ProcessArguments().strings())`
-reads the arguments, and a bad one throws `CliFailure.detailed(index, token,
-message)`. The `Invocation` answers by name:
+data, with no callbacks. `command.invocation()` reads the arguments of the
+process, `command.invocation(arguments)` a given list. A wrong command line
+throws `CliFailure.mistake(report, index)` with a report ready to print, and
+`--help`, which every command answers, `CliFailure.help(usage)`. The
+`Invocation` answers by the name of an option or an operand:
 - `call.text("name") else "world"` (absent is `Maybe.none`);
 - `call.int("count")`, `float` and `bool`, where a malformed value throws a
-  `CliFailure` that names the option;
-- `call.texts("tag")`, `call.flag("help")` and `call.operands()`;
+  `CliFailure` that names it;
+- `call.texts("tag")`, `call.flag("loud")` and `call.operands()`;
+- `call.mistake("count", "expected a positive number")`, the program's own
+  refusal in the same words;
 - `call.command()`, the selected subcommand, compared as the declared
   object: `if call.command() == add`.
 
-`command.usage(program:)` and `command.completion(program:, shell:)` write
-the help text and bash/zsh/fish completion. `call.settings()` layers the
+`command.usage()` and `command.completion(shell)` write the help text and
+bash/zsh/fish completion. `call.settings()` layers the
 command line over configuration. `examples/cli/` shows a tool with
 subcommands.
 
@@ -5155,20 +5265,26 @@ process at once. Tests raise signals with `ManualSignals` (`testing/signal`):
 
 `digest` and `crypto` work on bytes, through the host's vetted
 implementations.
-- A digest is a running state: `Sha256(bytes).bytes()`, or
-  `Sha256().state(part).state(part)`, which continues without changing the
-  original. SHA-2, SHA-3, SHAKE, BLAKE2, MD5 and SHA-1 are there.
+- `Sha256("hello").hex()` is a digest of text or bytes, and
+  `Sha256().state(part).state(part)` of what comes in pieces; each state stays
+  as it was. `ReadDigest(file.binary(), Sha256()).hex()` reads a file or a
+  stream. SHA-2, SHA-3, SHAKE and BLAKE2 are in `digest`, with MD5 and SHA-1 for
+  old formats.
 - Keys live in `SecretBytes`, which compares itself in constant time:
-  `stored.matches(supplied)`. Entropy, nonces and trust are explicit values.
-- `Hmac(hash:, key:, origin:)` answers `bytes()` and `matches(signature)`,
-  in constant time.
-- `PasswordHash(password:, policy: Argon2Policy(), entropy:)` stores a
-  password, and `PasswordCheck(stored:, password:).matches()` checks it.
-- An AEAD such as `ChaCha20Poly1305(key)` answers `sealed(nonce, header,
-  text)` and `opened(…)`. The latter throws `AuthenticationFailed` on any
-  change.
-- `ParsedCertificate(der).certificate()` reads X.509, and the trust module
-  verifies chains.
+  `stored.matches(supplied)`. `SecretBytes(32)` is a new random key.
+- `Hmac(key, message)` answers `hex()`, `bytes()` and `matches(tag)`, in
+  constant time.
+- `PasswordHash("…").string()` is what to store of a password, and
+  `PasswordCheck(stored, "…").matches()` checks an attempt.
+- A cipher such as `XChaCha20Poly1305(key)` answers `sealed(text)` and
+  `opened_text(sealed)`. It keeps a fresh nonce in front of every message, and
+  opening throws `CryptoError.authentication_failed` on any change.
+- `crypto/key` signs with Ed25519, ECDSA and RSA keys from PEM files, and
+  `crypto/jwt` makes and checks tokens: `JwtToken(claims, key).string()`,
+  `JwtVerified(token, key).claims()`.
+- `Certificate(pem)` from `crypto/x509` says for whom a certificate is and until
+  when; `VerifiedCertificateChain(chain, "example.com").leaf()` checks whether to
+  trust it.
 
 `examples/digest/` and `examples/crypto/` show each task.
 
@@ -5189,34 +5305,30 @@ async:
 TLS connections show the agreed `details()::Session::protocol`.
 `examples/net/` has an address tour and a loopback echo.
 
-`logging` sends records through writers. `NamedLogging(name: "shop",
-destination: logs)` logs with `log(LogLevel.info, "started")`. Its clock is
-the system's unless `clock:` is given, and `fields:` adds fields to every
-record. A call adds fields and a cause, and `child("db")` makes a child. A record
-shows `record::Entry::level` and `::message`. Writers compose:
-- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db":
-  LogLevel.debug])` filters by level per dotted name;
-- `RedactedLogs(origin:, names: ["card"])` writes those fields as
-  `"[redacted]"`;
-- `TextStreamLogs(origin:)` (UTC unless `zone:`) and `JsonStreamLogs` write lines, and `BroadcastLogs`,
-  `FallbackLogs`, `CollectedLogs` fan out, fall back and keep records;
-- `QueuedLogs`, `LogFile`, `RotatingLogFile` and `SyslogLogs` queue, append,
-  rotate and send RFC 5424 datagrams.
+`logging` writes records to a destination. `Logger("shop")` writes text lines to standard error, info and above:
+`log.info("started", JsonField("port", 8080))`, and `log.error("payment failed", failure)` with the error that caused it.
+`destination:`, `level:`, `fields:` and `clock:` change that. `log + JsonField("request", id)` is a logger whose every
+record has the field, and `log.child("db")` is called `shop.db`. A record shows `record::Entry::level`, `::message` and
+`::fields`. Destinations wrap each other:
+- `StreamLogs(origin:)` writes lines of text (in UTC unless `zone:` is given) or of JSON (`json: true`) to a stream;
+- `LogFile("app.log")` is a stream that appends to a file, and with `rotation: SizeRotation(10000000)` or
+  `IntervalRotation(interval)` one that starts a new file and keeps `backups:` old ones;
+- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug])` filters by level per dotted name;
+- `RedactedLogs(logs, "card", "password")` writes those fields as `"[redacted]"`, at any depth;
+- `BroadcastLogs`, `FallbackLogs` and `CollectedLogs` fan out, fall back and keep records;
+- `QueuedLogs` and `SyslogLogs` deliver in the background, the second as RFC 5424 datagrams.
 
-`config` layers settings. `Settings`, `IniSettings`, `JsonSettings`,
-`TomlSettings`, `EnvironmentSettings` and `call.settings()` from `cli` are
-layers. `LayeredSettings(defaults, file, environment, line)` lets a later
-layer win key by key. Values are read by their dotted name:
-`settings.int("server.port") else 8080`, `text`, `float` and `bool` answer a
-`Maybe`, `texts("cors.origins")` a list, and `source(name)` where the value came
-from. A value that is there but malformed throws `MalformedSetting` naming the
-key.
+`config` reads settings, whatever gave them. `Settings` takes sources in order, a later one winning key by key:
+`Setting("server.port", 8080)` is a default, `TomlSettings(text, "app.toml")`, `JsonSettings` and `IniSettings` are
+documents, `EnvironmentSettings(["APP_PORT": "server.port"])` or `EnvironmentSettings("APP_")` the environment, and
+`call.settings()` from `cli` the command line. Values are read by their dotted names as in `json`:
+`settings.int("server.port")`, `settings.maybe("debug").boolean() else false`, `settings.list("cors.origins")`,
+`settings.get("server").text("host")`; `settings.source("server.port")` says where the value came from. Every failure is
+a `SettingError` that names the key and the source. `config/ini` reads and writes INI itself:
+`ParsedIni(text).root().get("server").int("port")`, `IniDocument(IniSection("server", IniEntry("port", 8080))).string()`.
 
-`template` fills text. `TextTemplate("Hello, {{user.name}}").string(["user.name":
-"Ada"])` takes texts by dotted path. `TemplateLibrary(["item": TextTemplate(…)])`
-names templates. `SectionTemplate(source:, partials:)` walks JSON with `{{#list}}`, `{{^list}}`
-and `{{>partial}}`. `HtmlTemplate` escapes each value for where it lands and
-refuses event attributes.
+`template` fills text: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
+`HtmlTemplate` escapes values for HTML, and filters (`<%= q | url %>`) do the rest.
 
 `terminal` decides how many colors a terminal shows, from what it reports,
 `NO_COLOR`, `TERM`, `COLORTERM` and a `ColorPolicy`. It shows the answer as
@@ -5225,38 +5337,51 @@ that depth, and `DisplayWidth(text).columns()` measures text.
 
 `db` talks to SQLite and PostgreSQL through one set of roles. `await
 SqliteMemory().connection()` opens a database. `await db.execution(sql,
-[DbInteger(7), DbText("Ada")])` runs SQL with bound values, and `db.query(sql, values)` answers
-`one()`, `maybe()` or `all(limit)`; transactions do the same.
-`row.int("id")` and `row.maybe("body").text()` read by column name, and
-`Query(origin:, statement:).rows()` streams. `prepared()`, `transaction()`
-with `TransactionOptions::Mode`, blobs, scripts and an online backup
-(`SqliteBackup(…).report()`) complete it, and `DbPool` shares connections.
+DbInteger(7), DbText("Ada"))` runs SQL with bound values, and
+`db.query(sql, DbInteger(7))` answers `one()`, `maybe()`, `all(limit)` or
+`rows()`, one at a time for `for await`; transactions, pools and prepared
+statements do the same. `row.int("id")` and `row.maybe("body").text()` read
+by column name. `Committed(db, work).outcome()` runs work in a transaction,
+`prepared(sql)` prepares a statement, a SQLite connection also has `blob`,
+`script` and `backup`, and `DbPool` shares connections. Every failure is a
+`DbError`.
 
 `locale` and `i18n` write values the way a language expects, from CLDR data.
-- `LookedUpLocale(requested:, available:, fallback:).locale()` picks the
-  locale.
-- `LocalizedDecimal`, `LocalizedCurrency`, `LocalizedDate` and
-  `LocalizedList` write numbers, money, dates and lists, and
-  `LocalizedDecimalFromString` reads a number back. `LocalizedCase` changes
-  case by the language's rules (Turkish, Azeri, Lithuanian).
-- `PluralCategoryOf` picks the plural category. `MessageCatalog` answers
-  messages by `MessageKey(context:, identity:)`, with plural forms, and
-  `ParsedPo` reads gettext files.
+- `Locales("en", "de", "fr").best("de-CH", "en") else Locale("en")` picks the
+  locale, and `SystemLocales().items()` is what the user of the computer wants.
+- `LocaleNumbers("de").text(1234.5)` writes a number, `percent(0.25)` a share,
+  and `number("1.234,5")` reads the number that a person typed.
+  `LocaleMoney("de", "EUR").text(amount)` writes an amount. `NumberFormat` says
+  how many digits there are, how to round, and a short form such as `1,2 Mio.`.
+- `LocaleDates("de").text(day)` writes a date, a time, both, or an instant in a
+  zone, `month(8)` and `weekday(day)` give the names, and `DateStyle` says how
+  much is written.
+- `LocaleLists("en").text(names)` writes a list, `tea, milk, and bread`.
+  `LocaleCase("tr").upper(text)` changes case by the language's rules (Turkish,
+  Azeri, Lithuanian). `LocaleSorting("de").sorted(names)` puts texts in the
+  order of the language; it needs ICU 76.1.
+- `Translations("ru", Message("Open", "Открыть"), …)` holds the messages of a
+  language, and `texts.text("unread", 5)` gives one in the form that `5` takes.
+  A message with a number has `PluralForms(one:, few:, many:, other:)`.
+  `Translations(english, russian)` is both, and the later wins.
+- `GettextCatalog(bytes)` reads a `.po` or `.mo` file, answers from it, and
+  writes it back. `PluralRules("ru").category(21)` gives the plural category.
 
 `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/` and
 `i18n/` show each area.
 
-`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: Redirects(limit: 5)` and `cookies: MemoryCookieJar()`. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the cap `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
+`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the cap `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
 
-`http/server` serves HTTP/1.1, or HTTP/2 by prior knowledge, on a listener.
-A `Handling` object answers `handling(request, context)` with
-`ResponseHandling(Response(status:, content: TextBody(text: "hi")))`, which
-sets the body and its Content-Type, or with
-`WebSocketHandlingResult(origin: WebSocketUpgrade(…), application:)` to switch
-to WebSocket. `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
-speaks HTTPS, offering h2 and HTTP/1.1 by ALPN as its policy allows.
-`HttpServer(listener:, handling:)` serves with `serve()` under
-`ServerPolicy()` and the system clock unless `policy:` and `clock:` are given,
+`http/server` serves HTTP on a listener. A `Handling` object answers
+`handling(request, context)` with a
+`Response(status:, content: TextBody(text: "hi"))`, which sets the body and its
+Content-Type, or with `WebSocketUpgrade(application:, context:)` to switch to
+WebSocket. `HttpServer(listener:, handling:)` speaks HTTP/1.1;
+`HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
+speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN. Limits, timeouts and
+protocols are its `policy:`, where only what differs is named:
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`serve()` serves until the server is stopped, `started()` does it in the background,
 and `await server.drain(limit:)` stops accepting, lets requests in flight
 finish and closes. A WebSocket server also takes `url:`, its own URL, to check
 the `Origin` against. Over HTTP/1.1 and HTTP/2 alike, a handler reads
@@ -5279,12 +5404,13 @@ anything `Responding`: a reply with defaults, `TextReply("hi")`, `HtmlReply(…)
 and `headers:` for what differs, or a `Response` built in full. Headers are
 fields one by one: `Headers(Header(name: "Cache-Control", value: "no-store"),
 SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, where a
-`SetCookie` defaults to Path=/, Secure, HttpOnly and SameSite=Lax.
+`SetCookie` defaults to Path=/, Secure, HttpOnly and SameSite=Lax; `max_age:` or
+`expires:`, `domain:`, `path:`, `same_site:`, `secure:`, `http_only:` and `partitioned:` say otherwise.
 `Files(path: "/assets", root:, cache:, tags:)` serves files under a path and
 `FileReply(request:, root:, path:)` one file from an endpoint, both with ranges
 and validators, dated on the system's clock unless `clock:` is given. `WebSocket(path:, application:)` routes a WebSocket, whose application walks
 the connection with `for await connection -> message` and answers with
-`send_text`, `send_bytes` or `send_json`.
+`send`, which takes text, bytes, `Json` or a message.
 `Resource("/notes", Get(notes.list), Post(notes.add))` writes a path once for
 several methods; `Route(method: Method.options, path:, endpoint:)` routes any
 one method and `Any(path:, endpoint:)` every method. A route takes `name:`,
@@ -5312,10 +5438,15 @@ Every method takes `headers:`, and `WebTestClient(routes: routes, cookies:
 MemoryCookieJar())` keeps the cookies replies set and sends them back, so a
 login and the requests after it are tested end to end.
 
-`Caching(origin: client, cache: MemoryHttpCache(clock:, maximum:), clock:)`
-answers fresh responses from memory, and `Proxied(proxy: ProxyPolicy(…), …)`
-sends requests through a forward proxy. Both are `Exchanging`, like
-`HttpClient`. `WebSocketConnecting(url:, …).connection()` opens a WebSocket
+`HttpClient(Caching(client))`
+answers fresh responses from memory, and
+`Authorizing(client, "https://api.example.com/v1/", BearerAuthorization(token))`
+sends the token to that place and nowhere else; `BasicAuthorization` and
+`DigestAuthorization` take a user name and a password. Both are `Exchanging`,
+like `HttpClient`, and `HttpClient(decorator)` gives any of them the shortcuts.
+`HttpClient(proxy: Proxy("http://proxy.internal:3128"))` goes through a proxy,
+and `HttpClient(proxy: EnvironmentProxy())` through the one that `https_proxy`
+and `no_proxy` name. `WebSocketConnecting(url:, …).connection()` opens a WebSocket
 client, and `mime` parses and renders media types, multipart bodies and
 encoded words. `examples/web/` and `examples/http/websocket/` show a JSON
 service and a WebSocket echo.
@@ -5348,18 +5479,22 @@ separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`,
 whole text and `right()` is none, so `"path"` and `"path?"` stay apart.
 
 `encoding` crosses between bytes and text explicitly.
-`Utf8Encoded(origin: text).bytes()` and `Utf8Decoded(origin: bytes).string()`
-convert UTF-8; UTF-16 and UTF-32 take a `ByteOrder`. Base64 (standard or
-URL-safe), Base32, Base85, hex, quoted-printable, ASCII and Latin-1 follow the
-same `…Encoded`/`…Decoded` shape. Decoders are strict and name the offset of
-the first error: `catch InvalidBase64.at(offset)`. `Binary(bytes:, order:)`
-reads `.int(signedness)` or `.float(width)`, and `IntegerBytes` and
-`FloatBytes` write; host byte order is never used.
+`Utf8Encoded(text).bytes()` and `Utf8Decoded(bytes).string()` convert UTF-8,
+and `.lenient()` reads damaged UTF-8 with U+FFFD in the bad places; UTF-16 and
+UTF-32 are big-endian unless given `ByteOrder.little`. Base64 (standard or
+URL-safe, padded or not), Base32, Base85, hex, quoted-printable, ASCII and
+Latin-1 follow the same `…Encoded`/`…Decoded` shape, and
+`Charset("iso-8859-1")` picks one by its name. Decoders are strict and name the
+encoding and the offset of the first error:
+`catch EncodingError.malformed(encoding, offset)`. `IntegerBytes(8080, 2)` and
+`FloatBytes(2.5)` write numbers, and `ByteRange(bytes, start, end)` reads them
+in place with `.int()`, `.float()` and `.text()`; host byte order is never used.
 
 `collections` are persistent: a change returns a new value. A `Deque` reads
 and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), and a set answers `membership(x)`. `Sorted(xs)` and
-`SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
+`SortedBy(xs, key)` order stably, and `Descending(key)` and `Keys(first, second)`
+from `compare` make a descending key and a key of two; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
 `Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) are lazy and walked with
 `for`, and `Reduced(…).total()` folds. `SplitWhile(origin:, condition:)` gives
@@ -5373,7 +5508,8 @@ the item itself with the least or greatest key, the first of equal keys, in
 one walk per call; `SortedBy` is for the whole order. A `BigRational` computes with
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` and `a.divided(b)`, and
 `ShortestFloat(x).decimal()` is the shortest decimal that reads back as the
-same float. `Crc32(bytes).checksum()`, `Adler32` and `Crc16Ccitt` checksum.
+same float. `Crc32`, `Adler32` and `Crc16Ccitt` checksum bytes or
+text: `Crc32("123456789").checksum()` is `3421780262`, its `hex()` is `"cbf43926"`.
 
 `time` keeps durations, instants, dates and zones apart. A duration has one
 constructor, exact rational seconds: `Duration(seconds: 90.rat())`, `Duration(seconds:
@@ -5392,9 +5528,9 @@ bundled tzdata. `berlin.instant(local)` resolves a local time: a gap throws
 `fold: Fold.later` asks for the other. `ZonedDateTime(instant:, zone:)` shows
 an instant there: `local_datetime()`, `offset()`, `abbreviation()`.
 
-`async` composes futures: `await Within(origin:, limit:, clock:).outcome()`
+`async` composes futures: `await Within(origin:, limit:).outcome()`
 and `Before(…)` bound one by time and throw `TimedOut`;
-`AllFutures(origins:).results()`, `Raced(origins:).winner()`,
+`AllFutures(first, second).results()`, `Raced(first, second).winner()`,
 `FirstSuccessful(origins:).outcome()` and `FutureCompletions` combine several;
 `FutureGroup` and `FutureScope(action:).outcome()` keep children inside one
 lifetime. Channels, events, locks, semaphores, barriers and cancellation are
@@ -5439,35 +5575,109 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 `joined` appends plain text segments and escapes what would change the
 structure; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced`
 and `normalized()` change one part each (`examples/http/client/build_url.ok`
-builds a URL this way). `http/cookie_jar` keeps cookies with
-an explicit clock and an explicit browsing context:
+builds a URL this way). `http/cookie_jar` keeps the cookies
+of `HttpClient(cookies: jar)`; a program may ask a jar what it would send, or
+give it cookies itself:
 
 <!-- check: run -->
 ```typescript okkama
 module app v1.0.0;
+import "http" take Headers;
+import "http/cookie" take SetCookie;
+import "http/cookie_context" take CookieContext;
 import "http/cookie_jar" take MemoryCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http/header" take Header, HeaderName, Headers;
-import "http/method" take Method;
-import "url/value" take ParsedUrl;
-import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
 
 main() is int {
-    let jar = MemoryCookieJar(SystemClock());
+    let jar = MemoryCookieJar();
     defer jar.close();
-    let origin = ParsedUrl("https://example.com/a/b").parts();
-    let context = CookieContext(site: origin, top_level: true, method: Method.get);
-    jar.store(origin, Headers(Header(name: HeaderName("Set-Cookie"),
-        value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
-    let cookies = jar.cookies(origin, context);
-    confirm cookies.size() == 1;
-    Stdout().writeln(cookies.item(0).diagnostic());
+    jar.store(
+        Headers(SetCookie(name: "session", value: "opaque")),
+        CookieContext("https://example.com/login")
+    );
+    let cookies = jar.cookies("https://example.com/a/b");
+    confirm cookies.text("session") == "opaque";
+    Stdout().writeln(cookies.items()[0].diagnostic());
     0;
 }
 ```
 
 `string()` of a cookie is its wire text; `diagnostic()` hides the value.
+`jar.saved()` is a text with the cookies that have a time to live, and
+`MemoryCookieJar(saved: text)` is a jar with them. A request made on behalf of
+another site's page says so: `CookieContext(request:, site:, top_level:)`.
+
+### Typed templates (`template2`)
+
+Write `.tok` templates and pass typed parameters to `Template2().render`.
+A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` names templates relative to `views/`,
+without the extension: `views/admin/users.tok` is `"admin/users"`.
+Keys retain the original path, including hyphens, digits and Unicode (for example,
+`"new-post"`, `"404"` and `"страница"`). The generator encodes path segments that
+cannot be module identifiers into collision-free internal module names.
+Identifiers beginning with `template2_` (or `Template2_` for generated types) are
+reserved inside template code.
+
+```html
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+```
+
+The parameter declaration is optional for pages without parameters. Imports
+precede parameters; a layout follows them, before the body. Layouts declare
+`content is Html` and insert the page with `<%= content %>`. Includes and layouts
+resolve by name during generation; unknown names and invalid parameters are errors.
+
+```okkama,ignore
+import "template2" take Template2;
+
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
+```
+
+The explicit project import is `"template2"`; standard modules such as
+`"template2/html"` remain available. `render` returns `HtmlRendering`, which
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
+
+The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
+`<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
+and `%== expression` insert raw values in text. `<%# comment %>` and `%# comment`
+emit nothing. `<%%` and `%%` emit literal delimiters, `=%>` trims surrounding
+whitespace, and a trailing backslash continues a text line. Code lines consume
+their newline. `% let fragment = begin` captures HTML until `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
+as `content`; blocks nest.
+
+`<%= %>` escapes strings and scalars for HTML, quotes included, wherever they
+land; `<%== %>` inserts them raw. `Html.trusted(text)` admits trusted markup.
+Nothing is refused by place: `href`, `src`, event attributes, scripts and
+unquoted attributes take values like text. Filters are those of `template`:
+`<%= link | safe_url %>`; a project filter is declared after its import with
+`% filter slug = filters.Slug();`. A top-level `|` in a tag starts a filter, so
+bitwise OR goes in parentheses, `<%= (a | b) %>`. A filter takes strings and
+scalars; anything else is a compile error at the expression.
+
+Generation performs no runtime template parsing. Build artifacts live under
+`target/generated/`; ignore `target/` in version control. The language server
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. The new file must match the generation step’s
+input globs and stay outside excluded directories (`target/`, `pkg/`, hidden directories). A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
+See `examples/blog-template2` for a complete project.
+
 
 ### Streaming write `<-`
 
@@ -5541,38 +5751,35 @@ object Packet does ByteSource {
 ```
 
 A sink of your own does `Writing`: a write takes the whole source or throws
-`IncompleteWrite` with the length of the prefix it took. There is no
+`IoError.incomplete` with the length of the prefix it took. There is no
 ready-made module value `out`: a constant holds only values the compiler
 computes (26.3.2), not objects.
 
 The standard streams are ordinary objects:
 
+<!-- check: run exit=1 -->
 ```typescript okkama
 module app v1.0.0;
 
-import "io/stdin" take Stdin, EndOfInput;
+import "io/stdin" take Stdin;
 import "io/stdout" take Stdout, Stderr;
 
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    try {
-        let value = Stdin().line();
-        out <- "your value is "
-            <- value
-            <- "\n";
+    if let value = Stdin().line() {
+        out <- "your value is " <- value <- "\n";
+        return 0;
     }
-    catch error is EndOfInput {
-        Stderr().writeln(error.text());
-    }
-    return 0;
+    Stderr().writeln("no input");
+    return 1;
 }
 ```
 
 `Stdin().line()` decodes UTF-8 strictly, drops the LF and one CR before it,
-and throws `EndOfInput` at the end of the input. `for Stdin() -> line` walks
-the lines to the end; `Stdin(decoding: InputDecoding.lenient)` puts U+FFFD in
-place of bad bytes. `Stdin().bytes(limit: 65536)` answers raw bytes, and
+and is `none` at the end of the input. `for Stdin() -> line` walks the lines
+to the end and `Stdin().text()` takes everything that is left;
+`Stdin(lenient: true)` puts U+FFFD in place of bad bytes. `Stdin().bytes(limit: 65536)` answers raw bytes, and
 `for Stdin().chunks(size: 65536) -> chunk` hands them out in pieces. Every
 `Stdin()` reads the one input of the process through a shared buffer, so lines
 and bytes can be mixed (#221). `Stdout` and `Stderr` write both UTF-8 text and
@@ -5662,10 +5869,9 @@ exceptional exit.
 | `runtime/net` | `ip_parse`, `ip_format` |
 | `runtime/environment` | environment snapshots (`environment_snapshot`, `environment_add`, `environment_diff`), name normalization, the home directory and the path separator |
 | `runtime/system` | platform, architecture, byte order, host name, CPU count; `secure_random` and friends from the OS CSPRNG with no PRNG fallback |
-| `runtime/debug` | `data_dump(any) is string` and `data_kind`, `data_type`, `data_size`, `data_leaf`, `data_names`, `data_keys`, `data_items`, backing `debug/dumper.Dumper` |
+| `runtime/debug` | `data_dump(any) is string` (a literal of a scalar, an enum, arrays and maps), `data_text`, `data_kind`, `data_type`, `data_size` and `data_names`, backing `debug.Dump` |
 | `runtime/regex` | retained pattern, query, match, replacement and substitution states |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/crypto` | `digest(algorithm, bytes)` and constant-time `secure_equal` |
 | `runtime/tls_transport` | TLS client and server state: async handshake, read, write and shutdown, peer authorization, negotiated version/cipher/protocol |
 | `runtime/stdio` | stdin bytes and lines; stdout/stderr writes and flush |
 | `runtime/buffer` | opaque byte and text buffers |
@@ -5696,32 +5902,30 @@ leaking through, and runtime-owned resource lifecycles.
 
 ## Chapter 28. Debugging and Diagnostics
 
-### 28.1 `Dumper`
+### 28.1 `Dump`
 
-`debug/dumper` shows any value for debugging: its type, its size and
-everything inside, indented by nesting:
+`debug` shows any value for debugging: its type, its size and everything
+inside, private fields included:
 
 <!-- check: body -->
 ```typescript okkama
-import "debug/dumper" take Dumper;
+import "debug" take Dump;
 
-let values is @int = [1..10];
-Dumper(values).all();
-// @int (9) [
-//     [0] 1,
-//     ...
-// ]
+let names is %string:@int = ["even": [2, 4], "odd": [1, 3, 5]];
+Dump(names).string();
+// %string:@int (2) { "even": @int (2) [2, 4], "odd": @int (3) [1, 3, 5] }
+Dump(42).string();                       // 42 (int)
+Dump(value: names, depth: 1).line();     // %string:@int (2) { "even": @int (2) [...], "odd": @int (3) [...] }
 ```
 
-`Dumper(value).all()` renders numbers, `byte`, `bool`, `char`, `string`,
-enums, arrays and maps, and objects with all their fields, private ones
-included. `type()`, `kind()`, `size()` and `fields()` answer single questions,
-and `max_depth(n)` and `max_items(n)` return a dumper that stops deeper or
-earlier. Actions, futures and native handles are not looked into. It is for
-diagnostics, **not** serialization, and it adds no universal `.dump()` action
-to values. The compact one-line form is the native
-`std.runtime.debug.data_dump(value)` (`["a": 1]`), which covers scalars,
-enums, arrays and maps.
+`string()` puts on one line what fits in 80 columns and gives every other
+object, array and map a line for each part; `line()` is the same text on one
+line, for a log. A value without parts is followed by its type. `type()`,
+`kind()`, `size()` and `fields()` answer single questions. `depth` (8) and
+`items` (100) bound what is shown: deeper values are `...`, and a longer array
+or map says how many items are left. Actions, futures and native objects are
+`<action>`, `<future>` and `<native>`. It is for people, **not** for
+serialization, and it adds no universal `.dump()` action to values.
 
 ### 28.2 Error formats
 
@@ -5780,17 +5984,48 @@ what was meant:
 | `missing-docs` | a public declaration has no documentation |
 | `doc-note` | a comment documents no declaration, or a module overview is on both sides of the imports |
 | `unresolved-doc-link` | a `[Name]` link in documentation names nothing |
+| `keyed-forwarding` | every public variant of a keyed family, three or more, only hands its parameters unchanged to an ordinary (not keyed) public action of another public object, over at least three objects and three actions; a note |
 | `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
 
-A finding is a warning, except `accessor`, which is a note: a review aid that
-lint prints and the editor shows as information, but that never makes lint's
-exit status 1. Errors and warnings do. Lint also prints everything `okkama
+A finding is a warning, except `accessor` and `keyed-forwarding`, which are
+notes: questions that lint prints and the editor shows as information. Errors
+and warnings make lint's exit status 1; notes alone leave it 0. `accessor` asks
+what the callers do with the value: a query that returns a stored value, such as
+an invoice's number, is fine; a caller that uses it to decide for the object is
+what to change. Lint also prints everything `okkama
 check` reports for the file.
+
+A rule that checks an idiom of the Okkama idiom catalogue names it: `accessor`
+(OI-002, Behavioral Autonomy), `hidden-error` (OI-038, Failure Boundaries) and
+`non-exhaustive-match` (OI-028, Semantic Alternatives) and `keyed-forwarding`
+(OI-060, No Redundant Intermediaries). Lint prints the
+idiom's page under the finding, and the editor links the finding's code to the
+same page:
+
+```text
+wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can legitimately return a stored value (style guide 1.2)
+    = idiom OI-002 (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md
+```
+
+A keyed action is named as its declaration spells it, `get(=> "email")`. A
+finding belongs to the file it is in: linting a file reports its imports'
+errors, never their lint findings. A generated file, whose first line is
+`// Generated by GENERATOR from INPUT. Do not edit.`, gets no lint finding: its
+generator is what to fix. Its errors still show.
+
+The files of one module are linted together, as `okkama check` takes them:
+`okkama lint shop/cart.ok shop/order.ok`. Files that belong to different modules
+can be given at once too, and each finding is printed once. A default value is
+checked where it is declared, not at the calls that leave it out. In a file with
+a syntax error lint reports the error and the findings of the declarations that
+parsed; what needs the whole program waits until the error is fixed.
 
 The editor (`okkama lsp`) shows the same findings, except the `missing-docs`
 warning: it would flag every public declaration while it is being written
 (#1382). Run `okkama lint` to see it; a completed std wave's `missing-docs`
-error still shows in the editor.
+error still shows in the editor. Lint also runs the stages `okkama check` runs
+after the analysis (lowering, the literal `Regex` patterns); the editor leaves
+them to `okkama check` and `okkama lint`.
 
 A file of a module that spans several files is analysed with its other files,
 as `okkama check` takes them (#1399): in a blade project, the files `[build]
@@ -5936,7 +6171,7 @@ Coverage counts actual declarations, overloads, enum cases and computed cap
 fields, excluding hidden API and implementation code. An inline enum case
 can be documented in its enum comment with a list entry such as
 ``- `reading`: Opens an existing file for reading.``. The completed pilot wave
-is `io/stdout`, `collections/sequence`, `fs/file` and `json`; see the
+is `io/stdout`, `collections/sequence`, `fs` and `json`; see the
 [Phase C record](std-docs-phase-c-514.md) for the baseline and policy details.
 
 ## Chapter 29. What Okkama Deliberately Leaves Out
@@ -6172,7 +6407,7 @@ The fixed rules follow the language's existing philosophy:
 - **Empty collections stay untagged without context.** `[]` and `[:]` still
   take their tag from the first explicit boundary; emptiness proves nothing.
 - Inference is recursive through nesting, and the exact identity becomes
-  available in direct expressions too (`Dumper([1, 2, 3]).type()` is `"@int"`, generic inference
+  available in direct expressions too (`Dump([1, 2, 3]).type()` is `"@int"`, generic inference
   from literals, overload resolution).
 
 Map keys preserve exact scalar or enum identity, including `char` and `bool`.
@@ -6377,7 +6612,7 @@ language. This is process isolation, not exposed POSIX `fork` semantics.
 ### 31.5.2 Bounded typed channels
 
 `async/channel` exports invariant `Channel<T>`, `Sending<T>` and
-`Receiving<T>`, and the errors `ChannelClosed` and `InvalidChannelCapacity`.
+`Receiving<T>`, and the error `ChannelClosed`.
 `Sending` and `Receiving` are narrow capabilities over one shared channel
 state:
 
@@ -6397,20 +6632,21 @@ answer;
 
 A positive capacity buffers that many values; capacity 0 is a rendezvous
 without a buffer, where `send` completes only when a receiver takes the value;
-a negative capacity throws `InvalidChannelCapacity`. Messages, blocked senders
+a negative capacity throws `InvalidArgument`. Messages, blocked senders
 and waiting receivers are served FIFO. `close()` is explicit, idempotent and
 works through either endpoint: new and blocked sends throw `ChannelClosed`,
 buffered messages stay receivable, and once they are drained `item()` throws
 `ChannelClosed`. Cancelling a blocked operation removes it from the waiters; a
 completed handoff is never undone or repeated.
 
-`SelectedReceiving(receivers: [a.receiving(), b.receiving()])` waits for one
+`SelectedReceiving(a.receiving(), b.receiving())` waits for one
 message from several channels of one element type: `await selected.item()`
 gives a `SelectedItem<T>` with the zero-based `source()` of the winner and its
 `value()`. The receivers must be non-empty and distinct, and one request may be
 pending per selector at a time. A ready tie rotates from the index after the
 previous winner; closed buffers are drained first, and `ChannelClosed` means
-every source is exhausted. Cancelling before a message is committed withdraws
+every source is exhausted. `for await` walks the selector, as it walks a
+`Receiving`, and ends there. Cancelling before a message is committed withdraws
 every alternative; a committed receive wins over a later cancellation, and
 `Within`/`Before` compose with it for timeouts.
 
@@ -6443,7 +6679,7 @@ share.string();   // "5.66"
 scale and the `Rounding` explicitly, so no rounding mode is a hidden default.
 `string()` is the canonical spelling (`"1.699e1"`), for storage and
 comparison; showing an amount to people goes through a locale
-(`locale/currency`'s `Currency` and `LocalizedCurrency`). There is no money
+(`LocaleMoney` of `locale/number`). There is no money
 module: an application states its own monetary invariants and allocation
 policy on top of `Decimal`, and no `float` needs to enter the arithmetic.
 
@@ -6504,7 +6740,7 @@ bounded at 64 KiB per stream. See `okkama --help` and Chapter 23.
 The eager `map`/`filter`/`reduce` operations and the early-stopping
 `any`/`all`/`find` are complete (Chapter 13). Lazy views (`Mapped`,
 `Filtered` and others from `collections/views`), line iteration over files
-and standard input (`FileText` and `Stdin` are `Batching<string>` sources) and
+and standard input (`OpenFile` and `Stdin` are `Batching<string>` sources) and
 bounded parallel mapping in worker processes (`ParallelMapped` from
 `parallel/map`) are in the standard library. The built-in operations stay
 eager, and there is no hidden mutable accumulator.
@@ -6609,8 +6845,8 @@ conformance cases under `conformance/cases/` and implementation tests under
   typed maps, and nominal standard `Iterating<T>` and `Batching<T>` sources
   (Chapter 13);
 - native declarations, canonical providers, `NativeFailure`, opaque handles,
-  and the bundled `runtime/*` modules (Chapter 27), with `debug/dumper`'s
-  `Dumper` and `regex/pattern`'s `Regex` above them;
+  and the bundled `runtime/*` modules (Chapter 27), with `debug`'s
+  `Dump` and `regex/pattern`'s `Regex` above them;
 - exact `json` values, strict parsing and writing in the runtime, readers
   with RFC 6901 pointers and one `JsonError`.
 

@@ -2,9 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "config/source" take Settings, LayeredSettings, SettingEntry, SettingSource,
-    SettingSourceKind;
-import "config/key" take SettingKey;
+import "config" take Setting, Settings;
 
 object Bench {
     Bench();
@@ -15,23 +13,14 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let source = SettingSource(SettingSourceKind.document, "s" + x);
-        let key = SettingKey("n");
         let settings = Settings(
-            SettingEntry(key, [x], source),
-            SettingEntry(SettingKey("b"), ["true"], source)
+            Setting("s.n", 0),
+            Setting("s.b", false),
+            Settings(Setting("s.n", v, "t" + x))
         );
-        let layered = LayeredSettings(settings);
-        let result = settings.texts("n").first().length() + (settings.source("n") else source)::Source::name.length() + layered.texts(
-            "n"
-        ).first().length() + (layered.source("n") else source)::Source::name.length() + (layered.float(
-            "n"
-        ) else 0.0).int() + (if layered.bool("b") else false {
-            1;
-        }
-        else {
-            0;
-        });
+        let below = settings.get("s").int("n") + (settings.maybe("absent").int() else v);
+        let result = settings.source("s.n").length() + below +
+            (settings.maybe("s.b").text() else "").length() + settings.keys().size();
         self.run(i + 1, n, acc + result);
     }
 }

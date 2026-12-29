@@ -154,7 +154,7 @@ def generate(inventory):
         if item.get("source_code_form"):
             data_rows.append(f"      Source Code Form: {item['source_code_form']}")
         text = item.get("text")
-        if text and text.startswith("tools/"):
+        if text and text.startswith(("tools/", "docs/")):
             body = (ROOT / text).read_bytes()
             if body not in groups:
                 groups[body] = []

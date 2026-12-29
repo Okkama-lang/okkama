@@ -41,6 +41,7 @@ compile_error!("sparrow-core's `host` feature needs an operating system: build f
 
 pub mod budget;
 pub mod cbor;
+pub mod csv;
 // The one switch policy of every crate (#1095), under its old path.
 #[doc(hidden)]
 pub use okkama_devtrace::env_switch;
@@ -52,6 +53,7 @@ pub mod reach;
 mod code_memory;
 mod contracts;
 pub mod drivers;
+mod dump;
 pub mod failures;
 pub mod heap;
 pub(crate) mod host;
@@ -70,6 +72,8 @@ pub mod primitives;
 pub mod program;
 pub mod runtime;
 mod scalar;
+#[cfg(feature = "host")]
+mod spin;
 #[cfg(not(target_family = "wasm"))]
 mod stack_shift;
 #[cfg(not(target_family = "wasm"))]
@@ -94,6 +98,8 @@ mod worker_wire;
 mod worker_emulated;
 #[cfg(feature = "host")]
 mod worker_process;
+#[cfg(all(feature = "host", unix))]
+pub mod prefork;
 
 /// Machine stack of the VM thread (R2): deep recursion is bounded by this
 /// reservation; physical memory is committed only as frames are used. 1 GiB on
@@ -1235,7 +1241,7 @@ mod feature_tests {
             Native::Utf8Encode,
             Native::NetIpParse,
             Native::RegexRegexEscape,
-            Native::CryptoDigest,
+            Native::DigestDigestOf,
             Native::LayoutDedent,
             Native::TimeWallClock,
             Native::TimeMonotonicClock,
@@ -1262,7 +1268,7 @@ mod feature_tests {
     #[test]
     fn a_runtime_interprets_without_the_jit_or_when_chosen() {
         let program = okkama_sparrow::assemble(
-            "sparrow 21\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
+            "sparrow 22\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
         )
         .unwrap();
         let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::verified(program).unwrap()).unwrap());

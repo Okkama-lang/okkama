@@ -2,8 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/date_time" take LocalizedDate, DateStyle;
-import "locale/tag" take Locale;
+import "locale/date" take LocaleDates, DateStyle;
 import "time/date" take Date;
 
 object Bench {
@@ -11,7 +10,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let date = Date(year: 2000 + i % 30, month: 1 + i % 12, day: 1 + i % 28);
-        let text = LocalizedDate(origin: date, locale: Locale("en", "US"), style: DateStyle.long).string();
+        let text = LocaleDates("en-US", DateStyle.long).text(date);
         self.run(i + 1, n, acc + (text.length() + text.characters()[0].code()) % 7);
     }
 }

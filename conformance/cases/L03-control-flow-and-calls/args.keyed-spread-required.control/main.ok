@@ -1,0 +1,3 @@
+module app;
+object A { A(); f(=> 1, x is int, v is ...int) is int { x; } }
+main() is int { A().f(=> 1, 2, [3]...); }

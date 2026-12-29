@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 
 object Bench {
     has command is CliCommand;

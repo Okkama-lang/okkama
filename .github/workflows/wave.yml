@@ -235,7 +235,7 @@ jobs:
           run std-fmt sh -c "find std -name '*.ok' -print0 | sort -z | xargs -0 $bin fmt --check"
           run examples env OKKAMA="$PWD/$bin" python3 examples/check.py
           run bible python3 examples/bible/check.py --okkama $bin $pipeline --jobs 4
-          # The agents' language reference (#1188): every okkama block compiles, runs or is rejected as it says.
+          # The agents' guides (#1188) and idiom records (#1730): every okkama block compiles, runs or is rejected as it says.
           run agents env OKKAMA="$PWD/$bin" python3 docs/agents/check.py --jobs 4
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
             # Programs without expectations: the JIT's output, byte for byte (#1123).

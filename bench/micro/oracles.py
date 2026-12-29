@@ -75,27 +75,27 @@ class _HtmlEventCount(HTMLParser):
 
 # The http, web and mail programs (#244), answered by http244_contribution.
 HTTP244_PROGRAMS = frozenset({
-    'hpack-decoded', 'hpack-primitives-bytes', 'hpack-static-names', 'hpack-tables-added',
+    
     'http-auth-authorization', 'http-auth-challenge-values', 'http-body-coding-contained',
-    'http-body-opening', 'http-cache-admission-join', 'http-cache-control-seconds',
-    'http-cache-freshness-age', 'http-cache-memory-headers', 'http-cache-response',
-    'http-cache-validation-request', 'http-client-policy-http1', 'http-client-protocols-selected',
-    'http-client-request', 'http-content-coding-string', 'http-conversation-response',
+    'http-body-opening', 'http-cache-control-seconds',
+    'http-cache-response',
+    'http-client-protocols-selected',
+    'http-client-request', 'http-conversation-response',
     'http-cookie-client-context', 'http-cookie-jar-store', 'http-cookie-pair', 'http-cookie-policy-matches',
     'http-digest-response-digest', 'http-endpoint-allowed', 'http-environment-proxy', 'http-exchange-string',
-    'http-form-parameters', 'http-handler-response', 'http-header-int', 'http-message-new',
+    'http-form-parameters', 'http-header-int', 'http-message-new',
     'http-proxy-policy-url', 'http-proxy-request', 'http-proxy-tunnel-ready', 'http-redirect-response',
-    'http-request-context-parameters', 'http-retry-response', 'http-robots-allowed', 'http-routing-match',
+    'http-request-context-parameters', 'http-robots-allowed', 'http-routing-match',
     'http-server-policy-handling-timeout', 'http-sse-retry', 'http-static-indexes',
-    'http-tls-session-version', 'http-token-string', 'http-trailers-check',
-    'http-transport-observation-begin', 'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
-    'http1-body-bytes', 'http1-body-check-known', 'http1-body-writing-output', 'http1-chunk-size',
-    'http1-continue-begun', 'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
-    'http1-reading-head', 'http1-session-response', 'http1-writing-bytes', 'http2-body-known',
-    'http2-controls-frame', 'http2-fields', 'http2-flow-sent', 'http2-frame-bytes', 'http2-headers-frames',
-    'http2-input-run', 'http2-life-allocated', 'http2-output-submit', 'http2-preface-settings',
-    'http2-reading-frame', 'http2-receiving-bodies', 'http2-sending-close', 'http2-session-response',
-    'http2-settings-bytes', 'http2-settings-setting', 'http2-tls-version', 'imap-command-bytes',
+    'http-token-valid', 'http-trailers-check',
+    'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
+    'http1-body-bytes', 'http1-body-writing-output', 'http1-chunk-size',
+    'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
+    'http1-reading-head', 'http1-writing-bytes', 
+    
+    
+    
+    'imap-command-bytes',
     'imap-command-reading-string', 'imap-data-tokens', 'imap-exchange-perform', 'imap-message-uid',
     'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
     'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
@@ -105,7 +105,7 @@ HTTP244_PROGRAMS = frozenset({
     'web-internal-reply-response', 'web-reply-response', 'web-request-link', 'web-routing-routes',
     'web-session-text', 'web-testing-get', 'websocket-client-limits', 'websocket-frame-bytes',
     'websocket-handshake-string', 'websocket-messages-accept', 'websocket-origin-allowed',
-    'websocket-output-message', 'websocket-reading-frame', 'websocket-server-protocols', 'websocket-text',
+    'websocket-reading-frame', 'websocket-server-protocols', 'websocket-text',
     'websocket-upgrade-bytes',
 })
 # The RSA-2048 key of the rsa-pkcs1-sign benchmark (its PKCS#8 PEM is in that program).
@@ -172,6 +172,7 @@ def contribution(name, i):
     if name=='rat-new':return (i//7)%7
     if name=='recursion':return (i+16)%7
     if name=='role-call':return 2 if i%2==0 else 5
+    if name=='bytes-append':return 2*(i%32768+1)%7
     if name=='string-concat':return (2+len(str(i)))%7
     if name=='string-length':return (10+i)%7
     if name=='string-rest':return (512 if i%512==511 else 511-i%512)%7
@@ -197,8 +198,10 @@ def contribution(name, i):
     if name=='date-shift':return (datetime.date(2026,8,11)+datetime.timedelta(days=i%400)).day%7
     if name=='locale-case':return len('İSTANBUL'+str(i))%7
     if name=='normalize-nfc':return len('é'+str(i))%7
+    if name=='template-epl-values':return len('<h1>Ada &amp; co</h1><p>é'+str(i)+'</p><b>&quot;ready&quot;</b>')%7
+    if name=='template-epl-filters':return len('q=a%26b%20'+str(i)+';x="\\u003c\\u0026'+str(i)+'"')%7
+    if name=='template-epl-includes':return len('<main><b>Ada &amp; '+str(i)+'</b><i>'+str(i)+'</i><b>Ada &amp; '+str(i)+'</b><i>'+str(i)+'</i></main>')%7
     if name=='json-render':return len(json.dumps({'id':i,'ok':True},separators=(',',':')))%7
-    if name=='template-render':return len('Hello, Ada #'+str(i)+'!')%7
     if name=='base32-encode':return base64.b32encode(data8)[0]%7
     if name=='ip-parse':return len(str(ipaddress.ip_address('192.168.1.'+str(i%256))))%7
     if name=='hex-number-parse':return i%7
@@ -210,7 +213,7 @@ def contribution(name, i):
     if name=='toml-parse':return (1+len(str(i)))%7
     if name=='statistics-median':return int(statistics.median([1.0,5.0,float(i%10)]))%7
     if name=='text-indent':return len('  first\n  second'+str(i))%7
-    if name=='html-escape':return len(html.escape('<a&'+str(i)+'>',quote=False))%7
+    if name=='html-escape':return len(html.escape('<a&'+str(i)+'>'))%7
     if name=='html-unescape':return len('café <'+str(i))%7
     if name=='query-parse':return len(str(i))%7
     if name=='regex-replace':return len(re.sub(r'\s+',' ','a  b   c'+str(i)))%7
@@ -277,16 +280,6 @@ def contribution(name, i):
     if name == 'regex-range': return (i % 13) % 7
     if name == 'regex-parts': return (1+len(str(i))) % 7
     if name == 'sizing-role': return (i % 16) % 7
-    if name == 'text-template': return (len('Hi '+str(i)+'!')) % 7
-    if name == 'html-template': return (len('<p>&lt;&amp;'+str(i)+'</p>')) % 7
-    if name == 'html-template-library': return (len('<p>{{.}}</p>')+len('card'+str(i))) % 7
-    if name == 'template-json-value': return (len(str(i))) % 7
-    if name == 'text-template-library': return (len('Hi {{n}}!')+len('item'+str(i))) % 7
-    if name == 'template-binding': return (len(str(i))) % 7
-    if name == 'template-path': return (len('user.item'+str(i))) % 7
-    if name == 'template-stream': return (len(('Hi '+str(i)+'!').encode())) % 7
-    if name == 'template-sections': return (len(('value=' if i % 2 == 0 else '')+str(i))) % 7
-    if name == 'template-tree': return (len('item'+str(i))+2) % 7
     if name == 'terminal-size': return (i % 200) % 7
     if name == 'terminal-failure': return (len('invalid')+len('input '+str(i))) % 7
     if name == 'terminal-color': return (len('38;5;'+str(i % 256))) % 7
@@ -374,7 +367,6 @@ def contribution(name, i):
         # RFC 9110 section 8.8.3.2: W/"b1" weakly matches "b1"; a strong match needs two strong tags.
         return (2+(1 if i%3==1 else 0))%7
     if name=='http-request-target':return (len('/search/'+str(i))+len('q='+str(i)))%7
-    if name=='http-quality':return (100*(i%10)+10*((i//10)%10))%7
     if name=='calendar-month':
         year,month=2000+i%30,1+i%12
         return (len(calendar.Calendar(0).monthdatescalendar(year,month))+calendar.monthrange(year,month)[1])%7
@@ -427,7 +419,7 @@ def contribution(name, i):
         left=[i%4,1,2,3]
         right=['a','bb',str(i%10)]
         total=sum(a+len(b) for a,b in zip(left,right))
-        total+=sum([i%3]+[4,5]+left)
+        total+=sum(left+[i%3])+sum([i%3]+[4,5]+left)
         return total%7
     if name=='enumerated':
         return sum((i%5+k)*len(item) for k,item in enumerate(['x','yy',str(i%100)]))%7
@@ -437,7 +429,6 @@ def contribution(name, i):
     if name=='archive-path':
         return (len('guide-'+str(i)+'.md')+len('docs/'+str(i%50))+3)%7
     if name=='tar-round-trip':return (2+len('hello '+str(i))+2+1)%7
-    if name=='setting-key':return (4+len('server.http.'+str(i%20)+'.port')+2)%7
     if name=='process-arguments':return (3+len('--n'+str(i%10))+len('é')+len('é'.encode()))%7
     if name=='counter-nonce':
         counter=(i*65537).to_bytes(8,'big')
@@ -461,13 +452,13 @@ def contribution(name, i):
                 'ar':'ar-Arab-EG','sr':'sr-Cyrl-RS','pt':'pt-Latn-BR','hi':'hi-Deva-IN'}
         text=likely[['en','ru','zh','ja','de','ar','sr','pt','hi'][i%9]]
         return (len(text)+ord(text[3]))%7
-    if name=='basic-language-range':
-        # RFC 4647 section 3.3.1 basic filtering and section 3.4 lookup.
+    if name=='locale-matches':
+        # RFC 4647 section 3.3.1 basic filtering.
         available=['en-US','en-GB','de-DE','de','fr-CA']
         given=['en','en-GB','de','*','fr-FR','es'][i%6]
         matches=lambda tag:given=='*' or tag.lower()==given.lower() or tag.lower().startswith(given.lower()+'-')
         matched=sum(len(tag) for tag in available if matches(tag))
-        return (matched+len(given)+(1 if matches('en-GB') else 0))%7
+        return matched%7
     if name=='localized-date':
         # CLDR en-US long date: MMMM d, y.
         year,month,day=2000+i%30,1+i%12,1+i%28
@@ -508,9 +499,6 @@ def contribution(name, i):
     if name=='argon2-password':
         # PHC string: $argon2id$v=19$m=8,t=1,p=1$ + 16-byte salt and 32-byte hash in unpadded Base64.
         return (len('$argon2id$v=19$m=8,t=1,p=1$')+22+1+43+(0 if i%3==0 else 1))%7
-    if name=='decimal-argument':
-        text=str(i*31-500)
-        return (len(text)+ord(text[0]))%7
     if name=='async-channel-items':return (i%5+i%3)%7
     if name=='async-event':return (2+i%3)%7
     if name=='async-lock-guard':return (1+2+i%2)%7
@@ -561,12 +549,10 @@ def contribution(name, i):
         line=json.dumps({'time':moment,'level':level,'name':'app.http','process':42,'message':'request '+str(i),
                          'fields':{'id':i}},separators=(',',':'))+'\n'
         return (len(line.encode())+10)%7
-    if name=='language-preferences':
-        return (len('de-CH')+len('en')+len('fr' if i%2==0 else 'it-IT')+(1 if i%3==0 else 0))%7
     if name=='locale-fallbacks':
         # CLDR lookup chains: truncation, except sr-Latn, whose parent locale is root.
         chains=[['de-CH','de','root'],['fr','root'],['sr-Latn-RS','sr-Latn','root'],['en-US','en','root']]
-        return (sum(1+len(key) for key in chains[i%4])+len('pt-BR'))%7
+        return sum(1+len(key) for key in chains[i%4])%7
     if name=='verified-chain':return (len('localhost')+i%3)%7
     if name=='gettext-catalog':
         translations=gettext.GNUTranslations(io.BytesIO(GETTEXT_TEST_MO))
@@ -576,9 +562,6 @@ def contribution(name, i):
         arguments=['--name','a "quoted" '+str(i),'tab\there']
         text='Command(program: '+quoted('/usr/bin/tool')+', arguments: ['+', '.join(quoted(a) for a in arguments)+'], directory: '+quoted('/srv/work')+')'
         return (len(text)+ord(text[20]))%7
-    if name=='host-digest':
-        digest=hashlib.sha256(bytes((i*3+k)%256 for k in range(24))).digest()
-        return (digest[0]+digest[31])%7
     # #244, the remaining measurable std modules.
     if name=='sqlite-memory-aggregate':
         import sqlite3
@@ -593,15 +576,6 @@ def contribution(name, i):
         left=db.execute('SELECT COUNT(*) FROM t').fetchone()[0]
         db.close()
         return (count+total+left+2*deleted)%7
-    if name=='sqlite-prepared-blob':
-        import sqlite3
-        db=sqlite3.connect(':memory:',isolation_level=None)
-        db.executescript('CREATE TABLE v(id INTEGER PRIMARY KEY, n INTEGER, data BLOB); INSERT INTO v(n, data) VALUES (1, zeroblob(8));')
-        for k in range(3):
-            db.execute('INSERT INTO v(n, data) VALUES (?, ?)',(i%5+k,bytes([k,i%256])))
-        rows=db.execute('SELECT n FROM v WHERE n >= ? ORDER BY n',(2,)).fetchall()
-        db.close()
-        return (2+len(rows)+rows[0][0]+i%256+9+8)%7
     if name=='log-file':return (len('line '+str(i)+'\n')+len('second\n'))%7
     if name=='queued-logs':return (1+i%3)%7
     if name=='process-capture':
@@ -624,17 +598,6 @@ def contribution(name, i):
         statuses=[['passed','failed','skipped','passed'][(i+k)%4] for k in range(1+i%4)]
         failed=statuses.count('failed')
         return ((len(statuses)-failed)+2*failed+1+3*len(statuses)+failed)%7
-    if name=='sqlite-file-pool':
-        # The backup copies every page in one 16-page step; the page count comes from SQLite itself.
-        import sqlite3
-        db=sqlite3.connect(':memory:',isolation_level=None)
-        db.execute('CREATE TABLE t(x INTEGER)')
-        db.execute('INSERT INTO t(x) VALUES (?)',(i%9,))
-        db.execute('INSERT INTO t(x) VALUES (?)',(3,))
-        pages=db.execute('PRAGMA page_count').fetchone()[0]
-        db.close()
-        return (i%9+pages+1)%7
-    if name=='db-column-reader':return (i%1000+len('v'+str(i))+i%13+1)%7
     raise ValueError('No independent oracle: '+name)
 
 
@@ -677,18 +640,11 @@ def http244_contribution(name, i):
     if name == 'http-auth-challenge-values': return len("area"+x)
     # Текстовое тело: UTF-8 и длина
     if name == 'http-body-opening': return len("body"+x)
-    # Счётчик участников cache admission
-    if name == 'http-cache-admission-join': return 2+len("key"+x)
     # Разбор Cache-Control max-age
     if name == 'http-cache-control-seconds': return v
-    # Копирование сохраняемых cache headers
-    if name == 'http-cache-memory-headers': return len(x)
-    # Преобразование лимитов HTTP/1
-    if name == 'http-client-policy-http1': return 1024+v
     # Подготовка прямого HTTP request
     if name == 'http-client-request': return len("/a"+x)
     # Валидация и lowercase content coding
-    if name == 'http-content-coding-string': return ord("x")+len("x-coding"+x)
     # Рендеринг cookie pair
     if name == 'http-cookie-pair': return len("sid="+x)
     # Граница сегмента пути cookie
@@ -703,26 +659,6 @@ def http244_contribution(name, i):
     if name == 'http1-head': return len("/a"+x)
     # Выбор fixed-length framing
     if name == 'http1-framing-plan': return v
-    # Сериализация SETTINGS
-    if name == 'http2-settings-bytes': return sum(bytes.fromhex("0001000010000002000000000003000000640004")+(65535+v).to_bytes(4,"big")+bytes.fromhex("000500004000"))
-    # HPACK prefix integer (RFC 7541 §5.1)
-    if name == 'hpack-primitives-bytes': return 127 + (v if v<128 else (v%128+128)+(v//128))
-    # HPACK static table первые семь записей
-    if name == 'hpack-static-names': return len([":authority",":method",":method",":path",":path",":scheme",":scheme"][i%7])+len(["","GET","POST","/","/index.html","http","https"][i%7])
-    # Вставка HPACK dynamic entry и accounting
-    if name == 'hpack-tables-added': return 32+len("x-id")+len(x)
-    # Проверка HTTP/2 Content-Length
-    if name == 'http2-body-known': return v
-    # Девятибайтовый HTTP/2 frame header
-    if name == 'http2-frame-bytes': return 4+sum(v.to_bytes(4,"big"))
-    # RST_STREAM frame
-    if name == 'http2-controls-frame': return 4+3+8+sum(v.to_bytes(4,"big"))
-    # Flow-control списание window
-    if name == 'http2-flow-sent': return 65535-v
-    # Выделение нечётного client stream id
-    if name == 'http2-life-allocated': return 2*v+3
-    # Применение INITIAL_WINDOW_SIZE
-    if name == 'http2-settings-setting': return 65535+v
     # XOR WebSocket masking
     if name == 'websocket-frame-bytes': return (v%256)^1
     # Ограниченная конкатенация wire chunks
@@ -744,9 +680,7 @@ def http244_contribution(name, i):
     # Проверка имён index в static policy без файлов
     if name == 'http-static-indexes': return len("index"+x+".html")
     # Проверка HTTP token
-    if name == 'http-token-string': return len("X-token-"+x)
-    # Состояние наблюдения первых response bytes
-    if name == 'http-transport-observation-begin': return v if i%2==0 else 0
+    if name == 'http-token-valid': return len(x)
     # Парсинг и рендеринг HTTP version
     if name == 'http-version': return ord(str(i%2))
     # UTF-8 WebSocket text message
@@ -803,46 +737,24 @@ def http244_contribution(name, i):
     if name == 'web-request-link': return len("/notes/a%20"+x)
     # Lookup session value без random/clock
     if name == 'web-session-text': return len("u"+x)
-    # RFC 9111 age: Age + response delay + residence
-    if name == 'http-cache-freshness-age': return v+12
     # First-party cookie context
-    if name == 'http-cookie-client-context': return len("https://site"+x+".test/a")
+    if name == 'http-cookie-client-context': return len("https://site"+x+".test")+len("site"+x+".test")
     # Proxy из явно заданного изолированного Environment
     if name == 'http-environment-proxy': return len("http://proxy"+x+".test:8080")
     # Endpoint policy: loopback IPv4 без DNS
     if name == 'http-endpoint-allowed': return v
-    # Точная проверка h2 ALPN, включая отказ
-    if name == 'http2-tls-version': return v if i%2==0 else 0
-    # HTTP/1 ALPN и отсутствие ALPN без TLS socket
-    if name == 'http-tls-session-version': return v
     # Выбор разрешённого ALPN с пустым explicit trust store
     if name == 'http-client-protocols-selected': return v
-    # Обёртка результата HTTP handler
-    if name == 'http-handler-response': return 200+v%50
-    # Проверка тела против fixed framing
-    if name == 'http1-body-check-known': return len(x)
     # Рендеринг HTTP/1 request head
     if name == 'http1-writing-bytes': return len("GET /a"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n")
-    # HPACK literal header encode/decode
-    if name == 'hpack-decoded': return 4+len(x)
-    # HTTP/2 request pseudo-fields
-    if name == 'http2-fields': return len(":methodGET:schemehttps:authorityexample.test:path/a"+x)
-    # HTTP/2 HEADERS с indexed HPACK GET
-    if name == 'http2-headers-frames': return 2+1+5+sum(v.to_bytes(4,"big"))+32+130
     # Проверка разрешённого trailer field
     if name == 'http-trailers-check': return len(x)
-    # Пустой receiving slot с stream id
-    if name == 'http2-receiving-bodies': return v
-    # Закрытие sending slot
-    if name == 'http2-sending-close': return v
     # Валидация server upgrade policy
-    if name == 'websocket-server-protocols': return len("chat"+x)
+    if name == 'websocket-server-protocols': return 101+len(x)
     # Валидация WebSocket client limits без подключения
     if name == 'websocket-client-limits': return 1024+v
     # Асинхронный HTTP/1 reader на памяти
     if name == 'http1-reading-head': return len("GET /a"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n")
-    # Асинхронный frame reader на памяти
-    if name == 'http2-reading-frame': return v+7
     # WebSocket frame reader на памяти
     if name == 'websocket-reading-frame': return v%256
     # Чтение сохранённого prefix и следующего input
@@ -877,8 +789,6 @@ def http244_contribution(name, i):
     if name == 'web-testing-get': return 202
     # Cookie jar store/select с фиксированным clock
     if name == 'http-cookie-jar-store': return len(x)
-    # 100-continue deadline state с фиксированным clock
-    if name == 'http1-continue-begun': return v if i%2 else 0
     # Запись chunked body в checksum sink
     if name == 'http1-body-writing-output': return sum((format(len(x),"x")+"\r\n"+x+"\r\n0\r\n\r\n").encode())
     # Запись полного HTTP/1 response в checksum sink
@@ -888,37 +798,39 @@ def http244_contribution(name, i):
     if name == 'http1-body-bytes': return sum(x.encode())
     # Обновление route parameters в request context
     if name == 'http-request-context-parameters': return len(x)
-    # Снимок Http1Exchange и response без session I/O
-    if name == 'http1-session-response': return 200+v%50
-    # Снимок Http2Exchange и response без session I/O
-    if name == 'http2-session-response': return 200+v%50
     # Conversation exchange snapshot и освобождение lease
     if name == 'http-conversation-response': return 200+v%50
-    # Локальный Retrying decorator без сетевого origin
-    if name == 'http-retry-response': return v
     # Локальный Redirecting decorator без сетевого origin
     if name == 'http-redirect-response': return v
     # Локальный Caching decorator без сетевого origin
     if name == 'http-cache-response': return v
-    # Условный запрос из ETag cached entry
-    if name == 'http-cache-validation-request': return len('"tag'+x+'"')
-    # Очередь frame group и byte accounting
-    if name == 'http2-output-submit': return 11
-    # Подготовка WebSocket output ticket с seeded random
-    if name == 'websocket-output-message': return len("data"+x)+1
-    # HTTP/2 client preface и SETTINGS ACK на памяти
-    if name == 'http2-preface-settings': return v
     # CONNECT exchange с заданным ответом в памяти
     if name == 'http-proxy-tunnel-ready': return sum(("CONNECT site"+x+".test:443 HTTP/1.1\r\nHost: site"+x+".test:443\r\n\r\n").encode())
     # IMAP command exchange с ответом в памяти
     if name == 'imap-exchange-perform': return sum(('O1 CREATE "box'+x+'"\r\n').encode())
-    # Диспетчер SETTINGS, ACK и EOF на памяти
-    if name == 'http2-input-run': return v+2
     raise ValueError("No independent HTTP oracle: " + name)
 # END #244 HTTP / WEB / MAIL
 
 # Work-action additions for #244 (2026-11-22).
 WORK244_ORACLES = {
+    'hpack-decoded': lambda i, v, x: 4+len(x),
+    'hpack-table-lookup': lambda i, v, x: 2*(3+1+32),
+    'hpack-huffman': lambda i, v, x: len("www.example.com")+v,
+    'http2-frame-bytes': lambda i, v, x: 3+1+sum(v.to_bytes(4,"big"))+6,
+    'http2-reading-frame': lambda i, v, x: v+2,
+    'http2-frame-content': lambda i, v, x: 2*v+1,
+    'http2-settings-bytes': lambda i, v, x: 18+4+sum(bytes.fromhex("000300000064"+"0004"))+sum((65535+v).to_bytes(4,"big"))+sum(bytes.fromhex("000600004000")),
+    'http2-settings-setting': lambda i, v, x: 65635+v,
+    'http2-fields': lambda i, v, x: len(":methodGET:schemehttps:authorityexample.test:path/a"+x)+4*32,
+    'http2-field-sections': lambda i, v, x: 1+len(x)+2*v+200,
+    'http2-flow-windows': lambda i, v, x: 201+v%100,
+    'http2-stream-life': lambda i, v, x: v+1+(1000-v)+2+1,
+    'http2-body-known': lambda i, v, x: 2+v,
+    'http2-body-reading': lambda i, v, x: 2*v,
+    'http2-send-data': lambda i, v, x: 65533+1+v,
+    'http2-output-delivery': lambda i, v, x: v+1,
+    'http2-conversation-exchange': lambda i, v, x: 200+v,
+    'http2-server-lifecycle': lambda i, v, x: v,
     'web-json-readers': lambda i, v, x: 4*v + len("a"+x) + 8,
     'web-json-optionals': lambda i, v, x: 4*v + len("a"+x) + 2,
     'web-request-values': lambda i, v, x: 4*v + 2*len(x) + 4,
@@ -937,26 +849,27 @@ WORK244_ORACLES = {
     'http-body-gzip': lambda i, v, x: 2*v+1,
     'http-body-brotli': lambda i, v, x: 2*v+1,
     'http-body-brotli-contained': lambda i, v, x: v,
-    'http-cache-entry': lambda i, v, x: 128+2*len("http://example.test/"+x)+1+len("Cache-Control")+len("max-age=600")+4+len("ETag")+len(x)+2+4+100+200+1,
-    'http-cache-storage': lambda i, v, x: v+201,
+    'http-cache-entry': lambda i, v, x: len("http://example.test/"+x)+200+1,
+    'http-cache-hit': lambda i, v, x: i%100+2,
+    'http-cache-full': lambda i, v, x: 1,
+    'http-cache-storage': lambda i, v, x: v+1,
     'http-cache-revalidate': lambda i, v, x: v+1,
-    'http-cache-admissions': lambda i, v, x: v+1,
     'http-conditional-tags': lambda i, v, x: 2*len(x)+4+v,
     'http-conditional-ranges': lambda i, v, x: len("bytes="+x+"-"+str(v+2)+", -1")+5+v,
     'http-header-queries': lambda i, v, x: v+2*len(x)+7,
     'http-header-transforms': lambda i, v, x: v+2,
-    'http-media-parameters': lambda i, v, x: 21+3*len(x)+v,
-    'http-media-scanning': lambda i, v, x: len(x)+2*v+1,
-    'http-negotiation-quality': lambda i, v, x: 3*len(("0."+str(v).zfill(3)).rstrip("0"))+16+v,
+    'http-media-parameters': lambda i, v, x: len('text/plain; note="a "')+len(x)+2+len(x)+1,
+    'http-media-includes': lambda i, v, x: v,
+    'http-negotiation-preference': lambda i, v, x: len("gzip;q="+("0."+str(v).zfill(3)).rstrip("0")+", br")+4+v,
     'http-negotiation-codings': lambda i, v, x: v+1+11+len(("0."+str(v).zfill(3)).rstrip("0")),
     'http-negotiation-charsets': lambda i, v, x: v+1+13+len(("0."+str(v).zfill(3)).rstrip("0")),
     'http-negotiation-languages': lambda i, v, x: v+1+7+len(("0."+str(v).zfill(3)).rstrip("0")),
-    'http-negotiation-media': lambda i, v, x: 2*v+37+2*len(("0."+str(v).zfill(3)).rstrip("0")),
+    'http-negotiation-media': lambda i, v, x: v+1+len('text/plain;q=')+len(("0."+str(v).zfill(3)).rstrip("0"))+len('text/plain'),
     'http-auth-challenge-fields': lambda i, v, x: v+1+len(x),
-    'http-auth-scoped': lambda i, v, x: 3*len("Bearer token"+x)+len("Basic "+base64.b64encode(("u:"+x).encode()).decode())+1,
-    'http-cookie-render': lambda i, v, x: 2*(4+len(x)+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly"))+len("; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure; HttpOnly")+2+100+v+len("sid"+x+"=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
+    'http-auth-scoped': lambda i, v, x: 2*len("Bearer token"+x)+len("Basic "+base64.b64encode(("u:"+x).encode()).decode()),
+    'http-cookie-render': lambda i, v, x: 2*(4+len(x))+len("; Path=/; SameSite=Lax; Secure; HttpOnly; Expires=Thu, 01 Jan 1970 00:00:00 GMT")+len("; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age="+str(100+v))+len("sid"+x+"=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
     'http-cookie-read': lambda i, v, x: 2*v+len(x)+2,
-    'http-cookie-storage': lambda i, v, x: v+2+2*len(x),
+    'http-cookie-storage': lambda i, v, x: 2+len(x),
     'http-target-forms': lambda i, v, x: 32+6*len(x),
     'http-target-kind-errors': lambda i, v, x: v+10,
     'web-session-memory': lambda i, v, x: v,
@@ -976,26 +889,11 @@ WORK244_ORACLES = {
     'imap-name-decoded': lambda i, v, x: 4+len(x),
     'pop3-listing': lambda i, v, x: v+4+len(x),
     'imap-fetch-fields': lambda i, v, x: v+len(x)+5,
-    'http2-flow-windows': lambda i, v, x: 4096-3*v,
-    'http2-flow-payloads': lambda i, v, x: 2*v+3,
-    'http2-stream-life': lambda i, v, x: 4*v+1,
-    'http2-body-reading': lambda i, v, x: 2*v+1025,
-    'http2-body-failure': lambda i, v, x: v+1,
-    'http2-output-delivery': lambda i, v, x: v+5,
-    'http2-output-release': lambda i, v, x: v+10,
-    'http2-receive-ledger': lambda i, v, x: v+65539,
-    'http2-control-frames': lambda i, v, x: 4*v,
-    'http2-frame-validation': lambda i, v, x: 12+v+len(x),
-    'hpack-primitives-parse': lambda i, v, x: 2*v+48+v%2,
-    'hpack-table-lookup': lambda i, v, x: 42+2*len(x),
-    'http2-field-sections': lambda i, v, x: 2*v+5+len(x),
-    'http2-send-reservations': lambda i, v, x: 131070-v,
-    'http2-send-data': lambda i, v, x: v+4,
-    'http1-framing-fields': lambda i, v, x: 4*v+3,
-    'http1-head-objects': lambda i, v, x: 13+len(x)+v,
+    'http1-framing-fields': lambda i, v, x: 2*v+2,
+    'http1-response-head': lambda i, v, x: 200+v,
     'http1-trailer-parse': lambda i, v, x: v+1,
     'http1-body-remainder': lambda i, v, x: ord(x[0])+4+v,
-    'http1-wire-plans': lambda i, v, x: len("HTTP/1.1 204 No Content\r\n\r\n")+sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n"+"HTTP/1.1 204 No Content\r\n\r\n"*2).encode()),
+    'http1-wire-plans': lambda i, v, x: sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n"+"HTTP/1.1 204 No Content\r\n\r\n"*2).encode()),
     'http1-session-memory': lambda i, v, x: 200+sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n").encode()),
     'http-cache-directives': lambda i, v, x: v+2,
     'http-policy-protocols': lambda i, v, x: v+65,
@@ -1004,11 +902,11 @@ WORK244_ORACLES = {
     'http-form-read': lambda i, v, x: 2*len(x),
     'http-robots-fetch': lambda i, v, x: 2*v+1,
     'http-exchange-decorators': lambda i, v, x: 200+len(x),
-    'http-digest-fields': lambda i, v, x: 211+3*len(x),
-    'http-digest-exchange': lambda i, v, x: len(x),
+    'http-digest-fields': lambda i, v, x: len('Digest username="user'+x+'", realm="realm", nonce="nonce", uri="/'+x+'", algorithm=SHA-256, response="'+'0'*64+'", qop=auth, nc=00000001, cnonce="fixed"'),
+    'http-digest-exchange': lambda i, v, x: 2*len(x),
     'http-sse-read': lambda i, v, x: 2*len(x)+4,
     'http-sse-body': lambda i, v, x: 211+len(x),
-    'http-xmlrpc-containers': lambda i, v, x: 9*v+4076,
+    'http-xmlrpc-containers': lambda i, v, x: 2*v+2024,
     'http-xmlrpc-exchange': lambda i, v, x: v,
     'pop3-session-list': lambda i, v, x: 4*v+5,
     'pop3-session-mail': lambda i, v, x: 3*19+4*len(x),
@@ -1030,24 +928,17 @@ WORK244_ORACLES = {
     'http-cookie-files': lambda i, v, x: 1,
     'http-static-files': lambda i, v, x: 216,
     'websocket-frame-headers': lambda i, v, x: 4001+3*v,
-    'websocket-output-frames': lambda i, v, x: 3*v+400,
-    'websocket-output-tickets': lambda i, v, x: 2*v+263,
     'websocket-session-memory': lambda i, v, x: 3*v+sum(map(ord,x))*2+4*len(x)+sum(map(ord,'{"n":}'))+6+130*2+129*2+137+1+3,
     'websocket-handshake-pair': lambda i, v, x: 102+len(x),
     'websocket-server-memory': lambda i, v, x: v,
     'websocket-client-upgrade': lambda i, v, x: len(x),
     'http-routing-dispatch': lambda i, v, x: v+405,
     'web-routing-dispatch': lambda i, v, x: 400+len('127.0.0.1 "GET http://example.test/'+x+'" 200 0.000 ms\n')+10,
-    'http1-request-progress': lambda i, v, x: 2*v+2*sum(("GET /"+x+" HTTP/1.1\r\nHost: example.test\r\n\r\n").encode()),
-    'http1-direct-exchange': lambda i, v, x: 200+v,
+    'http1-exchange-body': lambda i, v, x: 5+v,
+    'http1-continue': lambda i, v, x: 200+v,
     'http-connection-policies': lambda i, v, x: len("http://example.test/"+x)+6+4*((len(x)+5)//3)+1,
     'http-acquisition-cleanup': lambda i, v, x: v,
-    'xmlrpc-float-print': lambda i, v, x: v,
-    'http2-header-blocks': lambda i, v, x: len(x)+1+sum([1,5,1,5+len(x),32,0,1,120,len(x)])+sum(map(ord,x)),
-    'http2-server-preface': lambda i, v, x: 2*v,
-    'http2-session-exchange': lambda i, v, x: 200+v,
-    'http2-conversation-exchange': lambda i, v, x: 200+v,
-    'http2-server-lifecycle': lambda i, v, x: v,
+    'xmlrpc-float-print': lambda i, v, x: len('<value><double>'+x+'.0</double></value>'),
 }
 
 # BEGIN #244 WORK (independent, hand-written formulas)
@@ -1256,7 +1147,7 @@ def _w244_collections_set_edits(i):
     left = set(xs); right = set(ys)
     b = lambda c: 1 if c else 0
 
-    return sum(left | {7}) + len(left | {7}) + sum(left - {1}) + len(left - {1}) + sum(left) + len(left)
+    return sum(left | {7}) + len(left | {7}) + sum(left - {1}) + len(left - {1}) + sum(left) + len((left | {2}) - {1})
 
 
 def _w244_collections_sorted(i):
@@ -1265,6 +1156,13 @@ def _w244_collections_sorted(i):
     xs = [v, 1, v, 4, 2, 4]
     up = sorted(xs); down = sorted(xs, key=lambda x: -x)
     return sum(xs) + up[1] + up[-1] + len(xs) + sum(xs) + down[0] + down[1] + down[-1]
+
+
+def _compare_keys(i):
+    """compare-keys"""
+    xs = sorted(((x * 7 + i) % 20 for x in range(20)), key=lambda x: (x % 3, -x))
+    low = (i % 2, -i); high = (1, -(i + 1))
+    return xs[0] * 100 + xs[-1] + i % 2 + i % 3 + (1 if low < high else 0)
 
 
 def _w244_collections_ordering_search(i):
@@ -1293,7 +1191,7 @@ def _w244_collections_frequencies(i):
     xs = [v, 1, v, 4, 2, 4]
     c = Counter(xs)
     w = sum(k * a for k, a in c.items())
-    return w + w + len(c) + sum(c.values()) + 2
+    return w + w + len(c) + max(c.values()) + sum(c.values()) + 2
 
 
 def _w244_digest_blake2b(i):
@@ -1316,17 +1214,14 @@ def _w244_digest_blake2s(i):
     return first(hashlib.blake2s(m, digest_size=32).hexdigest()) + first(hashlib.blake2s(m, key=key).hexdigest())
 
 
-def _w244_digest_legacy_blocks(i):
-    """digest-legacy-blocks"""
+def _w244_digest_legacy(i):
+    """digest-legacy"""
     x = str(i % 251 + 1).encode()
     m = b"a" + x + b"b"
     key = b"key" + x
     first = lambda h: int(h[0], 16)
 
-    size = i % 100 + 1
-    # Merkle-Damgard padding: 0x80, zeros, an 8-byte length; blocks of 64 bytes.
-    blocks = ((2 * size + 9 + 63) // 64) % 256
-    return first(hashlib.md5(m).hexdigest()) + first(hashlib.sha1(m).hexdigest()) + blocks
+    return first(hashlib.md5(m).hexdigest()) + first(hashlib.sha1(m).hexdigest())
 
 
 def _w244_digest_sha2_small(i):
@@ -1511,6 +1406,13 @@ def _w244_toml_values_built(i):
     return 2 + v + len(datetime.date(2000 + v, v, v).isoformat()) + len("-inf" if v % 2 == 0 else "inf")
 
 
+def _cbor_round_trip(i):
+    """cbor-round-trip: a map head, six keys with their values, by RFC 8949."""
+    v = i % 9 + 1
+    size = 1 + (3 + 1) + (5 + 3) + (5 + 1) + (6 + 3) + (5 + 5) + (1 + 3)
+    return size + v + 2 + 1 + 1 + 2 + v * 1000 + 3 + 6
+
+
 def _w244_json_node_reads(i):
     """json-node-reads"""
     v = i % 9 + 1
@@ -1561,6 +1463,17 @@ def _w244_json_streaming(i):
     """json-streaming"""
     v = i % 9 + 1
     return v + 2 + len(json.dumps({'k': v, 't': [True]}, separators=(',', ':')) + '\n')
+
+
+def _json_changes(i):
+    """json-changes: the document with a member more and one less, and its lines read again (#1778)."""
+    v = i % 9 + 1
+    order = {'id': v, 'price': v + 0.5, 'tags': ['new', 'vip'], 'counts': [v, 2, 3], 'rates': [0.5], 'flags': [True, False]}
+    paid = {name: value for name, value in {**order, 'state': 'paid'}.items() if name != 'rates'}
+    line = lambda value: len(json.dumps(value, separators=(',', ':')))
+    names = sum(len(name) + line(value) for name, value in paid.items())
+    read = sum(doc['id'] + 2 * v + 1 + v + line(doc) for doc in (paid, {**order, 'id': 2 * v}))
+    return names + read
 
 
 def _w244_plist_xml_source(i):
@@ -1739,340 +1652,99 @@ def _w244_url_form(i):
     return 2 + len(form) + len(form.encode()) + len(unquote_to_bytes("a%20b%2" + x))
 
 
-def _w244_db_value_capture_scalars(i):
-    """db-value-capture-scalars"""
-    v = i % 9 + 1
-    return (1 if v % 2 == 0 else 0) + (v * 1000003) % 1000 + (2 if v % 2 == 0 else 7)
-
-
-def _w244_db_value_capture_text(i):
-    """db-value-capture-text"""
-    v = i % 9 + 1
-    x = str(v)
-    # Widths are the payload sizes in bytes: UTF-8 for text, none for NULL.
-    return len(x + ".25") + len("\u00e9" + x) + 10 * len(("\u00e9" + x).encode()) + 2 * v + 100 * 3 + 1000 * 0
-
-
-def _w244_db_value_capture_protocol(i):
-    """db-value-capture-protocol"""
-    v = i % 9 + 1
-    return 0 + 8 + 2 + 16 + 4 + 2 + v
-
-
-def _w244_db_value_print(i):
-    """db-value-print"""
-    v = i % 9 + 1
-    x = str(v)
-    return (1 if v % 2 == 1 else 0) + 7 * v + (4 if v % 3 == 0 else 1) + len(x + ".5") + len("t" + x) + v + v + 2 * len(x)
-
-
-def _w244_db_value_kinds(i):
-    """db-value-kinds"""
-    v = i % 9 + 1
-    none = i % 3 == 0
-    return (0 if none else 1) + 2 + 1 + (0 if none else 3) + (0 if none else 4) + 4 + 3 + 5 + v
-
-
-def _w244_db_value_readers(i):
-    """db-value-readers"""
-    v = i % 9 + 1
-    x = str(v)
-    return ((1 if v % 2 == 0 else 0) + v + 6 + len(x + ".75") + (9 if v > 5 else 3) + 11 * v + (100 if i % 4 == 0 else v)
-            + len("s" + x))
-
-
-def _w244_db_value_native(i):
-    """db-value-native"""
-    v = i % 9 + 1
-    code = i % 10
-    return (code if code < 7 else 50) + 5 + v
-
-
-def _w244_db_column_reader_typed(i):
-    """db-column-reader-typed"""
-    v = i % 9 + 1
-    x = str(v)
-    # flag of 1 is true; 2 and 3 are refused.
-    flag = 20 if i % 3 == 0 else 30
-    return (1 if v % 2 == 0 else 0) + v + 5 + 3 * v + len("ab" + x) + len(x + ".5") + 2 + flag
-
-
-def _w244_db_page_reader(i):
-    """db-page-reader"""
-    v = i % 9 + 1
-    return v + len("t" + str(v)) + (7 + v) + 0 + 2
-
-
-def _w244_db_maybe_reader(i):
-    """db-maybe-reader"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return b + v + 5 + len(x + ".5") + f + g + 13 * v + 13 * v + 100 + 1 + 3
-
-
-def _w244_db_maybe_presence(i):
-    """db-maybe-presence"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return len("t" + x) + 2 + 1 + 2 + 3 + 5 + 2 + len(x + ".5") + 1
-
-
-def _w244_db_presence_reader(i):
-    """db-presence-reader"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return g + 13 * v + 1000 + len("t" + x) + b + v + len(x + ".5") + f
-
-
 def _w244_db_statement_values(i):
     """db-statement-values"""
     v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    snap = 10 if i % 4 == 0 else 2
-    return g + 0 + 8 + snap + len("SELECT ?" + x) + 0 + 2 + v
+    given = v if i % 2 == 0 else None
+    return 8 + v + (10 if given else 1) + (given or 3) + len("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
 
 
-def _w244_sqlite_session_execute(i):
-    """sqlite-session-execute"""
+def _w244_db_row_readers(i):
+    """db-row-readers"""
     v = i % 9 + 1
-    return 2 + 10 * len([x for x in (v, 2) if x > i % 3]) + v
+    return v + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + v + 1 + 7 + 3 + 20 + 3
 
 
-def _w244_sqlite_session_rows(i):
-    """sqlite-session-rows"""
+def _w244_db_row_maybes(i):
+    """db-row-maybes"""
     v = i % 9 + 1
-    xs = [k for k in range(1, 11 + v) if k > v % 3][::-1]
-    return len(xs) + xs[0] + len('n%d' % xs[-1]) + len([k for k in range(1, 11 + v) if k <= v])
-
-
-def _w244_sqlite_session_prepare(i):
-    """sqlite-session-prepare"""
-    v = i % 9 + 1
-    xs = sorted(x for x in (v, v + 5, 20) if x > v)
-    return 1 + len(xs) + xs[0] + 1 + 2
-
-
-def _w244_sqlite_transaction_control(i):
-    """sqlite-transaction-control"""
-    v = i % 9 + 1
-    return v + 1
-
-
-def _w244_sqlite_transaction_work(i):
-    """sqlite-transaction-work"""
-    v = i % 9 + 1
-    return 1 + 2 + sum(x for x in (v, 2, 3, 10) if x > 1)
-
-
-def _w244_sqlite_blob_session(i):
-    """sqlite-blob-session"""
-    v = i % 9 + 1
-    blob = bytearray(v + 4)
-    blob[1:3] = bytes([v, 7])
-    return blob[0] + blob[1] + blob[2] + len(blob)
-
-
-def _w244_sqlite_script(i):
-    """sqlite-script"""
-    v = i % 9 + 1
-    return 3 + 10 * 2 + 100 * len([x for x in (v, 2) if x < 3])
-
-
-def _w244_sqlite_backup(i):
-    """sqlite-backup"""
-    v = i % 9 + 1
-    # Page 1 holds the schema; each empty table takes one root page.
-    pages = 1 + v
-    return v + pages + 10 * pages + v + 1
-
-
-def _w244_sqlite_failures(i):
-    """sqlite-failures"""
-    v = i % 9 + 1
-    return 1 + v + (v + 3) + 1 + 10 * 1 + 4
-
-
-def _w244_sqlite_prepared_transaction(i):
-    """sqlite-prepared-transaction"""
-    v = i % 9 + 1
-    return v + 7 + 100 * (2 if i % 2 == 0 else 0)
-
-
-def _w244_sqlite_acquisition(i):
-    """sqlite-acquisition"""
-    v = i % 9 + 1
-    return v + 20
-
-
-def _w244_db_pool_state_lease(i):
-    """db-pool-state-lease"""
-    v = i % 9 + 1
-    minimum = i % 2 + 1
-    # warm keeps `minimum` physical connections: one is leased, the rest idle; the lease returns to idle.
-    return 1 + 10 * (minimum - 1) + 100 * minimum + 3 + v
-
-
-def _w244_db_pool_state_retire(i):
-    """db-pool-state-retire"""
-    v = i % 9 + 1
-    serial = 2 if i % 2 == 0 else 1
-    return 10 * serial + 1 + 2 + 4 + v
-
-
-def _w244_db_pooled_connection(i):
-    """db-pooled-connection"""
-    v = i % 9 + 1
-    return 2 + min(v, 3) + 1 + 2 + 10 * 2
-
-
-def _w244_db_pooled_transaction(i):
-    """db-pooled-transaction"""
-    v = i % 9 + 1
-    return 1 + v + 5 + 2
-
-
-def _w244_db_pool_prepared(i):
-    """db-pool-prepared"""
-    v = i % 9 + 1
-    return 2 + min(v, 2) + 0 + 1 + 2
-
-
-def _w244_db_physical(i):
-    """db-physical"""
-    v = i % 9 + 1
-    return v + 7 + v
+    return v + 5 + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + 7 + 2
 
 
 def _w244_db_query_forms(i):
     """db-query-forms"""
     v = i % 9 + 1
-    return 3 * v + 2 * v + 100 + (v + 2 * v + 3 * v) + 10 * 1 + v + 2
+    return v + 1 + v * 10 + 5050 + 2 + 1 + 1
 
 
-def _w244_locale_subtag_shapes(i):
-    """locale-subtag-shapes"""
-    pool = ['en', 'Latn', 'DE', '1996', 'yue', 'abc12', 'x', 'u1', 't0', '419', 'rozaj', 'a1b2c3d4e', 'ca', 'ZH', '9', 'h0']
-    p = len(pool)
-    picks = [pool[i % p], pool[(i + 5) % p], pool[(i * 7 + 3) % p]]
-    al = lambda s: s.isascii() and s.isalpha()
-    dg = lambda s: s.isascii() and s.isdigit()
-    an = lambda s: s.isascii() and s.isalnum()
-
-    def bits(s):
-        # RFC 5646 section 2.1 grammar.
-        b = 1 if 2 <= len(s) <= 8 and al(s) else 0
-        b += 2 if len(s) == 4 and al(s) else 0
-        b += 4 if (len(s) == 2 and al(s)) or (len(s) == 3 and dg(s)) else 0
-        b += 8 if ((5 <= len(s) <= 8) or (len(s) == 4 and s[0].isdigit())) and an(s) else 0
-        b += 16 if len(s) == 3 and al(s) else 0
-        b += 32 if 2 <= len(s) <= 8 and an(s) else 0
-        return b + ord(s.lower()[:1].upper())
-    return sum(bits(s) for s in picks)
+def _w244_db_pool_lease(i):
+    """db-pool-lease"""
+    v = i % 9 + 1
+    return 1 + 45 + 10 * v + 1
 
 
-def _w244_locale_subtag_keys(i):
-    """locale-subtag-keys"""
-    pool = ['en', 'Latn', 'DE', '1996', 'yue', 'abc12', 'x', 'u1', 't0', '419', 'rozaj', 'a1b2c3d4e', 'ca', 'ZH', '9', 'h0']
-    p = len(pool)
-    picks = [pool[i % p], pool[(i + 5) % p], pool[(i * 7 + 3) % p]]
-    al = lambda s: s.isascii() and s.isalpha()
-    dg = lambda s: s.isascii() and s.isdigit()
-    an = lambda s: s.isascii() and s.isalnum()
+def _w244_db_pool_direct(i):
+    """db-pool-direct"""
+    v = i % 9 + 1
+    return 10 * v + 10 * v + 5
 
-    x = str(i % 9 + 1)
-    def bits(s):
-        b = 1 if 1 <= len(s) <= 8 and an(s) else 0
-        b += 2 if len(s) == 1 and an(s) else 0
-        b += 4 if len(s) == 2 and an(s[0]) and al(s[1]) else 0
-        b += 8 if len(s) == 2 and al(s[0]) and dg(s[1]) else 0
-        return b
-    return sum(bits(s) for s in picks) + len("ca-islamic-civil" + x) + 2 + 10 + 3
+
+def _w244_db_pooled_transaction(i):
+    """db-pooled-transaction"""
+    return 3 + 1 + 2 + 5
+
+
+def _w244_sqlite_transaction(i):
+    """sqlite-transaction"""
+    v = i % 9 + 1
+    return sum(x for x in (v, 2, 3, 10) if x > 1) + 1 + 4 + 2
+
+
+def _w244_sqlite_prepared_blob(i):
+    """sqlite-prepared-blob"""
+    v = i % 9 + 1
+    ns = sorted(x for x in (1, v, v + 1, v + 2) if x >= 2)
+    return 2 + len(ns) + ns[0] + 0 + 9 + v + 8 + 1
+
+
+def _w244_sqlite_failures(i):
+    """sqlite-failures"""
+    v = i % 9 + 1
+    return len("SQLITE_1") + 2 + 3 + v + 2 + 4
+
+
+def _w244_sqlite_file_pool(i):
+    """sqlite-file-pool"""
+    v = i % 9 + 1
+    # Page 1 holds the schema, the table takes one page.
+    return v + 3 + 2
 
 
 def _w244_locale_extensions(i):
     """locale-extensions"""
-    tags = ['de-DE-u-attr-ca-buddhist-nu-latn-t-en-h0-hybrid-x-priv', 'sr-Latn-RS-u-nu-latn', 'en-US-u-co-phonebk-x-a-b', 'zh-Hant-TW-t-ja', 'fr-CA']
-    text = tags[i % 5]
-    parts = text.split("-")
-    base, rest = [], []
-    for k, s in enumerate(parts):
-        if len(s) == 1:
-            rest = parts[k:]
-            break
-        base.append(s)
-    ext = {}
-    key = None
-    for s in rest:
-        if len(s) == 1:
-            key = s
-            ext[key] = []
-            if s == "x":
-                break
-        else:
-            ext[key].append(s)
-    u = ext.get("u", [])
-    attrs = [s for s in u[:next((k for k, s in enumerate(u) if len(s) == 2), len(u))]]
-    kw = []
-    for s in u[len(attrs):]:
-        if len(s) == 2:
-            kw.append([s])
-        else:
-            kw[-1].append(s)
-    suffix = ("-" + "-".join(rest)) if rest else ""
-    return (len(attrs) + 10 * len(kw) + (len("-".join(kw[0])) if kw else 0) + 100 * len(ext.get("t", []))
-            + len("-".join(base)) + len(suffix) + len(text))
+    # Attributes, keywords, the value of nu, subtags of t, extensions, private-use subtags, the tag without them, the tag.
+    return [
+        1 + 10 * 2 + len("latn") + 100 * 3 + 1000 * 2 + 10000 + len("de-DE") + len("de-DE-t-en-h0-hybrid-u-attr-ca-buddhist-nu-latn-x-priv"),
+        10 + len("latn") + 1000 + len("sr-Latn-RS") + len("sr-Latn-RS-u-nu-latn"),
+        10 + 1000 + 10000 * 2 + len("en-US") + len("en-US-u-co-phonebk-x-a-b"),
+        100 + 1000 + len("zh-Hant-TW") + len("zh-Hant-TW-t-ja"),
+        2 * len("fr-CA"),
+    ][i % 5]
 
 
 def _w244_locale_fields(i):
     """locale-fields"""
-    def canon(t):
-        out = []
-        after = False
-        for k, s in enumerate(t.split("-")):
-            if after or len(s) == 1:
-                after = True
-                out.append(s.lower())
-            elif k > 0 and len(s) == 4:
-                out.append(s.title())
-            elif k > 0 and len(s) == 2:
-                out.append(s.upper())
-            else:
-                out.append(s.lower())
-        return "-".join(out)
-    tags = ["SR-latn-rs", "en-us", "zh-HANT-tw-x-p", "de", "pt-BR-u-nu-arab"]
-    c = canon(tags[i % 5])
-    o = canon(tags[(i + 1) % 5])
-    parts = c.split("-")
-    base = []
-    for s in parts:
-        if len(s) == 1:
-            break
-        base.append(s)
-    lang = base[0]
-    script = next((s for s in base[1:] if len(s) == 4), "")
-    region = next((s for s in base[1:] if len(s) == 2 or (len(s) == 3 and s.isdigit())), "")
-    return (len(lang) + 10 * len(script) + 100 * len(region) + len("-".join(base)) + (1000 if c < o else 2000)
-            + len(canon(tags[(i + 2) % 5])) + len("YYYY-MM-DD") + 10000 * len(parts))
+    # Language, script, region, variants, extlangs and the canonical tag.
+    given = [("sr", "Latn", "RS", 0, 0, "sr-Latn-RS"), ("en", "", "US", 0, 0, "en-US"), ("zh", "Hant", "TW", 0, 0, "zh-Hant-TW-x-p"),
+             ("de", "", "", 1, 0, "de-1996"), ("sgn", "", "BR", 0, 1, "sgn-abc-BR-u-nu-arab")]
+    language, script, region, variants, extlangs, tag = given[i % 5]
+    other = "pt" + ["", "-Latn"][i % 2] + ["-BR", "-PT", "-419"][i % 3]
+    return (len(language) + 10 * len(script) + 100 * len(region) + 1000 * variants + 10000 * extlangs + len(tag) + len(other)
+            + (1 if tag < other else 2) + len("YYYY-MM-DD"))
 
 
-def _w244_locale_filtered(i):
-    """locale-filtered"""
+def _w244_locales_chosen(i):
+    """locales-chosen"""
     available = ["en-US", "en-GB", "de", "de-CH", "fr-CA", "sr-Latn-RS"]
     ranges = ["en", "de-ch", "fr", "sr-latn", "*", "zh"]
     req = [ranges[i % 6], ranges[(i + 2) % 6]]
@@ -2093,7 +1765,7 @@ def _w244_locale_filtered(i):
                 parts.pop()
         return "de"
     looked = lookup(["en-us-x-a", "de-ch-1901", "fr-fr", "zh-hant"][i % 4])
-    return len(out) + 10 * len(out) + (len(out[0]) + 2 * len(out[-1]) if out else 0) + 100 * len(looked)
+    return len(out) + 10 * (len(out[0]) + len(out[-1]) if out else 0) + 100 * len(looked) + len(available)
 
 
 def _w244_locale_number_print(i):
@@ -2119,61 +1791,22 @@ def _w244_locale_number_print(i):
             + code(pct + p + "%") + code(special) + (1234567 * v) % 1000 + len("2.75"))
 
 
-def _w244_locale_number_data(i):
-    """locale-number-data"""
+def _w244_locale_numbers_kept(i):
+    """locale-numbers-kept"""
     v = i % 9 + 1
     code = lambda text: sum(ord(c) for c in text)
-    # CLDR 46: en percent "#,##0%", de "#,##0\u00a0%" (kind 2); patterns keep {minus} and {percent}
-    # tokens that template() replaces with the symbols; ar-EG writes arab digits.
-    suffix = "%" if i % 2 == 0 else "\u00a0%"
-    return code(suffix.replace("%", "{percent}")) + code("{minus}") + 3 + code(suffix) + 1 + code("".join(chr(0x660 + int(d)) for d in "12" + str(v)))
+    german = lambda n: "{:,}".format(n).replace(",", ".")
+    # CLDR 46: the usual digits are up to three after the point; de writes a space before the sign of thousandths.
+    return (code(german(v * 1000000 + 234567) + ",25") + code(german(-1000 * v)) + code(str(v) + "\u00a0\u2030")
+            + code("".join(chr(0x660 + int(d)) for d in "12" + str(v))) + code(".") + len("%d.2345e3" % v))
 
 
-def _w244_locale_number_magnitude(i):
-    """locale-number-magnitude"""
-    import decimal
-    D = decimal.Decimal
+def _w244_locale_money(i):
+    """locale-money"""
     v = i % 9 + 1
-    value = D("12.%d%d5" % (i % 3, v)).scaleb(i % 3 - 1)
-    q = value.quantize(D("0.01"), rounding=decimal.ROUND_HALF_EVEN)
-    whole, _, frac = format(q, "f").partition(".")
-    frac = frac.rstrip("0") or "0"
-    ascii_text = whole + "." + frac
-    raw = len(str(4560 * v)) - 1 - 2
-    return (raw + 10 * (value.adjusted() + 2) + 100 * len(whole) + len(frac) + 1000 * len(ascii_text) + 10000 * (q.adjusted() + 2)
-            + int(whole))
-
-
-def _w244_locale_number_printing(i):
-    """locale-number-printing"""
-    # CLDR 46 number symbols: group, decimal, the space before a percent sign.
-    SYMBOLS = {"en": (",", ".", ""), "de": (".", ",", "\u00a0"), "fr": ("\u202f", ",", "\u00a0")}
     code = lambda text: sum(ord(c) for c in text)
-    def grouped(n, loc):
-        g, d, p = SYMBOLS[loc]
-        text = "{:,}".format(abs(n)).replace(",", g)
-        return ("-" if n < 0 else "") + text
-    def localized_decimal(text, loc):
-        g, d, p = SYMBOLS[loc]
-        whole, _, frac = text.partition(".")
-        return grouped(int(whole), loc) + (d + frac if frac else "")
-
-    import decimal
-    v = i % 9 + 1
-    loc = ["en", "de"][i % 2]
-    g, d, p = SYMBOLS[loc]
-    value = decimal.Decimal(12345 * v).scaleb(-2)
-    # A percent printing takes the value as already scaled.
-    q = value.quantize(decimal.Decimal("0.1"), rounding=decimal.ROUND_HALF_EVEN)
-    text = format(q, "f").rstrip("0").rstrip(".")
-    printed = localized_decimal(text, loc) + (p + "%" if i % 3 == 0 else "")
-    return code(printed) + 3 + 10 * (i % 3 + 1) + 100 * 2 + 1000 * 4
-
-
-def _w244_locale_number_zeroes(i):
-    """locale-number-zeroes"""
-    count = i % 17
-    return count + (1 if count > 0 else 5)
+    return (code("$%d,234.57" % v) + code("-0,%d0\u00a0\u20ac" % v) + code("\u00a5%d,000" % v)
+            + code("%d.00 US dollars" % v))
 
 
 def _w244_locale_case_currency(i):
@@ -2216,10 +1849,8 @@ def _w244_locale_gregorian_names(i):
             "de": "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag",
             "fr": "lundi mardi mercredi jeudi vendredi samedi dimanche"}
 
-    v = i % 9 + 1
     era = {"en": "AD", "de": "n. Chr.", "fr": "ap. J.-C."}[loc]
-    return (code(MONTHS[loc].split()[i % 12]) + code(DAYS[loc].split()[i % 7]) + code(era) + code("AM" if i % 24 < 12 else "PM")
-            + code("%02d" % v) + 1 + 1)
+    return (code(MONTHS[loc].split()[i % 12]) + code(DAYS[loc].split()[i % 7]) + code(era) + code("AM" if i % 24 < 12 else "PM"))
 
 
 def _w244_locale_localized_times(i):
@@ -2261,9 +1892,17 @@ def _w244_locale_localized_times(i):
     names = {"en": ("Central European Standard Time", "Central European Summer Time"),
              "de": ("Mitteleurop\u00e4ische Normalzeit", "Mitteleurop\u00e4ische Sommerzeit"),
              "fr": ("heure normale d\u2019Europe centrale", "heure d\u2019\u00e9t\u00e9 d\u2019Europe centrale")}[loc]
-    combination = "{1} {0}" if loc == "fr" else "{1}, {0}"
     return (code(short_time(h, m)) + code(short_both(local, h, m)) + code(short_both(plus3.date(), plus3.hour, plus3.minute))
-            + code(short_both(there.date(), there.hour, there.minute)) + code(names[1 if summer else 0]) + code(combination))
+            + code(short_both(there.date(), there.hour, there.minute)) + code(names[1 if summer else 0]))
+
+
+def _w244_locale_dates_kept(i):
+    """locale-dates-kept"""
+    months = "January February March April May June July August September October November December".split()
+    y, m, d = 2000 + i % 30, 1 + i % 12, 1 + i % 28
+    # CLDR 46: the medium date and time of de, the long date of en.
+    text = "%02d.%02d.%d" % (d, m, y) + "%s %d, %d" % (months[m - 1], d, y) + "%02d:%02d:%02d" % (i % 24, i * 7 % 60, i % 60)
+    return sum(ord(c) for c in text)
 
 
 def _w244_locale_gmt_offset(i):
@@ -2321,14 +1960,11 @@ def _w244_locale_cldr_numbers(i):
     return grand + 2 * len(prefix) + (30 if known else 300) + (400 if len(letter) == 1 and letter.isalpha() else 0) + 1000 + 2000
 
 
-def _w244_locale_preferred(i):
-    """locale-preferred"""
-    lists = [["de-DE", "fr", "und"], ["pt-BR"], ["und"], ["und"]]
-    values = lists[i % 4]
-    if i % 5 == 0:
-        values = ["sr-Latn-RS", "en"]
-    # LANGUAGE de_DE:fr:de_DE.UTF-8:C -> de-DE, fr, und (the duplicate dropped); C and POSIX are und.
-    return len(values) + 10 * len(values[0]) + 100 * len(values)
+def _w244_system_locales(i):
+    """system-locales"""
+    # de_DE:fr:de_DE.UTF-8:? is de-DE and fr; C is no language, for which the program takes und; @latin is a script.
+    values = [["de-DE", "fr"], ["pt-BR"], [], ["sr-Latn-RS"]][i % 4]
+    return len(values) + 10 * len((values + ["und"])[0])
 
 
 def _w244_crypto_aead_text(i):
@@ -2336,7 +1972,7 @@ def _w244_crypto_aead_text(i):
     v = i % 9 + 1
     text = "note " + str(v) * 2
     # An AEAD ciphertext is the plaintext length plus a 16-byte tag; a changed AAD fails authentication.
-    return (1 if i % 2 == 0 else 2) + len(text) + 10 * (len(text) + 16) + len(text) + 100
+    return 12 + len(text) + 10 * (len(text) + 16) + len(text) + 100
 
 
 def _w244_crypto_xchacha(i):
@@ -2394,8 +2030,7 @@ def _w244_crypto_key_format(i):
         body = base64.b64encode(der).decode()
         lines = [body[k:k + 64] for k in range(0, len(body), 64)]
         return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(lines), kind)
-    # A PEM RSA key has no signature scheme, so it signs and verifies nothing.
-    return ((1 if which == 0 else 3) + 2 * (i % 4 + 1) + 10 * len(pem("PRIVATE KEY", pem_der(privates[which])))
+    return (1 + 2 * (2 if which == 0 else 3) + 10 * len(pem("PRIVATE KEY", pem_der(privates[which])))
             + 100000 * len(pem("PUBLIC KEY", pem_der(publics[which]))))
 
 
@@ -2405,7 +2040,7 @@ def _w244_crypto_hmac_secret(i):
     key = ("k" + str(v)).encode()
     tag = hmac.new(key, ("part" + str(v)).encode() + bytes([i % 256]), hashlib.sha256).hexdigest()
     params = "m=19456,t=2,p=1" if i % 2 == 0 else "m=%d,t=%d,p=1" % (1024 * v, v)
-    return int(tag[0], 16) + 16 + 0 + 64 + 128 * len(key) + 1000 * 3 + 10000 * len(params)
+    return int(tag[0], 16) + 16 + 0 + 64 + 128 * len(key) + 10000 * len(params)
 
 
 def _w244_crypto_host_nonce(i):
@@ -2420,7 +2055,8 @@ def _w244_crypto_host_nonce(i):
 def _w244_crypto_x509_values(i):
     """crypto-x509-values"""
     v = i % 9 + 1
-    return 2 + 10 * 2 + 100 * v + 1000 * (2 if i % 3 == 0 else 1) + 10000 * len("1.3.6.1.5.5.7.3." + str(v)) + (100000 if i % 2 == 0 else 0)
+    text = "CN=host" + str(v) + ", O=Org + OU=Unit\\, " + str(v)
+    return len("host" + str(v)) + 10 * 2 + 100 * len(text) + 1000 * len("Unit, " + str(v)) + (100000 if i % 2 == 0 else 0)
 
 
 def _w244_crypto_x509_extensions(i):
@@ -2438,7 +2074,7 @@ def _w244_crypto_x509_chain(i):
     """crypto-x509-chain"""
     # localhost is the leaf's DNS name; example.org is not, so the name check fails.
     path = 2 if i % 2 == 0 else 100
-    return path + 1000 * (i % 4 + 1) + 10 * 2
+    return path + 10 * 2
 
 
 def _w244_fs_path_forms(i):
@@ -2482,6 +2118,18 @@ def _w244_fs_entries(i):
     """fs-entries"""
     x = str(i % 9 + 1)
     return 0 + 2 + 0 + 8 + 16 * len("data" + x)
+
+
+def _w244_fs_files(i):
+    """fs-files"""
+    x = str(i % 9 + 1)
+    lines = ["one", "two" + x, "three" + x]
+    text = "\n".join(lines)
+    bits = i % 8
+    owner = "".join(c if bits & (4 >> k) else "-" for k, c in enumerate("rwx"))
+    private = 1 if bits == 0 else 0
+    return (len(lines) + 10 * len(lines[1]) + 100 * len(text) + 10000 * 3 + 100000 * len(text[4:]) + 10000000 * len(text)
+            + 1000000000 + 2 * 9 + 3 * private + 5 * len(owner) + (11 if "w" in owner else 0))
 
 
 def _w244_fs_tree_links(i):
@@ -2590,11 +2238,9 @@ def _w244_logging_writers(i):
 
 def _w244_logging_names_fields(i):
     """logging-names-fields"""
-    x = str(i % 9 + 1)
     db = i % 2 == 0
     rank = i % 5
-    name = "app." + ("db" if db else "web")
-    return ((1 if name < "app.m" else 2) + 10 * len(name + ".q" + x) + 100 * 3 + 1000 * 2
+    return (100 * 3 + 1000 * 2
             + (10000 if (rank >= 0 if db else rank >= 2) else 0) + (100000 if rank >= 3 else 0))
 
 
@@ -2609,16 +2255,14 @@ def _w244_logging_lines(i):
     name = "app." + ("db" if i % 2 == 0 else "web")
     fields = json.dumps({"password": "s" + x, "id": v}, separators=(",", ":"))
     line = '%s+01:00 level=%s name="%s" process=42 message="m%s" fields=%s' % (when.strftime("%Y-%m-%dT%H:%M:%S"), names[rank], name, x, fields)
-    return (len(line) + 1000 + (10000 if rank < 2 else 20000) + 100000 * (1 if rank == 3 else 0) + 1000000 * len("svc.c" + x) + 10000000)
+    return (len(line) + 1000 + (10000 if rank < 2 else 20000) + 1000000 * len("svc.c" + x) + 10000000)
 
 
 def _w244_logging_logger_rotation(i):
     """logging-logger-rotation"""
-    v = i % 9 + 1
     debug = 1 if i % 3 == 0 else 0
-    # The suffix is the RFC 3339 time with ":" written "-", then "-" and the index.
-    suffix = "2023-11-14T22-13-20Z-%d" % v
-    return debug + 1 + 1 + 10 * 0 + (100 if i * 600 >= 3600 else 0) + 1000 * len(suffix)
+    # The file was begun at 22:13:20 and rotates in a later clock hour; the suffix is the RFC 3339 time with "-" for ":".
+    return debug + 1 + (100 if 13 * 60 + 20 + i * 600 >= 3600 else 0) + 1000 * len("2023-11-14T22-13-20Z")
 
 
 def _w244_logging_files(i):
@@ -2685,12 +2329,13 @@ WORK244 = {
     'collections-set-difference': _w244_collections_set_difference,
     'collections-set-edits': _w244_collections_set_edits,
     'collections-sorted': _w244_collections_sorted,
+    'compare-keys': _compare_keys,
     'collections-ordering-search': _w244_collections_ordering_search,
     'collections-heap-deque': _w244_collections_heap_deque,
     'collections-frequencies': _w244_collections_frequencies,
     'digest-blake2b': _w244_digest_blake2b,
     'digest-blake2s': _w244_digest_blake2s,
-    'digest-legacy-blocks': _w244_digest_legacy_blocks,
+    'digest-legacy': _w244_digest_legacy,
     'digest-sha2-small': _w244_digest_sha2_small,
     'digest-sha2-wide': _w244_digest_sha2_wide,
     'digest-sha3-small': _w244_digest_sha3_small,
@@ -2709,12 +2354,14 @@ WORK244 = {
     'toml-temporal': _w244_toml_temporal,
     'toml-maybe-scalars': _w244_toml_maybe_scalars,
     'toml-values-built': _w244_toml_values_built,
+    'cbor-round-trip': _cbor_round_trip,
     'json-node-reads': _w244_json_node_reads,
     'json-node-shape': _w244_json_node_shape,
     'json-maybe-reader': _w244_json_maybe_reader,
     'json-maybe-presence': _w244_json_maybe_presence,
     'json-presence-reader': _w244_json_presence_reader,
     'json-streaming': _w244_json_streaming,
+    'json-changes': _json_changes,
     'plist-xml-source': _w244_plist_xml_source,
     'plist-xml-text': _w244_plist_xml_text,
     'plist-dictionary-reads': _w244_plist_dictionary_reads,
@@ -2730,54 +2377,31 @@ WORK244 = {
     'url-parts-edit': _w244_url_parts_edit,
     'url-query': _w244_url_query,
     'url-form': _w244_url_form,
-    'db-value-capture-scalars': _w244_db_value_capture_scalars,
-    'db-value-capture-text': _w244_db_value_capture_text,
-    'db-value-capture-protocol': _w244_db_value_capture_protocol,
-    'db-value-print': _w244_db_value_print,
-    'db-value-kinds': _w244_db_value_kinds,
-    'db-value-readers': _w244_db_value_readers,
-    'db-value-native': _w244_db_value_native,
-    'db-column-reader-typed': _w244_db_column_reader_typed,
-    'db-page-reader': _w244_db_page_reader,
-    'db-maybe-reader': _w244_db_maybe_reader,
-    'db-maybe-presence': _w244_db_maybe_presence,
-    'db-presence-reader': _w244_db_presence_reader,
     'db-statement-values': _w244_db_statement_values,
-    'sqlite-session-execute': _w244_sqlite_session_execute,
-    'sqlite-session-rows': _w244_sqlite_session_rows,
-    'sqlite-session-prepare': _w244_sqlite_session_prepare,
-    'sqlite-transaction-control': _w244_sqlite_transaction_control,
-    'sqlite-transaction-work': _w244_sqlite_transaction_work,
-    'sqlite-blob-session': _w244_sqlite_blob_session,
-    'sqlite-script': _w244_sqlite_script,
-    'sqlite-backup': _w244_sqlite_backup,
-    'sqlite-failures': _w244_sqlite_failures,
-    'sqlite-prepared-transaction': _w244_sqlite_prepared_transaction,
-    'sqlite-acquisition': _w244_sqlite_acquisition,
-    'db-pool-state-lease': _w244_db_pool_state_lease,
-    'db-pool-state-retire': _w244_db_pool_state_retire,
-    'db-pooled-connection': _w244_db_pooled_connection,
-    'db-pooled-transaction': _w244_db_pooled_transaction,
-    'db-pool-prepared': _w244_db_pool_prepared,
-    'db-physical': _w244_db_physical,
+    'db-row-readers': _w244_db_row_readers,
+    'db-row-maybes': _w244_db_row_maybes,
     'db-query-forms': _w244_db_query_forms,
-    'locale-subtag-shapes': _w244_locale_subtag_shapes,
-    'locale-subtag-keys': _w244_locale_subtag_keys,
+    'db-pool-lease': _w244_db_pool_lease,
+    'db-pool-direct': _w244_db_pool_direct,
+    'db-pooled-transaction': _w244_db_pooled_transaction,
+    'sqlite-transaction': _w244_sqlite_transaction,
+    'sqlite-prepared-blob': _w244_sqlite_prepared_blob,
+    'sqlite-failures': _w244_sqlite_failures,
+    'sqlite-file-pool': _w244_sqlite_file_pool,
     'locale-extensions': _w244_locale_extensions,
     'locale-fields': _w244_locale_fields,
-    'locale-filtered': _w244_locale_filtered,
+    'locales-chosen': _w244_locales_chosen,
     'locale-number-print': _w244_locale_number_print,
-    'locale-number-data': _w244_locale_number_data,
-    'locale-number-magnitude': _w244_locale_number_magnitude,
-    'locale-number-printing': _w244_locale_number_printing,
-    'locale-number-zeroes': _w244_locale_number_zeroes,
+    'locale-numbers-kept': _w244_locale_numbers_kept,
+    'locale-money': _w244_locale_money,
     'locale-case-currency': _w244_locale_case_currency,
     'locale-gregorian-names': _w244_locale_gregorian_names,
     'locale-localized-times': _w244_locale_localized_times,
+    'locale-dates-kept': _w244_locale_dates_kept,
     'locale-gmt-offset': _w244_locale_gmt_offset,
     'locale-cldr-gregorian': _w244_locale_cldr_gregorian,
     'locale-cldr-numbers': _w244_locale_cldr_numbers,
-    'locale-preferred': _w244_locale_preferred,
+    'system-locales': _w244_system_locales,
     'crypto-aead-text': _w244_crypto_aead_text,
     'crypto-xchacha': _w244_crypto_xchacha,
     'crypto-ed25519-x25519': _w244_crypto_ed25519_x25519,
@@ -2811,6 +2435,7 @@ WORK244 = {
     'logging-names-fields': _w244_logging_names_fields,
     'logging-lines': _w244_logging_lines,
     'logging-logger-rotation': _w244_logging_logger_rotation,
+    'fs-files': _w244_fs_files,
     'logging-files': _w244_logging_files,
     'logging-rotating-file': _w244_logging_rotating_file,
     'os-environment-read': _w244_os_environment_read,
@@ -2840,8 +2465,8 @@ def work244_contribution(name, i):
 # documented delimiters of Probe/@int/%string:int plus each decimal value.
 # time-zone-work uses Berlin in January 2024 (CET, +3600 seconds, no DST);
 # fixed-clock cases derive all dates from the Unix epoch. No host zone is read.
-# i18n-mo-membership uses a hand-built little-endian GNU MO revision-0 layout:
-# two records, metadata and key; its one-byte translation is ASCII 65+v.
+# i18n-mo-membership counts the bytes of a GNU MO file of two messages: 28 of the
+# head, 16 for each message, and the ids and texts with a zero after each.
 # Continuous results are reduced to coarse integers away from rounding borders.
 # Pearson correlation of an exactly fitted line is rounded before reduction,
 # because IEEE floating-point evaluation can produce a value just below 1.
@@ -2871,14 +2496,12 @@ TAIL244_ORACLES = {
     'unicode-numeric-value': lambda i, v, x: v+(3 if v%2==0 else 4),
     'text-layout-new': lambda i, v, x: 16+len(x),
     'config-settings-scalars': lambda i, v, x: 2*v+len(x)+2,
-    'config-settings-layers': lambda i, v, x: v+4*len(x)+3,
-    'config-key-index': lambda i, v, x: v+1,
-    'config-overlay-work': lambda i, v, x: 2*len(x)+1+v,
-    'config-value-work': lambda i, v, x: 6*len(x)+11,
+    'config-settings-layers': lambda i, v, x: 2*v+len(x)+8,
     'config-document-work': lambda i, v, x: 2*len(x),
-    'config-ini-write': lambda i, v, x: 4*len(x)+19,
-    'debug-dumper-work': lambda i, v, x: 103+6*len(x),
+    'config-ini-write': lambda i, v, x: 2*len(f'[s]\nn = {x}\ntext = a b\n'),
+    'debug-dumper-work': lambda i, v, x: 101+5*len(x),
     'io-reading-work': lambda i, v, x: 2*v+3,
+    'io-text-input': lambda i, v, x: 12+len(str(v)) + 1+len(str(v)) + 2*2 + 3*5 + 2*v+3 + 4,
     'io-buffer-writing': lambda i, v, x: 3*v+11+2*sum(map(ord,x)),
     'io-transfer-work': lambda i, v, x: len(x)+1+120+sum(map(ord,x)),
     'io-input-work': lambda i, v, x: v+9,
@@ -2886,14 +2509,13 @@ TAIL244_ORACLES = {
     'io-async-writing': lambda i, v, x: v+4,
     'io-timed-reading': lambda i, v, x: v,
     'archive-metadata-work': lambda i, v, x: 2*v+2,
-    'archive-budget-work': lambda i, v, x: 194-2*v+2*len(x),
-    'archive-stream-read': lambda i, v, x: len(x)+3,
-    'archive-stream-write': lambda i, v, x: len(x)+3,
-    'archive-tar-stream': lambda i, v, x: len(x)+3,
-    'archive-zip-compression': lambda i, v, x: v%10+9,
+    'archive-budget-work': lambda i, v, x: len(x)+2+v,
+    'archive-stream-read': lambda i, v, x: 8+v,
+    'archive-stream-write': lambda i, v, x: 3072+v,
+    'archive-tar-stream': lambda i, v, x: v+4+len(x),
+    'archive-zip-compression': lambda i, v, x: 5+len(x),
     'compression-native-write': lambda i, v, x: v+256,
     'compression-native-read': lambda i, v, x: v+256,
-    'compression-output-work': lambda i, v, x: v+256,
     'compression-failure-work': lambda i, v, x: v,
     'net-failure-work': lambda i, v, x: 2*v+2,
     'net-ip-work': lambda i, v, x: 513+v,
@@ -2909,31 +2531,26 @@ TAIL244_ORACLES = {
     'message-header-work': lambda i, v, x: len(x)+4+sum(("X-Count: "+x+"\r\nx-count: next\r\n").encode()),
     'cli-argument-items': lambda i, v, x: 2*v+1,
     'cli-invocation-values': lambda i, v, x: len(x)+v+7,
-    'cli-command-help': lambda i, v, x: len("Usage: tool"+x+"\nA tool\n")+len("complete -c 'tool"+x+"' -f\n"),
+    'cli-command-help': lambda i, v, x: len("Usage: tool\n\nA tool\n\nOptions:\n  -h, --help  Show this help\n")+len("complete -c 'tool' -f -l 'help'\ncomplete -c 'tool' -f -s 'h'\n"),
     'csv-stream-row': lambda i, v, x: len(x)+3,
-    'template-write-work': lambda i, v, x: sum(("A"+x+"B"+x+"<p>"+x+"</p>").encode()),
-    'template-sections-work': lambda i, v, x: sum((("yes" if v%2==0 else "")+x+"é"+x).encode())+30-len(x),
-    'template-program-parts': lambda i, v, x: 5+2*len(x),
-    'template-library-names': lambda i, v, x: 2*len(x)+2,
-    'i18n-catalog-entries': lambda i, v, x: len(x)+2,
+    'i18n-catalog-entries': lambda i, v, x: len(x)+len("one")+1,
     'i18n-fallback-plural': lambda i, v, x: (3 if v==1 else 4)+1,
-    'i18n-plural-operands': lambda i, v, x: v+58+int(2<=v%10<=4),
-    'i18n-gettext-charset': lambda i, v, x: 1+len(x)+sum(("é"+x).encode("utf-8" if v%2==0 else "latin1")),
-    'i18n-gettext-metadata': lambda i, v, x: 6+len(x),
+    'i18n-plural-operands': lambda i, v, x: v+2+50+5+100+int(v%10==2 and v%100!=12),
+    'i18n-gettext-metadata': lambda i, v, x: len(x)+1,
     'i18n-gettext-rule': lambda i, v, x: int(v!=1),
     'i18n-po-build': lambda i, v, x: len('# '+x+'\nmsgid "key"\nmsgstr "'+x+'"\n'),
-    'i18n-mo-membership': lambda i, v, x: 65+v+int(v%2==0),
+    'i18n-mo-membership': lambda i, v, x: 28+32+1+4+len("Language: en\n")+1+len(x)+1+len(x),
     'statistics-sample-work': lambda i, v, x: 8+int(statistics.mean([v,v+1,v+2,v+4]))+int(statistics.geometric_mean([v,v+1,v+2,v+4]))+int(statistics.harmonic_mean([v,v+1,v+2,v+4]))+2*v+3+sum(map(int,statistics.quantiles([v,v+1,v+2,v+4],n=4))),
     'statistics-spread-work': lambda i, v, x: int(statistics.variance([v,v+1,v+4])*1000)+int(statistics.stdev([v,v+1,v+4])*1000)+int(statistics.pvariance([v,v+1,v+4])*1000)+int(statistics.pstdev([v,v+1,v+4])*1000),
     'statistics-pairs-work': lambda i, v, x: v+5,
     'statistics-modes-work': lambda i, v, x: 4*v+4,
-    'calendar-month-items': lambda i, v, x: v%20+1+calendar.monthrange(2024,v%12+1)[1]+calendar.Calendar().monthdatescalendar(2024,v%12+1)[0][0].day+calendar.Calendar().monthdatescalendar(2024,v%12+1)[-1][-1].day+v+2,
+    'calendar-month-items': lambda i, v, x: v%20+1+calendar.monthrange(2024,v%12+1)[1]+calendar.Calendar().monthdatescalendar(2024,v%12+1)[0][0].day+calendar.Calendar().monthdatescalendar(2024,v%12+1)[-1][-1].day+v-(v-1)%7+2,
     'calendar-iso-week': lambda i, v, x: datetime.date.fromisocalendar(2024,v,1).toordinal()+datetime.date.fromisocalendar(2024,v,7).toordinal()+1+int(calendar.isleap(2024+v)),
     'csv-record-values': lambda i, v, x: len(x)+2*v+2,
     'csv-record-next': lambda i, v, x: len(x),
-    'csv-field-render': lambda i, v, x: 4*len(x)+24,
-    'csv-dialect-work': lambda i, v, x: 4*len(x)+27,
-    'diff-render-work': lambda i, v, x: len("".join(difflib.unified_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1)))+len("".join(difflib.context_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="left",tofile="right",n=1))),
+    'csv-field-render': lambda i, v, x: 3*len(x)+11,
+    'csv-dialect-work': lambda i, v, x: 2*len(x)+10,
+    'diff-render-work': lambda i, v, x: len("".join(difflib.unified_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="before",tofile="after",n=1)))+len("".join(difflib.context_diff(["start\n","old"+x+"\n","end\n"],["start\n","new"+x+"\n","end\n"],fromfile="before",tofile="after",n=1))),
 }
 # END #244 TAIL WORK
 
@@ -2944,7 +2561,8 @@ LAST244_ORACLES = {
     # Two sends then two next(): some(i%5), some(i%3).
     'channel-next': lambda i: (i % 5 + i % 3) % 7,
     # "data-<digit>" and "hidden": six characters each.
-    'html-attribute': lambda i: (6 + 6) % 7,
+    'html-tag': lambda i: len('<a href="' + html.escape('/?a=1&b=' + str(i % 9 + 1)) + '" title="' + str(i % 9 + 1) + '">') % 7,
+    'html-page': lambda i: (len('/?a=1&b=' + str(i % 9 + 1)) + len('Tea & milk')) % 7,
     # The worker bound as given.
     'parallel-workers': lambda i: (i % 4 + 1) % 7,
 }

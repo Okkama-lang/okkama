@@ -2,7 +2,7 @@ module bible/tally_settings v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 
 // The order of precedence: a flag, then the environment, then the default.
 // The environment is a value given to the object, never read behind its back.

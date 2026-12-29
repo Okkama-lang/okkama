@@ -1,410 +1,368 @@
 module http/internal/http2_frame v1.0.0;
 
-// HTTP/2 frames (RFC 9113 §4): the 9-byte header, the payload, the rules every
-// frame must follow, and the faults that end a stream or a connection.
+// The frames of HTTP/2 (RFC 9113 §4, §6), and the two ways in which what a peer sends can be wrong: for one stream, or for
+// the whole connection.
 //
 // Internal to the http modules; programs do not import it.
 
-// Internal wire values; these do not publish a session or stable public frame API.
-enum Http2FaultScope = (connection, stream);
+import "async/atomic" take Atomic;
+import "encoding/charset" take Latin1Encoded;
+import "io/stream" take AsyncReading;
 
-// A protocol fault: its scope, the error code to send, the stream and why.
-enum Http2Fault is Error = (detailed(
-    scope is Http2FaultScope,
-    code is int,
-    stream is int,
-    reason is string
-));
+// The types of frames.
+const H2_DATA = 0;
 
-// The fields of a fault, for code that routes or reports it.
-object Http2FaultView {
-    has fault is Http2Fault;
+const H2_HEADERS = 1;
 
-    // The fields of fault.
-    Http2FaultView(fault is Http2Fault) {
-        self.fault = fault;
-    }
+const H2_PRIORITY = 2;
 
-    // Stream or connection.
-    scope() is Http2FaultScope {
-        match fault {
-            case Http2Fault.detailed(scope, _, _, _) {
-                scope;
-            }
-        }
-    }
+const H2_RST_STREAM = 3;
 
-    // The HTTP/2 error code.
-    code() is int {
-        match fault {
-            case Http2Fault.detailed(_, code, _, _) {
-                code;
-            }
-        }
-    }
+const H2_SETTINGS = 4;
 
-    // The stream, 0 for the connection.
-    stream() is int {
-        match fault {
-            case Http2Fault.detailed(_, _, stream, _) {
-                stream;
-            }
-        }
-    }
+const H2_PUSH_PROMISE = 5;
 
-    // Why.
-    reason() is string {
-        match fault {
-            case Http2Fault.detailed(_, _, _, reason) {
-                reason;
-            }
-        }
-    }
-}
+const H2_PING = 6;
 
-// The header of a frame: type, flags, stream and payload length.
-object Http2FrameHeader {
-    has kind, flags is byte;
-    has stream, length is int;
+const H2_GOAWAY = 7;
 
-    // As given; Http2Fault for a stream or length out of range.
-    Http2FrameHeader(kind is byte, flags is byte, stream is int, length is int) {
-        confirm stream >= 0 && stream <= 2147483647 && length >= 0 && length <= 16777215
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                1,
-                0,
-                "invalid frame coordinates"
-            );
+const H2_WINDOW_UPDATE = 8;
+
+const H2_CONTINUATION = 9;
+
+// The flags of frames.
+const H2_ACK = 1;
+
+const H2_END_STREAM = 1;
+
+const H2_END_HEADERS = 4;
+
+const H2_PADDED = 8;
+
+const H2_PRIORITIZED = 32;
+
+// The codes that RST_STREAM and GOAWAY carry (RFC 9113 §7).
+const H2_NO_ERROR = 0;
+
+const H2_PROTOCOL_ERROR = 1;
+
+const H2_INTERNAL_ERROR = 2;
+
+const H2_FLOW_CONTROL_ERROR = 3;
+
+const H2_STREAM_CLOSED = 5;
+
+const H2_FRAME_SIZE_ERROR = 6;
+
+const H2_REFUSED_STREAM = 7;
+
+const H2_CANCEL = 8;
+
+const H2_COMPRESSION_ERROR = 9;
+
+const H2_ENHANCE_YOUR_CALM = 11;
+
+// The most bytes of a frame, on both sides: what every peer takes, and what this one says it takes.
+const H2_FRAME_BYTES = 16384;
+
+// What a peer sent breaks the rules.
+enum Http2Fault is Error = (
+    // Nothing more can be made out of the connection.
+    connection(code is int, reason is string),
+    // The connection goes on without this stream.
+    stream(stream is int, code is int, reason is string)
+);
+
+// One frame.
+object Http2Frame {
+    has kind, stream, flags is int;
+    has payload is @byte;
+
+    // A frame of kind for a stream, or for the connection when stream is 0.
+    Http2Frame(kind is int, stream is int = 0, payload is @byte = [], flags is int = 0) {
         self.kind = kind;
-        self.flags = flags;
         self.stream = stream;
-        self.length = length;
+        self.payload = payload;
+        self.flags = flags;
     }
 
-    // The frame type.
-    kind() is byte {
-        kind;
+    // Its type, its stream, its flags and its bytes.
+    shows Frame {
+        kind is int {
+            kind;
+        }
+
+        stream is int {
+            stream;
+        }
+
+        flags is int {
+            flags;
+        }
+
+        payload is @byte {
+            payload;
+        }
     }
 
-    // The flags.
-    flags() is byte {
-        flags;
+    // Whether it carries flag.
+    flagged(flag is int) is bool {
+        flags & flag != 0;
     }
 
-    // The stream identifier.
-    stream() is int {
-        stream;
+    // The payload of DATA and HEADERS without the padding and the priority.
+    content() is @byte {
+        let padded = self.flagged(H2_PADDED);
+        let prioritized = kind == H2_HEADERS && self.flagged(H2_PRIORITIZED);
+        if !padded && !prioritized {
+            return payload;
+        }
+        let start = (if padded: 1 else: 0) + (if prioritized: 5 else: 0);
+        confirm payload.size() >= start
+            else throw Http2Fault.connection(
+                H2_FRAME_SIZE_ERROR,
+                "a frame is too short for its flags"
+            );
+        let end = payload.size() - (if padded: payload[0].int() else: 0);
+        confirm end >= start
+            else throw Http2Fault.connection(
+                H2_PROTOCOL_ERROR,
+                "a frame has more padding than bytes"
+            );
+        payload.slice(start, end);
     }
 
-    // The payload length.
-    length() is int {
-        length;
+    // The number in the four bytes of the payload from at on.
+    number(at is int = 0) is int {
+        (payload[at].int() << 24) |
+            (payload[at + 1].int() << 16) |
+            (payload[at + 2].int() << 8) |
+            payload[at + 3].int();
     }
 
-    // The 9 bytes.
-    bytes() is @byte {
+    // The nine bytes before the payload.
+    header() is @byte {
+        let size = payload.size();
         [
-            ((length >> 16) & 255).byte(),
-            ((length >> 8) & 255).byte(),
-            (length & 255).byte(),
-            kind,
-            flags,
-            ((stream >> 24) & 255).byte(),
+            (size >> 16).byte(),
+            ((size >> 8) & 255).byte(),
+            (size & 255).byte(),
+            kind.byte(),
+            flags.byte(),
+            ((stream >> 24) & 127).byte(),
             ((stream >> 16) & 255).byte(),
             ((stream >> 8) & 255).byte(),
             (stream & 255).byte()
         ];
     }
-}
 
-// A frame header read from 9 bytes.
-object ParsedHttp2FrameHeader {
-    has origin is @byte;
-    has maximum is int;
-
-    // Reads origin with payloads up to 16384 bytes.
-    ParsedHttp2FrameHeader(origin is @byte) {
-        self.origin = origin;
-        maximum = 16384;
-    }
-
-    // Reads origin with payloads up to maximum bytes.
-    ParsedHttp2FrameHeader(origin is @byte, maximum is int) {
-        confirm maximum >= 16384 && maximum <= 16777215
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                1,
-                0,
-                "invalid receive frame limit"
-            );
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    // The header; Http2Fault for a payload over the maximum.
-    header() is Http2FrameHeader {
-        confirm origin.size() == 9
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                6,
-                0,
-                "exact frame header required"
-            );
-        let length = (origin[0].int() << 16) | (origin[1].int() << 8) | origin[2].int();
-        confirm length <= maximum
-            else throw Http2Fault.detailed(Http2FaultScope.connection, 6, 0, "receive frame limit");
-        let stream = ((origin[5].int() & 127) << 24) |
-            (origin[6].int() << 16) |
-            (origin[7].int() << 8) |
-            origin[8].int();
-        Http2FrameHeader(kind: origin[3], flags: origin[4], stream: stream, length: length);
-    }
-}
-
-// A whole frame: header and payload.
-object Http2Frame {
-    has header is Http2FrameHeader;
-    has payload is @byte;
-
-    // header with payload; their lengths must agree.
-    Http2Frame(header is Http2FrameHeader, payload is @byte) {
-        confirm payload.size() == header.length()
-            else throw Http2Fault.detailed(
-                Http2FaultScope.connection,
-                6,
-                0,
-                "frame payload length"
-            );
-        self.header = header;
-        self.payload = payload;
-    }
-
-    // The header.
-    header() is Http2FrameHeader {
-        header;
-    }
-
-    // The payload.
-    payload() is @byte {
-        payload;
-    }
-
-    // The frame's bytes.
+    // The frame as it is sent.
     bytes() is @byte {
-        if payload.size() == 0 {
-            return header.bytes();
-        }
-        header.bytes() + payload;
+        if payload.size() == 0: self.header() else: self.header() + payload;
     }
 }
 
-// The rules a frame header must follow by type.
-object Http2HeaderRules {
-    has origin is Http2FrameHeader;
+// Four bytes with a number, as frames carry it.
+object Http2Number {
+    has value is int;
 
-    // The rules for origin.
-    Http2HeaderRules(origin is Http2FrameHeader) {
+    // value, from 0 to 4294967295.
+    Http2Number(value is int) {
+        self.value = value;
+    }
+
+    // The bytes.
+    bytes() is @byte {
+        [
+            ((value >> 24) & 255).byte(),
+            ((value >> 16) & 255).byte(),
+            ((value >> 8) & 255).byte(),
+            (value & 255).byte()
+        ];
+    }
+}
+
+// The bytes that a peer sends, and the frames in them. One read takes all that the connection has, so frames that came
+// together are read together (#1305).
+object Http2Input {
+    has origin is AsyncReading;
+    has held is Atomic<@byte>;
+    has at is Atomic<int>;
+
+    // What comes from origin.
+    Http2Input(origin is AsyncReading) {
         self.origin = origin;
+        held = Atomic([]);
+        at = Atomic(0);
     }
 
-    // Throws Http2Fault for a frame on the wrong stream, a fixed-size frame of
-    // another length, or a push.
-    check() is void {
-        let kind = origin.kind().int();
-        let stream = origin.stream();
-        let flags = origin.flags().int();
-        let length = origin.length();
-        if kind == 0 || kind == 1 || kind == 2 || kind == 3 || kind == 9 {
-            confirm stream > 0
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    1,
-                    0,
-                    "stream frame on stream zero"
-                );
+    // How many bytes are here.
+    size() is int {
+        held.value().size() - at.value();
+    }
+
+    // Whether what is here begins as bytes do, as far as it goes.
+    begins(bytes is @byte) is bool {
+        let start = at.value();
+        let size = if self.size() < bytes.size(): self.size() else: bytes.size();
+        held.value().slice(start, start + size) == bytes.slice(0, size);
+    }
+
+    // Whether what is here is the beginning of a DATA frame.
+    data() is bool {
+        self.size() >= 9 && held.value()[at.value() + 3].int() == H2_DATA;
+    }
+
+    // The next frame when it is here whole. Http2Fault.connection for one that is too long.
+    frame() is Maybe<Http2Frame> {
+        let bytes = held.value();
+        let start = at.value();
+        let here = bytes.size() - start;
+        if here < 9 {
+            return Maybe<Http2Frame>.none;
         }
-        if kind == 4 || kind == 6 || kind == 7 {
-            confirm stream == 0
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    1,
-                    0,
-                    "connection frame on a stream"
-                );
+        let size = (bytes[start].int() << 16) |
+            (bytes[start + 1].int() << 8) |
+            bytes[start + 2].int();
+        confirm size <= H2_FRAME_BYTES
+            else throw Http2Fault.connection(
+                H2_FRAME_SIZE_ERROR,
+                "a frame of more than 16384 bytes"
+            );
+        if here < 9 + size {
+            return Maybe<Http2Frame>.none;
         }
-        if kind == 5 {
-            throw Http2Fault.detailed(Http2FaultScope.connection, 1, 0, "server push disabled");
+        let end = start + 9 + size;
+        at.replace(end);
+        Maybe.some(Http2Frame(
+            kind: bytes[start + 3].int(),
+            stream: ((bytes[start + 5].int() & 127) << 24) |
+                (bytes[start + 6].int() << 16) |
+                (bytes[start + 7].int() << 8) |
+                bytes[start + 8].int(),
+            payload: if size == 0: [] else: bytes.slice(start + 9, end),
+            flags: bytes[start + 4].int()
+        ));
+    }
+
+    // The next size bytes; [] when they are not all here.
+    take(size is int) is @byte {
+        if self.size() < size {
+            return [];
         }
-        if kind == 2 {
-            confirm length == 5
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.stream,
-                    6,
-                    stream,
-                    "priority length"
-                );
+        let start = at.value();
+        at.replace(start + size);
+        held.value().slice(start, start + size);
+    }
+
+    // Reads what the connection has next; false when it ended.
+    async more() is bool {
+        let chunk = await origin.bytes(65536);
+        if chunk.size() == 0 {
+            return false;
         }
-        if kind == 3 || kind == 8 {
-            confirm length == 4
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    6,
-                    0,
-                    "fixed frame length"
-                );
-        }
-        if kind == 6 {
-            confirm length == 8
-                else throw Http2Fault.detailed(Http2FaultScope.connection, 6, 0, "ping length");
-        }
-        if kind == 7 {
-            confirm length >= 8
-                else throw Http2Fault.detailed(Http2FaultScope.connection, 6, 0, "goaway length");
-        }
-        if kind == 4 {
-            confirm length % 6 == 0 && ((flags & 1) == 0 || length == 0)
-                else throw Http2Fault.detailed(Http2FaultScope.connection, 6, 0, "settings length");
-        }
-        if (kind == 0 || kind == 1) && (flags & 8) != 0 {
-            confirm length > 0
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    1,
-                    0,
-                    "missing padding length"
-                );
-        }
-        if kind == 1 && (flags & 32) != 0 {
-            let minimum = if (flags & 8) != 0 {
-                6;
-            }
-            else {
-                5;
-            };
-            confirm length >= minimum
-                else throw Http2Fault.detailed(
-                    Http2FaultScope.connection,
-                    6,
-                    0,
-                    "headers priority length"
-                );
-        }
+        let bytes = held.value();
+        let start = at.value();
+        held.replace(
+            if start == bytes.size(): chunk else: bytes.slice(start, bytes.size()) + chunk
+        );
+        at.replace(0);
+        true;
     }
 }
 
-// The rules a whole frame must follow.
-object Http2FrameRules {
-    has origin is Http2Frame;
+hidden object OneChunk does AsyncReading {
+    has rest is Atomic<@@byte>;
 
-    // The rules for origin.
-    Http2FrameRules(origin is Http2Frame) {
-        self.origin = origin;
+    OneChunk(chunks is @@byte) {
+        rest = Atomic(chunks);
     }
 
-    // Throws Http2Fault for a frame that breaks them.
-    check() is void {
-        let header = origin.header();
-        Http2HeaderRules(header).check();
-        let kind = header.kind().int();
-        let stream = header.stream();
-        let flags = header.flags().int();
-        let data = origin.payload();
-        let length = data.size();
-        if kind == 8 {
-            let increment = ((data[0].int() & 127) << 24) | (data[1].int() << 16) |
-                (data[2].int() << 8) | data[3].int();
-            let scope = if stream == 0 {
-                Http2FaultScope.connection;
-            }
-            else {
-                Http2FaultScope.stream;
-            };
-            confirm increment > 0
-                else throw Http2Fault.detailed(scope, 1, stream, "zero window increment");
+    async bytes(most is int) is @byte {
+        let chunks = rest.value();
+        if chunks.size() == 0 {
+            return [];
         }
-        if kind == 0 || kind == 1 {
-            let padded = (flags & 8) != 0;
-            if padded {
-                confirm length > 0 && data[0].int() < length
-                    else throw Http2Fault.detailed(
-                        Http2FaultScope.connection,
-                        1,
-                        0,
-                        "padding length"
-                    );
-            }
-            if kind == 1 && (flags & 32) != 0 {
-                let offset = if padded {
-                    1;
-                }
-                else {
-                    0;
-                };
-                let padding = if padded {
-                    data[0].int();
-                }
-                else {
-                    0;
-                };
-                confirm length >= offset + 5 + padding
-                    else throw Http2Fault.detailed(
-                        Http2FaultScope.connection,
-                        6,
-                        0,
-                        "headers priority length"
-                    );
-            }
-        }
+        rest.replace(chunks.slice(1, chunks.size()));
+        chunks[0];
     }
 }
 
-test "a frame header is nine bytes and refuses impossible coordinates" {
-    let header = Http2FrameHeader(kind: 4.byte(), flags: 0.byte(), stream: 0, length: 6);
+test "a frame says its size, its kind, its flags and its stream" {
     test.is(
-        header.bytes(),
-        [0.byte(), 0.byte(), 6.byte(), 4.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte()]
+        Http2Frame(
+            kind: H2_DATA,
+            stream: 257,
+            payload: Latin1Encoded("abc").bytes(),
+            flags: H2_END_STREAM
+        ).bytes(),
+        [0.byte(), 0.byte(), 3.byte(), 0.byte(), 1.byte(), 0.byte(), 0.byte(), 1.byte(), 1.byte()] +
+            Latin1Encoded("abc").bytes()
     );
-    let parsed = ParsedHttp2FrameHeader(
-        [0.byte(), 0.byte(), 8.byte(), 6.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte()]
-    ).header();
-    test.is(parsed.kind().int(), 6);
-    test.is(parsed.length(), 8);
-    test.is(parsed.stream(), 0);
-    test.throws(Http2Fault) {
-        Http2FrameHeader(kind: 0.byte(), flags: 0.byte(), stream: -1, length: 0);
+}
+
+test "content is without padding and priority" {
+    let five = [0, 0, 0, 1, 7].map() -> each {
+        each.byte();
     };
-    let frame = Http2Frame(
-        header: header,
-        payload: [0.byte(), 3.byte(), 0.byte(), 0.byte(), 0.byte(), 100.byte()]
+    test.is(
+        Http2Frame(
+            kind: H2_HEADERS,
+            stream: 1,
+            payload: [2.byte()] + five + Latin1Encoded("head").bytes() + [0.byte(), 0.byte()],
+            flags: H2_PADDED | H2_PRIORITIZED
+        ).content(),
+        Latin1Encoded("head").bytes()
     );
-    test.is(frame.bytes().size(), 15);
-    Http2FrameRules(frame).check();
+    test.is(
+        Http2Frame(kind: H2_DATA, stream: 1, payload: Latin1Encoded("x").bytes()).content(),
+        Latin1Encoded("x").bytes()
+    );
     test.throws(Http2Fault) {
-        Http2Frame(header: header, payload: [0.byte()]);
+        Http2Frame(
+            kind: H2_DATA,
+            stream: 1,
+            payload: [3.byte()] + Latin1Encoded("ab").bytes(),
+            flags: H2_PADDED
+        ).content();
     };
-    let acknowledged = Http2FrameHeader(kind: 4.byte(), flags: 1.byte(), stream: 0, length: 6);
     test.throws(Http2Fault) {
-        Http2FrameRules(
-            Http2Frame(
-                header: acknowledged,
-                payload: [0.byte(), 3.byte(), 0.byte(), 0.byte(), 0.byte(), 100.byte()]
-            )
-        ).check();
+        Http2Frame(
+            kind: H2_HEADERS,
+            stream: 1,
+            payload: Latin1Encoded("abc").bytes(),
+            flags: H2_PRIORITIZED
+        ).content();
     };
-    let fault = try {
-        Http2HeaderRules(Http2FrameHeader(kind: 0.byte(), flags: 0.byte(), stream: 0, length: 0))
-            .check();
-        "";
-    }
-    catch error is Http2Fault {
-        let view = Http2FaultView(error);
-        if view.scope() == Http2FaultScope.connection {
-            "connection " + view.code().string();
-        }
-        else {
-            "stream";
-        }
+}
+
+async test "frames come out whole, whatever the chunks" {
+    let bytes = Http2Frame(kind: H2_PING, payload: Latin1Encoded("12345678").bytes()).bytes() +
+        Http2Frame(kind: H2_WINDOW_UPDATE, stream: 3, payload: Http2Number(70000).bytes()).bytes();
+    let input = Http2Input(
+        OneChunk([bytes.slice(0, 5), bytes.slice(5, 20), bytes.slice(20, bytes.size())])
+    );
+    test.ok(await input.more());
+    test.ok(input.frame() == Maybe<Http2Frame>.none);
+    test.ok(await input.more());
+    let first = (input.frame() else Http2Frame(kind: 99));
+    test.is(first::Frame::kind, H2_PING);
+    test.is(first::Frame::payload, Latin1Encoded("12345678").bytes());
+    test.ok(input.frame() == Maybe<Http2Frame>.none);
+    test.ok(await input.more());
+    let second = (input.frame() else Http2Frame(kind: 99));
+    test.is(second::Frame::stream, 3);
+    test.is(second.number(), 70000);
+    test.is(input.size(), 0);
+    test.ok(!(await input.more()));
+}
+
+async test "a frame of more than 16384 bytes is refused before it is here" {
+    let input = Http2Input(OneChunk([[0, 64, 1, 0, 0, 0, 0, 0, 1].map() -> each {
+        each.byte();
+    }]));
+    await input.more();
+    test.throws(Http2Fault) {
+        input.frame();
     };
-    test.is(fault, "connection 1");
 }

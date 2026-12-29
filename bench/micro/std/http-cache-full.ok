@@ -1,0 +1,41 @@
+// #1756: every response takes the place of older ones in a store of two hundred.
+module bench/micro v1.0.0;
+import "../support/harness" take Measurement;
+import "time/clock" take Timing, Instant, MonotonicInstant;
+import "time/duration" take Duration;
+import "http/cache" take CachedResponse, MemoryCache;
+import "http" take Header, Headers, HttpVersion, Request, Response, Status;
+import "http/exchange" take ExchangeDetails, ClientResponse;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
+object Bench {
+    has memory is MemoryCache;
+    has details is ExchangeDetails;
+    has fields is Headers;
+    Bench() {
+        let endpoint = IpEndpoint(IpAddress("127.0.0.1"),80);
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
+        details = ExchangeDetails(ends,HttpVersion.http_1_1);
+        fields = Headers(Header("Cache-Control","max-age=600"));
+        memory = MemoryCache(80000);
+    }
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let request = Request(url:"http://example.test/"+i.string());
+        let response = ClientResponse(request,Response(status:Status.ok,headers:fields),details);
+        memory.store(CachedResponse(response,FixedClock().instant()).holding([1.byte()]));
+        self.run(i + 1, n, acc + memory.kept("http://example.test/"+i.string()).size());
+    }
+}
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

@@ -8,7 +8,6 @@
 //! origin returns a promise settled by its scheduler's deliveries (worker
 //! threads), which the core pumps when they wake it. TLS runs over core
 //! sockets (`native_tls`); other async natives have core providers.
-use crate::host::native_debug::CaseAnswer;
 use crate::host::*;
 use okkama_runtime_abi::{Native, Type};
 use okkama_runtime_core::heap::{ArrayHeap, Map, MapKey};
@@ -71,34 +70,12 @@ fn native_failure(failure: &okkama_runtime_core::failure::Failure, native: Nativ
 
 impl Heap {
     pub(crate) fn native_origin(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
-        if native.module() == "runtime/debug" {
-            if self.origin.objects.is_empty() {
-                self.origin_names();
-            }
-            match self.debug_case(native, args[0]) {
-                Some(CaseAnswer::Text(text)) => return self.allocate_text(text).map(Outcome::Value),
-                Some(CaseAnswer::Zero) => return Ok(Outcome::Value(Slot::small(0))),
-                None => {}
-            }
-            // Parts stay core values (see `native_debug`).
-            if matches!(native, Native::DebugDataKeys | Native::DebugDataItems) {
-                return self.debug_parts(native == Native::DebugDataKeys, args[0]).map(Outcome::Value);
-            }
-        }
         let values = args
             .iter()
             .zip(native.parameters())
-            .map(|(&slot, ty)| {
-                if native == Native::DebugDataDump {
-                    self.dump_to_origin(slot)
-                } else {
-                    self.to_origin(slot, ty)
-                }
-            })
+            .map(|(&slot, ty)| self.to_origin(slot, ty))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut context = std::mem::take(&mut self.origin);
-        let result = okkama_runtime_core::native::execute(native, &values, &mut ArrayHeap, &mut context);
-        self.origin = context;
+        let result = okkama_runtime_core::native::execute(native, &values, &mut ArrayHeap);
         use okkama_runtime_core::native::Error as Origin;
         match result {
             Ok(Value::Future(promise)) if native.signature().is_async => self.origin_promise(native, promise),
@@ -156,7 +133,7 @@ impl Heap {
             Type::Char => Value::Char(char::from_u32(slot.bits as u32).ok_or_else(|| Error("char".into()))?),
             Type::Str => Value::Str(Rc::from(self.text(slot)?)),
             Type::Array(element) if **element == Type::Byte => {
-                ArrayHeap.allocate(self.byte_slice(slot)?.iter().map(|&b| Value::Byte(b)).collect())
+                ArrayHeap.allocate_bytes(self.byte_slice(slot)?.to_vec())
             }
             Type::Array(element) => {
                 let items = self.elements(slot)?;
@@ -201,15 +178,7 @@ impl Heap {
             (Type::Char, Value::Char(c)) => Slot { tag: CHAR, bits: u64::from(u32::from(c)) },
             (Type::Str, Value::Str(s)) => self.allocate_text(s.to_string())?,
             (Type::Array(element), value @ Value::Array(_)) if **element == Type::Byte => {
-                let bytes: Vec<u8> = ArrayHeap
-                    .elements(&value)
-                    .map_err(|e| Error(e.message))?
-                    .iter()
-                    .map(|v| match v {
-                        Value::Byte(b) => Ok(*b),
-                        _ => Err(Error("expected byte".into())),
-                    })
-                    .collect::<Result<_, _>>()?;
+                let bytes = ArrayHeap.bytes(&value).map_err(|e| Error(e.message))?;
                 self.allocate_bytes(&bytes)?
             }
             (Type::Array(element), value @ Value::Array(_)) => {
@@ -255,7 +224,7 @@ mod tests {
                 | Native::BytesBytesDecimalInvalid
                 | Native::BytesBytesDecimal
                 | Native::BytesBytesEqual
-                | Native::BytesBytesIntegerFits
+                | Native::BytesBytesFloat
                 | Native::BytesBytesInteger
                 | Native::BytesBytesJoin
         )

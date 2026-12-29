@@ -8,8 +8,7 @@ import "numbers/bigint" take BoundedPower;
 // The decimal is chosen within the float's exact round-to-nearest interval, so
 // printing and parsing round-trip. Zero keeps its sign.
 
-import "encoding/binary" take FloatBytes, Binary, FloatWidth, Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take FloatBytes, ByteRange;
 import "runtime/format" take sprintf_values;
 import "numbers/bigrational" take BigRational;
 import "math/decimal" take Decimal;
@@ -31,7 +30,7 @@ object ShortestFloat {
 
     // The IEEE 754 binary64 bytes, most significant first.
     hidden binary() is @byte {
-        FloatBytes(value: origin, width: FloatWidth.bits64, order: ByteOrder.big).bytes();
+        FloatBytes(origin).bytes();
     }
 
     // The magnitude's bits: the binary64 pattern without its sign.
@@ -45,7 +44,7 @@ object ShortestFloat {
                 bytes[index];
             }
         };
-        Binary(bytes: magnitude, order: ByteOrder.big).int(Signedness.unsigned);
+        ByteRange(magnitude).int();
     }
 
     // The decimal: 0.1 for 0.1, not 0.1000000000000000055….

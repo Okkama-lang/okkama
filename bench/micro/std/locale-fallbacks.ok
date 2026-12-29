@@ -2,23 +2,17 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/data" take LocaleFallbacks, LocaleDataKey;
-import "locale/tag" take Locale;
-import "cell" take Cell;
-import "collections/iteration" take CursorItems;
+import "locale" take Locale;
 
 object Bench {
     has locales is @Locale;
     Bench() {
-        locales = [Locale("de", "CH"), Locale("fr"), Locale("sr", "Latn", "RS", []), Locale("en", "US")];
+        locales = [Locale("de-CH"), Locale("fr"), Locale("sr-Latn-RS"), Locale("en-US")];
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let keys = Cell(0);
-        for CursorItems(LocaleFallbacks(locales[i % 4]).cursor()) -> key {
-            keys.replace(keys.value() + 1 + key.string().length());
-        }
-        self.run(i + 1, n, acc + (keys.value() + LocaleDataKey("pt-BR").string().length()) % 7);
+        let keys = locales[i % 4].fallbacks().reduce(0) -> total, key { total + 1 + key.length(); };
+        self.run(i + 1, n, acc + keys % 7);
     }
 }
 

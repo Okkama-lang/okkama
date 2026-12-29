@@ -22,7 +22,8 @@ pub const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 /// 19 — `builder.sized` (163, #1171), `str.concat_n` (164, #1177);
 /// 20 — таблица мест заглушек `...` и `unimplemented` (#1402; новой инструкции нет);
 /// 21 — `mbuilder.insert` (165, #1569).
-pub const VERSION: u16 = 21;
+/// 22 — `int.div` (166, #1686).
+pub const VERSION: u16 = 22;
 const MAGIC: &[u8; 4] = b"SPRW";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -688,7 +689,7 @@ mod tests {
     /// record the new pair here.
     #[test]
     fn the_instruction_set_is_pinned_to_the_version() {
-        assert_eq!((VERSION, instruction_set_fingerprint()), (21, 14439199407676311607), "the instruction set changed: bump VERSION");
+        assert_eq!((VERSION, instruction_set_fingerprint()), (22, 14329727364974510438), "the instruction set changed: bump VERSION");
     }
 
     fn reader(bytes: &[u8]) -> Reader<'_> {

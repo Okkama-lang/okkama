@@ -9,10 +9,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails;
-import "http/message" take Request, Response;
-import "http/status" take Status;
-import "http/header" take Header, Headers;
-import "http/version" take HttpVersion;
+import "http" take HttpVersion;
 
 
 

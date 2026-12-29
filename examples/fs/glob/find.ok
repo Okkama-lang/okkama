@@ -1,9 +1,6 @@
 module examples/fs/glob/find v1.0.0;
 
-import "fs/directory" take Directory, DirectoryTree;
-import "fs/file" take File, FileMode;
-import "fs/glob" take MatchingPaths, InvalidGlobPattern;
-import "fs/path" take Path;
+import "fs" take Directory, File, FileError;
 import "io/stdout" take Stdout;
 
 // Find files by pattern below a root. `*` and `?` stay inside one segment,
@@ -12,38 +9,35 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    Directory(path: Path("app/src/net")).create(parents: true);
-    Directory(path: Path("app/logs")).create(parents: true);
+    Directory("app/src/net").create(parents: true);
+    Directory("app/logs").create(parents: true);
     for [
         "app/src/main.ok", "app/src/util.ok", "app/src/util-test.ok", "app/src/net/tcp.ok",
         "app/src/net/tcp-test.ok", "app/logs/2026-01.log", "app/logs/2026-11.log",
     ] -> name {
-        File(path: Path(name), mode: FileMode.writing).text().write("");
+        File(name).write("");
     }
-    let app = Directory(path: Path("app"));
+    let app = Directory("app");
 
     out.writeln("sources:");
-    for MatchingPaths(root: app, pattern: "src/*.ok") -> path {
+    for app.matching("src/*.ok") -> path {
         out.writeln("  ", path);
     }
     out.writeln("tests anywhere:");
-    for MatchingPaths(root: app, pattern: "**/*-test.ok") -> path {
+    for app.matching("**/*-test.ok") -> path {
         out.writeln("  ", path);
     }
-    let late = MatchingPaths(root: app, pattern: "logs/2026-1?.log").map() -> path {
-        path.string();
-    };
-    out.writeln("late logs: ", late.size());
+    out.writeln("late logs: ", app.matching("logs/2026-1?.log").size());
 
     let refused = try {
-        MatchingPaths(root: app, pattern: "src/[a-").map() -> path { path.string(); };
+        app.matching("src/[a-");
         "accepted";
     }
-    catch failure is InvalidGlobPattern {
-        "refused";
+    catch FileError.invalid_pattern(pattern, _) {
+        "refused " + pattern;
     };
     out.writeln("bad pattern: " + refused);
 
-    DirectoryTree(origin: app).remove();
+    app.remove(contents: true);
     0;
 }

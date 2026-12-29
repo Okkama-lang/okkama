@@ -26,7 +26,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "-1\n"
+      "text": "channel capacity cannot be negative\n"
     }
   },
   "spec_refs": [
@@ -37,7 +37,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "async/channel: negative capacities throw InvalidChannelCapacity carrying the capacity."
+    "expected_basis": "async/channel: negative capacities throw InvalidArgument with the reason."
   },
   "status": "mandatory"
 }

@@ -1,28 +1,23 @@
 module encoding/base85 v1.0.0;
 
-import "runtime/base85" take base85_encode, base85_invalid_offset, base85_decode;
+// Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation.
+//
+//     Base85Encoded(bytes, Base85Alphabet.rfc1924).string();   // Git's binary patches, b85encode of Python
+//     Base85Decoded(text, Base85Alphabet.ascii85).bytes();     // PostScript and PDF
+//
+// The two alphabets are two formats, so the choice has no default. ascii85 runs from ! to u and writes z for four zero
+// bytes; the <~ and ~> of Adobe around it, spaces and y are refused. rfc1924 has digits, letters and
+// !#$%&()*+-;<=>?@^_`{|}~.
+//
+// A last group of one, two or three bytes takes two, three or four characters. Decoding is strict: another character, a
+// group above four bytes, a single last character and a last group with spare bits are
+// EncodingError.malformed("Base85", offset).
 
-// Strict Base85 codecs with two genuinely implemented variants.
-//
-// ascii85 uses the contiguous `!` through `u` alphabet. It emits and accepts
-// `z` for a complete four-zero-byte group, but rejects Adobe `<~ ~>` wrappers,
-// whitespace and the nonstandard `y` abbreviation.
-//
-// rfc1924 uses this exact alphabet:
-//
-//     0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
-//     !#$%&()*+-;<=>?@^_`{|}~
-//
-// Both variants encode four bytes as five characters. A final one-, two- or
-// three-byte input group becomes two, three or four characters. A single
-// trailing encoded character is invalid. Decoding rejects values above
-// 0xFFFFFFFF and noncanonical partial groups. InvalidBase85.offset() is a
-// Unicode-scalar offset in encoded input.
-//
-// Z85 is deliberately absent: its fixed 4-byte/5-character block contract
-// would make encoding partial and deserves a separate consumer-driven API.
+import "io/stream" take ByteSource;
+import "encoding/error" take EncodingError;
+import "runtime/base85" take base85_text, base85_bytes, base85_fault;
 
-// ascii85 as Adobe uses it, or rfc1924's alphabet.
+// ascii85 is the format of PostScript and PDF, rfc1924 the alphabet of Git and Python's b85encode.
 enum Base85Alphabet = (ascii85, rfc1924);
 
 // Bytes as Base85 text.
@@ -38,25 +33,16 @@ object Base85Encoded {
 
     // The text.
     string() is string {
-        base85_encode(origin, self.alphabet_name());
-    }
-
-    hidden alphabet_name() is string {
-        if alphabet == Base85Alphabet.ascii85 {
-            "ascii85";
-        }
-        else {
-            "rfc1924";
-        }
+        base85_text(origin, alphabet == Base85Alphabet.ascii85);
     }
 }
 
 // Base85 text back to bytes.
-object Base85Decoded {
+object Base85Decoded does ByteSource {
     has origin is string;
     has alphabet is Base85Alphabet;
 
-    // Decodes origin with alphabet.
+    // Decodes origin, written with alphabet.
     Base85Decoded(origin is string, alphabet is Base85Alphabet) {
         self.origin = origin;
         self.alphabet = alphabet;
@@ -64,55 +50,43 @@ object Base85Decoded {
 
     // The bytes.
     bytes() is @byte {
-        let name is string = self.alphabet_name();
-        let offset is int = base85_invalid_offset(origin, name);
-        confirm offset == -1 else throw InvalidBase85.at(offset);
-        base85_decode(origin, name);
-    }
-
-    hidden alphabet_name() is string {
-        if alphabet == Base85Alphabet.ascii85 {
-            "ascii85";
-        }
-        else {
-            "rfc1924";
-        }
-    }
-}
-
-// Text that is not strict Base85; offset says where.
-enum InvalidBase85 is Error = (at(offset is int));
-
-test "both base85 variants round-trip" {
-    let man = [byte(77), byte(97), byte(110), byte(32)];
-    let hi = [byte(104), byte(105)];
-    test.is(Base85Encoded(origin: man, alphabet: Base85Alphabet.ascii85).string(), "9jqo^");
-    test.is(Base85Encoded(origin: hi, alphabet: Base85Alphabet.ascii85).string(), "BP@");
-    test.is(
-        Base85Encoded(
-            origin: [byte(0), byte(0), byte(0), byte(0)],
-            alphabet: Base85Alphabet.ascii85
-        ).string(),
-        "z"
-    );
-    test.is(Base85Decoded(origin: "9jqo^BP@", alphabet: Base85Alphabet.ascii85).bytes(), man + hi);
-    test.is(Base85Encoded(origin: man, alphabet: Base85Alphabet.rfc1924).string(), "O<`^z");
-    test.is(Base85Encoded(origin: hi, alphabet: Base85Alphabet.rfc1924).string(), "XlV");
-    test.is(Base85Decoded(origin: "O<`^zXlV", alphabet: Base85Alphabet.rfc1924).bytes(), man + hi);
-}
-
-test "base85 refuses a lone final character and wrappers" {
-    let offset = (text is string, alphabet is Base85Alphabet) is int {
+        let ascii = alphabet == Base85Alphabet.ascii85;
         try {
-            Base85Decoded(origin: text, alphabet: alphabet).bytes();
-            -1;
+            base85_bytes(origin, ascii);
         }
-        catch InvalidBase85.at(offset) {
-            offset;
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("Base85", base85_fault(origin, ascii));
         }
-    };
-    test.ok(offset("9jqo^B", Base85Alphabet.ascii85) >= 5);
-    // `<` is in the ascii85 alphabet; the wrapper's `~` is not.
-    test.is(offset("<~9jqo^~>", Base85Alphabet.ascii85), 1);
-    test.is(offset("9jqo^ BP@", Base85Alphabet.ascii85), 5);
+    }
+}
+
+test "both alphabets of base85 round-trip" {
+    let man = @byte(77, 97, 110, 32);
+    let hi = @byte(104, 105);
+    let ascii85 = Base85Alphabet.ascii85;
+    test.is(Base85Encoded(man, ascii85).string(), "9jqo^");
+    test.is(Base85Encoded(hi, ascii85).string(), "BP@");
+    test.is(Base85Encoded(@byte(0, 0, 0, 0), ascii85).string(), "z");
+    test.is(Base85Decoded("9jqo^BP@", ascii85).bytes(), man + hi);
+    let rfc1924 = Base85Alphabet.rfc1924;
+    test.is(Base85Encoded(man, rfc1924).string(), "O<`^z");
+    test.is(Base85Encoded(hi, rfc1924).string(), "XlV");
+    test.is(Base85Decoded("O<`^zXlV", rfc1924).bytes(), man + hi);
+}
+
+test "base85 refuses a lone last character and wrappers" {
+    // `<` is a character of ascii85; the wrapper's `~` is not.
+    let offsets = ["9jqo^B": 6, "<~9jqo^~>": 1, "9jqo^ BP@": 5];
+    for offsets.keys() -> text {
+        test.is(
+            try {
+                Base85Decoded(text, Base85Alphabet.ascii85).bytes();
+                "accepted";
+            }
+            catch e is EncodingError {
+                e.text();
+            },
+            EncodingError.malformed("Base85", offsets[text]).text()
+        );
+    }
 }

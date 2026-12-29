@@ -25,7 +25,7 @@ When running an uninstalled build, use `okkama-rs/target/release/okkama` and
 set `OKKAMA_STDLIB_DIR="$PWD/std"`.
 
 `tools/build-icu-collation.sh` builds the pinned ICU 76.1 into `.runtime/`
-for `locale/collation`; without it those natives report `unsupported`.
+for `locale/sorting`; without it those natives report `unsupported`.
 
 GitHub Actions run the tests on Linux and macOS and the conformance suite on
 Sparrow for pushes to `main`, `develop`, `release/**` and for pull requests ([CI](.github/workflows/ci.yml)).

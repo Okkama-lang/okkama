@@ -1,88 +1,94 @@
 module encoding/pem v1.0.0;
 
+// Bytes in a block of text with a label, as keys and certificates are kept.
+//
+//     let text = PemEncoded("PUBLIC KEY", key).string();
+//     // -----BEGIN PUBLIC KEY-----
+//     // MCowBQYDK2VwAyEA…
+//     // -----END PUBLIC KEY-----
+//
+//     let block = PemBlock(text);
+//     block.kind();                                // "PUBLIC KEY"
+//     block.bytes();                               // key
+//
+//     for PemBlocks(chain) -> block { … }          // a chain of certificates
+//
+// A label is uppercase words and digits with one space or hyphen between. The body is Base64 in lines of 64 characters,
+// the last one shorter; LF is written, CR LF is read too. Empty lines may stand around a block. Anything else, other text
+// around a block among it, is EncodingError.malformed("PEM", offset).
+
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "io/stream" take ByteSource;
-import "encoding/base64" take Base64Encoded, Base64Decoded;
-import "runtime/pem" take pem_kind_invalid_offset, pem_encode, pem_invalid_offset, pem_block_count,
-    pem_block_sources, pem_block_source, pem_block_kind, pem_block_base64;
+import "encoding/error" take EncodingError;
+import "runtime/pem" take pem_kind_invalid_offset, pem_text, pem_invalid_offset, pem_block_sources,
+    pem_kind, pem_data;
 
-// Strict textual PEM containers.
-//
-//     let text is string = PemEncoded(
-//         kind: "PUBLIC KEY",
-//         data: key_bytes,
-//     ).string();
-//
-//     let block = PemBlock(origin: text);
-//     block.kind(); // "PUBLIC KEY"
-//     block.bytes(); // original key_bytes
-//
-// PemEncoded uses uppercase labels, standard padded Base64, 64-character body
-// lines and LF. Labels contain uppercase ASCII letters/digits separated by
-// single spaces or hyphens.
-//
-// Parsing accepts LF and CRLF without normalizing returned data. Empty lines
-// may surround or separate blocks; arbitrary prose and whitespace-only lines
-// are rejected. BEGIN and END labels must match. Body lines contain strict
-// standard Base64, are at most 64 characters, and every nonfinal body line is
-// exactly 64 characters. Bare CR, mixed alphabets, missing padding and junk
-// after a block are errors.
-//
-// PemBlock requires exactly one block. PemBlocks iterates over zero or more
-// blocks with immutable cursors. InvalidPem.offset() is a Unicode-scalar
-// offset in the original text (or in kind for an invalid encoding label).
-
-// Bytes in a PEM container: `-----BEGIN kind-----`, Base64 in 64-column lines,
-// `-----END kind-----`.
+// Bytes as a block with a label.
 object PemEncoded {
     has kind is string;
     has origin is @byte;
 
-    // data in a container labelled kind.
+    // data in a block labelled kind.
     PemEncoded(kind is string, data is @byte) {
         self.kind = kind;
         origin = data;
     }
 
-    // The PEM text.
+    // The text; a wrong label is EncodingError.malformed.
     string() is string {
-        let offset is int = pem_kind_invalid_offset(kind);
-        confirm offset == -1 else throw InvalidPem.at(offset);
-        pem_encode(kind, Base64Encoded(origin: origin).string());
+        try {
+            pem_text(kind, origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("PEM", pem_kind_invalid_offset(kind));
+        }
     }
 }
 
-// One PEM block read from text.
+// The one block of a text.
 object PemBlock does ByteSource {
     has origin is string;
 
-    // Reads the one block of origin; InvalidPem otherwise.
+    // Reads origin; a second block, or none, is EncodingError.malformed at the end of the text.
     PemBlock(origin is string) {
         self.origin = origin;
     }
 
-    // Its label, such as `CERTIFICATE`.
+    // Its label, such as "CERTIFICATE".
     kind() is string {
-        self.validation();
-        pem_block_kind(origin, 0);
+        try {
+            pem_kind(origin);
+        }
+        catch failure is NativeFailure {
+            throw self.malformed();
+        }
     }
 
-    // Its decoded bytes.
+    // Its bytes.
     bytes() is @byte {
-        self.validation();
-        Base64Decoded(origin: pem_block_base64(origin, 0)).bytes();
+        try {
+            pem_data(origin);
+        }
+        catch failure is NativeFailure {
+            throw self.malformed();
+        }
     }
 
-    // Checked once per block: kind() and bytes() share the answer.
-    hidden validation() is void {
-        once let offset is int = pem_invalid_offset(origin);
-        confirm offset == -1 else throw InvalidPem.at(offset);
-        once let count is int = pem_block_count(origin);
-        confirm count == 1 else throw InvalidPem.at(origin.length());
+    hidden malformed() is EncodingError {
+        let offset = pem_invalid_offset(origin);
+        EncodingError.malformed(
+            "PEM",
+            if offset == -1 {
+                origin.length();
+            }
+            else {
+                offset;
+            }
+        );
     }
 }
 
-// Every PEM block in a text, in order, such as a certificate chain.
+// Every block of a text in order; none in a text without blocks.
 object PemBlocks does Iterating<PemBlock> {
     has origin is string;
 
@@ -91,109 +97,109 @@ object PemBlocks does Iterating<PemBlock> {
         self.origin = origin;
     }
 
-    // Walks the blocks.
+    // Walks the blocks; the text is read once, before the first.
     cursor() is Cursor<PemBlock> {
-        let offset is int = pem_invalid_offset(origin);
-        confirm offset == -1 else throw InvalidPem.at(offset);
-        PemSourcesCursor(origin: pem_block_sources(origin), position: 0);
+        try {
+            PemCursor(sources: pem_block_sources(origin), position: 0);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("PEM", pem_invalid_offset(origin));
+        }
     }
 }
 
-// One immutable source snapshot per cursor acquisition. Successor branches
-// share those sources and never reparse the enclosing PEM document.
-hidden object PemSourcesCursor does Cursor<PemBlock> {
-    has origin is @string;
+hidden object PemCursor does Cursor<PemBlock> {
+    has sources is @string;
     has position is int;
 
-    PemSourcesCursor(origin is @string, position is int) {
-        self.origin = origin;
-        self.position = position;
-    }
+    PemCursor(:sources, :position);
 
     available() is bool {
-        position < origin.size();
+        position < sources.size();
     }
 
     item() is PemBlock {
         confirm self.available() else throw IterationEnded.ended;
-        PemBlock(origin[position]);
+        PemBlock(sources[position]);
     }
 
     successor() is Cursor<PemBlock> {
         confirm self.available() else throw IterationEnded.ended;
-        PemSourcesCursor(origin: origin, position: position + 1);
+        PemCursor(:sources, position: position + 1);
     }
 }
 
-// Existing explicit cursor constructor retained for compatibility.
-hidden object PemBlockCursor does Cursor<PemBlock> {
-    has origin is string;
-    has position is int;
-    has size is int;
-
-    PemBlockCursor(origin is string, position is int, size is int) {
-        self.origin = origin;
-        self.position = position;
-        self.size = size;
-    }
-
-    available() is bool {
-        position < size;
-    }
-
-    item() is PemBlock {
-        confirm self.available() else throw IterationEnded.ended;
-        PemBlock(origin: pem_block_source(origin, position));
-    }
-
-    successor() is Cursor<PemBlock> {
-        confirm self.available() else throw IterationEnded.ended;
-        PemBlockCursor(origin: origin, position: position + 1, size: size);
-    }
+test "a block gives back its label and bytes" {
+    let text = PemEncoded("TEST DATA", @byte(1, 2)).string();
+    test.is(text, "-----BEGIN TEST DATA-----\nAQI=\n-----END TEST DATA-----\n");
+    test.is(PemBlock(text).kind(), "TEST DATA");
+    test.is(PemBlock(text).bytes(), @byte(1, 2));
+    let long is @byte = (0..100).map() -> index {
+        index.byte();
+    };
+    let lines = PemEncoded("A", long).string();
+    test.is(
+        lines.split("\n").map() -> line {
+            line.length();
+        },
+        [17, 64, 64, 8, 15, 0]
+    );
+    test.is(PemBlock(lines.replace("\n", "\r\n")).bytes(), long);
 }
 
-// Text that is not strict PEM; offset says where.
-enum InvalidPem is Error = (at(offset is int));
-
-test "PEM snapshot cursors keep independent ordered branches" {
-    let text = PemEncoded(kind: "ONE", data: [65.byte()]).string() + PemEncoded(
-        kind: "TWO",
-        data: [66.byte()]
-    ).string();
+test "blocks come in order, and cursors do not disturb each other" {
+    let text = PemEncoded("ONE", @byte(65)).string() + "\n" + PemEncoded("TWO", @byte(66)).string();
+    test.is(
+        PemBlocks(text).map() -> block {
+            block.kind();
+        },
+        ["ONE", "TWO"]
+    );
     let first = PemBlocks(text).cursor();
     let second = first.successor();
     test.is(first.item().kind(), "ONE");
-    test.is(second.item().kind(), "TWO");
-    test.is(first.item().bytes(), [65.byte()]);
+    test.is(second.item().bytes(), @byte(66));
+    test.is(first.item().bytes(), @byte(65));
     test.ok(!second.successor().available());
+    test.ok(!PemBlocks("\n").cursor().available());
 }
 
-test "one block answers kind and bytes alike, and refuses both when invalid" {
-    let block = PemBlock(
-        origin: PemEncoded(kind: "TEST DATA", data: [1.byte(), 2.byte()]).string()
-    );
-    test.is(block.kind(), "TEST DATA");
-    test.is(block.bytes(), [1.byte(), 2.byte()]);
-    test.is(block.kind(), "TEST DATA");
-    let first_block = PemEncoded(kind: "A", data: [1.byte()]).string();
-    let twice = PemBlock(origin: first_block + PemEncoded(kind: "B", data: [2.byte()]).string());
-    let broken = PemBlock(origin: "-----BEGIN A-----\nAQ=\n-----END A-----\n");
-    for [twice, broken] -> invalid {
-        let first = try {
-            invalid.bytes();
-            "";
+test "a broken text, a wrong label and a second block are refused with their place" {
+    let one = PemEncoded("A", @byte(1)).string();
+    let refused = (work is () is void) is string {
+        try {
+            work();
+            "accepted";
         }
-        catch e is InvalidPem {
+        catch e is EncodingError {
             e.text();
-        };
-        let second = try {
-            invalid.kind();
-            "";
         }
-        catch e is InvalidPem {
-            e.text();
-        };
-        test.ok(first.starts_with("InvalidPem.at("));
-        test.is(second, first);
+    };
+    let offsets = [
+        one + one: 78,
+        "": 0,
+        "-----BEGIN A-----\nAQ=\n-----END A-----\n": 21,
+        "key:\n" + one: 0
+    ];
+    for offsets.keys() -> text {
+        let expected = EncodingError.malformed("PEM", offsets[text]).text();
+        test.is(
+            refused(() is void {
+                PemBlock(text).bytes();
+            }),
+            expected
+        );
+        test.is(
+            refused(() is void {
+                PemBlock(text).kind();
+            }),
+            expected
+        );
     }
+    test.is(
+        refused(() is void {
+            PemEncoded("private key", @byte(1)).string();
+        }),
+        EncodingError.malformed("PEM", 0).text()
+    );
 }

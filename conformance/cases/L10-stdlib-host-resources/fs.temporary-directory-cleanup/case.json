@@ -6,14 +6,7 @@
   "level": "L10",
   "contracts": [
     {
-      "contract": "STD.FS.TEMP",
-      "aspects": [
-        "normal",
-        "boundary"
-      ]
-    },
-    {
-      "contract": "STD.FS.ENTRY",
+      "contract": "STD.FS",
       "aspects": [
         "normal",
         "boundary"
@@ -39,7 +32,7 @@
     }
   },
   "spec_refs": [
-    "std/fs/temp.ok"
+    "std/fs.ok"
   ],
   "budget": {
     "timeout_s": 30

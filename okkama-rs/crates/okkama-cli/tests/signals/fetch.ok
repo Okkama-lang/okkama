@@ -5,13 +5,13 @@ module app v1.0.0;
 // that signed serve.ok's certificate. Prints the status code and the body.
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "crypto/x509/trust" take PemTrustStore;
+import "crypto/x509" take TrustedCertificates;
 import "cli/arguments" take ProcessArguments;
 import "io/stdout" take Stdout;
 
 async main() is int {
     let arguments = ProcessArguments().strings();
-    let client = HttpClient(trust: PemTrustStore(AUTHORITY), endpoints: LoopbackEndpoints());
+    let client = HttpClient(trust: TrustedCertificates(AUTHORITY), endpoints: LoopbackEndpoints());
     let answer = await client.get("https://127.0.0.1:" + arguments[0] + arguments[1]);
     let code = answer::Head::code;
     let body = await answer.text();

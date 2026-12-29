@@ -1,0 +1,104 @@
+module http/internal/proxy_request v1.0.0;
+
+// The requests a client sends to a proxy: one for an http URL in absolute form, or CONNECT for a tunnel.
+
+import "http" take Header, Headers, Method, Request, RequestTarget;
+import "http/exchange" take ClientError;
+import "http/internal/client_request" take HttpDirectRequest;
+import "url/value" take ParsedUrl, UrlParts;
+
+// A request handed to a proxy.
+object HttpForwardRequest {
+    has request is Request;
+
+    // origin with the fields of the proxy. ClientError.request unless it is for an http URL.
+    HttpForwardRequest(origin is Request, fields is Headers) {
+        let checked = HttpDirectRequest(origin);
+        confirm checked.url()::Parts::scheme == "http"
+            else throw ClientError.request("an https URL goes through a tunnel");
+        request = Request(
+            method: origin::Head::method,
+            target: origin::Head::target,
+            headers: ProxyFields(checked.request()::Head::headers, fields).headers(),
+            body: origin.body(),
+            version: origin::Head::version
+        );
+    }
+
+    // The request in absolute form.
+    request() is Request {
+        request;
+    }
+}
+
+// A CONNECT request for a tunnel.
+object HttpConnectRequest {
+    has request is Request;
+
+    // CONNECT to the host and port of url, an https one, with the fields of the proxy.
+    HttpConnectRequest(url is UrlParts, fields is Headers) {
+        confirm url::Parts::scheme == "https" && url::Parts::userinfo == Maybe<string>.none
+            else throw ClientError.request("a tunnel leads to an https URL");
+        // Keep host and port structured instead of parsing a synthetic URL twice (#943).
+        let authority = UrlParts(
+            host: Maybe.some(url::Parts::host else ""),
+            port: Maybe.some(url::Parts::port else 443)
+        );
+        request = Request(
+            method: Method.connect,
+            target: RequestTarget(authority),
+            headers: ProxyFields(
+                Headers(Header(name: "Host", value: authority.authority())),
+                fields
+            ).headers()
+        );
+    }
+
+    // The request.
+    request() is Request {
+        request;
+    }
+}
+
+hidden object ProxyFields {
+    has origin, fields is Headers;
+
+    ProxyFields(origin is Headers, fields is Headers) {
+        self.origin = origin;
+        self.fields = fields;
+    }
+
+    headers() is Headers {
+        fields.items().reduce(origin) -> all, field {
+            all + field;
+        };
+    }
+}
+
+test "a request for a proxy keeps the whole URL and takes the fields of the proxy" {
+    let fields = Headers(Header(name: "Proxy-Authorization", value: "Basic YTpi"));
+    let request = HttpForwardRequest(Request(url: "http://example.com/a?b=1"), fields).request();
+    test.is(request::Head::target.string(), "http://example.com/a?b=1");
+    test.is(request::Head::headers.text("Host"), "example.com");
+    test.is(request::Head::headers.text("Proxy-Authorization"), "Basic YTpi");
+    test.throws(ClientError) {
+        HttpForwardRequest(Request(url: "https://example.com/"), Headers());
+    };
+}
+
+test "CONNECT names the host and the port, and nothing else of the URL" {
+    for ["example.test", "[::1]", "BÜCHER.test"] -> host {
+        let url = ParsedUrl("https://" + host + ":8443/a?q#f").parts();
+        let request = HttpConnectRequest(url, Headers()).request();
+        test.is(request::Head::method, Method.connect);
+        test.is(request::Head::target.string(), (url::Parts::host else "") + ":8443");
+        test.is(request::Head::headers.text("Host"), request::Head::target.string());
+    }
+    let plain = HttpConnectRequest(ParsedUrl("https://example.com/path").parts(), Headers());
+    test.is(plain.request()::Head::target.string(), "example.com:443");
+    for ["https://user@example.test/", "http://example.test/"] -> url {
+        test.throws(ClientError) {
+            HttpConnectRequest(ParsedUrl(url).parts(), Headers());
+        };
+    }
+}

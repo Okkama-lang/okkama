@@ -1,0 +1,595 @@
+module http/internal/cookie_shelves v1.0.0;
+
+// The cookies of a jar, a shelf for each domain, so that a request looks at the shelves of its host and the domains above it
+// and at no others. Every change gives new shelves; only the turn a cookie was last sent in is noted in place.
+
+import "async/atomic" take Atomic;
+import "collections/ordering" take Sorted;
+import "error" take InvalidArgument;
+import "http/cookie" take Cookie, CookieError, SameSite;
+import "http/cookie_context" take CookieContext;
+import "http/internal/kept_cookie" take KeptCookie, ReceivedCookie;
+import "net/endpoint" take HostName;
+import "net/public_suffix" take PublicSuffixList;
+import "strings/parse" take Number;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+
+// Cookies by domain, at most total of them and per_domain on a shelf.
+object CookieShelves {
+    has shelves is %string:@KeptCookie;
+    has count, total, per_domain is int;
+    has turns is Atomic<int>;
+
+    // Empty shelves; InvalidArgument unless 1 <= per_domain <= total <= 10000.
+    CookieShelves(total is int, per_domain is int) {
+        confirm 1 <= per_domain && per_domain <= total && total <= 10000
+            else throw InvalidArgument.because("a jar needs 1 <= per_domain <= total <= 10000");
+        shelves = [:];
+        count = 0;
+        self.total = total;
+        self.per_domain = per_domain;
+        turns = Atomic(0);
+    }
+
+    // The cookies to send with the request of context at now, in the order to send them.
+    sent(context is CookieContext, now is Instant) is @Cookie {
+        let turn = self.turn();
+        let empty is @KeptCookie = [];
+        let found is @KeptCookie = self.domains(context).reduce(empty) -> all, domain {
+            all + (shelves[domain] else empty).filter() -> cookie {
+                cookie.sent(context) && !cookie.expired(now);
+            };
+        };
+        for found -> cookie {
+            cookie.touch(turn);
+        }
+        if found.size() < 2 {
+            return found.map() -> cookie {
+                cookie.cookie();
+            };
+        }
+        let ordered is Sorted<KeptCookie> = Sorted(found);
+        (0..found.size()).map() -> index {
+            ordered.item(index).cookie();
+        };
+    }
+
+    // With what the Set-Cookie value field of the response to the request of context sets at now.
+    received(field is string, context is CookieContext, now is Instant) is CookieShelves {
+        match ReceivedCookie(field, context, now).kept(self.turn()) {
+            case Maybe.some(cookie) if context::Target::secure || !self.hidden(cookie) {
+                self.holding(cookie, now);
+            }
+            else {
+                self;
+            }
+        }
+    }
+
+    // With cookie in the place of the one it replaces. One that has expired only removes that. Over a limit the cookie that
+    // was not sent for the longest time goes: on the shelf first one that is not Secure, then of all.
+    holding(cookie is KeptCookie, now is Instant) is CookieShelves {
+        let empty is @KeptCookie = [];
+        let domain = cookie::Place::domain;
+        let shelf = shelves[domain] else empty;
+        let others is @KeptCookie = shelf.filter() -> kept {
+            !kept.same(cookie) && !kept.expired(now);
+        };
+        if cookie.expired(now) {
+            return self.placed(domain, others);
+        }
+        let old = shelf.find() -> kept {
+            kept.same(cookie);
+        };
+        let added = match old {
+            case Maybe.some(before) if !before.expired(now): cookie.replacing(before);
+            case _: cookie;
+        };
+        let roomy = if others.size() < per_domain: others else: LeastUsed(others).others(true);
+        let next_one = self.placed(domain, roomy + [added]);
+        if next_one.size() > total: next_one.fewer(now) else: next_one;
+    }
+
+    // Without the expired cookies, or without the least used one when none has.
+    fewer(now is Instant) is CookieShelves {
+        let live = self.live(now);
+        if live.size() < count {
+            return self.refilled(live);
+        }
+        self.refilled(LeastUsed(live).others(false));
+    }
+
+    // Without cookies.
+    cleared() is CookieShelves {
+        CookieShelves(total: total, per_domain: per_domain);
+    }
+
+    // How many cookies there are, expired ones too.
+    size() is int {
+        count;
+    }
+
+    // The cookies that have not expired at now.
+    live(now is Instant) is @KeptCookie {
+        let empty is @KeptCookie = [];
+        shelves.values().reduce(empty) -> all, shelf {
+            all + shelf.filter() -> cookie {
+                !cookie.expired(now);
+            };
+        };
+    }
+
+    // The cookies that outlast the program, as a text that SavedShelves reads.
+    text(now is Instant) is string {
+        let lasting is @KeptCookie = self.live(now).filter() -> cookie {
+            cookie::Place::expires != Maybe<Instant>.none;
+        };
+        let rows is @string = lasting.map() -> cookie {
+            SavedRow(cookie).string() + "\n";
+        };
+        [
+            "OKKAMA-COOKIE-JAR",
+            "1",
+            PublicSuffixList().version(),
+            total.string(),
+            per_domain.string(),
+            turns.value().string()
+        ].join("\t") + "\n" + rows.join("");
+    }
+
+    // The next turn.
+    hidden turn() is int {
+        turns.replace(turns.value() + 1);
+        turns.value();
+    }
+
+    // The host of the request and the domains above it.
+    hidden domains(context is CookieContext) is @string {
+        let host = context.domain();
+        if context::Target::address {
+            return [host];
+        }
+        let labels = host.split(".");
+        (0..labels.size()).map() -> index {
+            if index == 0: host else: labels.slice(index, labels.size()).join(".");
+        };
+    }
+
+    // Whether cookie, set without TLS, would hide a Secure one.
+    hidden hidden(cookie is KeptCookie) is bool {
+        for shelves.values() -> shelf {
+            for shelf -> kept {
+                if kept.hidden_by(cookie) {
+                    return true;
+                }
+            }
+        }
+        false;
+    }
+
+    // With shelf for domain; an empty one goes away.
+    hidden placed(domain is string, shelf is @KeptCookie) is CookieShelves {
+        let empty is @KeptCookie = [];
+        let before = (shelves[domain] else empty).size();
+        if shelf.size() == 0 {
+            if before == 0 {
+                return self;
+            }
+            let bare is %string:@KeptCookie = [:];
+            return self.changed(
+                shelves.keys().reduce(bare) -> kept, name {
+                    if name == domain: kept else: kept + [name: shelves[name] else empty];
+                },
+                count - before
+            );
+        }
+        self.changed(shelves + [domain: shelf], count - before + shelf.size());
+    }
+
+    // With cookies in the place of all.
+    hidden refilled(cookies is @KeptCookie) is CookieShelves {
+        let empty is @KeptCookie = [];
+        let bare is %string:@KeptCookie = [:];
+        self.changed(
+            cookies.reduce(bare) -> kept, cookie {
+                let domain = cookie::Place::domain;
+                kept + [domain: (kept[domain] else empty) + [cookie]];
+            },
+            cookies.size()
+        );
+    }
+
+    // The turn after the last one of a saved jar.
+    resumed(turn is int) is CookieShelves {
+        turns.replace(turn);
+        self;
+    }
+
+    hidden changed(shelves is %string:@KeptCookie, count is int) is ^CookieShelves {
+        ^shelves = shelves;
+        ^count = count;
+    }
+}
+
+// Cookies but for the one that was not sent for the longest time.
+hidden object LeastUsed {
+    has cookies is @KeptCookie;
+
+    LeastUsed(cookies is @KeptCookie) {
+        self.cookies = cookies;
+    }
+
+    // The others; plain asks for one that is not Secure first.
+    others(plain is bool) is @KeptCookie {
+        let last_one = (1..cookies.size()).reduce(0) -> best, index {
+            if self.sooner(cookies[index], cookies[best], plain): index else: best;
+        };
+        cookies.slice(0, last_one) + cookies.slice(last_one + 1, cookies.size());
+    }
+
+    hidden sooner(one is KeptCookie, other is KeptCookie, plain is bool) is bool {
+        if plain && one::Place::secure != other::Place::secure {
+            return other::Place::secure;
+        }
+        one.used() < other.used();
+    }
+}
+
+// A cookie as a line of a saved jar: 14 fields with tabs between them.
+hidden object SavedRow {
+    has cookie is KeptCookie;
+
+    SavedRow(cookie is KeptCookie) {
+        self.cookie = cookie;
+    }
+
+    string() is string {
+        let ending = match cookie::Place::expires {
+            case Maybe.some(end): end.unix_duration().nanoseconds().string();
+            case _: "";
+        };
+        [
+            cookie.cookie().name(),
+            cookie.cookie().value(),
+            cookie::Place::domain,
+            self.flag(cookie::Place::host_only),
+            cookie::Place::path,
+            cookie::Place::partition,
+            match cookie::Place::same_site {
+                case SameSite.strict: "strict";
+                case SameSite.lax: "lax";
+                case SameSite.cross_site: "cross_site";
+                case SameSite.unspecified: "unspecified";
+            },
+            self.flag(cookie::Place::secure),
+            self.flag(cookie::Place::http_only),
+            self.flag(cookie::Place::partition != ""),
+            ending,
+            cookie::Place::created.unix_duration().nanoseconds().string(),
+            cookie::Place::turn.string(),
+            cookie.used().string()
+        ].join("\t");
+    }
+
+    hidden flag(value is bool) is string {
+        if value: "1" else: "0";
+    }
+}
+
+// The text of a saved jar.
+object SavedShelves {
+    has text is string;
+
+    // What CookieShelves.text() gave.
+    SavedShelves(text is string) {
+        self.text = text;
+    }
+
+    // The shelves with the cookies that have not expired at now; CookieError.saved for another text. A cookie that the public
+    // suffix list of this Okkama does not allow any more is left out.
+    shelves(now is Instant) is CookieShelves {
+        confirm text.length() <= 67108864 else throw CookieError.saved("more than 64 MiB");
+        let lines = text.split("\n");
+        let head = lines[0].split("\t");
+        confirm head.size() == 6
+            && head[0] == "OKKAMA-COOKIE-JAR"
+            && head[1] == "1"
+            && lines[lines.size() - 1] == ""
+            else throw CookieError.saved("it is not a cookie jar of Okkama, or not all of it");
+        let empty = try {
+            CookieShelves(
+                total: SavedNumber(head[3], 1).int(),
+                per_domain: SavedNumber(head[4], 1).int()
+            );
+        }
+        catch InvalidArgument.because(reason) {
+            throw CookieError.saved(reason);
+        };
+        (1..lines.size() - 1)
+            .reduce(empty.resumed(SavedNumber(head[5], 1).int())) -> shelves, index {
+                match SavedLine(lines[index], index + 1).cookie() {
+                    case Maybe.some(cookie) if !cookie.expired(now): shelves.holding(cookie, now);
+                    case _: shelves;
+                };
+            };
+    }
+}
+
+// One line of a saved jar.
+hidden object SavedLine {
+    has fields is @string;
+    has number is int;
+
+    SavedLine(text is string, number is int) {
+        fields = text.split("\t");
+        self.number = number;
+    }
+
+    cookie() is Maybe<KeptCookie> {
+        confirm fields.size() == 14 else throw self.damaged("14 fields are required");
+        let host_only = self.flag(3);
+        confirm fields[4].starts_with("/") else throw self.damaged("the path starts with \"/\"");
+        confirm self.flag(9) == (fields[5] != "")
+            else throw self.damaged("a partition without its mark");
+        if !self.allowed(host_only) {
+            return Maybe<KeptCookie>.none;
+        }
+        let cookie = try {
+            Cookie(name: fields[0], value: fields[1]);
+        }
+        catch InvalidArgument.because(reason) {
+            throw self.damaged(reason);
+        };
+        Maybe.some(
+            KeptCookie(
+                cookie: cookie,
+                domain: fields[2],
+                host_only: host_only,
+                path: fields[4],
+                partition: fields[5],
+                same_site: match fields[6] {
+                    case "strict": SameSite.strict;
+                    case "lax": SameSite.lax;
+                    case "cross_site": SameSite.cross_site;
+                    case "unspecified": SameSite.unspecified;
+                    case _: throw self.damaged("an unknown SameSite");
+                },
+                secure: self.flag(7),
+                http_only: self.flag(8),
+                expires: Maybe.some(self.instant(10)),
+                created: self.instant(11),
+                turn: SavedNumber(fields[12], number).int(),
+                used: SavedNumber(fields[13], number).int()
+            )
+        );
+    }
+
+    // Whether the domain and the partition are still what the public suffix list takes them for.
+    hidden allowed(host_only is bool) is bool {
+        let domain = fields[2];
+        let context = try {
+            CookieContext(
+                "https://" + (if domain.contains(":"): "[" + domain + "]" else: domain) + "/"
+            );
+        }
+        catch failure is Error {
+            throw self.damaged("the domain is not a host");
+        };
+        confirm context.domain() == domain else throw self.damaged("the domain is not a host");
+        let shared = host_only
+            || context::Target::address
+            || !PublicSuffixList().public(HostName(domain));
+        let apart = fields[5] == ""
+            || try {
+            CookieContext(fields[5]).site() == fields[5];
+        }
+        catch failure is Error {
+            throw self.damaged("the partition is not a site");
+        };
+        shared && apart;
+    }
+
+    hidden flag(index is int) is bool {
+        confirm fields[index] == "0" || fields[index] == "1"
+            else throw self.damaged("0 or 1 is required");
+        fields[index] == "1";
+    }
+
+    hidden instant(index is int) is Instant {
+        let nanoseconds = SavedNumber(fields[index], number).int();
+        Instant(Duration(seconds: rat(nanoseconds, 1000000000)));
+    }
+
+    hidden damaged(reason is string) is CookieError {
+        CookieError.saved("line " + number.string() + ": " + reason);
+    }
+}
+
+// A number of a saved jar.
+hidden object SavedNumber {
+    has text is string;
+    has line is int;
+
+    SavedNumber(text is string, line is int) {
+        self.text = text;
+        self.line = line;
+    }
+
+    int() is int {
+        confirm text =~ m/^-?[0-9]{1,20}$/
+            else throw CookieError.saved("line " + line.string() + ": a number is required");
+        Number(text).int();
+    }
+}
+
+hidden object Shelving {
+    has now is Instant;
+
+    Shelving(seconds is int = 100) {
+        now = Instant(Duration(seconds: seconds.rat()));
+    }
+
+    now() is Instant {
+        now;
+    }
+
+    // Shelves after responses of `URL field`.
+    filled(shelves is CookieShelves, responses is @string) is CookieShelves {
+        responses.reduce(shelves) -> known, response {
+            let at = response.find(" ") else 0;
+            known.received(
+                response.slice(at + 1, response.length()),
+                CookieContext(response.slice(0, at)),
+                now
+            );
+        };
+    }
+
+    // What a request for url sends.
+    sent(shelves is CookieShelves, url is string) is string {
+        let texts is @string = shelves.sent(CookieContext(url), now).map() -> cookie {
+            cookie.string();
+        };
+        texts.join("; ");
+    }
+}
+
+test "a request sends the cookies of its host and of the domains above it" {
+    let shelving = Shelving();
+    let shelves = shelving.filled(CookieShelves(total: 10, per_domain: 5), [
+        "https://www.example.com/ own=1; Path=/",
+        "https://www.example.com/ all=2; Domain=example.com; Path=/",
+        "https://www.example.com/ deep=3; Path=/docs/web",
+        "https://www.example.com/ docs=4; Path=/docs",
+        "https://www.example.com/ tls=5; Secure; Path=/",
+        "https://example.org/ other=6; Path=/",
+    ]);
+    test.is(
+        shelving.sent(shelves, "https://www.example.com/docs/web/a"),
+        "deep=3; docs=4; own=1; all=2; tls=5"
+    );
+    test.is(shelving.sent(shelves, "http://www.example.com/"), "own=1; all=2");
+    test.is(shelving.sent(shelves, "https://a.b.example.com/"), "all=2");
+    test.is(shelving.sent(shelves, "https://ample.com/"), "");
+    test.is(shelves.size(), 6);
+}
+
+test "a cookie takes the place of the one with its name, domain and path" {
+    let shelving = Shelving();
+    let shelves = shelving.filled(CookieShelves(total: 10, per_domain: 5), [
+        "https://a.test/ x=1; Path=/",
+        "https://a.test/ y=2; Path=/",
+        "https://a.test/ x=3; Path=/",
+        "https://a.test/ x=4; Path=/docs",
+    ]);
+    test.is(shelving.sent(shelves, "https://a.test/docs"), "x=4; x=3; y=2");
+    let removed = shelving.filled(shelves, ["https://a.test/ x=; Path=/; Max-Age=0"]);
+    test.is(shelving.sent(removed, "https://a.test/docs"), "x=4; y=2");
+    let none_left = shelving.filled(removed, [
+        "https://a.test/ x=; Path=/docs; Max-Age=0",
+        "https://a.test/ y=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+        "https://b.test/ z=; Max-Age=0",
+    ]);
+    test.is(none_left.size(), 0);
+}
+
+test "a response without TLS does not hide a Secure cookie" {
+    let shelving = Shelving();
+    let shelves = shelving.filled(CookieShelves(total: 10, per_domain: 5), [
+        "https://example.com/ id=1; Secure; Domain=example.com; Path=/",
+        "http://www.example.com/ id=2; Path=/",
+        "http://www.example.com/ name=3; Path=/",
+    ]);
+    test.is(shelving.sent(shelves, "https://www.example.com/"), "id=1; name=3");
+}
+
+test "over a limit the cookie that was not sent for the longest time goes" {
+    let shelving = Shelving();
+    let full = shelving.filled(CookieShelves(total: 3, per_domain: 2), [
+        "https://a.test/ x=1; Path=/x; Secure",
+        "https://a.test/ y=2; Path=/y",
+    ]);
+    test.is(shelving.sent(full, "https://a.test/y"), "y=2");
+    // The one that is not Secure goes, though it was sent later.
+    let next_one = shelving.filled(full, ["https://a.test/ z=3; Path=/; Secure"]);
+    test.is(shelving.sent(next_one, "https://a.test/y"), "z=3");
+    test.is(shelving.sent(next_one, "https://a.test/x"), "x=1; z=3");
+    let more = shelving.filled(
+        next_one,
+        ["https://b.test/ b=4; Path=/", "https://c.test/ c=5; Path=/"]
+    );
+    test.is(more.size(), 3);
+    test.is(shelving.sent(more, "https://a.test/x"), "z=3");
+    // An expired cookie goes before any other.
+    let short = shelving.filled(CookieShelves(total: 2, per_domain: 2), [
+        "https://a.test/ x=1; Path=/",
+        "https://b.test/ y=2; Path=/; Max-Age=10",
+    ]);
+    let later = Shelving(200).filled(short, ["https://c.test/ z=3; Path=/"]);
+    test.is(Shelving(200).sent(later, "https://a.test/"), "x=1");
+    test.is(later.size(), 2);
+    test.throws(InvalidArgument) {
+        CookieShelves(total: 2, per_domain: 3);
+    };
+}
+
+test "saved cookies come back, but for those of the session and expired ones" {
+    let shelving = Shelving();
+    let shelves = shelving.filled(CookieShelves(total: 10, per_domain: 5), [
+        "https://www.example.com/ a=two words; Path=/; Max-Age=600; Domain=example.com",
+        "https://www.example.com/ b=\"caf\u{e9}\"; Path=/docs; Max-Age=600; Secure; HttpOnly; Partitioned",
+        "https://www.example.com/ c=session; Path=/",
+        "https://www.example.com/ d=short; Path=/; Max-Age=50",
+        "https://[::1]/ e=5; Path=/; Max-Age=600; SameSite=Strict",
+    ]);
+    let text = shelves.text(shelving.now());
+    let later = Shelving(200);
+    let read = SavedShelves(text).shelves(later.now());
+    test.is(read.size(), 3);
+    test.is(
+        later.sent(read, "https://www.example.com/docs"),
+        "b=\"caf\u{e9}\"; a=two words"
+    );
+    test.is(later.sent(read, "https://[::1]/"), "e=5");
+    test.is(later.sent(Shelving(701).filled(read, []), "https://b.example.com/"), "a=two words");
+    // The fields of every cookie are the same after another round.
+    test.is(SavedShelves(text).shelves(shelving.now()).text(shelving.now()), text);
+}
+
+test "a damaged jar says which line" {
+    let head = "OKKAMA-COOKIE-JAR\t1\told\t10\t5\t9\n";
+    let row = "a\t1\texample.com\t0\t/\t\tlax\t0\t0\t0\t600000000000\t0\t1\t1\n";
+    let now = Shelving().now();
+    test.is(SavedShelves(head + row).shelves(now).size(), 1);
+    // A domain that has become a public suffix since.
+    test.is(SavedShelves(head + row.replace("example.com", "co.uk")).shelves(now).size(), 0);
+    let damaged = [
+        ["", "it is not a cookie jar of Okkama, or not all of it"],
+        ["{}\n", "it is not a cookie jar of Okkama, or not all of it"],
+        [head + "a\t1", "it is not a cookie jar of Okkama, or not all of it"],
+        [head.replace("\t10\t", "\tx\t"), "line 1: a number is required"],
+        [head.replace("\t10\t", "\t1\t"), "a jar needs 1 <= per_domain <= total <= 10000"],
+        [head + "a\t1\n", "line 2: 14 fields are required"],
+        [head + row + row.replace("\t/\t", "\tdocs\t"), "line 3: the path starts with \"/\""],
+        [head + row.replace("example.com", "EXAMPLE.com"), "line 2: the domain is not a host"],
+        [head + row.replace("\tlax\t0", "\tlax\tyes"), "line 2: 0 or 1 is required"],
+        [head + row.replace("lax", "loose"), "line 2: an unknown SameSite"],
+        [
+            head + row.replace("a\t1\t", "a\t1;2\t"),
+            "line 2: the value of a cookie has no controls and no \";\""
+        ],
+    ];
+    for damaged -> pair {
+        test.is(
+            try {
+                SavedShelves(pair[0]).shelves(now);
+                "";
+            }
+            catch CookieError.saved(reason) {
+                reason;
+            },
+            pair[1]
+        );
+    }
+}

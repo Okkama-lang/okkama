@@ -69,7 +69,7 @@ reference: build
 
 # One build path for the local install and the release asset (packages.yml): pinned Node packages from the
 # lockfiles, vsce from tools/vscode, the VSIX checked by tools/vscode/check-vsix.py (#1398).
-$(VSIX): vscode-okkama/package.json vscode-okkama/package-lock.json vscode-okkama/extension.js vscode-okkama/syntaxes/okkama.tmLanguage.json vscode-okkama/language-configuration.json vscode-okkama/README.md vscode-okkama/CHANGELOG.md vscode-okkama/LICENSE tools/vscode/package-lock.json tools/vscode/build-vsix.sh tools/vscode/check-vsix.py
+$(VSIX): vscode-okkama/package.json vscode-okkama/package-lock.json vscode-okkama/extension.js vscode-okkama/syntaxes/okkama.tmLanguage.json vscode-okkama/language-configuration.json vscode-okkama/syntaxes/okkama-template.tmLanguage.json vscode-okkama/template-language-configuration.json vscode-okkama/README.md vscode-okkama/CHANGELOG.md vscode-okkama/LICENSE tools/vscode/package-lock.json tools/vscode/build-vsix.sh tools/vscode/check-vsix.py
 	tools/vscode/build-vsix.sh $(VSIX)
 
 # Up to 0.13.0 a source install was the extension local.okkama-vscode; VS Code keeps it beside this one, and it wins (#1540).

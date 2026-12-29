@@ -1,0 +1,256 @@
+module locale/sorting v1.0.0;
+
+// Texts in the order of a language: `Äpfel` before `Zebra` in German, `z` before `ä` in Swedish.
+//
+//     let german = LocaleSorting("de");
+//     german.sorted(["Zebra", "Äpfel", "Birne"]);                    // ["Äpfel", "Birne", "Zebra"]
+//     german.order("Äpfel", "Zebra");                                // Order.less
+//
+//     LocaleSorting(locale: "en", numeric: true).sorted(["item 10", "item 2"]);              // ["item 2", "item 10"]
+//     LocaleSorting("de", SortStrength.letters).same("ÄPFEL", "apfel");                      // true
+//
+// Anything else is sorted by the key of its text, which is made once for each:
+//
+//     import "collections/ordering" take SortedBy;
+//
+//     SortedBy(people, (person is Person) is SortKey { german.key(person.name()); });
+//
+// The keyword `co` of the locale asks for another order of the language, such as `de-u-co-phonebk`. The rules are those of the Unicode
+// Collation Algorithm with CLDR 46. They need the library ICU 76.1, which tools/build-icu-collation.sh builds; without it every action
+// here is LocaleError.unavailable.
+
+import "error" take InvalidArgument;
+import "locale" take Locale, LocaleError;
+import "compare" take Comparing, Order;
+import "runtime/collation" take collation_key;
+
+// Which differences count: the letters; accents too, `a` and `ä`; the case too, `a` and `A`; punctuation too, `ab` and `a-b`; or
+// everything, to the last character.
+enum SortStrength = (letters, accents, cases, punctuation, everything);
+
+// Which of `a` and `A` comes first: as the language does, or the one that is said.
+enum SortCase = (automatic, lower, upper);
+
+// The order of a language.
+object LocaleSorting {
+    has rules is SortRules;
+
+    // That of locale. With numeric, digits in a text count as a number: `item 2` is before `item 10`. Without normalization, a text
+    // with accents as marks of their own may sort wrongly, and it takes less time.
+    LocaleSorting(
+        locale is Locale,
+        strength is SortStrength = SortStrength.cases,
+        numeric is bool = false,
+        case_first is SortCase = SortCase.automatic,
+        normalization is bool = true
+    ) {
+        rules = SortRules(locale, strength, numeric, case_first, normalization);
+    }
+
+    // The same, by the tag of the locale, such as "pt-BR".
+    LocaleSorting(
+        locale is string,
+        strength is SortStrength = SortStrength.cases,
+        numeric is bool = false,
+        case_first is SortCase = SortCase.automatic,
+        normalization is bool = true
+    ) {
+        rules = SortRules(Locale(locale), strength, numeric, case_first, normalization);
+    }
+
+    // The texts from first to last. Those that are the same to the rules stay as they stood.
+    sorted(texts is @string) is @string {
+        let places is @PlacedKey = (0..texts.size()).map() -> index {
+            PlacedKey(self.key(texts[index]), index);
+        };
+        places.ordering().map() -> place {
+            texts[place.index()];
+        };
+    }
+
+    // How two texts stand to each other.
+    order(left is string, right is string) is Order {
+        self.key(left).order(self.key(right));
+    }
+
+    // Whether two texts differ in nothing that counts.
+    same(left is string, right is string) is bool {
+        self.key(left).bytes() == self.key(right).bytes();
+    }
+
+    // What a text is sorted by. LocaleError.sorting for a text of more than 8192 characters, for a number of more than 254 digits with
+    // numeric, and for a keyword `co` that the language does not have.
+    key(text is string) is SortKey {
+        rules.key(text);
+    }
+}
+
+// The place of a text in an order. Keys of the same LocaleSorting compare as their texts do.
+object SortKey does Comparing<SortKey> {
+    has rules is string;
+    has bytes is @byte;
+
+    // A key that was kept, such as in an index: bytes, and rules as text, which says what they were made with.
+    SortKey(rules is string, bytes is @byte) {
+        self.rules = rules;
+        self.bytes = bytes;
+    }
+
+    // Bytes that sort as the text does, for the index of a database.
+    bytes() is @byte {
+        bytes;
+    }
+
+    // The locale and the choices that the key was made with. Keys of other rules, or of another version of the data, do not compare.
+    rules() is string {
+        rules;
+    }
+
+    // InvalidArgument for a key of other rules.
+    order(other is SortKey) is Order {
+        confirm rules == other.rules()
+            else throw InvalidArgument.because(
+                "the keys are of different orders: " + rules + " and " + other.rules()
+            );
+        let right = other.bytes();
+        let shared = if bytes.size() < right.size(): bytes.size() else: right.size();
+        for 0..shared -> index {
+            if bytes[index] != right[index] {
+                return bytes[index].order(right[index]);
+            }
+        }
+        bytes.size().order(right.size());
+    }
+}
+
+// A key and where its text stood.
+hidden object PlacedKey does Comparing<PlacedKey> {
+    has key is SortKey;
+    has index is int;
+
+    PlacedKey(key is SortKey, index is int) {
+        self.key = key;
+        self.index = index;
+    }
+
+    key() is SortKey {
+        key;
+    }
+
+    index() is int {
+        index;
+    }
+
+    order(other is PlacedKey) is Order {
+        let found = key.order(other.key());
+        if found == Order.equal: index.order(other.index()) else: found;
+    }
+}
+
+// What ICU is asked with.
+hidden object SortRules {
+    has language, collation, name is string;
+    has strength, case_first is int;
+    has numeric, normalization is bool;
+
+    SortRules(
+        locale is Locale,
+        strength is SortStrength,
+        numeric is bool,
+        case_first is SortCase,
+        normalization is bool
+    ) {
+        let asked = locale.keyword("co") else "";
+        confirm asked != "" || !locale.keywords().has("co")
+            else throw LocaleError.sorting("the keyword co has no value");
+        let level = match strength {
+            case SortStrength.letters: 0;
+            case SortStrength.accents: 1;
+            case SortStrength.cases: 2;
+            case SortStrength.punctuation: 3;
+            case SortStrength.everything: 15;
+        };
+        let first = match case_first {
+            case SortCase.automatic: -1;
+            case SortCase.lower: 24;
+            case SortCase.upper: 25;
+        };
+        language = locale.base().string();
+        collation = asked;
+        self.strength = level;
+        self.case_first = first;
+        self.numeric = numeric;
+        self.normalization = normalization;
+        let words is @string = [
+            locale.base().string(),
+            asked,
+            level.string(),
+            first.string(),
+            numeric.string(),
+            normalization.string(),
+            "icu76.1"
+        ];
+        name = words.join("/");
+    }
+
+    key(text is string) is SortKey {
+        let bytes = try {
+            collation_key(text, language, collation, strength, case_first, numeric, normalization);
+        }
+        catch error is NativeFailure {
+            if error.code() == "invalid_data" || error.code() == "resource_exhausted" {
+                throw LocaleError.sorting(error.message());
+            }
+            throw LocaleError.unavailable(error.message());
+        };
+        SortKey(name, bytes);
+    }
+}
+
+// This one runs where ICU is there.
+test "texts have the order of the language" {
+    let ready = try {
+        LocaleSorting("en").key("a").bytes().size() > 0;
+    }
+    catch error is LocaleError {
+        false;
+    };
+    if ready {
+        let names is @string = ["Zebra", "Äpfel", "Birne", "apfel"];
+        test.is(LocaleSorting("de").sorted(names), ["apfel", "Äpfel", "Birne", "Zebra"]);
+        test.is(LocaleSorting("sv").sorted(names), ["apfel", "Birne", "Zebra", "Äpfel"]);
+        test.is(LocaleSorting("en").sorted(["item 2", "item 10"]), ["item 10", "item 2"]);
+        test.is(
+            LocaleSorting(locale: "en", numeric: true).sorted(["item 10", "item 2"]),
+            ["item 2", "item 10"]
+        );
+        test.is(LocaleSorting("de").order("Äpfel", "Zebra"), Order.less);
+        test.is(
+            LocaleSorting(locale: "en", case_first: SortCase.upper).sorted(["a", "A"]),
+            ["A", "a"]
+        );
+        test.is(LocaleSorting("de-u-co-phonebk").order("Ä", "Ad"), Order.greater);
+        test.is(LocaleSorting("de", SortStrength.letters).same("ÄPFEL", "apfel"), true);
+        test.is(LocaleSorting("de", SortStrength.accents).same("ÄPFEL", "apfel"), false);
+        test.is(LocaleSorting("en", SortStrength.letters).sorted(["b", "A", "a"]), ["A", "a", "b"]);
+        test.throws(LocaleError) {
+            LocaleSorting("en-u-co-nowhere").key("a");
+        };
+    }
+}
+
+test "keys compare by their bytes, and only those of one order" {
+    let low = SortKey("en", [byte(1), byte(2)]);
+    test.is(low.order(SortKey("en", [byte(1), byte(3)])), Order.less);
+    test.is(low.order(SortKey("en", [byte(1)])), Order.greater);
+    test.is(low.order(low), Order.equal);
+    test.throws(InvalidArgument) {
+        low.order(SortKey("de", [byte(1), byte(2)]));
+    };
+}
+
+test "a keyword without a value is no order" {
+    test.throws(LocaleError) {
+        LocaleSorting("en-u-co");
+    };
+}

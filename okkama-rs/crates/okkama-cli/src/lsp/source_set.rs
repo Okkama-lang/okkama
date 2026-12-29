@@ -1,4 +1,4 @@
-//! The files `okkama lsp` analyses with an open file as one module (#1399).
+//! The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 //!
 //! A module spans the files `okkama check` is given or `blade.toml` lists
 //! (§19.1), and the editor shows one file. In a blade project (the nearest
@@ -6,7 +6,8 @@
 //! analysed with every listed file, any other one alone, as `blade build`
 //! builds it. Outside a project, the file's own directory is read, at most
 //! [`DIRECTORY_FILES`] `.ok` files of at most [`FILE_BYTES`] each, and a file
-//! of the same module joins by need (`ide::needed_siblings`). An open file's
+//! of the same module joins by need (`ide::needed_siblings`); so does a file
+//! named beside it on the command line, wherever it is. An open file's
 //! unsaved text is used, a closed one's is read from disk; a closed file's
 //! header is kept while its size and modification time are the same.
 
@@ -73,11 +74,12 @@ pub fn canonical(path: &Path) -> PathBuf {
 }
 
 /// The files of `file`'s module (canonical paths and texts), in name order, `file` (with `text`) among them.
-/// `open` holds the open documents' texts by canonical path.
+/// `open` holds the open documents' texts by canonical path; `beside` the other files given with it, canonical.
 pub fn source_set(
     file: &Path,
     text: &Rc<str>,
     open: &HashMap<PathBuf, Rc<str>>,
+    beside: &[PathBuf],
     headers: &mut Headers,
 ) -> Vec<(PathBuf, Rc<str>)> {
     let file = canonical(file);
@@ -108,24 +110,10 @@ pub fn source_set(
         let Some(checked) = header(&file, text) else {
             return set;
         };
-        let Some(directory) = file.parent() else {
-            return set;
-        };
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            return set;
-        };
-        let mut others: Vec<PathBuf> = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|extension| extension != "ok") || path == file {
-                continue;
-            }
-            if others.len() + 1 >= DIRECTORY_FILES {
-                return set;
-            }
-            others.push(path);
-        }
+        let mut others = neighbours(&file);
+        others.extend(beside.iter().filter(|other| **other != file).cloned());
         others.sort();
+        others.dedup();
         let mut texts = Vec::new();
         let mut found = Vec::new();
         for other in others {
@@ -140,4 +128,18 @@ pub fn source_set(
     }
     set.sort_by(|a, b| a.0.cmp(&b.0));
     set
+}
+
+/// The other `.ok` files of `file`'s directory; none when it has more than [`DIRECTORY_FILES`].
+fn neighbours(file: &Path) -> Vec<PathBuf> {
+    let Some(entries) = file.parent().and_then(|directory| std::fs::read_dir(directory).ok()) else {
+        return Vec::new();
+    };
+    let found: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "ok") && path != file)
+        .take(DIRECTORY_FILES)
+        .collect();
+    if found.len() == DIRECTORY_FILES { Vec::new() } else { found }
 }

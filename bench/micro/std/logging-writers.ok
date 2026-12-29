@@ -2,13 +2,11 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "logging/record" take LogRecord, LogContext;
+import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "logging/name" take LogName;
-import "logging/field" take LogFields;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take JsonField, Json;
+import "json" take Json, JsonField;
 import "logging/write" take CollectedLogs, BroadcastLogs, BestEffortLogs, FallbackLogs;
 import "logging/filter" take AllowedLogs;
 import "logging/redact" take RedactedLogs;
@@ -22,8 +20,8 @@ object Bench {
         let x = v.string();
         let levels is @LogLevel = [LogLevel.debug, LogLevel.info, LogLevel.warning, LogLevel.error, LogLevel.critical];
         let level = levels[i % 5];
-        let record = LogRecord(occurred: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, message: "m" + x,
-            context: LogContext(name: LogName("app", ["db", "web"][i % 2]), fields: LogFields(JsonField("password", "s" + x), JsonField("id", v)), process: 42));
+        let record = LogRecord(time: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, name: "app." + ["db", "web"][i % 2], message: "m" + x,
+            fields: Json(JsonField("password", "s" + x), JsonField("id", v)), process: 42);
         let kept = CollectedLogs();
         let other = CollectedLogs();
         let allowed = AllowedLogs(origin: BroadcastLogs(kept, other), level: LogLevel.info, overrides: ["app.db": LogLevel.error]);
@@ -37,8 +35,8 @@ object Bench {
         let quiet = BestEffortLogs(CollectedLogs(capacity: i % 2));
         quiet.write(record);
         let total = kept.size() + 10 * other.size() + 100 * broken + 1000 * backup.size() + 10000 * quiet.failures()
-            + (if allowed.enabled(LogName("app", "db"), level) { 100000; } else { 0; }) + (if broadcast.enabled(LogName("x"), level) { 1000000; } else { 0; })
-            + 10000000 * redacted.records().first().context().fields().value("password").text().length();
+            + (if allowed.enabled("app.db", level) { 100000; } else { 0; }) + (if broadcast.enabled("x", level) { 1000000; } else { 0; })
+            + 10000000 * redacted.records().first()::Entry::fields.text("password").length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

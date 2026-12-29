@@ -1,0 +1,110 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver, Field, Record,
+    InvalidRepresentation;
+import "representation/checked" take CheckedRepresentation;
+import "math/decimal" take Decimal;
+import "strings/buffer" take TextBuffer;
+
+object Silent does Representation {
+    Silent();
+
+    describe(output is Receiver) is void {}
+}
+
+main() is int {
+    let shown = Shown();
+    let pair = Record(Field("a", 1), Field("b", Record(Field("c", true))));
+    let c = Checks();
+    c = c.same_text("checked passes through", shown.text(CheckedRepresentation(pair)), "{a=1;b={c=true;}}");
+    c = c.same_text(
+        "exact bounds",
+        shown.text(CheckedRepresentation(origin: pair, depth: 3, members: 2)),
+        "{a=1;b={c=true;}}"
+    );
+    c = c.same_text(
+        "member bound",
+        shown.text(CheckedRepresentation(origin: pair, members: 1)),
+        "InvalidRepresentation.event_limit"
+    );
+    c = c.same_text(
+        "depth bound",
+        shown.text(CheckedRepresentation(origin: pair, depth: 2)),
+        "InvalidRepresentation.depth_limit"
+    );
+    c = c.same_text("missing delivery", shown.text(CheckedRepresentation(Silent())), "InvalidRepresentation.missing_delivery");
+    c.done();
+}
+
+object Trace does Receiver, FieldReceiver, ItemReceiver {
+    has output is TextBuffer;
+
+    Trace(output is TextBuffer) {
+        self.output = output;
+    }
+
+    null_value() is void {
+        output.write("null;");
+    }
+
+    boolean(value is bool) is void {
+        output.write(if value: "true;" else: "false;");
+    }
+
+    integer(value is int) is void {
+        output.write(value.string(), ";");
+    }
+
+    floating(value is float) is void {
+        output.write(value.string(), ";");
+    }
+
+    decimal(value is Decimal) is void {
+        output.write(value.string(), ";");
+    }
+
+    text(value is string) is void {
+        output.write(value, ";");
+    }
+
+    bytes(value is @byte) is void {
+        output.write("bytes:", value.size().string(), ";");
+    }
+
+    record(fields is Fields) is void {
+        output.write("{");
+        fields.fields(self);
+        output.write("}");
+    }
+
+    sequence(items is Items) is void {
+        output.write("[");
+        items.items(self);
+        output.write("]");
+    }
+
+    field(name is string, value is Representation) is void {
+        output.write(name, "=");
+        value.describe(self);
+    }
+
+    item(value is Representation) is void {
+        value.describe(self);
+    }
+}
+
+object Shown {
+    Shown();
+
+    text(value is Representation) is string {
+        let output = TextBuffer();
+        try {
+            value.describe(Trace(output));
+            output.string();
+        }
+        catch failure is InvalidRepresentation {
+            failure.text();
+        };
+    }
+}

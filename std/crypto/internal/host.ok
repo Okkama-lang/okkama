@@ -1,0 +1,137 @@
+module crypto/internal/host v1.0.0;
+
+// Inside crypto: one call of the host's cryptography.
+
+import "runtime/host_crypto" as host;
+import "crypto" take CryptoError, SecureHash;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+
+// An operation of the host over byte strings; an int goes as its decimal digits.
+object HostOperation {
+    has operation is string;
+    has arguments is @@byte;
+
+    // A call and its arguments.
+    HostOperation(operation is string, arguments is @@byte) {
+        self.operation = operation;
+        self.arguments = arguments;
+    }
+
+    // The result.
+    bytes() is @byte {
+        try {
+            host.crypto(operation, arguments);
+        }
+        catch failure is NativeFailure {
+            throw HostFailure(failure).error();
+        }
+    }
+
+    // The result as text.
+    text() is string {
+        Utf8Decoded(self.bytes()).string();
+    }
+
+    // The result of a question: the host answers [1] or [0].
+    truth() is bool {
+        self.bytes()[0].int() == 1;
+    }
+}
+
+// A failure of the host as what a caller sees.
+object HostFailure {
+    has origin is NativeFailure;
+
+    // The failure.
+    HostFailure(origin is NativeFailure) {
+        self.origin = origin;
+    }
+
+    // The error to throw.
+    error() is CryptoError {
+        match origin.code() {
+            case "invalid_input": CryptoError.invalid(origin.message());
+            case "permission_denied": CryptoError.authentication_failed;
+            else {
+                CryptoError.unsupported(origin.message());
+            }
+        };
+    }
+}
+
+// An int as an argument.
+object HostInt {
+    has value is int;
+
+    // The int.
+    HostInt(value is int) {
+        self.value = value;
+    }
+
+    // Its decimal digits.
+    bytes() is @byte {
+        Utf8Encoded(value.string()).bytes();
+    }
+}
+
+// A hash as the host knows it.
+object HostHash {
+    has hash is SecureHash;
+
+    // The hash.
+    HostHash(hash is SecureHash) {
+        self.hash = hash;
+    }
+
+    // Its name.
+    name() is string {
+        match hash {
+            case SecureHash.sha224: "sha224";
+            case SecureHash.sha256: "sha256";
+            case SecureHash.sha384: "sha384";
+            case SecureHash.sha512: "sha512";
+            case SecureHash.sha3_256: "sha3-256";
+            case SecureHash.sha3_512: "sha3-512";
+        };
+    }
+
+    // How many bytes it has.
+    size() is int {
+        match hash {
+            case SecureHash.sha224: 28;
+            case SecureHash.sha256: 32;
+            case SecureHash.sha384: 48;
+            case SecureHash.sha512: 64;
+            case SecureHash.sha3_256: 32;
+            case SecureHash.sha3_512: 64;
+        };
+    }
+}
+
+test "failures of the host become errors" {
+    test.is(
+        test.throws(CryptoError) {
+            HostOperation("aead-open:aes-256-gcm", [[1.byte()], [], [], []]).bytes();
+        },
+        CryptoError.invalid("aes-256-gcm key must be 32 bytes")
+    );
+    match test.throws(CryptoError) {
+        HostOperation("no-such-operation", []).bytes();
+    } {
+        case CryptoError.unsupported(reason): test.ok(reason != "");
+        else {
+            test.ok(false);
+        }
+    }
+    let refused = try {
+        host.crypto("no-such-operation", []);
+        CryptoError.authentication_failed;
+    }
+    catch failure is NativeFailure {
+        HostFailure(failure).error();
+    };
+    test.ok(refused != CryptoError.authentication_failed);
+    test.is(HostInt(42).bytes(), [52.byte(), 50.byte()]);
+    test.is(HostHash(SecureHash.sha3_512).name(), "sha3-512");
+    test.is(HostHash(SecureHash.sha384).size(), 48);
+}

@@ -13,8 +13,8 @@ object Bench {
         let x = v.string();
         let root = ParsedJson("{\"id\":" + x + ",\"name\":\"n" + x + "\",\"ok\":true,\"price\":" + x + ".5,\"none\":null," +
             "\"tags\":[\"a\",\"b\"],\"inner\":{\"k\":" + x + "}}").root();
-        let total = root.integer("id") + root.text("name").length() + (if root.boolean("ok") { 1; } else { 0; })
-            + root.number("price").string().length() + root.list("tags").size() + root.get("inner").integer("k")
+        let total = root.int("id") + root.text("name").length() + (if root.boolean("ok") { 1; } else { 0; })
+            + root.number("price").string().length() + root.list("tags").size() + root.get("inner").int("k")
             + root.names().size() + root.values().size();
         self.run(i + 1, n, acc + total % 7);
     }

@@ -12,7 +12,7 @@
       ]
     },
     {
-      "contract": "STD.FS.FILE",
+      "contract": "STD.FS",
       "aspects": [
         "boundary"
       ]
@@ -39,7 +39,7 @@
   "spec_refs": [
     "docs/agents/language.md#5",
     "docs/OkkamaBible/chapters/en/08-collections.md#8.6",
-    "std/fs/file.ok"
+    "std/fs.ok"
   ],
   "budget": {
     "timeout_s": 30

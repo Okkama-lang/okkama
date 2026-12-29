@@ -1,7 +1,7 @@
 module bible/tally_commands v1.0.0;
 
 import "io/stdout" take Stdout;
-import "cli/command" take CliCommand, Option, Flag, CliFailure;
+import "cli" take CliCommand, Option, CliFailure;
 
 // Two subcommands under one root. Each declares only what it takes.
 object Commands {
@@ -20,7 +20,6 @@ object Commands {
         top = ranking;
         root = CliCommand(
             name: "tally",
-            flags: [Flag(name: "help", short: "h", help: "Show this help")],
             commands: [counting, ranking],
         );
     }
@@ -31,14 +30,15 @@ object Commands {
             let call = root.invocation(arguments);
             if call.command() == top {
                 "top, n = " + (call.int("n") else 3).string();
-            } else if call.command() == count {
-                "count";
             } else {
-                "root only, path " + call.path().join(" ");
+                call.path().join(" ");
             }
         }
-        catch e is CliFailure {
-            "refused: " + e.text();
+        catch CliFailure.help(usage) {
+            usage.chomp();
+        }
+        catch CliFailure.mistake(report, _) {
+            report.chomp();
         };
     }
 }
@@ -51,5 +51,6 @@ main() is int {
     out.writeln(commands.selected(["top"]));
     out.writeln(commands.selected([]));
     out.writeln(commands.selected(["sort"]));
+    out.writeln(commands.selected(["top", "--help"]));
     0;
 }

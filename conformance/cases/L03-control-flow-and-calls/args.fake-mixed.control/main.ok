@@ -1,0 +1,2 @@
+module main;
+role R { fake {} } main() is int { R.fake(); 0; }

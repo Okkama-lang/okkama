@@ -1,11 +1,9 @@
-Hello, Ada! You have 3 new messages.
-Order 17:
-  - Tea (4.50)
-  - Cake (3.00)
-Order 18:
-  (empty)
-<ul title="Ada &quot;admin&quot;">
-  <li>Grace &amp; co</li>
-  <li>&lt;script&gt;alert(1)&lt;/script&gt;</li>
-</ul>
-refused: TemplateError.html("interpolation in restricted attribute: onclick")
+Hello, Ada!
+Your order 17 is ready.
+Regards,
+Tea & Cake
+<h1>Tea &lt;&amp;&gt; Cake</h1>
+<a href="/orders/17?from=mail">Order</a>
+<a href="/find?q=tea%20%26%20cake">Search</a>
+<script>const title = "Tea \u003c\u0026\u003e Cake";</script>
+<footer>Tea &amp; Cake</footer>

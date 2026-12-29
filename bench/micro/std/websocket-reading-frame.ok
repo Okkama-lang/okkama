@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/internal/websocket_reading" take WebSocketFrameReading;
-import "http/body" take ByteBodyInput;
+import "http" take ByteBodyInput;
 import "http/internal/websocket_frame" take WebSocketFrame;
 
 
@@ -20,7 +20,7 @@ object Bench {
             let x = v.string();
             let input = ByteBodyInput(WebSocketFrame(2,true,[byte(v%256)]).bytes([]));
             let frame = await WebSocketFrameReading(input,false,1024).frame();
-            let contribution = frame.payload()[0].int();
+            let contribution = frame::Frame::payload[0].int();
             input.close();
             sum = sum.add(contribution);
         }

@@ -641,12 +641,61 @@ main() is int {
     assert_eq!(places, [(12, 4, 9), (13, 4, 9), (15, 4, 8), (16, 4, 9), (25, 4, 8), (31, 4, 10)], "{found:?}");
     assert_eq!(
         found[0].3,
-        "action `price` of `Line` only returns its field `price`; give `Line` the action its callers need instead \
-         (tell, don't ask: style guide 1.2)"
+        "action `price` of `Line` returns its stored field `price`. Does the caller need the promised value, or is it \
+         making a decision that belongs to `Line`? A semantic query can legitimately return a stored value (style guide 1.2)"
     );
-    assert!(found[1].3.contains("`count` of `Line` only returns its field `count`"), "{found:?}");
-    assert!(found[4].3.contains("`item` of `Holder` only returns its field `item`"), "{found:?}");
-    assert!(found[5].3.contains("`priced` of `Shelf` only returns its field `line`"), "{found:?}");
+    assert!(found[1].3.contains("`count` of `Line` returns its stored field `count`"), "{found:?}");
+    assert!(found[4].3.contains("`item` of `Holder` returns its stored field `item`"), "{found:?}");
+    assert!(found[5].3.contains("`priced` of `Shelf` returns its stored field `line`"), "{found:?}");
+}
+
+/// #1634: keyed actions are named as the source spells them, `get(=> "email")`, never by the internal
+/// `get$key$N`, in `accessor`, `unused-hidden` and `hidden-error`; a constant key reads as the constant. The
+/// finding stays on the action's name, and ordinary overloads keep their plain name.
+#[test]
+fn lint_names_keyed_actions_as_the_source_spells_them() {
+    let text = r#"module app v1.0.0;
+const PHONE = "phone";
+enum Field = (email, phone);
+hidden enum Inner is Error = (broken(code is int));
+
+object User {
+    has email, phone is string;
+    User(:email, :phone);
+    get(=> "email") is string { email; }
+    get(=> PHONE) is string { self.phone; }
+    hidden probe(=> Field.email) is int { 1; }
+    check(=> 7, n is int) is int {
+        confirm n > 0 else throw Inner.broken(n);
+        n;
+    }
+    size(n is int) is int { n; }
+    size(s is string) is int { s.length(); }
+}
+
+main() is int {
+    let user = User(email: "a@b", phone: "1");
+    user.get(=> "email").length() + user.get(=> "phone").length() + user.check(=> 7, 1) + user.size(1) + user.size("x");
+}
+"#;
+    let found = accessors(text, false);
+    let places: Vec<_> = found.iter().map(|(line, start, end, _)| (*line, *start, *end)).collect();
+    assert_eq!(places, [(8, 4, 7), (9, 4, 7)], "{found:?}");
+    assert!(found[0].3.starts_with("action `get(=> \"email\")` of `User` returns its stored field `email`"), "{found:?}");
+    assert!(found[1].3.starts_with("action `get(=> PHONE)` of `User` returns its stored field `phone`"), "{found:?}");
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("shop/money".to_string(), LIBRARY.to_string())]));
+    let inspection = lowering::inspect(&source, &mut loader, false);
+    let message = |code: &str| {
+        let found: Vec<_> = inspection.diagnostics.iter().filter(|found| found.code.as_deref() == Some(code)).collect();
+        assert_eq!(found.len(), 1, "{code}: {:?}", inspection.diagnostics);
+        (found[0].range.start.line, found[0].range.start.character, found[0].message.clone())
+    };
+    assert_eq!(message("unused-hidden"), (10, 11, "hidden action `probe(=> Field.email)` of `User` is never called".to_string()));
+    let (line, _, hidden_error) = message("hidden-error");
+    assert_eq!(line, 12);
+    assert!(hidden_error.contains("public action `check(=> 7)` throws hidden error `Inner`"), "{hidden_error}");
+    assert!(inspection.diagnostics.iter().all(|found| !found.message.contains("$key$")), "{:?}", inspection.diagnostics);
 }
 
 /// #1195: what `accessor` leaves alone. A computed answer, a call on a field, a parameter or a local, an action
@@ -949,9 +998,12 @@ fn a_fresh_name_is_not_taken_for_the_checked_name_it_replaced() {
 fn syntax_errors_are_all_reported_with_the_outline_of_the_rest() {
     let text = "module app v1.0.0;\n\nobject Broken {\n    has a is int;\n    Broken(:a);\n    value() is int { a +; }\n}\n\nobject Kept {\n    has b is int;\n    Kept(:b);\n}\n\nmain() is int {\n    let = 1;\n}\n";
     let inspection = inspect(text);
-    let lines: Vec<u32> = inspection.diagnostics.iter().map(|d| d.range.start.line).collect();
+    let errors: Vec<_> = inspection.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
+    let lines: Vec<u32> = errors.iter().map(|d| d.range.start.line).collect();
     assert_eq!(lines, [5, 14], "{:?}", inspection.diagnostics);
-    assert!(inspection.diagnostics.iter().all(|d| d.code.as_deref() == Some("syntax")));
+    assert!(errors.iter().all(|d| d.code.as_deref() == Some("syntax")));
+    // The rest are findings of the declaration that parsed (#1641).
+    assert!(inspection.diagnostics.iter().all(|d| [5, 14].contains(&d.range.start.line) || (8..12).contains(&d.range.start.line)));
     assert!(!inspection.parsed);
     let names: Vec<&str> = inspection.outline.iter().map(|item| item.name.as_str()).collect();
     assert_eq!(names, ["Kept"]);
@@ -1499,7 +1551,13 @@ fn by_delegation_repository_sources_check() {
         }
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for path in ["t/lang/uses-delegation.ok", "std/http/conversation.ok"] {
+    for path in [
+        "t/lang/uses-delegation.ok",
+        "std/http/internal/conversation.ok",
+        "std/http/internal/http1_conversation.ok",
+        "std/http/internal/http2_conversation.ok",
+        "std/crypto/cipher.ok",
+    ] {
         let file = root.join(path);
         let source = SourceFile::new(file.to_string_lossy(), std::fs::read_to_string(&file).unwrap()).unwrap();
         let inspection = lowering::inspect(&source, &mut Repository, false);
@@ -1523,19 +1581,21 @@ fn by_delegation_role_navigation() {
 // #1571: generated traversal locals stay hidden; source names and result types remain available.
 #[test]
 fn reduce_prefix_inspection() {
-    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let sum = @+ xs; let _ordered = @<= xs; let total = sum else 0; total; }";
+    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let sum = [+] xs; let _ordered = [<=] xs; let total = sum else 0; total; }";
     let inspection = inspect(text);
     assert!(inspection.parsed);
     assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
     assert!(at(&inspection, text, "sum else", 0, 1).hover.contains("Maybe<int>"));
     assert!(at(&inspection, text, "xs;", 0, 1).hover.contains("@int"));
     assert!(at(&inspection, text, "total;", 0, 1).hover.contains("int"));
-    let old = "module app; main() is int { let xs = [1, 2]; xs[+] else 0; }";
-    let rejected = inspect(old);
-    let diagnostic = rejected.diagnostics.iter().find(|d| d.message.contains("Collection operators now use prefix notation")).unwrap();
-    let fix = diagnostic.fix.as_ref().expect("editor quick fix");
-    assert_eq!(fix.text, "(@+ xs)");
-
+    // #1661: the editor offers the bracket form for both earlier spellings.
+    for old in ["xs[+] else 0;", "@+ xs else 0;"] {
+        let text = format!("module app; main() is int {{ let xs = [1, 2]; {old} }}");
+        let rejected = inspect(&text);
+        let diagnostic = rejected.diagnostics.iter().find(|d| d.message.contains("use bracketed prefix notation")).expect(old);
+        let fix = diagnostic.fix.as_ref().expect("editor quick fix");
+        assert_eq!(fix.text, if old.starts_with('@') { "[+]" } else { "[+] xs" });
+    }
 }
 
 // #1570: element types and failures remain attached to the dollar token.
@@ -1587,6 +1647,841 @@ fn array_patterns_binding_types_navigation_and_rename() {
     assert!(edited.contains("first + tail[0]"));
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
+}
+
+
+#[test]
+fn cap_fields_have_hover_definition_and_completion() {
+    let library = "module blog;\nobject Post {\n has title is string;\n Post(:title);\n shows Card {\n title is string { title; }\n }\n}\n";
+    let text = "module page;\nimport \"blog\" take Post;\nobject Page {\n Page();\n render(post is Post::Card) is string { post::title; }\n}\n";
+    let file = SourceFile::new("/app/page.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("blog".into(), library.into())]));
+    let inspection = lowering::inspect(&file, &mut loader, false);
+    assert!(inspection.analysed, "{:?}", inspection.diagnostics);
+    let member = at(&inspection, text, "post::title", 0, 7);
+    assert!(member.hover.contains("title is string"), "{}", member.hover);
+    let location = member.definition.as_ref().unwrap();
+    assert_eq!(location.path, "/lib/blog.ok");
+    assert_eq!(location.range.start, Position { line: 5, character: 1 });
+    let edited = text.replace("post::title", "post::");
+    let offset = (edited.find("post::").unwrap() + "post::".len()) as u32;
+    let completion = inspection.complete(text, &edited, offset);
+    assert!(completion.iter().any(|item| item.label == "title" && item.detail == "string"), "{completion:?}");
+    assert!(!completion.iter().any(|item| item.label == "render"), "{completion:?}");
+    let wrong = text.replace("post::title", "post::missing");
+    let file = SourceFile::new("/app/page.ok", wrong).unwrap();
+    let mut loader = Memory(HashMap::from([("blog".into(), library.into())]));
+    let wrong = lowering::inspect(&file, &mut loader, false);
+    assert!(wrong.diagnostics.iter().any(|error| error.message.contains("missing")), "{:?}", wrong.diagnostics);
+}
+
+#[test]
+fn keyed_action_editor_selects_only_the_requested_variant() {
+    let text = r#"module app;
+object M { M(); text(=> "hello", name is string) is string { name; }
+    text(=> "debug" as key, message is string) is string { key + message; } }
+main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
+"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("text(").unwrap() as u32;
+    let symbol = index.symbols.iter().find(|symbol| symbol.span.start == at).expect("method symbol");
+    assert!(symbol.hover.contains("hello") && symbol.hover.contains("name is string"), "{}", symbol.hover);
+    assert!(!symbol.hover.contains("debug"));
+    let target = symbol.definition.as_ref().expect("variant definition");
+    assert_eq!(target.range.start.line, 1);
+    let offset = text.rfind("name: \"Ada\"").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, offset).expect("chosen signature");
+    assert!(signature.contains("hello") && !signature.contains("message"), "{signature}");
+    let partial = text.replace("=> \"hello\", name: \"Ada\"", "=> ");
+    let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(keys.iter().any(|key| key.label == "\"hello\""), "{keys:?}");
+    assert!(keys.iter().any(|key| key.label == "\"debug\""), "{keys:?}");
+}
+
+#[test]
+fn unknown_static_key_has_typo_fix_and_editable_source_stub() {
+    let text = r#"module app; object M { M(); text(=> "hello", name is string) is string { name; } } main() is int { M().text(=> "helo", name: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|diagnostic| diagnostic.fix.as_ref().is_some_and(|edit| edit.text == "\"hello\"")), "{:?}", index.diagnostics);
+    let action = index.key_actions.first().expect("Add key source action");
+    assert!(action.text.contains("text(=> \"helo\")"));
+    assert!(action.text.contains("..."));
+    assert_eq!(action.target.path, "/app/main.ok");
+}
+
+#[test]
+fn typed_keys_complete_and_select_flat_signatures() {
+    let text = r#"module app; enum Format = (plain, markdown); object M { M();
+    text(=> "x", name is string) is int { 1; }
+    character(=> 'x', count is int) is int { count; }
+    render(=> Format.plain, value is int) is int { value; }
+    render(=> Format.markdown, title is string) is int { 2; }
+    status(=> 404 as code) is int { code; }
+} main() is int { let m = M(); m.render(=> Format.markdown, title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (action, key) in [("text", "\"x\""), ("character", "'x'"), ("render", "Format.markdown"), ("status", "404")] {
+        let partial = text.replace("render(=> Format.markdown, title: \"Ada\")", &format!("{action}(=> "));
+        let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|item| item.label == key), "{keys:?}");
+    }
+    let at = text.rfind("title:").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("Format.markdown") && signature.contains("title is string") && !signature.contains("value is int"), "{signature}");
+}
+
+#[test]
+fn const_key_signature_uses_selected_variant_and_counts_ordinary_parameters() {
+    let text = r#"module app; const MD = 404; object M { M();
+    status(=> 200, other is int) is int { other; }
+    status(=> 404, value is string) is int { 1; }
+} main() is int { M().status(=> MD, value: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("value:").unwrap() as u32;
+    let (signature, params, active) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("404") && !signature.contains("other"), "{signature}");
+    assert_eq!(params, ["=> 404", "value is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn qualified_enum_and_negative_key_navigation_cover_the_entire_key() {
+    let text = "module app; enum Format = (markdown); object M { M(); render(=> Format.markdown) is int { 1; } status(=> -1) is int { 2; } } main() is int { M().render(=> Format.markdown); M().status(=> -0x1); 0; }";
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (key, declared) in [("Format.markdown", "Format.markdown"), ("-0x1", "-1")] {
+        let at = text.rfind(key).unwrap() as u32;
+        let symbol = index.symbols.iter().find(|symbol| symbol.span == Span::new(at, at + key.len() as u32) && symbol.hover.contains("(=> ")).expect("complete key symbol");
+        let target = symbol.definition.as_ref().expect("variant declaration");
+        assert_eq!(target.range.start.character, text.find(declared).unwrap() as u32);
+    }
+}
+
+#[test]
+fn quoted_key_delimiters_do_not_change_signature_parameter_positions() {
+    let text = r#"module app; object M { M(); text(=> "a,(b)", title is string) is int { 1; } } main() is int { M().text(=> "a,(b)", title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let (signature, params, active) = index.signature(text, text, text.rfind("title:").unwrap() as u32).unwrap();
+    assert!(signature.contains("a,(b)"));
+    assert_eq!(params, ["=> \"a,(b)\"", "title is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn imported_enum_key_completions_use_visible_aliases_or_consts() {
+    let library = "module lib; enum Format = (markdown); const MD = Format.markdown; object Page { Page(); render(=> MD) is int { 1; } }";
+    for (imports, call, expected) in [
+        ("import \"lib\" as l;", "l.Page().render(=> l.Format.markdown)", "l.Format.markdown"),
+        ("import \"lib\" take Page, MD;", "Page().render(=> MD)", "MD"),
+        ("import \"lib\" as l take Page, MD;", "l.Page().render(=> l.MD)", "l.MD"),
+    ] {
+        let text = format!("module app; {imports} main() is int {{ {call}; }}");
+        let file = SourceFile::new("/app/main.ok", &text).unwrap();
+        let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+        let inspection = lowering::inspect(&file, &mut loader, false);
+        assert!(inspection.analysed, "{:?}", inspection.diagnostics);
+        let partial = text.replace(&format!("=> {expected})"), "=> ");
+        let keys = inspection.complete(&text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|key| key.label == expected), "{keys:?}");
+    }
+}
+
+#[test]
+fn keyed_signature_survives_wrong_and_unfinished_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, 1); }";
+    let index = inspect(text);
+    for edited in [text.to_string(), text.replace("=> 2, 1", "=> 2, ")] {
+        let at = (edited.rfind("=> 2, ").unwrap() + 6) as u32;
+        let (signature, _, _) = index.signature(text, &edited, at).unwrap();
+        assert!(signature.contains("=> 2, y is string"), "{signature}");
+    }
+}
+
+#[test]
+fn keyed_positional_prefix_excludes_the_key_from_bindings() {
+    let text = "module app; object A { A(); f(=> 1, x is int, y is int, z is int) is int { x; } } main() is int { let a = A(); let z = 3; a.f(=> 1, 1, :z, y: 2); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().all(|d| d.severity != Severity::Error), "{:?}", index.diagnostics);
+    let at = text.rfind("y: 2").unwrap() as u32;
+    let labels: Vec<_> = index.argument_names(text, text, at).into_iter().map(|item| item.label).collect();
+    assert_eq!(labels, ["y:"]);
+    assert_eq!(index.signature(text, text, at).unwrap().2, 2);
+    assert_eq!(index.signature(text, text, text.rfind(":z").unwrap() as u32 + 2).unwrap().2, 3);
+}
+
+#[test]
+fn keyed_named_arguments_complete_and_highlight_by_name() {
+    let text = "module app; object A { A(); f(=> 1, x is int, y is string) is int { x; } } main() is int { let a = A(); a.f(=> 1, y: \"a\", x: 1); }";
+    let index = inspect(text);
+    for (fragment, active) in [("y: \"a\"", 2), ("x: 1", 1)] {
+        let (_, _, found) = index.signature(text, text, (text.rfind(fragment).unwrap() + 2) as u32).unwrap();
+        assert_eq!(found, active);
+    }
+    let edited = text.replace("=> 1, y: \"a\", x: 1", "=> 1, ");
+    let at = (edited.rfind("=> 1, ").unwrap() + 6) as u32;
+    let items = index.complete(text, &edited, at);
+    for name in ["x:", "y:"] { assert!(items.iter().any(|item| item.label == name), "{items:?}"); }
+}
+
+#[test]
+fn hidden_key_is_absent_from_fixes_and_completions() {
+    let text = "module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { A().f(=> \"secre\"); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().all(|e| e.fix.is_none()), "{:?}", index.diagnostics);
+    let edited = text.replace("=> \"secre\"", "=> ");
+    let items = index.complete(text, &edited, (edited.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label.contains("secret")), "{items:?}");
+}
+
+#[test]
+fn missing_arrow_with_mixed_arguments_has_editor_fix() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { let x = 1; A().f(1, :x); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|e| e.fix.as_ref().is_some_and(|fix| fix.text == "=> ")), "{:?}", index.diagnostics);
+}
+
+#[test]
+fn async_keyed_documentation_preserves_nested_default_parentheses() {
+    let text = "module app; object A { A(); async f(=> 1, x is int = int(2)) is int { x; } } main() is int { let a = A(); 0; }";
+    let index = inspect(text);
+    let symbol = index.symbols.iter().find(|s| s.span.start == text.find("f(=>").unwrap() as u32).unwrap();
+    assert!(symbol.hover.contains("async A.f(=> 1, x is int = int(2)) is int"), "{}", symbol.hover);
+    let edited = text.replace("0;", "a.");
+    let items = index.complete(text, &edited, (edited.rfind("a.").unwrap() + 2) as u32);
+    let item = items.iter().find(|item| item.label == "f").unwrap();
+    assert!(item.detail.starts_with("async (=> 1,"), "{item:?}");
+}
+
+#[test]
+fn erroneous_keyed_signature_uses_canonical_enum_const_and_bool_keys() {
+    for (prefix, first, second, call) in [("enum E = (a, b); const B = E.b;", "E.a", "E.b", "B"), ("", "false", "true", "true")] {
+        let text = format!("module app; {prefix} object A {{ A(); f(=> {first}, x is int) is int {{ x; }} f(=> {second}, y is string) is int {{ 2; }} }} main() is int {{ let a = A(); a.f(=> {call}, 1); }}");
+        let index = inspect(&text);
+        let at = text.rfind(", 1").unwrap() as u32 + 2;
+        let (label, _, _) = index.signature(&text, &text, at).unwrap();
+        assert!(label.contains("y is string") && !label.contains("x is int"), "{label}");
+    }
+}
+
+#[test]
+fn async_key_variants_and_equivalent_incomplete_selectors() {
+    let text = "module app; const TWO = 1 + 1; object A { A(); async f(=> 1) is int { 1; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"x\"); 0; }";
+    let index = inspect(text);
+    let partial = text.replace("=> 2, \"x\"", "=> ");
+    let at = (partial.rfind("=> ").unwrap() + 3) as u32;
+    let keys = index.complete(text, &partial, at);
+    for key in ["1", "2"] { assert!(keys.iter().any(|item| item.label == key), "{keys:?}"); }
+    for key in ["2", "0x2", "TWO"] {
+        for prefix in ["", "/* hi */ "] {
+            let partial = text.replace("=> 2, \"x\"", &format!("{prefix}=> {key}, "));
+            let at = (partial.rfind(", ").unwrap() + 2) as u32;
+            let signature = index.signature(text, &partial, at).expect("equivalent key selects signature");
+            assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+            let items = index.complete(text, &partial, at);
+            assert!(items.iter().any(|item| item.label == "y:"), "{key}: {items:?}");
+        }
+    }
+    let commented = text.replace("a.f(=>", "a.f(/* hi */ =>");
+    let checked = inspect(&commented);
+    assert!(checked.signature(&commented, &commented, (commented.rfind("\"x\"").unwrap() + 1) as u32).is_some());
+}
+
+#[test]
+fn inaccessible_enum_key_is_never_offered_as_an_edit() {
+    let library = "module lib; enum E = (a,b); const Ea = E.b; object A { A(); f(=> E.a) is int { 1; } }";
+    let text = "module app; import \"lib\" take A, Ea; main() is int { let a = A(); a.f(=> Ea); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().any(|error| error.message.contains("has no key")));
+    assert!(index.diagnostics.iter().all(|error| error.fix.as_ref().is_none_or(|fix| fix.text != "E.a")), "{:?}", index.diagnostics);
+    let partial = text.replace("=> Ea", "=> ");
+    let items = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label == "E.a"), "{items:?}");
+}
+
+#[test]
+fn unused_hidden_keyed_action_uses_public_name() {
+    let index = inspect("module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { 0; }");
+    let warning = index.diagnostics.iter().find(|error| error.message.contains("hidden action")).unwrap();
+    assert!(warning.message.contains("`f(=> \"secret\")`"), "{warning:?}");
+    assert!(!warning.message.contains("$key$"));
+}
+
+#[test]
+fn third_review_local_key_binding_overrides_module_const() {
+    let text = "module app; const k = 1; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } g(=> 2 as k) is int { self.f(/* hi */ => k, \"ok\"); } }";
+    let index = inspect(text);
+    for key in ["k", "/* before */ k", "k /* after */"] {
+        let partial = text.replace("k, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap();
+        assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().any(|item| item.label == "y:"), "{items:?}");
+        assert!(!items.iter().any(|item| item.label == "x:"));
+    }
+}
+
+#[test]
+fn third_review_imported_commented_and_signed_zero_partial_keys() {
+    let library = "module lib; const TWO = 1 + 1;";
+    let text = "module app; import \"lib\" as l; object A { A(); f(=> 0, z is string) is int { 0; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"ok\"); 0; }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    for (key, param) in [("l.TWO", "y"), ("/* a */ l /* b */ . TWO /* c */", "y"), ("0", "z"), ("0x0", "z"), ("-0", "z"), ("-0x0", "z")] {
+        let partial = text.replace("2, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap_or_else(|| panic!("{key}"));
+        assert!(signature.0.contains(&format!("{param} is string")), "{key}: {signature:?}");
+        assert!(index.complete(text, &partial, at).iter().any(|item| item.label == format!("{param}:")), "{key}");
+    }
+}
+
+#[test]
+fn third_review_shadowed_namespace_is_absent_from_fixes_and_completions() {
+    let library = "module lib; enum E = (a,b); const Eb = E.b; object A { A(); f(=> E.a, x is int) is int { x; } }";
+    let text = "module app; import \"lib\" as l; import \"lib\" take Eb; main() is int { let a = l.A(); let l = 1; a.f(=> Eb, 1); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().all(|e| !e.message.contains("Did you mean l.") && e.fix.as_ref().is_none_or(|f| !f.text.contains("l.E.a"))), "{:?}", index.diagnostics);
+    for partial in [text.replace("=> Eb", "=> "), text.replace("f(=> Eb, 1)", "")] {
+        let at = if partial.contains("=> ") { partial.find("=> ").unwrap() + 3 } else { partial.find("a.;").unwrap() + 2 } as u32;
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().all(|item| !item.insert.contains("l.E.a")), "{items:?}");
+    }
+}
+
+#[test]
+fn third_review_variadic_keyed_completion_inserts_positional_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int, v is ...int) is int { x; } } main() is int { let a = A(); a.f(=> 1, 2, 3); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2, 3)", "");
+    let at = (partial.find("a.;").unwrap() + 2) as u32;
+    let items = index.complete(text, &partial, at);
+    let f = items.iter().find(|item| item.label == "f").unwrap();
+    assert_eq!(f.insert, "f(=> 1, ${1:x}, ${2:v})");
+    let completed = partial.replacen("a.;", &format!("a.{};", f.insert.replace("${1:x}", "2").replace("${2:v}", "3")), 1);
+    assert!(inspect(&completed).diagnostics.iter().all(|e| e.severity != super::Severity::Error));
+}
+
+#[test]
+fn third_review_editor_text_never_displays_generated_names() {
+    let text = "module app; role R { f() is int; fake { f() is int { 1; } } } object A { A(); step(=> 1) is ^A { self; } } main() is int { let r = R.fake(); r.f(); let a = A(); a = A(); 0; }";
+    let index = inspect(text);
+    let exposed = index.diagnostics.iter().map(|e| e.message.as_str())
+        .chain(index.symbols.iter().map(|s| s.hover.as_str()))
+        .chain(index.globals.iter().chain(index.members.values().flatten()).flat_map(|c| [c.label.as_str(), c.detail.as_str(), c.documentation.as_str(), c.insert.as_str()]));
+    for text in exposed {
+        assert!(!text.contains("$fake") && !text.contains("$key$"), "{text}");
+    }
+}
+
+#[test]
+fn third_review_comment_delimiters_do_not_change_key_completion() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { A().f(=> 1, 2); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ ");
+    let at = (partial.rfind("*/ ").unwrap() + 3) as u32;
+    assert!(index.complete(text, &partial, at).iter().any(|item| item.label == "1"));
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ 1, ");
+    let at = (partial.rfind(", ").unwrap() + 2) as u32;
+    assert!(index.signature(text, &partial, at).unwrap().0.contains("=> 1, x is int"));
+}
+
+/// #1633: the rules that check an idiom of the catalogue name it, one page per idiom; the others name none.
+#[test]
+fn lint_rules_name_their_idioms() {
+    let page = |code: &str| crate::ide::rule_doc(code).map(|doc| (doc.idiom, doc.url()));
+    let base = "https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms";
+    assert_eq!(page("accessor"), Some(("OI-002", format!("{base}/OI-002.md"))));
+    assert_eq!(page("hidden-error"), Some(("OI-038", format!("{base}/OI-038.md"))));
+    assert_eq!(page("non-exhaustive-match"), Some(("OI-028", format!("{base}/OI-028.md"))));
+    for code in ["unused-let", "unused-import", "unused-hidden", "missing-docs", "doc-note", "snake-case", "syntax"] {
+        assert_eq!(page(code), None, "{code}");
+    }
+}
+
+/// #1633: a generated file is the one whose first line is the generator's whole mark; the linter leaves it to its
+/// generator (no finding, not even `missing-docs`), and check's errors still show.
+#[test]
+fn lint_leaves_generated_files_to_their_generator() {
+    use crate::ide::is_generated;
+    assert!(is_generated("// Generated by std:template2/generate from template2. Do not edit.\nmodule t;\n"));
+    assert!(is_generated("// Generated by gen.ok from a.txt. Do not edit."));
+    assert!(!is_generated("// Generated by hand, edit freely.\nmodule t;\n"));
+    assert!(!is_generated("module t;\n// Generated by gen.ok from a.txt. Do not edit.\n"));
+    assert!(!is_generated("\n// Generated by gen.ok from a.txt. Do not edit.\n"));
+    let body = "module gen;\nobject Thing {\n    has size is int;\n    Thing(:size);\n    size() is int { size; }\n    hidden spare() is int { 1; }\n}\nmain() is int { let unused = 1; Thing(size: 1).size(); }\n";
+    let codes = |text: &str| {
+        let index = inspect(text);
+        index.diagnostics.iter().map(|found| (found.code.clone(), found.severity)).collect::<Vec<_>>()
+    };
+    assert!(codes(body).iter().any(|(code, _)| code.as_deref() == Some("accessor")));
+    let generated = format!("// Generated by gen.ok from thing.txt. Do not edit.\n{body}");
+    assert_eq!(codes(&generated), []);
+    let broken = generated.replace("size; }", "size + \"x\"; }");
+    assert!(matches!(codes(&broken).as_slice(), [(None, Severity::Error)]), "{:?}", codes(&broken));
+}
+
+fn forwarding_notes(text: &str) -> Vec<(u32, String)> {
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::new());
+    let inspection = lowering::inspect(&source, &mut loader, false);
+    let mut notes = Vec::new();
+    for found in inspection.diagnostics {
+        assert_ne!(found.severity, Severity::Error, "{found:?}");
+        if found.code.as_deref() == Some("keyed-forwarding") {
+            assert_eq!(found.severity, Severity::Note);
+            notes.push((found.range.start.line, found.message));
+        }
+    }
+    notes
+}
+
+const FORWARDING: &str = r#"module demo;
+
+object Users {
+    Users();
+    delete(id is int) is string { "delete " + id.string(); }
+}
+
+object Payments {
+    Payments();
+    refund(id is int) is string { "refund " + id.string(); }
+}
+
+object Reports {
+    Reports();
+    monthly() is string { "report"; }
+}
+
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is string { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports().monthly(); }
+}
+
+main() is int {
+    let app = Application();
+    app.execute(=> "users/delete", 1).length() + app.execute(=> "payments/refund", 2).length()
+        + app.execute(=> "reports/monthly").length();
+}
+"#;
+
+/// #1635: a keyed family whose every public variant only forwards its parameters to another object's action, over
+/// three objects and three actions, gets one note on its first variant, whatever the family is called. Through
+/// fields and with a role result too.
+#[test]
+fn lint_notes_keyed_families_that_only_forward() {
+    let notes = forwarding_notes(FORWARDING);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].0, 19);
+    assert_eq!(
+        notes[0].1,
+        "every one of the 3 keyed variants of `Application.execute` only forwards its parameters to another object's \
+         action (`Users.delete`, `Payments.refund`, `Reports.monthly`); do these keys name one behavior, or should \
+         callers ask those objects directly?"
+    );
+    assert_eq!(forwarding_notes(&FORWARDING.replace("execute(", "run(")).len(), 1);
+    let fields = FORWARDING
+        .replace("    Application();\n", "    has users is Users;\n    has payments is Payments;\n    Application() { users = Users(); payments = Payments(); }\n")
+        .replace("Users().delete(:id)", "users.delete(:id)")
+        .replace("Payments().refund(:id)", "self.payments.refund(:id)");
+    assert!(fields.contains("users.delete(:id)") && fields.contains("self.payments.refund(:id)"), "{fields}");
+    assert_eq!(forwarding_notes(&fields).len(), 1, "{fields}");
+    // Each variant's string result is coerced to the family's `any`.
+    let role = FORWARDING
+        .replace(") is string { Users()", ") is any { Users()")
+        .replace(") is string { Payments()", ") is any { Payments()")
+        .replace(") is string { Reports()", ") is any { Reports()")
+        .replace(".length() + app.execute(=> \"payments/refund\", 2).length()\n        + app.execute(=> \"reports/monthly\").length();", ";\n    app.execute(=> \"payments/refund\", 2);\n    app.execute(=> \"reports/monthly\");\n    0;");
+    assert_eq!(role.matches(") is any {").count(), 3, "{role}");
+    assert_eq!(forwarding_notes(&role).len(), 1, "{role}");
+}
+
+/// #1635: what keyed-forwarding leaves alone: an adapted argument, a constant argument, a second statement, a
+/// local receiver, one verb behind every key, fewer than three variants, objects or actions, a call back into the
+/// same object, a hidden variant's family below three public ones, a hidden object, a role's fake, and ordinary
+/// overloads (no keys).
+#[test]
+fn lint_leaves_keyed_families_that_do_their_own_work() {
+    for program in [
+        FORWARDING.replace("Users().delete(:id)", "Users().delete(id: id + 1)"),
+        FORWARDING.replace("Payments().refund(:id)", "Payments().refund(id: 7)"),
+        FORWARDING.replace("Reports().monthly(); }", "let report = Reports(); report.monthly(); }"),
+        FORWARDING.replace("Reports().monthly(); }", "\"audit\"; Reports().monthly(); }"),
+        FORWARDING.replace("monthly", "read").replace("refund", "read").replace("delete", "read"),
+        FORWARDING.replace("    Reports();\n    monthly() is string { \"report\"; }", "    Reports();\n    monthly() is string { \"report\"; }\n    yearly() is string { \"year\"; }").replace("Reports().monthly(); }", "Reports().yearly(); }").replace("Payments().refund(:id)", "Reports().monthly()").replace("execute(=> \"payments/refund\", id is int)", "execute(=> \"payments/refund\")").replace("app.execute(=> \"payments/refund\", 2)", "app.execute(=> \"payments/refund\")"),
+        FORWARDING.replace("    execute(=> \"reports/monthly\") is string { Reports().monthly(); }\n", "").replace("\n        + app.execute(=> \"reports/monthly\").length()", ""),
+        FORWARDING.replace("Reports().monthly(); }", "self.size(); }\n    size() is string { \"self\"; }"),
+        FORWARDING.replace("execute(=> \"reports/monthly\") is string", "hidden execute(=> \"reports/monthly\") is string").replace("\n        + app.execute(=> \"reports/monthly\").length()", ""),
+        FORWARDING.replace("object Application {", "hidden object Application {"),
+        FORWARDING.replace("execute(=> \"users/delete\", id is int)", "execute(id is int)").replace("execute(=> \"payments/refund\", id is int)", "execute(id is string)").replace("Payments().refund(:id)", "Payments().refund(id: id.length())").replace("execute(=> \"reports/monthly\")", "execute()").replace("app.execute(=> \"users/delete\", 1)", "app.execute(1)").replace("app.execute(=> \"payments/refund\", 2)", "app.execute(\"2\")").replace("app.execute(=> \"reports/monthly\")", "app.execute()"),
+    ] {
+        assert_eq!(forwarding_notes(&program), [], "{program}");
+    }
+}
+
+/// #1635: the families real code has are quiet: a catalogue of pages (constructions, as template2 renders), SQL by
+/// key (constant queries), and an executor whose variants authorize, keep an idempotency key and return a receipt.
+#[test]
+fn lint_keeps_catalogues_queries_and_executors_quiet() {
+    let catalogue = r#"module app;
+role Page { text() is string; }
+object A does Page { A(); text() is string { "a"; } }
+object B does Page { B(); text() is string { "b"; } }
+object C does Page { C(); text() is string { "c"; } }
+object Views {
+    Views();
+    render(=> "a") is Page { A(); }
+    render(=> "b") is Page { B(); }
+    render(=> "c") is Page { C(); }
+}
+main() is int { Views().render(=> "a").text().length(); }
+"#;
+    let queries = r#"module app;
+object Db {
+    Db();
+    rows(sql is string, id is int) is @string { [sql + id.string()]; }
+}
+object Store {
+    has db is Db;
+    Store() { db = Db(); }
+    find(=> "user", id is int) is @string { db.rows("select * from users where id = ?", id); }
+    find(=> "order", id is int) is @string { db.rows("select * from orders where id = ?", id); }
+    find(=> "invoice", id is int) is @string { db.rows("select * from invoices where id = ?", id); }
+}
+main() is int { Store().find(=> "user", 1).size(); }
+"#;
+    let executor = r#"module app;
+object Receipt { has text is string; Receipt(:text); size() is int { text.length(); } }
+object Ledger { Ledger(); charge(cents is int) is Receipt { Receipt(text: "charged"); } }
+object Mailer { Mailer(); send(to is string) is Receipt { Receipt(text: "sent"); } }
+object Archive { Archive(); store(name is string) is Receipt { Receipt(text: "stored"); } }
+object Executor {
+    has seen is @string;
+    Executor() { seen = []; }
+    run(=> "charge", key is string, cents is int) is Receipt {
+        if seen.contains(key) {
+            return Receipt(text: "duplicate");
+        }
+        Ledger().charge(:cents);
+    }
+    run(=> "mail", key is string, to is string) is Receipt {
+        if key.length() == 0 {
+            return Receipt(text: "unauthorized");
+        }
+        Mailer().send(:to);
+    }
+    run(=> "archive", key is string, name is string) is Receipt {
+        if key.length() == 0 {
+            return Receipt(text: "unauthorized");
+        }
+        Archive().store(:name);
+    }
+}
+main() is int { Executor().run(=> "charge", "k", 1).size(); }
+"#;
+    for program in [catalogue, queries, executor] {
+        assert_eq!(forwarding_notes(program), [], "{program}");
+    }
+}
+
+/// #1635 (review): targets callers could not be pointed at keep the family quiet: a hidden object, and a role's
+/// fake (test code); so does an argument narrowed from one role to another (a check at run time), a parameter
+/// handed on twice or not at all, and two verbs among three keys. Ordinary overloads that forward exactly the
+/// same way have no keys and stay quiet too.
+#[test]
+fn lint_keeps_forwarding_to_unreachable_or_checked_targets_quiet() {
+    for program in [
+        FORWARDING.replace("object Users {", "hidden object Users {"),
+        FORWARDING.replace("delete(id is int) is string", "delete(id is int, again is int) is string").replace("Users().delete(:id)", "Users().delete(id: id, again: id)"),
+        FORWARDING.replace("execute(=> \"users/delete\", id is int) is string { Users().delete(:id); }", "execute(=> \"users/delete\", id is int, spare is int) is string { Users().delete(:id); }").replace("app.execute(=> \"users/delete\", 1)", "app.execute(=> \"users/delete\", 1, 2)"),
+        FORWARDING.replace("    Reports();\n    monthly() is string { \"report\"; }", "    Reports();\n    monthly() is string { \"report\"; }\n    refund(id is int) is string { id.string(); }").replace("execute(=> \"reports/monthly\") is string { Reports().monthly(); }", "execute(=> \"reports/monthly\", id is int) is string { Reports().refund(:id); }").replace("app.execute(=> \"reports/monthly\")", "app.execute(=> \"reports/monthly\", 3)"),
+    ] {
+        assert_eq!(forwarding_notes(&program), [], "{program}");
+    }
+    let narrowed = r#"module demo;
+role Named { name() is string; }
+role Counted { name() is string; count() is int; }
+object Item does Named, Counted { Item(); name() is string { "item"; } count() is int { 1; } }
+object Users { Users(); delete(who is Named) is string { who.name(); } }
+object Payments { Payments(); refund(id is int) is string { id.string(); } }
+object Reports { Reports(); monthly() is string { "report"; } }
+object Application {
+    Application();
+    execute(=> "users/delete", who is Counted) is string { Users().delete(:who); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports().monthly(); }
+}
+main() is int { Application().execute(=> "users/delete", Item()).length(); }
+"#;
+    assert_eq!(forwarding_notes(narrowed), [], "{narrowed}");
+    let overloads = r#"module demo;
+object Users { Users(); delete(id is int) is string { id.string(); } }
+object Payments { Payments(); refund(code is string) is string { code; } }
+object Reports { Reports(); monthly() is string { "report"; } }
+object Application {
+    Application();
+    execute(id is int) is string { Users().delete(:id); }
+    execute(code is string) is string { Payments().refund(:code); }
+    execute() is string { Reports().monthly(); }
+}
+main() is int { let app = Application(); app.execute(1).length() + app.execute("x").length() + app.execute().length(); }
+"#;
+    assert_eq!(forwarding_notes(overloads), [], "{overloads}");
+    let keyed = overloads
+        .replace("execute(id is int)", "execute(=> 1, id is int)")
+        .replace("execute(code is string)", "execute(=> 2, code is string)")
+        .replace("execute() is string", "execute(=> 3) is string")
+        .replace("app.execute(1)", "app.execute(=> 1, 1)")
+        .replace("app.execute(\"x\")", "app.execute(=> 2, \"x\")")
+        .replace("app.execute()", "app.execute(=> 3)");
+    assert_eq!(forwarding_notes(&keyed).len(), 1, "the same family with keys: {keyed}");
+    let wrapped = narrowed.replace("who is Counted) is string", "who is Item) is string");
+    assert_eq!(forwarding_notes(&wrapped).len(), 1, "a role wrap passes the value on: {wrapped}");
+    let fake = r#"module demo;
+role Reports { monthly() is string; fake { monthly() is string { "fake"; } } }
+object Users { Users(); delete(id is int) is string { id.string(); } }
+object Payments { Payments(); refund(id is int) is string { id.string(); } }
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is string { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports.fake().monthly(); }
+}
+test "runs" { test.is(Application().execute(=> "reports/monthly"), "fake"); }
+"#;
+    let source = SourceFile::new("/app/main.ok", fake).unwrap();
+    let inspection = lowering::inspect(&source, &mut Memory(HashMap::new()), true);
+    assert!(inspection.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", inspection.diagnostics);
+    assert!(inspection.diagnostics.iter().all(|found| found.code.as_deref() != Some("keyed-forwarding") && !found.message.contains('$')), "{:?}", inspection.diagnostics);
+}
+
+/// #1633 (review): a default value declared in an imported module and expanded at a call here declares its locals
+/// and closures in that module: no finding of this file names them (`unused-let`, `snake-case`, `unreachable` in
+/// the closure), whether their
+/// offsets fall inside this file or past its end (which crashed lint). The same declarations in this file are
+/// reported.
+#[test]
+fn lint_skips_locals_of_imported_defaults() {
+    let text = format!("module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f() + A().g(); }}\n", "x".repeat(300));
+    for padding in [0, 600] {
+        let library = format!(
+            "module lib;\n// {}\nobject A {{ A(); f(x is int = if true {{ let spareValue = 1; 2; }} else {{ 3; }}) is int {{ x; }} \
+             g(h is () is int = () is int {{ let otherValue = 1; return 2; 3; }}) is int {{ h(); }} }}\n",
+            "y".repeat(padding)
+        );
+        let file = SourceFile::new("/app/main.ok", text.as_str()).unwrap();
+        let mut loader = Memory(HashMap::from([("lib".to_string(), library.clone())]));
+        let index = lowering::inspect(&file, &mut loader, false);
+        assert!(index.analysed && index.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", index.diagnostics);
+        let found: Vec<_> = index.diagnostics.iter().filter(|found| found.code.is_some()).collect();
+        assert!(
+            found.iter().all(|found| !matches!(found.code.as_deref(), Some("unused-let" | "snake-case" | "unreachable"))),
+            "padding {padding}: {found:?}"
+        );
+        let own = format!("module app;\n{}\nmain() is int {{ A().f() + A().g(); }}\n", library.lines().nth(2).unwrap());
+        let codes: Vec<_> = inspect(&own).diagnostics.iter().filter_map(|found| found.code.clone()).collect();
+        assert!(
+            codes.iter().filter(|code| *code == "unused-let").count() == 2
+                && codes.iter().any(|code| code == "snake-case")
+                && codes.iter().any(|code| code == "unreachable"),
+            "{codes:?}"
+        );
+    }
+}
+
+/// #1634 (review): compiler errors name a keyed action as declared too, not by its internal name.
+#[test]
+fn errors_name_keyed_actions_as_declared() {
+    let index = inspect("module s;\nhidden object Secret { Secret(); }\nobject A { A(); get(=> \"email\") is Secret { Secret(); } }\nmain() is int { 0; }\n");
+    let error = index.diagnostics.iter().find(|found| found.message.contains("exposes hidden type")).expect("the leak");
+    assert_eq!(error.message, "Public action \"get(=> \"email\")\" of \"A\" exposes hidden type \"Secret\"");
+    let index = inspect("module s;\nconst PHONE = \"phone\";\nhidden object Secret { Secret(); }\nobject A { A(); get(=> PHONE) is Secret { Secret(); } }\nmain() is int { 0; }\n");
+    let error = index.diagnostics.iter().find(|found| found.message.contains("exposes hidden type")).expect("the leak");
+    assert_eq!(error.message, "Public action \"get(=> PHONE)\" of \"A\" exposes hidden type \"Secret\"");
+}
+
+/// #1633 (review): only the whole generator mark makes a file generated.
+#[test]
+fn generated_mark_needs_generator_and_input() {
+    use crate::ide::is_generated;
+    for text in [
+        "// Generated by Do not edit.\n",
+        "// Generated by gen.ok. Do not edit.\n",
+        "// Generated by  from a.txt. Do not edit.\n",
+        "// Generated by gen.ok from . Do not edit.\n",
+        "// Generated by gen.ok from a.txt Do not edit.\n",
+    ] {
+        assert!(!is_generated(text), "{text}");
+    }
+}
+
+/// #1635 (review): results are coerced the same way: a role wrap of each target's result keeps the family a
+/// forwarder; a target whose result is narrowed to the family's role (a check at run time) does its own work.
+#[test]
+fn lint_forwarding_results_are_wrapped_or_checked() {
+    let program = r#"module demo;
+role Named { name() is string; }
+role Counted { name() is string; count() is int; }
+object Item does Named, Counted { Item(); name() is string { "item"; } count() is int { 1; } }
+object Users { Users(); delete(id is int) is Item { Item(); } }
+object Payments { Payments(); refund(id is int) is Item { Item(); } }
+object Reports { Reports(); monthly() is Item { Item(); } }
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is Named { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is Named { Payments().refund(:id); }
+    execute(=> "reports/monthly") is Named { Reports().monthly(); }
+}
+main() is int { Application().execute(=> "reports/monthly").name().length(); }
+"#;
+    assert_eq!(forwarding_notes(program).len(), 1, "{program}");
+    let narrowed = program.replace("monthly() is Item { Item(); }", "monthly() is Counted { Item(); }");
+    assert_ne!(narrowed, program);
+    assert_eq!(forwarding_notes(&narrowed), [], "{narrowed}");
+}
+
+fn lints_with(library: &str, text: &str) -> Vec<(String, u32)> {
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".to_string(), library.to_string())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", index.diagnostics);
+    index.diagnostics.iter().filter_map(|found| Some((found.code.clone()?, found.range.start.line)))
+        .filter(|(code, _)| code != "missing-docs").collect()
+}
+
+/// #1642: the findings of a parameter's default value are its declaration's: in its own file once, called or not,
+/// and never at a call in another file, whatever the default holds and wherever its offsets fall there.
+#[test]
+fn lint_reports_a_default_value_where_it_is_declared() {
+    let library = "module lib;
+enum Side = (left, right);
+object A {
+    A(n is int = if false { panic \"stop\"; 1; } else { 2; }) { _n = n; }
+    has _n is int;
+    f(x is int = if false { panic \"stop\"; 2; } else { 3; }) is int { x; }
+    g(x is int = if true { match Side.left { case Side.left { 1; } } 2; } else { 3; }) is int { x; }
+    h(x is int = A(4).f(if false { panic \"stop\"; 5; } else { 6; })) is int { x; }
+}
+";
+    let own = [("unreachable", 3), ("unreachable", 5), ("non-exhaustive-match", 6), ("unreachable", 7)]
+        .map(|(code, line)| (code.to_string(), line));
+    assert_eq!(lints_with("module lib;", library), own, "not called");
+    let called = format!("{library}main() is int {{ A().f() + A().f() + A().g() + A().h(); }}\n");
+    assert_eq!(lints_with("module lib;", &called), own, "called in its file");
+    for padding in [0, 40, 400] {
+        let importer = format!(
+            "module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f() + A().g() + A().h(); }}\n",
+            "x".repeat(padding)
+        );
+        assert_eq!(lints_with(library, &importer), [], "padding {padding}");
+    }
+    // What the importer itself writes at such a call is still its own, before and after the default.
+    let importer = "module app;\nimport \"lib\" take A;\nmain() is int {\n    A().f(\n        if false { panic \"stop\"; 7; } else { 8; }\n    ) + A().g();\n}\n";
+    assert_eq!(lints_with(library, importer), [("unreachable".to_string(), 4)]);
+    // A hidden action only a default calls is called.
+    let hidden = "module app;\nobject A { A(); hidden spare() is int { 1; } f(x is int = A().g()) is int { x; } g() is int { self.spare(); } }\nmain() is int { A().f(); }\n";
+    assert_eq!(lints(hidden).iter().filter(|(code, _)| code == "unused-hidden").count(), 0);
+}
+
+/// #1642: the editor's symbols of a file are its own text's: a default expanded from another file adds none, and a
+/// default nobody calls has its symbols where it is declared.
+#[test]
+fn an_expanded_default_adds_no_symbols_to_the_caller() {
+    let library = "module lib;\nobject A { A(); f(x is int = A().g()) is int { x; } g() is int { 1; } }\n";
+    let text = format!("module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f(); }}\n", "x".repeat(80));
+    let file = SourceFile::new("/app/main.ok", text.as_str()).unwrap();
+    let index = lowering::inspect(&file, &mut Memory(HashMap::from([("lib".to_string(), library.to_string())])), false);
+    assert!(index.analysed);
+    let comment = text.find("//").unwrap()..text.find("\nmain").unwrap();
+    assert!(index.symbols.iter().all(|symbol| !comment.contains(&(symbol.span.start as usize))), "{:?}", index.symbols);
+    let own = inspect(library);
+    let at = library.find("g())").unwrap() as u32;
+    assert!(own.symbols.iter().any(|symbol| symbol.span.start == at), "{:?}", own.symbols);
+}
+
+/// The lint findings of a text that does not parse, and its syntax errors' count.
+fn damaged(text: &str) -> (Vec<(String, u32)>, usize) {
+    let inspection = inspect(text);
+    assert!(!inspection.parsed && !inspection.analysed && inspection.symbols.is_empty(), "{text}");
+    let errors = inspection.diagnostics.iter().filter(|found| found.severity == Severity::Error);
+    assert!(errors.clone().all(|found| found.code.as_deref().is_some_and(|code| code != "missing-docs")), "{:?}", inspection.diagnostics);
+    let errors = errors.count();
+    let found = inspection.diagnostics.iter().filter(|found| found.severity != Severity::Error)
+        .map(|found| (found.code.clone().unwrap_or_default(), found.range.start.line)).filter(|(code, _)| code != "missing-docs").collect();
+    (found, errors)
+}
+
+/// #1641: a syntax error leaves the findings of the declarations that parsed.
+#[test]
+fn a_syntax_error_keeps_the_findings_of_intact_declarations() {
+    let wallet = "module app;
+// Money.
+object Wallet {
+    has cents is int;
+    // Of cents.
+    Wallet(:cents);
+    // The cents.
+    amount() is int { cents; }
+    // Half.
+    half() is int { let spare = 1; return cents * 2; 3; }
+}
+";
+    let whole: Vec<_> = lints(wallet);
+    assert_eq!(whole.iter().map(|(code, _)| code.as_str()).collect::<Vec<_>>(), ["accessor", "unused-let", "unreachable"], "{whole:?}");
+    for damage in ["main() is int { let x =", "main() is int { let = 1; }\n", "object Other {", "}\n", "object B { B(); f( is int { 1; } }\n"] {
+        let (found, errors) = damaged(&format!("{wallet}{damage}"));
+        assert_eq!(found, whole, "{damage}");
+        assert!(errors >= 1, "{damage}");
+    }
+    // Damage above the intact declaration.
+    let (found, _) = damaged(&wallet.replace("// Money.\n", "object Early { f( }\n// Money.\n"));
+    assert_eq!(found.iter().map(|(code, _)| code.as_str()).collect::<Vec<_>>(), ["accessor", "unused-let", "unreachable"]);
+    // The public declaration without documentation is said too, and a generated file still says nothing.
+    let undocumented = inspect("module app;\nobject Kept { Kept(); }\nmain() is int { let x =");
+    assert!(undocumented.diagnostics.iter().any(|found| found.code.as_deref() == Some("missing-docs") && found.range.start.line == 1));
+    let generated = inspect(&format!("// Generated by tool from in.txt. Do not edit.\n{wallet}main() is int {{ let x ="));
+    assert!(generated.diagnostics.iter().all(|found| found.code.as_deref() == Some("syntax")), "{:?}", generated.diagnostics);
+}
+
+/// #1641: what the damaged text may declare or use is not guessed at: no unknown name, and no finding that its
+/// absence makes.
+#[test]
+fn a_damaged_declaration_is_not_missed() {
+    for (text, why) in [
+        ("module app;\nobject A { A(); f() is int { let n = 1; Lost(n).size(); } }\nobject Lost { size( }\n", "a let the unknown call reads"),
+        ("module app;\nimport \"shop/money\" take Money;\nobject A { A(); }\nmain() is int { Money(); let = 1; }\n", "an import used in the damage"),
+        ("module app;\nobject A { A(); hidden f() is int { 1; } g() is int { 2; } }\nmain() is int { A().f(; }\n", "a hidden action named in the damage"),
+        ("module app;\nobject A does Asked { has n is int; A(:n); size() is int { n; } }\nrole Asked { size( is int; }\n", "an answer to a damaged role"),
+        ("module app;\nobject A { has n is Lost; A(:n); size() is Lost { n; } }\nobject Lost { size( }\n", "a field of a damaged type"),
+    ] {
+        assert_eq!(damaged(text).0, [], "{why}");
+    }
+    // Truly unused in the whole text, the damaged part included.
+    let (found, _) = damaged("module app;\nimport \"shop/money\" take Money;\nobject A { A(); hidden f() is int { 1; } }\nmain() is int { let = 1; }\n");
+    assert_eq!(found, [("unused-import".to_string(), 1), ("unused-hidden".to_string(), 2)]);
+}
+
+/// #1641: a text cut anywhere, as it is while being typed, is inspected without a crash.
+#[test]
+fn a_text_cut_anywhere_is_inspected() {
+    for text in [MAIN, LIBRARY] {
+        for (at, _) in text.char_indices().step_by(5) {
+            inspect(&text[..at]);
+            // And with some of it gone from the middle.
+            let rest = text.char_indices().map(|(at, _)| at).find(|&next| next >= at + 12).unwrap_or(text.len());
+            inspect(&[&text[..at], &text[rest..]].concat());
+        }
+    }
 }
 
 #[test]

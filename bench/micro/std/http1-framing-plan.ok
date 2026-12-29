@@ -1,21 +1,23 @@
-// #244: Выбор fixed-length framing.
+// What frames the body of a request, with its head read first.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/http1_framing" take Http1BodyPlan, Http1RequestFraming;
-import "http/http1_head" take ParsedHttp1RequestHead;
-
-
+import "http/internal/http1_framing" take Http1Framing;
+import "http/internal/http1_head" take Http1HeadText;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let head = ParsedHttp1RequestHead("POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: " + x + "\r\n\r\n").head();
-        let contribution = Http1RequestFraming(head).plan().length();
+        let head = Http1HeadText(
+            "POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: " + x + "\r\n\r\n"
+        ).request();
+        let contribution = Http1Framing(head).length() else 0;
         self.run(i + 1, n, acc + contribution);
     }
 }

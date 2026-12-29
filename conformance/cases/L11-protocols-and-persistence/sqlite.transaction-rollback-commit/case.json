@@ -6,7 +6,7 @@
   "level": "L11",
   "contracts": [
     {
-      "contract": "STD.DB.TRANSACTION",
+      "contract": "STD.DB",
       "aspects": [
         "normal",
         "boundary"
@@ -38,8 +38,8 @@
     }
   },
   "spec_refs": [
-    "std/db/transaction.ok",
-    "okkama-docs:docs/std/db-sqlite.md"
+    "std/db.ok",
+    "std/db/sqlite.ok"
   ],
   "budget": {
     "timeout_s": 60

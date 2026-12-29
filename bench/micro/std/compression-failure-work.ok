@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "compression/internal/codec" take CodecFailure;
-import "compression/state" take InvalidCompressedData;
+import "compression" take CompressionError;
 import "runtime/compression" take codec_open;
 
 object Bench {
@@ -23,7 +23,7 @@ object Bench {
             try {
                 throw CodecFailure(failure, 32).error();
             }
-            catch e is InvalidCompressedData {
+            catch CompressionError.damaged(reason) {
                 v;
             }
         };

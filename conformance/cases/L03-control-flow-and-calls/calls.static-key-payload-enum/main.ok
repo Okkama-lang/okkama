@@ -1,0 +1,4 @@
+module typed;
+enum Format = (empty, full(data is int));
+object Page { Page(); render(=> Format.empty) is int { 1; } }
+main() is int { 0; }

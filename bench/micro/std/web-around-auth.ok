@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
+import "http" take Header, Headers, HttpVersion, Request, Responding;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -11,8 +11,6 @@ import "async/cancellation" take Cancellation;
 import "web/around" take BearerAuth, Cors, Compression;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
-import "http/message" take Request, Responding;
-import "http/header" take Headers, Header;
 object Context { Context(); value() is HttpRequestContext {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());

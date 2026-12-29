@@ -50,11 +50,8 @@ pub fn items(value: &Value) -> Result<crate::heap::Items<'_>, Error> {
     Ok(ArrayHeap.elements(value)?)
 }
 
-pub fn bytes(value: &Value) -> Result<Vec<u8>, Error> {
-    Ok(items(value)?
-        .iter()
-        .map(Value::as_byte)
-        .collect::<Result<Vec<_>, _>>()?)
+pub fn bytes(value: &Value) -> Result<std::borrow::Cow<'_, [u8]>, Error> {
+    Ok(ArrayHeap.bytes(value)?)
 }
 
 pub fn text(value: impl Into<String>) -> Value {
@@ -66,7 +63,7 @@ pub fn int_value(value: i64) -> Value {
 }
 
 pub fn byte_array(bytes: impl IntoIterator<Item = u8>) -> Value {
-    ArrayHeap.allocate(bytes.into_iter().map(Value::Byte).collect())
+    ArrayHeap.allocate_bytes(bytes.into_iter().collect())
 }
 
 pub fn array(items: Vec<Value>) -> Value {
@@ -95,6 +92,7 @@ pub fn string_map(entries: impl IntoIterator<Item = (String, String)>) -> Value 
 }
 
 /// Индекс `int` в `0..limit` (Java `int`), иначе None.
+#[cfg(feature = "host")]
 pub fn small(value: &IntValue, limit: usize) -> Option<usize> {
     value
         .to_i64()

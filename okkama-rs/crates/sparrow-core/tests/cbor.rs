@@ -418,10 +418,36 @@ fn map_lookups_find_keys_by_value_small_or_indexed() {
         assert_eq!(map.position(&Value::Integer(2)), Some(2));
         assert_eq!(map.text_position("k1"), Some(1));
         assert_eq!(map.text_position("k2"), None);
+        assert_eq!(map.int_position(2), Some(2));
+        assert_eq!(map.int_position(1), None);
         assert_eq!(map.position(&Value::Float(2.0)), None, "2.0 is not the key 2");
         assert_eq!(map.position(&cbor::integer(num_bigint::BigInt::from(2))), Some(2));
     }
     assert_eq!(Map::new(vec![text("a"), text("a")], vec![int(1), int(2)]).err(), Some(1));
+}
+
+#[test]
+fn a_pointer_names_the_first_place_of_a_value() {
+    let shared = text("sku");
+    let line = Rc::new(Value::Array(vec![int(1), shared.clone()]));
+    let map = Map::new(vec![text("a/b~c"), int(-4), text("tagged")], vec![int(0), line.clone(), Rc::new(Value::Tag(32, shared.clone()))]);
+    let root = Rc::new(Value::Array(vec![int(9), Rc::new(Value::Map(map.expect("distinct")))]));
+    let Value::Array(items) = &*root else { unreachable!() };
+    let Value::Map(map) = &*items[1] else { unreachable!() };
+    let at = |node: &Rc<Value>| cbor::pointer(&root, node);
+    assert_eq!(at(&root).as_deref(), Some(""));
+    assert_eq!(at(&items[1]).as_deref(), Some("/1"));
+    assert_eq!(at(&map.values()[0]).as_deref(), Some("/1/a~1b~0c"));
+    assert_eq!(at(&line).as_deref(), Some("/1/-4"));
+    assert_eq!(at(&shared).as_deref(), Some("/1/-4/1"));
+    assert_eq!(at(&map.values()[2]).as_deref(), Some("/1/tagged"));
+    assert_eq!(at(&int(9)), None);
+    let mut deep = int(1);
+    let leaf = deep.clone();
+    for _ in 0..100_000 {
+        deep = Rc::new(Value::Tag(99, deep));
+    }
+    assert_eq!(cbor::pointer(&deep, &leaf).as_deref(), Some(""));
 }
 
 /// The fuzz target's property (okkama-rs/fuzz/fuzz_targets/cbor.rs) over its seeds and every truncation and

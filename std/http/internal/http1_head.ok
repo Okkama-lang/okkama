@@ -1,0 +1,318 @@
+module http/internal/http1_head v1.0.0;
+
+// The heads of HTTP/1.1 messages as text (RFC 9112): the start line, the fields and an empty line.
+//
+// Internal to the http modules; programs do not import it.
+
+import "encoding/charset" take Latin1Encoded;
+import "http" take Header, Headers, HttpError, HttpVersion, Method, MethodName, RequestHead,
+    RequestTarget, ResponseHead, Status, StatusCode, VersionName;
+import "http/client_policy" take HttpLimits;
+import "http/internal/common_fields" take HostField;
+import "strings/parse" take Number;
+
+// A head that was read, up to and including its empty line.
+object Http1HeadText {
+    has origin is string;
+    has limits is HttpLimits;
+
+    // text, whose bytes were counted by who read it.
+    Http1HeadText(text is string, limits is HttpLimits = HttpLimits()) {
+        origin = text;
+        self.limits = limits;
+    }
+
+    // The head of a request. HttpError says what is wrong with it. An empty line before it, which some clients send after a
+    // body, is passed over (RFC 9112 §2.2).
+    request() is RequestHead {
+        if origin.starts_with("\r\n") {
+            return Http1HeadText(origin.slice(2, origin.length()), limits).request();
+        }
+        let lines = self.lines();
+        let words = lines[0].split(" ");
+        confirm words.size() == 3
+            else throw HttpError.message("a request line is a method, a target and a version");
+        let method = MethodName(words[0]).method();
+        let target = RequestTarget(words[1], method);
+        let version = VersionName(words[2]).version();
+        let head = RequestHead(
+            target: target,
+            method: method,
+            headers: self.fields(lines),
+            version: version
+        );
+        Http1Host(head).check();
+        head;
+    }
+
+    // The head of a response.
+    response() is ResponseHead {
+        let lines = self.lines();
+        if lines[0] =~ m/^(?<version>HTTP\/1\.[01]) (?<code>[0-9]{3}) [\t\x{20}-\x{7e}\x{80}-\x{ff}]*$/ {
+            return ResponseHead(
+                status: StatusCode(Number(code).int()).status(),
+                headers: self.fields(lines),
+                version: VersionName(version).version()
+            );
+        }
+        throw HttpError.message("a status line is a version, three digits and a reason");
+    }
+
+    // The lines, two empty ones at the end.
+    hidden lines() is @string {
+        let lines = origin.split("\r\n");
+        confirm lines.size() >= 3 && lines[0] != ""
+            else throw HttpError.message("a head begins with its start line");
+        confirm lines.size() - 3 <= 128 else throw HttpError.too_many("fields");
+        confirm lines.join("") !~ m/[\r\n]/
+            else throw HttpError.message("a CR or LF stands alone in a head");
+        let most = limits::Limits::line_bytes;
+        for lines -> line {
+            confirm line.length() <= most else throw HttpError.too_many("bytes of a line");
+        }
+        lines;
+    }
+
+    hidden fields(lines is @string) is Headers {
+        Headers((1..lines.size() - 2).map() -> index {
+            Http1FieldLine(lines[index]).header();
+        });
+    }
+}
+
+// One line of a head or of trailers: a name, a colon and a value.
+object Http1FieldLine {
+    has line is string;
+
+    // line without its CRLF.
+    Http1FieldLine(line is string) {
+        self.line = line;
+    }
+
+    // The field; HttpError.message for a line that is not one.
+    header() is Header {
+        let colon = line.find(":") else 0;
+        confirm colon > 0 else throw HttpError.message("a field is a name, a colon and a value");
+        try {
+            Header(name: line.slice(0, colon), value: line.slice(colon + 1, line.length()));
+        }
+        catch HttpError.field(name, reason) {
+            throw HttpError.message("the field " + name + ": " + reason);
+        }
+    }
+}
+
+// The Host field of a request: one in HTTP/1.1, at most one in HTTP/1.0, a host with an optional port.
+hidden object Http1Host {
+    has head is RequestHead;
+
+    // Of head.
+    Http1Host(head is RequestHead) {
+        self.head = head;
+    }
+
+    // HttpError.message when there is none, more than one, or one that is no host.
+    check() is void {
+        let values = head::Head::headers.values("Host");
+        if values.size() == 0 && head::Head::version == HttpVersion.http_1_0 {
+            return;
+        }
+        confirm values.size() == 1
+            else throw HttpError.message("a request has one Host field");
+        HostField(values[0]).check();
+    }
+}
+
+// A head to be sent.
+object Http1HeadBytes {
+    has start is string;
+    has headers is Headers;
+
+    // The head of a request; HttpError.message without its Host.
+    Http1HeadBytes(head is RequestHead) {
+        Http1Host(head).check();
+        start = MethodName(head::Head::method).string() + " " + head::Head::target.string() + " " +
+            VersionName(head::Head::version).string();
+        headers = head::Head::headers;
+    }
+
+    // The head of a response.
+    Http1HeadBytes(head is ResponseHead) {
+        let status = StatusCode(head::Head::status);
+        start = VersionName(head::Head::version).string() + " " + status.number().string() + " " +
+            status.phrase();
+        headers = head::Head::headers;
+    }
+
+    // Its bytes with the empty line; HttpError.too_many beyond limit of them.
+    bytes(limit is int = 65536) is @byte {
+        let lines is @string = headers.items().map() -> field {
+            field.name() + ": " + field.value() + "\r\n";
+        };
+        let text = start + "\r\n" + lines.join("") + "\r\n";
+        confirm text.length() <= limit else throw HttpError.too_many("bytes of a head");
+        Latin1Encoded(text).bytes();
+    }
+}
+
+test "a response head is read, with an unregistered status and a field twice" {
+    let head = Http1HeadText("HTTP/1.1 299 phrase\r\nX: 1\r\nX: 2\r\n\r\n").response();
+    test.is(head::Head::status, Status.other(299));
+    test.is(head::Head::headers.values("X"), ["1", "2"]);
+    test.is(Http1HeadText("HTTP/1.0 200 \r\n\r\n").response()::Head::version, HttpVersion.http_1_0);
+    for [
+        "HTTP/1.1 200\r\n\r\n",
+        "HTTP/1.1  200 OK\r\n\r\n",
+        "HTTP/1.1 20 OK\r\n\r\n",
+        "HTTP/1.1 099 OK\r\n\r\n",
+        "HTTP/2.0 200 OK\r\n\r\n",
+        "HTTP/1.1 200 O\u{1}K\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nX 1\r\n\r\n",
+        "HTTP/1.1 200 OK\r\n: 1\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nX : 1\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nX: 1\n2\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nX: 1\r2\r\n\r\n",
+        "\r\n\r\n"
+    ] -> bad {
+        test.throws(HttpError) {
+            Http1HeadText(bad).response();
+        };
+    }
+}
+
+test "a request head is read" {
+    let head = Http1HeadText(
+        "GET /a?b=1 HTTP/1.1\r\nHost: example.com\r\nAccept:text/html \r\n\r\n"
+    )
+        .request();
+    test.is(head::Head::method, Method.get);
+    test.is(head::Head::target.path(), "/a");
+    test.is(head::Head::target.query(), Maybe.some("b=1"));
+    test.is(head::Head::headers.text("accept"), "text/html");
+    test.is(Http1HeadText("\r\nGET /b HTTP/1.0\r\n\r\n").request()::Head::target.path(), "/b");
+    test.throws(HttpError) {
+        Http1HeadText("\r\n\r\n").request();
+    };
+    for [
+        "GET  / HTTP/1.1\r\nHost: a\r\n\r\n",
+        "GET / HTTP/1.1 \r\nHost: a\r\n\r\n",
+        "G@T / HTTP/1.1\r\nHost: a\r\n\r\n",
+        "GET a b HTTP/1.1\r\nHost: a\r\n\r\n",
+        "GET * HTTP/1.1\r\nHost: a\r\n\r\n"
+    ] -> bad {
+        test.throws(HttpError) {
+            Http1HeadText(bad).request();
+        };
+    }
+}
+
+test "a head has limits" {
+    let small = HttpLimits(header_bytes: 64, line_bytes: 16);
+    test.throws(HttpError) {
+        Http1HeadText("GET /a-long-target HTTP/1.1\r\nHost: a\r\n\r\n", small).request();
+    };
+    test.throws(HttpError) {
+        Http1HeadText("GET / HTTP/1.1\r\nHost: a\r\n" + "X: 1\r\n".repeat(128) + "\r\n").request();
+    };
+    test.is(
+        Http1HeadText("GET / HTTP/1.1\r\nHost: a\r\n" + "X: 1\r\n".repeat(127) + "\r\n")
+            .request()::Head::headers.items().size(),
+        128
+    );
+}
+
+test "a request names one host" {
+    for [
+        "example.com",
+        "EXAMPLE.com:8080",
+        "localhost",
+        "a:",
+        "127.0.0.1",
+        "127.0.0.1:65535",
+        "[::1]:81",
+        "[::1]",
+        "xn--e1afmkfd.xn--p1ai"
+    ] -> good {
+        test.is(
+            Http1HeadText("GET / HTTP/1.1\r\nHost: " + good + "\r\n\r\n")
+                .request()::Head::headers.text("Host"),
+            good
+        );
+    }
+    for [
+        "a:b:c",
+        "user@host",
+        "host/x",
+        "host?x",
+        "[::1",
+        "[::1]x",
+        "host:99999",
+        "host:x",
+        ":80",
+        "",
+        "a b",
+        "a_b.example",
+        "h\u{e9}"
+    ] -> bad {
+        test.throws(HttpError) {
+            Http1HeadText("GET / HTTP/1.1\r\nHost: " + bad + "\r\n\r\n").request();
+        };
+    }
+    test.throws(HttpError) {
+        Http1HeadText("GET / HTTP/1.1\r\n\r\n").request();
+    };
+    test.throws(HttpError) {
+        Http1HeadText("GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n").request();
+    };
+    test.is(
+        Http1HeadText("GET / HTTP/1.0\r\n\r\n").request()::Head::version,
+        HttpVersion.http_1_0
+    );
+}
+
+// A request log picks its server's table by the request's version (#1270), so an HTTP/1 head never carries another one, and
+// an h2c upgrade offer stays HTTP/1.1.
+test "a request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
+    for ["HTTP/2.0", "HTTP/2", "HTTP/3", "HTTP/1.2", "http/1.1", "HTTP/1.10"] -> version {
+        test.throws(HttpError) {
+            Http1HeadText("GET / " + version + "\r\nHost: example.com\r\n\r\n").request();
+        };
+    }
+    test.throws(HttpError) {
+        Http1HeadText("PRI * HTTP/2.0\r\n\r\n").request();
+    };
+    let offer = Http1HeadText(
+        "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
+    ).request();
+    test.is(offer::Head::version, HttpVersion.http_1_1);
+}
+
+test "a head is written as it is read" {
+    let request = "GET /x HTTP/1.1\r\nHost: a\r\nX: 1\r\nX: 2\r\n\r\n";
+    test.is(
+        Http1HeadBytes(Http1HeadText(request).request()).bytes(),
+        Latin1Encoded(request).bytes()
+    );
+    let response = "HTTP/1.1 299 \r\nX: h\u{e9}\r\n\r\n";
+    test.is(
+        Http1HeadBytes(Http1HeadText(response).response()).bytes(),
+        Latin1Encoded(response).bytes()
+    );
+    test.throws(HttpError) {
+        Http1HeadBytes(RequestHead(url: "http://a.test/")).bytes();
+    };
+    test.throws(HttpError) {
+        Http1HeadBytes(ResponseHead(Status.ok)).bytes(16);
+    };
+}
+
+test "a line is a field, with the spaces around its value left out" {
+    let field = Http1FieldLine("X-Name: \t a: b ").header();
+    test.is(field.name(), "X-Name");
+    test.is(field.value(), "a: b");
+    for ["", "X", ": a", "X : a", " X: a", "X: a\u{0}"] -> bad {
+        test.throws(HttpError) {
+            Http1FieldLine(bad).header();
+        };
+    }
+}

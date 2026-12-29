@@ -432,7 +432,7 @@ pub struct Field {
     /// Функция `[default C.f]`, вычисляющая значение по умолчанию.
     pub default: Option<FuncId>,
     /// Слот `once let` (#491): `Maybe` значения, посчитанного один раз.
-    /// Не участвует в `==`, хэше, Dumper и сохранении; наследник получает `none`.
+    /// Не участвует в `==`, хэше, `debug.Dump` и сохранении; наследник получает `none`.
     pub once: bool,
 }
 
@@ -965,6 +965,8 @@ pub enum IntBinaryOp {
     Mul,
     /// Остаток усечённого деления (знак делимого, как `%` Go; D-031).
     Mod,
+    /// The quotient truncated toward zero: `(a / b).int()` without the `rat` (#1686).
+    Div,
     And,
     Or,
     Xor,
@@ -980,6 +982,7 @@ impl IntBinaryOp {
             IntBinaryOp::Sub => "int.sub",
             IntBinaryOp::Mul => "int.mul",
             IntBinaryOp::Mod => "int.mod",
+            IntBinaryOp::Div => "int.div",
             IntBinaryOp::And => "int.and",
             IntBinaryOp::Or => "int.or",
             IntBinaryOp::Xor => "int.xor",

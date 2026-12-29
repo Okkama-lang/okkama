@@ -1,7 +1,7 @@
 module bible/select v1.0.0;
 
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, SelectedReceiving, SelectedItem, ChannelClosed;
+import "async/channel" take Channel, Sending, SelectedReceiving;
 
 // Two sources of one kind of message: orders from the shop, orders by phone.
 object Source {
@@ -24,15 +24,8 @@ async main() is int {
     let a = spawn Source(output: shop.sending(), prefix: "shop", count: 3).run();
     let b = spawn Source(output: phone.sending(), prefix: "phone", count: 2).run();
     let names = ["shop", "phone"];
-    let orders is SelectedReceiving<string> =
-        SelectedReceiving(receivers: [shop.receiving(), phone.receiving()]);
-    loop {
-        let got = try { Maybe.some(await orders.item()); }
-                  catch e is ChannelClosed { Maybe<SelectedItem<string>>.none; };
-        match got {
-            case Maybe.some(item) { out.writeln(names[item.source()] + ": " + item.value()); }
-            case Maybe.none { last; }
-        }
+    for await SelectedReceiving(shop.receiving(), phone.receiving()) -> order {
+        out.writeln(names[order.source()] + ": " + order.value());
     }
     await a;
     await b;

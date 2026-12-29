@@ -22,7 +22,7 @@ import "regex/search" take RegexMatches;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
 import "compare" take Order;
-import "diff" take Diff, DiffLimitExceeded, InvalidDiff;
+import "diff" take Diff;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/hex" take HexEncoded;
@@ -204,81 +204,30 @@ hidden object CheckMessageText {
 
 hidden object CheckTextDiff {
     has actual, expected is string;
-    has position, context is int;
+    has context is int;
 
-    CheckTextDiff(actual is string, expected is string, position is int, context is int) {
+    CheckTextDiff(actual is string, expected is string, context is int) {
         self.actual = actual;
         self.expected = expected;
-        self.position = position;
         self.context = context;
     }
 
+    // Lines stand in quotes: a tab or a space at the end is seen.
     string() is string {
-        if actual.length() <= 4096 && expected.length() <= 4096 {
-            let first = expected.split("\n");
-            let second = actual.split("\n");
-            if first.size() <= 512 && second.size() <= 512 {
-                let left is @string = first.map() -> line {
-                    CheckValueText(line).string();
-                };
-                let right is @string = second.map() -> line {
-                    CheckValueText(line).string();
-                };
-                let rendered = try {
-                    Diff(left: left, right: right).unified(context);
-                }
-                catch e is DiffLimitExceeded {
-                    "";
-                };
-                if rendered != "" {
-                    return CheckMessageText(rendered).string();
-                }
+        let changes = Diff(before: expected, after: actual, from: "expected", to: "actual");
+        let text = changes.unified(context);
+        // Without its last line feed.
+        let lines = CheckMessageText(text.slice(0, text.length() - 1)).string().split("\n");
+        let shown is @string = (0..lines.size()).map() -> index {
+            let line = lines[index];
+            if index > 1 && [" ", "-", "+"].contains(line.slice(0, line.length().min(1))) {
+                line.slice(0, 1) + CheckValueText(line.slice(1, line.length())).string();
             }
-        }
-        let first = self.window(expected);
-        let second = self.window(actual);
-        let rendered = try {
-            Diff(left: first, right: second).unified(context);
-        }
-        catch e is DiffLimitExceeded {
-            "bounded diff exceeds work budget";
+            else {
+                line;
+            }
         };
-        CheckMessageText("bounded window around scalar " + position.string() + "\n" + rendered)
-            .string();
-    }
-
-    hidden window(origin is string) is @string {
-        let start = if position > 64 {
-            position - 64;
-        }
-        else {
-            0;
-        };
-        let end = if position + 65 < origin.length() {
-            position + 65;
-        }
-        else {
-            origin.length();
-        };
-        let prefix = origin.slice(start, position);
-        let lines = origin.slice(start, end).split("\n");
-        let center = prefix.split("\n").size() - 1;
-        let first = if center > context {
-            center - context;
-        }
-        else {
-            0;
-        };
-        let last_index = if center + context + 1 < lines.size() {
-            center + context + 1;
-        }
-        else {
-            lines.size();
-        };
-        let values is @string = (first..last_index).map() -> index {
-            CheckValueText(lines[index]).string();
-        };
-        values;
+        shown.join("\n");
     }
 }
 
@@ -324,7 +273,6 @@ object TextEquals does Checking {
                 ).string() + "\n" + CheckTextDiff(
                     actual: actual,
                     expected: expected,
-                    position: mismatch,
                     context: window.size()
                 ).string()
             ).string()

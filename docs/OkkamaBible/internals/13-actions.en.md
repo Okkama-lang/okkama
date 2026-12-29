@@ -106,7 +106,7 @@ described 0.5.x
 
 described 0.5.x
 
-The slot is not part of the value. `==`, map keys and `Dumper` leave it out,
+The slot is not part of the value. `==`, map keys and `Dump` leave it out,
 so an object is equal to itself before and after its first answer. A
 successor starts with empty slots, because its fields changed. A value that
 throws leaves the slot empty for the next call.

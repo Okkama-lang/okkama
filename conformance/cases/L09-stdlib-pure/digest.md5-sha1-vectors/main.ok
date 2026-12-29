@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "digest/legacy" take Md5, Sha1;
+import "digest" take Md5, Sha1;
 import "encoding/hex" take HexEncoded;
 import "encoding/utf" take Utf8Encoded;
 

@@ -5,7 +5,7 @@ import "tap" take Tap;
 import "operators" take Membership;
 import "async/atomic" take Atomic;
 import "collections/set" take KeyedSet, OrderedSet, Union, Intersection, Difference,
-    SymmetricDifference, SetWith, SetWithout;
+    SymmetricDifference, LinearSet;
 
 object Point {
     has x is int;
@@ -70,7 +70,7 @@ const REVIEW_EXCLUSIVE = 2 in REVIEW_LOW..2;
 const REVIEW_NESTED = (2 in REVIEW_ARRAY) in [true];
 
 main() is int {
-    let t = Tap(50);
+    let t = Tap(51);
     t = t.is(2 in [1, 2, 3], true, "array hit");
     t = t.is(4 in [1, 2, 3], false, "array miss");
     let empty is @int = [];
@@ -103,8 +103,9 @@ main() is int {
     t = t.is(1 in Difference(left: left, right: right), true, "Difference");
     t = t.is(3 in SymmetricDifference(left: left, right: right), true, "SymmetricDifference");
     t = t.is(2 in SymmetricDifference(left: left, right: right), false, "shared element excluded");
-    t = t.is(4 in SetWith(origin: left, value: 4), true, "SetWith");
-    t = t.is(1 in SetWithout(origin: left, value: 1), false, "SetWithout");
+    t = t.is(4 in left + 4, true, "KeyedSet and a value");
+    t = t.is(1 in left - 1, false, "KeyedSet without a value");
+    t = t.is([2] in LinearSet([[1], [2]]), true, "LinearSet");
     t = t.is(1 in Positive(), true, "user membership");
     t = t.is(2 in OneOf(values: [1, 2]), true, "generic membership");
     let provider is Membership<int> = Positive();

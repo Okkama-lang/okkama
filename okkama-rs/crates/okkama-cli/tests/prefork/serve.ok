@@ -1,0 +1,62 @@
+module app v1.0.0;
+
+// Run by tests/prefork.rs (#1670). Serves on the port named by the first
+// argument from as many processes as the second one says: / answers the number
+// of the worker, /slow the same after two seconds; it says "slow started" on
+// stderr when it begins. "main N" on stderr tells when main of worker N starts,
+// "main first" that of the process that starts them. With a third argument main
+// of a worker returns 7 before it listens.
+import "web/app" take WebApplication, Prefork;
+import "web/routing" take WebRoutes, Get;
+import "web/request" take WebRequest;
+import "web/reply" take TextReply;
+import "http" take Responding;
+import "cli/arguments" take ProcessArguments;
+import "strings/parse" take Number;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout, Stderr;
+
+object Pages {
+    has worker is string;
+
+    Pages(worker is string) {
+        self.worker = worker;
+    }
+
+    async who(request is WebRequest) is Responding {
+        TextReply("worker " + worker);
+    }
+
+    async slow(request is WebRequest) is Responding {
+        Stderr().writeln("slow started");
+        await SystemClock().wait(Duration(seconds: 2.rat()));
+        TextReply("slow and done");
+    }
+}
+
+async main() is int {
+    let arguments = ProcessArguments().strings();
+    let environment = Environment();
+    let worker = if environment.membership("OKKAMA_WORKER") {
+        environment.text("OKKAMA_WORKER");
+    }
+    else {
+        "first";
+    };
+    Stderr().writeln("main " + worker);
+    if arguments.size() > 2 && worker != "first" {
+        return 7;
+    }
+    let pages = Pages(worker);
+    let routes = WebRoutes(
+        Get(path: "/", endpoint: pages.who),
+        Get(path: "/slow", endpoint: pages.slow)
+    );
+    let prefork = Prefork(processes: Number(arguments[1]).int());
+    await WebApplication(routes: routes, :prefork)
+        .listen(address: "127.0.0.1", port: Number(arguments[0]).int());
+    Stdout().writeln("stopped " + worker);
+    0;
+}

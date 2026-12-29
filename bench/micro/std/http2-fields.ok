@@ -1,22 +1,28 @@
-// #244: HTTP/2 request pseudo-fields.
+// The head of a request as fields.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/internal/http2_fields" take Http2RequestFields;
-import "http/message" take Request;
-import "http/internal/hpack_tables" take HpackField;
-
-
+import "http" take Header, Headers, Method, RequestHead, RequestTarget;
+import "http/internal/http2_head" take Http2HeadFields;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let fields = Http2RequestFields(Request(url:"https://example.test/a"+x),1).fields();
-        let contribution = fields.reduce(0) -> s, f { s + f.name().length()+f.value().length(); };
+        let head = RequestHead(
+            method: Method.get,
+            target: RequestTarget(path: "/a" + x, query: Maybe<string>.none),
+            headers: Headers(Header(name: "Host", value: "example.test"))
+        );
+        let fields = Http2HeadFields(head, "https").fields();
+        let contribution = fields.reduce(0) -> s, field {
+            s + field.size();
+        };
         self.run(i + 1, n, acc + contribution);
     }
 }

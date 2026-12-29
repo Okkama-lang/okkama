@@ -1,0 +1,8 @@
+module typed;
+const MISSING = 404;
+object Status {
+    Status();
+    code(=> MISSING) is int { 404; }
+    code(=> 200) is int { 200; }
+}
+main() is int { confirm Status().code(=> 0x194) == 404; 0; }

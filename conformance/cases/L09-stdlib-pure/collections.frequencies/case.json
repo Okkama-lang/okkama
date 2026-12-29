@@ -28,7 +28,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - distinct\nok 2 - total\nok 3 - amount\nok 4 - absent amount\nok 5 - first-occurrence order\nchecks: 5, failed: 0\n"
+      "text": "ok 1 - distinct\nok 2 - total\nok 3 - amount\nok 4 - absent amount\nok 5 - first-occurrence order\nok 6 - most common first\nok 7 - as a map\nchecks: 7, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -39,7 +39,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "collections/frequencies header example: blue:2, red:1 in first-occurrence order; absent values count 0."
+    "expected_basis": "collections/frequencies header example: blue:2, red:1 in first-occurrence order; absent values count 0; common() puts the most frequent first; counts() is a map."
   },
   "status": "mandatory"
 }

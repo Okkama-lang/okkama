@@ -2,14 +2,18 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "archive/path" take ArchivePath;
+import "archive" take ArchivePath;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let path = ArchivePath("docs/" + (i % 50).string() + "/guide-" + i.string() + ".md");
-        self.run(i + 1, n, acc + (path.name().length() + path.parent().string().length() + path.segments().size()) % 7);
+        self.run(i + 1, n, acc + (path.name().length() +
+            (path.parent() else path).string().length() + path.segments().size()) % 7);
     }
 }
 

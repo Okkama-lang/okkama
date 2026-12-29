@@ -1,0 +1,58 @@
+module runtime/digest v1.0.0;
+
+// The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the
+// calls those modules make into the host runtime. Programs use those modules
+// instead; these declarations may change with the runtime.
+//
+// The algorithms are RustCrypto's: sha224, sha256, sha384, sha512, sha512-256,
+// sha3-224, sha3-256, sha3-384, sha3-512, shake128, shake256, blake2b, blake2s,
+// md5, sha1; with a key blake2b-mac, blake2s-mac and hmac- before sha224,
+// sha256, sha384, sha512, sha3-256 or sha3-512. An unknown one is native
+// unsupported, a wrong key or length native invalid_input.
+
+// A digest of what it has been fed, immutable.
+native object DigestState;
+
+// The digest of bytes. The key is empty where there is none; the length counts
+// for shake and blake2 only.
+native digest_of(
+    algorithm is string,
+    key is @byte,
+    length is int,
+    origin is @byte
+) is DigestState;
+
+// The digest of text as UTF-8.
+native digest_of_text(
+    algorithm is string,
+    key is @byte,
+    length is int,
+    text is string
+) is DigestState;
+
+// The digest of the same and then more bytes.
+native digest_after(state is DigestState, origin is @byte) is DigestState;
+
+// The digest of the same and then text as UTF-8.
+native digest_after_text(state is DigestState, text is string) is DigestState;
+
+// The bytes of the digest.
+native digest_value(state is DigestState) is @byte;
+
+// The same as lowercase hex.
+native digest_hex(state is DigestState) is string;
+
+test "a state branches and rejects what it does not know" {
+    let start = digest_of_text("sha1", [], 0, "a");
+    test.is(
+        digest_hex(digest_after(start, [98.byte(), 99.byte()])),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
+    test.is(digest_value(digest_after_text(start, "")), digest_value(start));
+    test.throws(NativeFailure) {
+        digest_of("md4", [], 0, []);
+    };
+    test.throws(NativeFailure) {
+        digest_of("sha256", [1.byte()], 0, []);
+    };
+}

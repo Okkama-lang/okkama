@@ -1,0 +1,46 @@
+module ocs/case v1.0.0;
+
+import "diff" take Diff, DiffLine;
+import "error" take InvalidArgument;
+import "io/stdout" take Stdout;
+
+// #1719: a comparison of two texts or two lists of lines, as `diff -u` and `diff -c` write it.
+object Shown {
+    has changes is Diff;
+
+    Shown(:changes);
+
+    print() is void {
+        let out = Stdout();
+        out.write(changes.unified(1), changes.contextual(1));
+        for changes.lines() -> line {
+            match line {
+                case DiffLine.kept(text, before, after) {
+                    out.writeln("  ", before, " ", after, " ", text);
+                }
+                case DiffLine.removed(text, before) {
+                    out.writeln("- ", before, " ", text);
+                }
+                case DiffLine.added(text, after) {
+                    out.writeln("+ ", after, " ", text);
+                }
+            }
+        }
+        out.writeln(changes.ratio());
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    Shown(changes: Diff("a\nb\nc\nd\ne", "a\nB\nc\nd\ne\n")).print();
+    Shown(changes: Diff(before: "", after: "x\n", from: "/dev/null", to: "b/a file")).print();
+    Shown(changes: Diff(["one", "two"], ["two"])).print();
+    out.writeln("[", Diff("same", "same").unified(), "] ", Diff("", "").ratio());
+    try {
+        Diff("a", "b").unified(-1);
+    }
+    catch error is InvalidArgument {
+        out.writeln("refused");
+    }
+    0;
+}

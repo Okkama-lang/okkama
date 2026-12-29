@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.template.filter-syntax",
+  "title": "Shared filter-chain syntax and the template2 filter runtime",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.TEMPLATE.INTERNAL.SYNTAX",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.TEMPLATE2.HTML",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - expression keeps code, splits single pipes only\nok 2 - first filter\nok 3 - decoded arguments\nok 4 - filter line\nok 5 - filter column\nok 6 - pipes inside parentheses, strings and comments are code\nok 7 - regex alternation is code\nok 8 - no filters\nok 9 - trailing pipe\nok 10 - empty argument\nok 11 - float argument\nok 12 - bad escape\nok 13 - identifier\nok 14 - not an identifier\nok 15 - quoted string decoded\nok 16 - quoted string end\nok 17 - filter input scalars\nok 18 - filter call applies\nok 19 - validated once\nok 20 - built-in call\nok 21 - filter call refuses bad arguments\nok 22 - html out escapes quotes, raw does not\nchecks: 22, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/template/internal/syntax.ok",
+    "std/template2/html.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1647 from the cited contract text",
+    "expected_basis": "Positions counted by hand in Unicode scalars (line 2, column 20; closing quote ends at offset 16); Okkama lexical islands (strings, comments, parentheses, regex) do not split; FilterCall validates once; HtmlOut.text escapes & < > \" ' and raw writes unchanged."
+  },
+  "status": "mandatory"
+}

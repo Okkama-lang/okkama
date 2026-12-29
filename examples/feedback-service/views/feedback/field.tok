@@ -1,0 +1,5 @@
+% params (label is string, name is string, value is string, error is string);
+<label><%= label %> <input name="<%= name %>" value="<%= value %>"></label>
+% if error != "" {
+<p class="error"><%= error %></p>
+% }

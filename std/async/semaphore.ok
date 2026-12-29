@@ -1,5 +1,6 @@
 module async/semaphore v1.0.0;
 
+import "error" take InvalidArgument;
 import "io/stream" take Closing;
 
 // Bounded cooperative access to a shared resource.
@@ -25,16 +26,17 @@ import "io/stream" take Closing;
 // earlier with `close()` (#846). Cancelling a waiting acquisition removes it from
 // the queue without consuming capacity.
 //
-// The initial count must be positive. Use an unbuffered `Channel` for a
+// The initial count must be positive, or it is `InvalidArgument`. Use an unbuffered `Channel` for a
 // rendezvous rather than treating a zero-permit semaphore as another primitive.
 
 // At most permits tasks at once.
 object Semaphore {
     has amount is int;
 
-    // A semaphore of permits, at least one.
+    // A semaphore of permits; fewer than one is InvalidArgument.
     Semaphore(permits is int) {
-        confirm permits > 0 else throw InvalidPermitCount.permits(permits);
+        confirm permits > 0
+            else throw InvalidArgument.because("a semaphore needs at least one permit");
         amount = permits;
     }
 
@@ -67,9 +69,6 @@ object Permit does Closing {
     }
 }
 
-// Fewer than one permit.
-enum InvalidPermitCount is Error = (permits(permits is int));
-
 async test "permits are counted and given back" {
     let semaphore = Semaphore(permits: 2);
     let first = await semaphore.permit();
@@ -83,12 +82,12 @@ async test "permits are counted and given back" {
     test.is(semaphore.permits(), 2);
     test.is(
         try {
-            Semaphore(permits: -1).permits();
+            Semaphore(permits: -1).permits().string();
         }
-        catch InvalidPermitCount.permits(permits) {
-            permits;
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        -1
+        "a semaphore needs at least one permit"
     );
 }
 

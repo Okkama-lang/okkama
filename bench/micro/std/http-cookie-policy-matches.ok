@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/cookie_policy" take CookiePathMatch;
+import "http/internal/kept_cookie" take CookiePath;
 
 
 
@@ -13,8 +13,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let yes = CookiePathMatch("/a" + x, "/a" + x + "/child").matches();
-        let no = CookiePathMatch("/a" + x, "/a" + x + "x").matches();
+        let yes = CookiePath("/a" + x).covers("/a" + x + "/child");
+        let no = CookiePath("/a" + x).covers("/a" + x + "x");
         let contribution = if yes && !no { v; } else { 999; };
         self.run(i + 1, n, acc + contribution);
     }

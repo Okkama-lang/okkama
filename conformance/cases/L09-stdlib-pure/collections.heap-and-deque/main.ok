@@ -1,18 +1,17 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "collections/list" take List, EmptyList, EmptyListAccess;
-import "collections/set" take OrderedSet, Union, Intersection, Difference;
 import "collections/heap" take Heap;
-import "collections/deque" take Deque, EmptyDequeAccess;
+import "collections/deque" take Deque;
+import "collections/sequence" take EmptySequence;
 
 object Heaps {
     Heaps();
-    original_top() is int {
+    original_first() is int {
         let empty is @int = [];
-        let original = Heap(values: empty).addition(3);
-        let extended = original.addition(1);
-        if extended.top() == 1 { original.top(); } else { -1; }
+        let original = Heap(empty) + 3;
+        let extended = original + 1;
+        if extended.first() == 1 { original.first(); } else { -1; }
     }
     no_ints() is @int {
         let none_left is @int = [];
@@ -22,12 +21,14 @@ object Heaps {
 
 main() is int {
     let c = Checks();
-    c = c.same_int("heap top", Heap(values: [7, 2, 5]).top(), 2);
-    c = c.same_int("heap remainder top", Heap(values: [7, 2, 5]).remainder().top(), 5);
-    c = c.same_int("heap persistence", Heaps().original_top(), 3);
-    c = c.same_int("deque front", Deque(values: [1, 2, 3]).first(), 1);
-    c = c.same_int("deque back after addition", Deque(values: [1, 2, 3]).suffix(4).last(), 4);
-    c = c.same_int("deque item", Deque(values: [1, 2, 3]).prefix(0).item(1), 1);
-    c = c.same_text("empty deque access", try { let probe = Deque(values: Heaps().no_ints()).first(); "no error"; } catch e is EmptyDequeAccess { "EmptyDequeAccess"; }, "EmptyDequeAccess");
+    c = c.same_int("heap first", Heap([7, 2, 5]).first(), 2);
+    c = c.same_int("heap tail first", Heap([7, 2, 5]).tail().first(), 5);
+    c = c.same_texts("heap in ascending order", (Heap([7, 2, 5]) + 3).map() -> n { n.string(); }, ["2", "3", "5", "7"]);
+    c = c.same_text("empty heap", try { let probe = Heap(Heaps().no_ints()).first(); "no error"; } catch e is EmptySequence { "EmptySequence"; }, "EmptySequence");
+    c = c.same_int("heap persistence", Heaps().original_first(), 3);
+    c = c.same_int("deque front", Deque([1, 2, 3]).first(), 1);
+    c = c.same_int("deque back after addition", Deque([1, 2, 3]).suffix(4).last(), 4);
+    c = c.same_int("deque item", Deque([1, 2, 3]).prefix(0).item(1), 1);
+    c = c.same_text("empty deque access", try { let probe = Deque(Heaps().no_ints()).first(); "no error"; } catch e is EmptySequence { "EmptySequence"; }, "EmptySequence");
     c.done();
 }

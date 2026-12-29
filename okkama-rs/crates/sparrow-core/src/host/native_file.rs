@@ -90,7 +90,6 @@ pub(crate) fn handles(n: Native) -> bool {
         n,
         FsOpen
             | FsWrite
-            | FsFlush
             | FsSync
             | FsClose
     )
@@ -156,10 +155,6 @@ impl Heap {
                 }
                 let size = file.write(&bytes).map_err(|e| host(n, e))?;
                 Ok(Slot::small(size as i64))
-            }
-            FsFlush => {
-                self.raw_file(a[0])?.writable(n)?;
-                Ok(yes)
             }
             FsSync => {
                 self.raw_file(a[0])?

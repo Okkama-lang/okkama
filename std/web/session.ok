@@ -4,23 +4,16 @@ import "web/request" take WebRequest, RequestMaybeValue;
 import "web/routing" take Surrounding, WebRoutes, Around, Get, Post;
 import "web/exception" take Exception, ProblemReply;
 import "web/reply" take TextReply, RedirectReply;
-import "http/message" take Request, Responding;
-import "http/method" take Method;
-import "http/status" take Status;
-import "http/header" take Headers, Header, HeaderField;
+import "http" take Answering, ByteBody, Header, HeaderField, Headers, HttpVersion, Method, Request,
+    RequestTarget, Responding, Status;
 import "http/cookie" take SetCookie, ExpiredCookie;
-import "http/target" take OriginTarget;
-import "http/body" take ByteBody;
-import "http/handler" take HandlingResult;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "crypto/secret" take SecretBytes;
-import "crypto/hmac" take Hmac, HmacHash;
-import "crypto/constant_time" take ConstantTimeEqual;
+import "crypto" take SecretBytes, ConstantTimeEqual;
+import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
 import "encoding/utf" take Utf8Encoded;
 import "random/source" take Randomizing, SecureRandom;
@@ -224,10 +217,7 @@ object Sessions {
             }
         };
         if id == ""
-            || !ConstantTimeEqual(
-                left: Utf8Encoded(self.signed(id)).bytes(),
-                right: Utf8Encoded(given).bytes()
-            ).matches() {
+            || !ConstantTimeEqual(self.signed(id), given).matches() {
             return Maybe<Session>.none;
         }
         let values = await store.values(id);
@@ -259,13 +249,13 @@ object Sessions {
             id: id,
             values: values,
             cookie: SetCookie(name: cookie, value: self.signed(id), max_age: lifetime),
-            token: SessionText(Hmac(HmacHash.sha256, key, "csrf\n" + id).bytes()).string()
+            token: SessionText(Hmac(key, "csrf\n" + id).bytes()).string()
         );
     }
 
     // The cookie value of an id: the id and its signature.
     hidden signed(id is string) is string {
-        id + "." + SessionText(Hmac(HmacHash.sha256, key, "sid\n" + id).bytes()).string();
+        id + "." + SessionText(Hmac(key, "sid\n" + id).bytes()).string();
     }
 }
 
@@ -363,10 +353,7 @@ object CsrfProtection does Surrounding {
         else {
             await CsrfFormToken(request).token();
         };
-        if !ConstantTimeEqual(
-            left: Utf8Encoded(expected).bytes(),
-            right: Utf8Encoded(given).bytes()
-        ).matches() {
+        if !ConstantTimeEqual(expected, given).matches() {
             return ProblemReply(status: Status.forbidden, detail: "a CSRF token is required");
         }
         await inner(request);
@@ -405,7 +392,7 @@ hidden object SessionText {
     }
 
     string() is string {
-        Base64Encoded(origin: bytes, alphabet: Base64Alphabet.url).string().replace("=", "");
+        Base64Encoded(origin: bytes, alphabet: Base64Alphabet.url, padding: false).string();
     }
 }
 
@@ -453,7 +440,7 @@ hidden object SessionDispatch {
         path is string,
         headers is Headers,
         body is string
-    ) is HandlingResult {
+    ) is Answering {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
             remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
@@ -463,7 +450,7 @@ hidden object SessionDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             method: method,
             headers: headers,
             body: ByteBody(Utf8Encoded(body).bytes())

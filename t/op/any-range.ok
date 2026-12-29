@@ -4,7 +4,7 @@ module t v1.0.0;
 // number of it is an `any` of its own.
 import "tap" take Tap;
 import "async/atomic" take Atomic;
-import "debug/dumper" take Dumper;
+import "debug" take Dump;
 
 // Records each evaluation in a log.
 object Probe {
@@ -28,7 +28,7 @@ main() is int {
     let t = Tap(15);
     let shown = (items is @any) is string {
         items.map() -> item {
-            Dumper(item).all().split(" (")[0].replace("\"", "'");
+            Dump(item).line().split(" (")[0].replace("\"", "'");
         }.join(" ");
     };
 

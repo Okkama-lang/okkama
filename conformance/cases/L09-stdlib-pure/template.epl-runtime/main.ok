@@ -1,0 +1,113 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateFailure,
+    MissingTemplateValue, InvalidTemplateLimits;
+
+object Failures {
+    Failures();
+
+    of(source is string, includes is %string:string) is string {
+        try {
+            let probe = TextTemplate(source: source, includes: includes).string(["x": "1"]);
+            "rendered " + probe;
+        }
+        catch failure is TemplateFailure {
+            failure.text();
+        }
+    }
+}
+
+main() is int {
+    let c = Checks();
+    let page = HtmlTemplate(
+        "<a href=\"/find?q=<%= q | url %>\" title=\"<%= t %>\"><%= t %></a><%== raw %>"
+    );
+    c = c.same_text(
+        "html escapes values, url filter, raw tag",
+        page.string(["q": "a b&c", "t": "\"<O'K>\"", "raw": "<b>x</b>"]),
+        "<a href=\"/find?q=a%20b%26c\" title=\"&quot;&lt;O&#39;K&gt;&quot;\">&quot;&lt;O&#39;K&gt;&quot;</a><b>x</b>"
+    );
+    c = c.same_text(
+        "text template leaves values as they are",
+        TextTemplate("<%= t %>|<%== t %>").string(["t": "<&>"]),
+        "<&>|<&>"
+    );
+    c = c.same_text(
+        "value in an event attribute is written, escaped",
+        HtmlTemplate("<p onclick=\"go('<%= v %>')\">").string(["v": "x'); y('"]),
+        "<p onclick=\"go('x&#39;); y(&#39;')\">"
+    );
+    let mail = TextTemplate(
+        source: "Hi <%= name %><%# note %>, <%% <%= include \"sig\" %>",
+        includes: ["sig": "-- <%= team %>"]
+    );
+    c = c.same_text(
+        "include, comment and literal delimiter",
+        mail.string(["name": "Ada", "team": "Okkama"]),
+        "Hi Ada, <% -- Okkama"
+    );
+    c = c.same_texts("keys in first-use order through includes", mail.keys(), ["name", "team"]);
+    c = c.same_text("trim marker", TextTemplate("a  <%= x =%>  b").string(["x": "X"]), "aXb");
+    c = c.same_text(
+        "empty string is a present value",
+        TextTemplate("[<%= x %>]").string(["x": ""]),
+        "[]"
+    );
+    c = c.same_text("empty template", TextTemplate("").string([:]), "");
+    c = c.same_text(
+        "output limit is exact",
+        TextTemplate(source: "<%= x %>", limits: TemplateLimits(output: 3)).string(["x": "abc"]),
+        "abc"
+    );
+    c = c.same_text(
+        "missing value",
+        try {
+            let probe = TextTemplate("<%= a %><%= b %>").string(["a": "1"]);
+            probe;
+        }
+        catch failure is MissingTemplateValue {
+            failure.text();
+        },
+        "MissingTemplateValue.key(\"b\")"
+    );
+    c = c.ok("unclosed tag", Failures().of("a <%= x", [:]).starts_with("TemplateFailure.syntax("));
+    c = c.ok(
+        "unknown filter",
+        Failures().of("<%= x | nope %>", [:]).starts_with("TemplateFailure.invalid_filter(")
+    );
+    c = c.ok(
+        "unknown include",
+        Failures().of("<%= include \"gone\" %>", [:]).starts_with(
+            "TemplateFailure.unknown_include("
+        )
+    );
+    c = c.ok(
+        "include cycle",
+        Failures().of(
+            "<%= include \"a\" %>",
+            ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
+        ).starts_with("TemplateFailure.include_cycle(")
+    );
+    c = c.ok("output over the limit", try {
+        let probe = TextTemplate(source: "<%= x %>", limits: TemplateLimits(output: 2)).string(
+            ["x": "abc"]
+        );
+        false;
+    }
+    catch failure is TemplateFailure {
+        failure.text().starts_with("TemplateFailure.limit(");
+    });
+    c = c.same_text(
+        "negative limit",
+        try {
+            let probe = TemplateLimits(depth: -1);
+            "accepted";
+        }
+        catch failure is InvalidTemplateLimits {
+            failure.text();
+        },
+        "InvalidTemplateLimits.negative"
+    );
+    c.done();
+}

@@ -10,7 +10,7 @@ module bench/io v1.0.0;
 // Prints one line per case: its name, the size, the count and microseconds per
 // operation on the monotonic clock.
 
-import "fs/file" take File, FileMode;
+import "fs" take File, FileMode;
 import "fs/path" take Path;
 import "cli/arguments" take ProcessArguments;
 import "io/stdout" take Stdout;
@@ -29,10 +29,10 @@ object Cases {
         let clock = SystemClock();
         let start = clock.monotonic_instant();
         for 0..count -> i {
-            let file = File(path: path, mode: FileMode.writing);
-            file.binary().write(bytes);
+            let file = File(path).opened(FileMode.writing);
+            file.write(bytes);
             if sync {
-                file.binary().sync();
+                file.sync();
             }
             file.close();
         }
@@ -45,7 +45,7 @@ object Cases {
         let clock = SystemClock();
         let start = clock.monotonic_instant();
         for 0..count -> i {
-            File(path: path).binary().replace(bytes);
+            File(path).replace(bytes);
         }
         let elapsed = clock.monotonic_instant().minus(start);
         (elapsed::Span::seconds * 1000000.rat() / count.rat()).int();

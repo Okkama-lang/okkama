@@ -1,65 +1,64 @@
 module examples/i18n/messages v1.0.0;
 
-import "i18n/catalog" take MessageKey, MessageCatalog, SingularMessage, PluralMessage, PluralForm, Translating;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "i18n/gettext" take ParsedPo, PoString;
-import "locale/tag" take Locale;
+import "i18n" take Message, PluralForms, Translations;
+import "i18n/gettext" take GettextCatalog;
+import "i18n/plural" take PluralNumber;
 import "io/stdout" take Stdout;
 
-// A program asks a catalog for a message by key. The same English text can
-// mean different things, so a key may carry a context ("menu" Open versus
-// "door" Open). A plural message has one form per CLDR category: Russian
-// needs one, few, many and other; English only one and other. Translators
-// work in gettext PO files, which parse into entries and print back.
+// A program asks for a message by its id. The same English text can mean
+// different things, so a message may have a context ("menu" Open versus
+// "door" Open). A message about a number has one form per plural category:
+// Russian needs one, few, many and other; English only one and other.
+// Translators work in gettext PO files: a catalog reads one, answers from it
+// and prints it back.
 
 object Inbox {
-    has messages is Translating;
+    has texts is Translations;
 
-    Inbox(messages is Translating) {
-        self.messages = messages;
+    Inbox(texts is Translations) {
+        self.texts = texts;
     }
 
-    line(count is string) is string {
-        let unread = MessageKey(context: "", identity: "unread");
-        count + " " + messages.plural(unread, PluralNumber(count));
+    line(count is int) is string {
+        count.string() + " " + texts.text("unread", count);
     }
 }
 
 main() is int {
     let out = Stdout();
-    let open_menu = MessageKey(context: "menu", identity: "Open");
-    let open_door = MessageKey(context: "door", identity: "Open");
-    let unread = MessageKey(context: "", identity: "unread");
 
-    let russian = MessageCatalog(locale: Locale("ru"), entries: [
-        SingularMessage(key: open_menu, text: "Открыть"),
-        SingularMessage(key: open_door, text: "Отпереть"),
-        PluralMessage(key: unread, forms: [
-            PluralForm(category: PluralCategory.one, text: "непрочитанное письмо"),
-            PluralForm(category: PluralCategory.few, text: "непрочитанных письма"),
-            PluralForm(category: PluralCategory.many, text: "непрочитанных писем"),
-            PluralForm(category: PluralCategory.other, text: "непрочитанного письма"),
-        ]),
-    ]);
-    let english = MessageCatalog(locale: Locale("en"), entries: [
-        PluralMessage(key: unread, forms: [
-            PluralForm(category: PluralCategory.one, text: "unread message"),
-            PluralForm(category: PluralCategory.other, text: "unread messages"),
-        ]),
-    ]);
+    let english = Translations("en",
+        Message("Save", "Save"),
+        Message("unread", PluralForms(one: "unread message", other: "unread messages"))
+    );
+    let russian = Translations("ru",
+        Message("Open", "Открыть", "menu"),
+        Message("Open", "Отпереть", "door"),
+        Message("unread", PluralForms(
+            one: "непрочитанное письмо",
+            few: "непрочитанных письма",
+            many: "непрочитанных писем",
+            other: "непрочитанного письма"
+        ))
+    );
 
-    out.writeln(russian.text(open_menu) + " / " + russian.text(open_door));
-    out.writeln("has \"Save\": ", russian.membership(MessageKey(context: "menu", identity: "Save")));
-    for ["1", "3", "5", "21", "1.5"] -> count {
+    out.writeln(russian.text("Open", "menu") + " / " + russian.text("Open", "door"));
+    for [1, 3, 5, 21] -> count {
         out.writeln(Inbox(english).line(count) + " | " + Inbox(russian).line(count));
     }
+    out.writeln("1.5 " + russian.text("unread", PluralNumber("1.5")));
 
-    let po = "# Menu items\nmsgctxt \"menu\"\nmsgid \"Open\"\nmsgstr \"Открыть\"\n\n"
-        + "#: src/inbox.ok:12\nmsgid \"unread\"\nmsgid_plural \"unread\"\nmsgstr[0] \"непрочитанное письмо\"\nmsgstr[1] \"непрочитанных письма\"\nmsgstr[2] \"непрочитанных писем\"\n";
-    let document = ParsedPo(po).document();
-    for document.entries() -> entry {
-        out.writeln("po: " + entry::Entry::identity + " [" + entry::Entry::context + "] -> " + entry::Entry::translations.join(" / "));
+    // The later one wins, and what it lacks comes from the one before it.
+    out.writeln("has \"Save\": ", russian.has("Save"));
+    out.writeln(Translations(english, russian).text("Save"));
+
+    let po = "# Menu items\nmsgctxt \"menu\"\nmsgid \"Open\"\nmsgstr \"Ouvrir\"\n\n"
+        + "#: src/inbox.ok:12\nmsgid \"unread\"\nmsgid_plural \"unread\"\nmsgstr[0] \"message non lu\"\nmsgstr[1] \"messages non lus\"\n";
+    let french = GettextCatalog(po);
+    for french.items() -> entry {
+        out.writeln("po: " + entry::Entry::id + " -> " + entry::Entry::texts.join(" / "));
     }
-    out.write(PoString(document).string());
+    out.writeln(Inbox(Translations(english, french)).line(2));
+    out.write(french.string());
     0;
 }

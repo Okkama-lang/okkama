@@ -8,7 +8,7 @@ import "web/routing" take Get, WebRoutes;
 import "http/exchange" take ClientResponse;
 import "web/reply" take TextReply;
 import "web/request" take WebRequest;
-import "http/message" take Responding;
+import "http" take Responding;
 
 
 object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }

@@ -1,0 +1,36 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "io" take ByteBuffer;
+import "json" take Json, JsonField, JsonItems;
+
+// A document built with arrays of scalars, changed by members, walked, and written to a stream that is read again (#1778).
+object Bench {
+    Bench();
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let v = i % 9 + 1;
+        let order = Json(JsonField("id", v), JsonField("price", v.float() + 0.5), JsonField("tags", ["new", "vip"]),
+            JsonField("counts", [v, 2, 3]), JsonField("rates", [0.5]), JsonField("flags", Json([true, false])));
+        let paid = order + JsonField("state", "paid") - "rates";
+        let names = paid.fields().reduce(0) -> sum, field { sum + field::Member::name.length() + field::Member::value.string().length(); };
+        let file = ByteBuffer();
+        file <- paid <- "\n" <- order.merged(Json(JsonField("id", 2 * v))) <- "\n";
+        let read = JsonItems(file).reduce(0) -> sum, item {
+            sum + item.int("id") + (item.float("price") * 2.0).int() + (item.maybe("price").float() else 0.0).int() + item.bytes().size();
+        };
+        self.run(i + 1, n, acc + (names + read) % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

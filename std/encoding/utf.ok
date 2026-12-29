@@ -1,38 +1,29 @@
 module encoding/utf v1.0.0;
 
+// Text as the bytes of UTF-8, UTF-16 and UTF-32, and back.
+//
+//     Utf8Encoded("hi").bytes();                        // [104, 105]
+//     Utf8Decoded(bytes).string();                      // or EncodingError.malformed("UTF-8", offset)
+//     Utf8Decoded(bytes).lenient();                     // U+FFFD in place of what is not UTF-8
+//     Utf16Encoded("A😀", ByteOrder.little).bytes();    // [65, 0, 61, 216, 0, 222]
+//
+// A decoder refuses what no encoder writes: a longer form than needed, half of a surrogate pair, a value above U+10FFFF,
+// a piece cut off at the end. The offset is the byte the first such character begins at. lenient() is for text that must
+// be shown whatever it is: the output of a program, a log.
+//
+// UTF-16 and UTF-32 are big-endian unless told otherwise; the order of the machine is never asked. A byte order mark is
+// a character as any other: no encoder writes it and no decoder takes it away. The other charsets, and one named by a
+// string, are in encoding/charset.
+
 import "io/stream" take ByteSource;
-import "runtime/utf" take utf8_encode, utf8_decode, utf8_valid_prefix, utf16_encode, utf16_decode,
-    utf16_valid_prefix, utf32_encode, utf32_decode, utf32_valid_prefix;
+import "encoding/error" take EncodingError;
+import "runtime/utf" take utf8_encode, utf8_decode, utf8_lenient, utf8_valid_prefix, utf16_encoded,
+    utf16_text, utf16_prefix, utf32_encoded, utf32_text, utf32_prefix;
 
-// Explicit, immutable UTF codecs.
-//
-//     let network is @byte = Utf16Encoded(
-//         origin: "A😀",
-//         order: ByteOrder.big,
-//     ).bytes();
-//     // [0, 65, 216, 61, 222, 0]
-//
-//     let restored is string = Utf16Decoded(
-//         origin: network,
-//         order: ByteOrder.big,
-//     ).string();
-//
-// UTF-8 has one canonical byte order. UTF-16 and UTF-32 always require an
-// explicit ByteOrder: serialized APIs never inherit a machine-native order.
-// Encoders do not add a BOM. Decoders do not detect, strip or use a BOM to
-// change order; U+FEFF is decoded as an ordinary scalar value.
-//
-// InvalidUtf8, InvalidUtf16 and InvalidUtf32 report the byte offset at which
-// the first malformed scalar begins. An incomplete final code unit starts at
-// its first trailing byte. Decoders reject overlong UTF-8, surrogate scalars,
-// unpaired UTF-16 surrogates and values above U+10FFFF. No codec normalizes
-// text or inserts replacement characters.
-
-// Big-endian or little-endian.
+// big puts the most significant byte first, as networks do; little puts it last.
 enum ByteOrder = (big, little);
 
-// Text as UTF-8 bytes; a ByteSource, so text can go wherever bytes are
-// written: input.write(Utf8Encoded("hi\n")).
+// Text as UTF-8 bytes. It is a ByteSource, so text goes wherever bytes are written: output.write(Utf8Encoded("hi")).
 object Utf8Encoded does ByteSource {
     has origin is string;
 
@@ -41,13 +32,13 @@ object Utf8Encoded does ByteSource {
         self.origin = origin;
     }
 
-    // The UTF-8 bytes.
+    // The bytes.
     bytes() is @byte {
         utf8_encode(origin);
     }
 }
 
-// UTF-8 bytes as text, strictly: a bad sequence is InvalidUtf8.
+// UTF-8 bytes as text.
 object Utf8Decoded {
     has origin is @byte;
 
@@ -56,257 +47,167 @@ object Utf8Decoded {
         self.origin = origin;
     }
 
-    // The text.
+    // The text; bytes that are not UTF-8 are EncodingError.malformed.
     string() is string {
-        let offset is int = utf8_valid_prefix(origin);
-        confirm offset == origin.size() else throw InvalidUtf8.at(offset);
-        utf8_decode(origin);
+        try {
+            utf8_decode(origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("UTF-8", utf8_valid_prefix(origin));
+        }
+    }
+
+    // The text, with U+FFFD for every piece that is not UTF-8, as browsers read a page.
+    lenient() is string {
+        utf8_lenient(origin);
     }
 }
 
-// Text as UTF-16 in a byte order, without a BOM.
-object Utf16Encoded {
+// Text as UTF-16 bytes.
+object Utf16Encoded does ByteSource {
     has origin is string;
     has order is ByteOrder;
 
     // Encodes origin in order.
-    Utf16Encoded(origin is string, order is ByteOrder) {
+    Utf16Encoded(origin is string, order is ByteOrder = ByteOrder.big) {
         self.origin = origin;
         self.order = order;
     }
 
     // The bytes.
     bytes() is @byte {
-        utf16_encode(origin, self.order_name());
-    }
-
-    hidden order_name() is string {
-        if order == ByteOrder.big {
-            "big";
-        }
-        else {
-            "little";
-        }
+        utf16_encoded(origin, order == ByteOrder.big);
     }
 }
 
-// UTF-16 bytes in a byte order as text; an unpaired surrogate is InvalidUtf16.
+// UTF-16 bytes as text.
 object Utf16Decoded {
     has origin is @byte;
     has order is ByteOrder;
 
     // Decodes origin in order.
-    Utf16Decoded(origin is @byte, order is ByteOrder) {
+    Utf16Decoded(origin is @byte, order is ByteOrder = ByteOrder.big) {
         self.origin = origin;
         self.order = order;
     }
 
-    // The text.
+    // The text; bytes that are not UTF-16 are EncodingError.malformed.
     string() is string {
-        let name is string = self.order_name();
-        let offset is int = utf16_valid_prefix(origin, name);
-        confirm offset == origin.size() else throw InvalidUtf16.at(offset);
-        utf16_decode(origin, name);
-    }
-
-    hidden order_name() is string {
-        if order == ByteOrder.big {
-            "big";
+        let big = order == ByteOrder.big;
+        try {
+            utf16_text(origin, big);
         }
-        else {
-            "little";
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("UTF-16", utf16_prefix(origin, big));
         }
     }
 }
 
-// Text as UTF-32 in a byte order, without a BOM.
-object Utf32Encoded {
+// Text as UTF-32 bytes.
+object Utf32Encoded does ByteSource {
     has origin is string;
     has order is ByteOrder;
 
     // Encodes origin in order.
-    Utf32Encoded(origin is string, order is ByteOrder) {
+    Utf32Encoded(origin is string, order is ByteOrder = ByteOrder.big) {
         self.origin = origin;
         self.order = order;
     }
 
     // The bytes.
     bytes() is @byte {
-        utf32_encode(origin, self.order_name());
-    }
-
-    hidden order_name() is string {
-        if order == ByteOrder.big {
-            "big";
-        }
-        else {
-            "little";
-        }
+        utf32_encoded(origin, order == ByteOrder.big);
     }
 }
 
-// UTF-32 bytes in a byte order as text.
+// UTF-32 bytes as text.
 object Utf32Decoded {
     has origin is @byte;
     has order is ByteOrder;
 
     // Decodes origin in order.
-    Utf32Decoded(origin is @byte, order is ByteOrder) {
+    Utf32Decoded(origin is @byte, order is ByteOrder = ByteOrder.big) {
         self.origin = origin;
         self.order = order;
     }
 
-    // The text.
+    // The text; bytes that are not UTF-32 are EncodingError.malformed.
     string() is string {
-        let name is string = self.order_name();
-        let offset is int = utf32_valid_prefix(origin, name);
-        confirm offset == origin.size() else throw InvalidUtf32.at(offset);
-        utf32_decode(origin, name);
-    }
-
-    hidden order_name() is string {
-        if order == ByteOrder.big {
-            "big";
+        let big = order == ByteOrder.big;
+        try {
+            utf32_text(origin, big);
         }
-        else {
-            "little";
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("UTF-32", utf32_prefix(origin, big));
         }
     }
 }
 
-// Malformed input reports the byte offset of the first invalid sequence:
-// InvalidUtf8.at(offset), InvalidUtf16.at(offset), InvalidUtf32.at(offset).
-enum InvalidUtf8 is Error = (at(offset is int));
-
-// Bytes that are not UTF-16; offset says where.
-enum InvalidUtf16 is Error = (at(offset is int));
-
-// Bytes that are not UTF-32; offset says where.
-enum InvalidUtf32 is Error = (at(offset is int));
-
-// Every Unicode scalar is preserved, including the 66 noncharacters. These
-// values are not surrogate codepoints and do not make UTF text malformed.
-// This is a codec, not an interchange-policy filter; no replacement/deletion.
-// Empty observations are repeatable; codecs own only immutable input values.
-
-test "UTF encoders preserve noncharacters in every byte order" {
-    let text = Utf8Decoded(
-        [
-            byte(239),
-            byte(183),
-            byte(144),
-            byte(239),
-            byte(191),
-            byte(191),
-            byte(244),
-            byte(143),
-            byte(191),
-            byte(191)
-        ]
-    ).string();
-    test.is(text.length(), 3);
+test "every scalar is kept in every byte order, the noncharacters too" {
+    let text = "\u{FDD0}\u{FFFF}\u{10FFFF}";
+    let big = ByteOrder.big;
+    let little = ByteOrder.little;
+    test.is(Utf8Encoded(text).bytes(), @byte(239, 183, 144, 239, 191, 191, 244, 143, 191, 191));
+    test.is(Utf16Encoded(text).bytes(), @byte(253, 208, 255, 255, 219, 255, 223, 255));
+    test.is(Utf16Encoded(text, little).bytes(), @byte(208, 253, 255, 255, 255, 219, 255, 223));
+    test.is(Utf32Encoded(text).bytes(), @byte(0, 0, 253, 208, 0, 0, 255, 255, 0, 16, 255, 255));
     test.is(
-        Utf16Encoded(origin: text, order: ByteOrder.big).bytes(),
-        [byte(253), byte(208), byte(255), byte(255), byte(219), byte(255), byte(223), byte(255)]
+        Utf32Encoded(text, little).bytes(),
+        @byte(208, 253, 0, 0, 255, 255, 0, 0, 255, 255, 16, 0)
     );
-    test.is(
-        Utf16Encoded(origin: text, order: ByteOrder.little).bytes(),
-        [byte(208), byte(253), byte(255), byte(255), byte(255), byte(219), byte(255), byte(223)]
-    );
-    test.is(
-        Utf32Encoded(origin: text, order: ByteOrder.big).bytes(),
-        [
-            byte(0),
-            byte(0),
-            byte(253),
-            byte(208),
-            byte(0),
-            byte(0),
-            byte(255),
-            byte(255),
-            byte(0),
-            byte(16),
-            byte(255),
-            byte(255)
-        ]
-    );
-    test.is(
-        Utf32Encoded(origin: text, order: ByteOrder.little).bytes(),
-        [
-            byte(208),
-            byte(253),
-            byte(0),
-            byte(0),
-            byte(255),
-            byte(255),
-            byte(0),
-            byte(0),
-            byte(255),
-            byte(255),
-            byte(16),
-            byte(0)
-        ]
-    );
-    for [ByteOrder.big, ByteOrder.little] -> order {
-        test.is(
-            Utf16Decoded(origin: Utf16Encoded(text, order).bytes(), order: order).string(),
-            text
-        );
-        test.is(
-            Utf32Decoded(origin: Utf32Encoded(text, order).bytes(), order: order).string(),
-            text
-        );
-    }
     test.is(Utf8Decoded(Utf8Encoded(text).bytes()).string(), text);
-}
-
-test "empty UTF values and BOM-shaped scalars are stable" {
-    test.is(Utf8Encoded("").bytes().size(), 0);
-    test.is(Utf8Decoded([]).string(), "");
-    for [ByteOrder.big, ByteOrder.little] -> order {
-        test.is(Utf16Encoded(origin: "", order: order).bytes().size(), 0);
-        test.is(Utf32Encoded(origin: "", order: order).bytes().size(), 0);
-        test.is(Utf16Decoded(origin: [], order: order).string(), "");
-        test.is(Utf32Decoded(origin: [], order: order).string(), "");
+    for [big, little] -> order {
+        test.is(Utf16Decoded(Utf16Encoded(text, order).bytes(), order).string(), text);
+        test.is(Utf32Decoded(Utf32Encoded(text, order).bytes(), order).string(), text);
     }
-    let bom = Utf8Decoded([byte(239), byte(187), byte(191)]).string();
-    test.is(bom.length(), 1);
-    test.is(Utf16Encoded(origin: bom, order: ByteOrder.big).bytes(), [byte(254), byte(255)]);
 }
 
-test "malformed scalar boundaries retain typed byte offsets" {
-    test.is(
+test "nothing is nothing, and a byte order mark is a character" {
+    test.is(Utf8Encoded("").bytes(), []);
+    test.is(Utf8Decoded([]).string(), "");
+    test.is(Utf16Encoded("").bytes(), []);
+    test.is(Utf16Decoded([]).string(), "");
+    test.is(Utf32Encoded("").bytes(), []);
+    test.is(Utf32Decoded([]).string(), "");
+    let mark = Utf8Decoded(@byte(239, 187, 191)).string();
+    test.is(mark.length(), 1);
+    test.is(Utf16Encoded(mark).bytes(), @byte(254, 255));
+}
+
+test "the offset is where the first malformed character begins" {
+    let refused = (work is () is string) is string {
         try {
-            Utf8Decoded([byte(65), byte(192), byte(128)]).string();
-            -1;
+            work();
         }
-        catch InvalidUtf8.at(offset) {
-            offset;
-        },
-        1
+        catch e is EncodingError {
+            e.text();
+        }
+    };
+    test.is(
+        refused(() is string {
+            Utf8Decoded(@byte(65, 192, 128)).string();
+        }),
+        EncodingError.malformed("UTF-8", 1).text()
     );
     test.is(
-        try {
-            Utf16Decoded(origin: [byte(0), byte(65), byte(216), byte(0)], order: ByteOrder.big)
-                .string();
-            -1;
-        }
-        catch InvalidUtf16.at(offset) {
-            offset;
-        },
-        2
+        refused(() is string {
+            Utf16Decoded(@byte(0, 65, 216, 0)).string();
+        }),
+        EncodingError.malformed("UTF-16", 2).text()
     );
     test.is(
-        try {
-            Utf32Decoded(
-                origin: [byte(0), byte(0), byte(0), byte(65), byte(0), byte(17), byte(0), byte(0)],
-                order: ByteOrder.big
-            ).string();
-            -1;
-        }
-        catch InvalidUtf32.at(offset) {
-            offset;
-        },
-        4
+        refused(() is string {
+            Utf32Decoded(@byte(0, 0, 0, 65, 0, 17, 0, 0)).string();
+        }),
+        EncodingError.malformed("UTF-32", 4).text()
     );
+}
+
+test "lenient text has one U+FFFD for each malformed piece" {
+    test.is(Utf8Decoded(@byte(104, 195, 169)).lenient(), "hé");
+    // A cut-off sequence is one piece; a surrogate's bytes and an overlong lead are one each.
+    test.is(Utf8Decoded(@byte(97, 226, 130, 98)).lenient(), "a\u{FFFD}b");
+    test.is(Utf8Decoded(@byte(237, 160, 128)).lenient(), "\u{FFFD}\u{FFFD}\u{FFFD}");
+    test.is(Utf8Decoded(@byte(192, 128, 255)).lenient(), "\u{FFFD}\u{FFFD}\u{FFFD}");
+    test.is(Utf8Decoded(@byte(240, 159, 152)).lenient(), "\u{FFFD}");
 }

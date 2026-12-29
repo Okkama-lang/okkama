@@ -5,7 +5,6 @@ use okkama_runtime_abi::{Native, NativeFailure};
 #[derive(Debug)]
 pub(crate) enum Handle {
     External(crate::host::native_ext::states::External),
-    Input(crate::host::native_input::Input),
     #[cfg(all(unix, feature = "host"))]
     Process(crate::host::native_process::ProcessHandle),
     #[cfg(all(unix, feature = "host"))]
@@ -29,11 +28,13 @@ pub(crate) enum Handle {
     SqliteReply(std::rc::Rc<crate::host::native_sqlite::Reply>),
     Json(crate::host::native_json::JsonHandle),
     Cbor(crate::host::native_cbor::CborHandle),
+    Csv(crate::host::native_csv::CsvHandle),
+    Diff(std::rc::Rc<crate::host::native_diff::DiffState>),
     Regex(crate::host::native_regex::RegexHandle),
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
     TextBuffer(String),
-    Digest(Box<okkama_native::Hasher>),
+    Digest(Box<crate::host::native_crypto::Digest>),
     TestState {
         limit: i64,
         size: i64,
@@ -52,7 +53,6 @@ impl Handle {
         match self {
             Self::Json(json) => json.roots(roots),
             Self::External(_)
-            | Self::Input(_)
             | Self::Db(_)
             | Self::Regex(_)
             | Self::Secret(_)
@@ -62,6 +62,8 @@ impl Handle {
             | Self::TestState { .. }
             | Self::Origin(_)
             | Self::Cbor(_)
+            | Self::Csv(_)
+            | Self::Diff(_)
             | Self::PgPage(_) => {}
             #[cfg(feature = "host")]
             Self::TemporaryDirectory(_)

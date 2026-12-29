@@ -1,6 +1,7 @@
 module collections/list v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "collections/iteration" take Cursor, Iterating;
+import "collections/sequence" take EmptySequence;
 import "size" take Sizing;
 
 // An immutable persistent linked list.
@@ -34,7 +35,7 @@ import "size" take Sizing;
 // action. Finding the nth linked node requires traversal; use cursor(), for,
 // or a genuinely indexed collection instead of disguising that cost.
 //
-// first() and tail() on EmptyList throw EmptyListAccess. Calling item() or
+// first() and tail() on EmptyList throw EmptySequence. Calling item() or
 // successor() on an exhausted cursor throws IterationEnded. List cursors are
 // immutable: successor() returns a cursor for the shared tail and leaves the
 // previous cursor unchanged.
@@ -47,9 +48,9 @@ role List<T> {
     cursor() is Cursor<T>;
     // How many items; counting walks the list.
     size() is int;
-    // The first item; EmptyListAccess when empty.
+    // The first item; EmptySequence when empty.
     first() is T;
-    // The list after its first item; EmptyListAccess when empty.
+    // The list after its first item; EmptySequence when empty.
     tail() is List<T>;
     // This list with value in front; the old list is shared, not copied.
     prefix(value is T) is List<T>;
@@ -63,7 +64,8 @@ object EmptyList<T> does List<T>, Iterating<T>, Sizing {
 
     // A cursor at the end.
     cursor() is Cursor<T> {
-        EmptyListCursor(origin: self);
+        let nothing is @T = [];
+        nothing.cursor();
     }
 
     // 0.
@@ -71,14 +73,14 @@ object EmptyList<T> does List<T>, Iterating<T>, Sizing {
         0;
     }
 
-    // EmptyListAccess: an empty list has no first item.
+    // EmptySequence: an empty list has no first item.
     first() is T {
-        throw EmptyListAccess.operation("first");
+        throw EmptySequence.empty;
     }
 
-    // EmptyListAccess: an empty list has no tail.
+    // EmptySequence: an empty list has no tail.
     tail() is List<T> {
-        throw EmptyListAccess.operation("tail");
+        throw EmptySequence.empty;
     }
 
     // The list of value alone.
@@ -119,24 +121,6 @@ hidden object LinkedList<T> does List<T>, Iterating<T>, Sizing {
     }
 }
 
-hidden object EmptyListCursor<T> does Cursor<T> {
-    has origin is List<T>;
-
-    EmptyListCursor(:origin);
-
-    available() is bool {
-        false;
-    }
-
-    item() is T {
-        throw IterationEnded.ended;
-    }
-
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
-    }
-}
-
 hidden object LinkedListCursor<T> does Cursor<T> {
     has origin is T;
     has following is List<T>;
@@ -159,9 +143,6 @@ hidden object LinkedListCursor<T> does Cursor<T> {
     }
 }
 
-// first() or tail() on an empty list; operation names the call.
-enum EmptyListAccess is Error = (operation(operation is string));
-
 test "a list is built by prefixing and shares its tail" {
     let empty is List<string> = EmptyList();
     let one = empty.prefix("one");
@@ -183,18 +164,18 @@ test "a list is built by prefixing and shares its tail" {
         try {
             empty.first();
         }
-        catch EmptyListAccess.operation(operation) {
-            operation;
+        catch error is EmptySequence {
+            "none";
         },
-        "first"
+        "none"
     );
     test.is(
         try {
             empty.tail().size().string();
         }
-        catch EmptyListAccess.operation(operation) {
-            operation;
+        catch error is EmptySequence {
+            "none";
         },
-        "tail"
+        "none"
     );
 }

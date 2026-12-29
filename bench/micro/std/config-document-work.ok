@@ -2,11 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "config/source" take SettingSource, SettingSourceKind;
-import "config/key" take SettingKey;
 import "config/document" take JsonSettings, TomlSettings;
-import "json" take ParsedJson;
-import "toml/parse" take ParsedToml;
 
 object Bench {
     Bench();
@@ -17,11 +13,10 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let source = SettingSource(SettingSourceKind.document, x);
-        let key = SettingKey("n");
-        let a = JsonSettings(ParsedJson("{\"n\":" + x + "}").root(), source);
-        let b = TomlSettings(ParsedToml("n = " + x + "\n").root(), source);
-        let result = a.entry(key).values().first().length() + b.entry(key).values().first().length();
+        let a = JsonSettings("{\"n\":" + x + "}", "a.json");
+        let b = TomlSettings("n = " + x + "\n", "b.toml");
+        let result = a.entries().first()::Entry::values.first().length() +
+            b.entries().first()::Entry::values.first().length();
         self.run(i + 1, n, acc + result);
     }
 }

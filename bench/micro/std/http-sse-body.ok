@@ -1,7 +1,7 @@
 // #244: http-sse-body; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
+import "http/sse" take ServerEvent, EventStream;
 import "web/reply" take EventsReply;
 import "async/channel" take Channel;
 
@@ -16,12 +16,12 @@ object Bench {
             let x = v.string();
             let channel is Channel<ServerEvent> = Channel(1);
             await channel.sending().send(ServerEvent(x));
-            let reading = EventBody(channel.receiving()).reading();
+            let reading = EventStream(channel.receiving()).response().body().reading();
             let bytes = await reading.bytes(128);
             reading.close();
             let second is Channel<ServerEvent> = Channel(1);
             let reply = EventsReply(second.receiving()).response();
-            let contribution = bytes.size()+EventStreamHeaders().headers().entries().size()+reply::Head::code;
+            let contribution = bytes.size()+EventStream(second.receiving()).response()::Head::headers.items().size()+reply::Head::code;
             reply.body().reading().close();
             sum = sum.add(contribution);
         }

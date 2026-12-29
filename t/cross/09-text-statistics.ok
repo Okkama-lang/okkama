@@ -14,7 +14,7 @@ object Concordance {
         };
     }
     count(text, word is string) is int { self.counts(text)[word] else 0; }
-    letters(text is string) is int { @+ self.words(text).map($.length()) else 0; }
+    letters(text is string) is int { [+] self.words(text).map($.length()) else 0; }
     ends(text is string) is string {
         let words = self.words(text);
         match words[0,#] else [] { case [first,last_word]: first + ":" + last_word; else { "empty"; } };
@@ -67,8 +67,8 @@ main() is int {
     t = t.is(stats.ends(""), "empty", "empty endpoints");
     t = t.is(stats.ends("solo"), "solo:solo", "singleton endpoints");
     t = t.is(counts.keys().join(","), "blue,green,red", "sorted lexicon");
-    t = t.is(@+ counts.values() else 0, 5, "frequency conservation");
-    t = t.is(@<= counts.values(), true, "nondecreasing frequencies");
+    t = t.is([+] counts.values() else 0, 5, "frequency conservation");
+    t = t.is([<=] counts.values(), true, "nondecreasing frequencies");
     t = t.is(stats.words(text)[1..3].join(" "), "blue red", "middle words");
     t = t.is(trace.value(), "blue;green;red;", "frequency map visits sorted words");
     t = t.is(formatted.join(","), "blue=1,green=1,red=3", "count formatting shares visitation order");

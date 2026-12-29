@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/base32" take Base32Encoded, Base32Decoded;
+import "encoding/base64" take Base64Alphabet, Base64Encoded, Base64Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+
+main() is int {
+    let c = Checks();
+    // What a refused codec says: the encoding and the place.
+    let told = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch EncodingError.malformed(encoding, offset) { "malformed " + encoding + " " + offset.string(); }
+        catch EncodingError.unrepresentable(encoding, offset) { "unrepresentable " + encoding + " " + offset.string(); }
+        catch EncodingError.unknown(name) { "unknown " + name; };
+    };
+    let data = @byte(251, 255);
+    c = c.same_text("padded", Base64Encoded(data, Base64Alphabet.url).string(), "-_8=");
+    c = c.same_text("not padded", Base64Encoded(data, Base64Alphabet.url, false).string(), "-_8");
+    c = c.same_int("read without padding", Base64Decoded("-_8", Base64Alphabet.url, false).bytes()[0].int(), 251);
+    c = c.same_text("Base32 not padded", Base32Encoded(origin: Utf8Encoded("foo").bytes(), padding: false).string(), "MZXW6");
+    c = c.same_text("Base32 back", Utf8Decoded(Base32Decoded(origin: "MZXW6", padding: false).bytes()).string(), "foo");
+    c = c.same_text("padding is refused where there is none", told(() is void { let probe = Base64Decoded("-_8=", Base64Alphabet.url, false).bytes(); }), "malformed Base64 3");
+    c = c.same_text("padding is asked where it belongs", told(() is void { let probe = Base64Decoded("-_8", Base64Alphabet.url).bytes(); }), "malformed Base64 3");
+    c = c.same_text("lenient leaves good text", Utf8Decoded(@byte(104, 195, 169)).lenient(), "hé");
+    c = c.same_text("one mark for a cut-off character", Utf8Decoded(@byte(97, 226, 130, 98)).lenient(), "a\u{FFFD}b");
+    c = c.same_text("one for each byte that begins nothing", Utf8Decoded(@byte(255, 254)).lenient(), "\u{FFFD}\u{FFFD}");
+    c.done();
+}

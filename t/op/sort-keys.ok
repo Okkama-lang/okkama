@@ -1,0 +1,205 @@
+module t v1.0.0;
+
+// SortedBy with keys of every natural order, and with keys that order
+// themselves (#1702), and with Descending and Keys made of either (#1707). Keys of a natural order are compared by the runtime: the
+// answer must be the one their own order() gives, and equal keys keep the
+// order of the items.
+import "tap" take Tap;
+import "collections/ordering" take SortedBy, Ranked;
+import "compare" take Comparing, Descending, Keys, Order;
+
+// The same key, compared by an action.
+object Own<K: Comparing<K>> does Comparing<Own<K>> {
+    has key is K;
+
+    Own(:key);
+
+    key() is K {
+        key;
+    }
+
+    order(other is Own<K>) is Order {
+        key.order(other.key());
+    }
+}
+
+object Both<K: Comparing<K>> {
+    has keys is @K;
+
+    Both(:keys);
+
+    // The indexes of the keys in the order of the keys.
+    natural() is @int {
+        SortedBy(
+            (0..keys.size()).map() -> index {
+                index;
+            },
+            (index is int) is K {
+                keys[index];
+            }
+        ).map() -> index {
+            index;
+        };
+    }
+
+    own() is @int {
+        SortedBy(
+            (0..keys.size()).map() -> index {
+                index;
+            },
+            (index is int) is Own<K> {
+                Own(key: keys[index]);
+            }
+        ).map() -> index {
+            index;
+        };
+    }
+
+    agree() is bool {
+        self.natural() == self.own();
+    }
+}
+
+object Chosen {
+    has n is int;
+
+    Chosen(n is int) {
+        self.n = n;
+    }
+
+    letter() is char {
+        if n % 2 == 0 {
+            'a';
+        }
+        else {
+            'b';
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(25);
+    let spread = (0..500).map() -> n {
+        (n * 7919) % 97 - 40;
+    };
+    t = t.ok(Both(keys: [3, 1, 2, 1, 3]).natural() == [1, 3, 2, 0, 4], "ints, equal keys in order");
+    t = t.ok(Both(keys: spread).agree(), "500 small ints");
+    let large = 100000000000000000000;
+    t = t.ok(
+        Both(keys: [large, 5, -large, large, 0, large + 1]).natural() == [2, 4, 1, 0, 3, 5],
+        "ints of any size"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            n * large;
+        }).agree(),
+        "500 large ints"
+    );
+    t = t.ok(Both(keys: ["b", "", "ä", "a", "b"]).natural() == [1, 3, 0, 4, 2], "strings");
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            "key " + n.string();
+        }).agree(),
+        "500 strings"
+    );
+    t = t.ok(Both(keys: [2.5, -1.0, 0.0, 2.5, -7.25]).natural() == [4, 1, 2, 0, 3], "floats");
+    t = t.ok(Both(keys: [1 / 2, 1 / 3, -1 / 2, 2 / 4]).natural() == [2, 1, 0, 3], "rationals");
+    t = t.ok(Both(keys: ['z', 'a', 'é', 'a']).natural() == [1, 3, 0, 2], "chars");
+    let nothing is @int = [];
+    t = t.ok(Both(keys: nothing).natural() == nothing, "no items");
+    t = t.ok(Both(keys: [7]).natural() == [0], "one item");
+    let nested = SortedBy(["bb", "a", "cc", "d"], (word is string) is Ranked<string, int> {
+        Ranked(item: word, key: -word.length());
+    });
+    t = t.is(
+        nested.map() -> word {
+            word;
+        }.join(" "),
+        "bb cc a d",
+        "a key that is Ranked itself"
+    );
+    let calls = SortedBy([[3], [1], [2]], (row is @int) is int {
+        row[0];
+    });
+    t = t.ok(
+        calls.first() == [1] && calls.last() == [3] && calls.item(1) == [2],
+        "items that are arrays"
+    );
+    t = t.ok(
+        Both(keys: [3, 1, 2, 1, 3].map() -> key {
+            Descending(key);
+        }).natural() == [0, 4, 2, 1, 3],
+        "descending, equal keys in order"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Descending(n);
+        }).agree(),
+        "500 descending small ints"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Descending("key " + n.string());
+        }).agree(),
+        "500 descending strings"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Descending(Descending(n * large));
+        }).agree(),
+        "descending twice, large ints"
+    );
+    t = t.ok(
+        Both(keys: [
+            Keys(1, "b"),
+            Keys(0, "z"),
+            Keys(1, "a"),
+            Keys(0, "z")
+        ]).natural() == [1, 3, 2, 0],
+        "the second key decides between equal first ones"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Keys(n % 5, Descending(n % 11));
+        }).agree(),
+        "500 pairs of small ints, the second descending"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Descending(Keys(n % 5, Descending(n % 11)));
+        }).agree(),
+        "a pair descending turns both around"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Keys(
+                (n % 3).float(),
+                Keys(Descending((n % 5).string()), Keys(n % 7, Chosen(n).letter()))
+            );
+        }).agree(),
+        "four keys of different types"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Keys(n % 5, Own(key: n % 11));
+        }).agree(),
+        "a second key that orders itself"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Keys(n % 5, Descending(Own(key: n % 11)));
+        }).agree(),
+        "a second key that orders itself, descending"
+    );
+    let plain = [Keys(2, 'a'), Keys(1, 'b'), Keys(1, 'a')].ordering().map() -> keys {
+        keys.first().string() + keys.second().string();
+    };
+    t = t.is(plain.join(" "), "1a 1b 2a", "an array of keys");
+    let down = ["b", "c", "a"].map() -> word {
+        Descending(word);
+    }.ordering().map() -> word {
+        word.key();
+    };
+    t = t.is(down.join(""), "cba", "an array of descending keys");
+    t.done();
+}

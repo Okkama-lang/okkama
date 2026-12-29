@@ -2,18 +2,14 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "logging/record" take LogRecord, LogContext;
 import "logging/level" take LogLevel;
-import "logging/name" take LogName;
-import "logging/field" take LogFields;
+import "logging/logger" take Logger;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take JsonField, Json;
-import "logging/named" take NamedLogging;
+import "json" take Json, JsonField;
 import "logging/write" take CollectedLogs, BroadcastLogs, BestEffortLogs;
 import "logging/filter" take AllowedLogs;
 import "logging/redact" take RedactedLogs;
-import "logging/enrichment" take FieldLogging;
 import "time/clock" take Timing, MonotonicInstant;
 import "cell" take Cell;
 
@@ -28,11 +24,11 @@ object Bench {
         let allowed = AllowedLogs(origin: BroadcastLogs(collected), level: LogLevel.info, overrides: ["app.db": LogLevel.error]);
         let destination = BestEffortLogs(RedactedLogs(origin: allowed, names: ["password"], replacement: Json("***")));
         let clock = FixedClock();
-        let logging = NamedLogging(name: LogName("app"), destination: destination, clock: clock, fields: LogFields(JsonField("host", "a")));
+        let logger = Logger(name: "app", destination: destination, level: LogLevel.debug, fields: Json(JsonField("host", "a")), clock: clock);
         let level = levels[i % 5];
-        logging.log(level, "start " + i.string());
-        logging.child("db").log(level, "query");
-        FieldLogging(origin: logging, fields: LogFields(JsonField("password", "secret"))).log(levels[(i + 2) % 5], "login");
+        logger.log(level, "start " + i.string());
+        logger.child("db").log(level, "query");
+        (logger + JsonField("password", "secret")).log(levels[(i + 2) % 5], "login");
         let lengths = Cell(0);
         for collected.records() -> record {
             lengths.replace(lengths.value() + record::Entry::message.length());

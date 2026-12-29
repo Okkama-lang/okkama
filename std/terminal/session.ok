@@ -12,9 +12,10 @@ module terminal/session v1.0.0;
 // standard streams are redirected. Closing the session restores the terminal
 // and ends everything borrowed from it.
 
-import "runtime/application" take TerminalState, TerminalResizeState, terminal_resize_open,
-    terminal_standard, terminal_controlling, terminal_metadata, terminal_write, terminal_read,
-    terminal_closed, terminal_close, terminal_cleanup;
+import "io" take ByteBuffer;
+import "runtime/application" take TerminalState, terminal_resize_open, terminal_standard,
+    terminal_controlling, terminal_metadata, terminal_write, terminal_read, terminal_closed,
+    terminal_close, terminal_cleanup;
 import "terminal/capability" take TerminalCapabilities, TerminalColorDepth, ColorPolicy,
     DetectedTerminalCapabilities;
 import "terminal/style" take StyledText;
@@ -28,8 +29,7 @@ import "async/atomic" take Atomic;
 import "async/lock" take Lock;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "runtime/system" take system_platform;
-import "io/stream" take Closing, Writing, WritingText, ByteSource, IncompleteWrite;
-import "io/buffer" take ByteBuffer;
+import "io/stream" take ByteSource, Closing, IoError, Writing, WritingText;
 
 // Standard output or standard error.
 enum TerminalOutputKind = (standard_output, standard_error);
@@ -411,7 +411,7 @@ object TerminalInput {
         defer guard.close();
         confirm !terminal_closed(state) else throw TerminalClosed.closed;
         let output = ByteBuffer();
-        defer output.closing().close();
+        defer output.close();
         let count = Atomic(0);
         loop {
             let old = buffer.value();
@@ -449,7 +449,7 @@ object TerminalInput {
             let data is @byte = (0..size).map() -> index {
                 chunk[index];
             };
-            output.writing() <- data;
+            output <- data;
             count.replace(count.value() + size);
             let consumed = size + if newline >= 0 {
                 1;
@@ -465,7 +465,7 @@ object TerminalInput {
                 last;
             }
         }
-        let text = Utf8Decoded(output.content().bytes()).string();
+        let text = Utf8Decoded(output.content()).string();
         if text.ends_with("\r") {
             text.slice(0, text.length() - 1);
         }
@@ -554,7 +554,7 @@ object TerminalOutput does Writing, WritingText {
         // Keep the Stage07 source size independent of the bounded host write.
         if bytes.size() <= 65536 {
             let written = self.accepted(bytes);
-            confirm written == bytes.size() else throw IncompleteWrite.after(written);
+            confirm written == bytes.size() else throw IoError.incomplete(written);
         }
         else {
             if unicode_console {
@@ -562,23 +562,22 @@ object TerminalOutput does Writing, WritingText {
                 for TerminalTextChunks(bytes).items() -> chunk {
                     let written = self.accepted(chunk);
                     confirm written == chunk.size()
-                        else throw IncompleteWrite.after(consumed.value() + written);
+                        else throw IoError.incomplete(consumed.value() + written);
                     consumed.replace(consumed.value() + written);
                 }
             }
             else {
-                let chunks = ByteBuffer(initial: bytes);
-                defer chunks.closing().close();
-                let reading = chunks.reading();
+                let chunks = ByteBuffer(bytes);
+                defer chunks.close();
                 let consumed = Atomic(0);
                 loop {
-                    let chunk = reading.bytes(65536);
+                    let chunk = chunks.bytes(65536);
                     if chunk.size() == 0 {
                         last;
                     }
                     let written = self.accepted(chunk);
                     confirm written == chunk.size()
-                        else throw IncompleteWrite.after(consumed.value() + written);
+                        else throw IoError.incomplete(consumed.value() + written);
                     consumed.replace(consumed.value() + written);
                 }
             }

@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-postfix-rejected",
   "title": "collections.metaop-postfix-rejected",
-  "purpose": "Prefix metaoperator syntax, unary precedence and array/regex interoperability",
+  "purpose": "The postfix spelling of 0.12.0, numbers[+], is a syntax error.",
   "level": "L05",
   "contracts": [
     {
@@ -41,8 +41,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "#1619",
-    "expected_basis": "Prefix metaoperator syntax, unary precedence and array/regex interoperability"
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "The postfix spelling of 0.12.0, numbers[+], is a syntax error."
   },
   "status": "mandatory",
   "requires": {

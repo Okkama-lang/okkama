@@ -7,7 +7,7 @@ import "os/command_capture" take CommandCapture;
 import "os/pipeline_capture" take PipelineCapture;
 import "os/command" take Command, InheritedCommand, Commanding;
 import "os/environment" take Environment;
-import "fs/directory" take Directory;
+import "fs" take Directory;
 import "fs/path" take Path;
 
 object Sum {
@@ -24,7 +24,7 @@ object Bench {
         for 0..n -> i {
             let echoed = await Run("echo", ["hello", i.string()]).text();
             let empty is %string:string = [:];
-            let cat = Command(program: Path("/bin/cat"), environment: Environment(values: empty), directory: Directory(Path("/")), arguments: []);
+            let cat = Command(program: Path("/bin/cat"), environment: Environment(values: empty), directory: Directory("/"), arguments: []);
             let captured = await CommandCapture(origin: cat, text: "in " + i.string(), limit: 4096).completion();
             let stages is @Commanding = [InheritedCommand(program: Path("/bin/echo"), arguments: ["p" + i.string()]), InheritedCommand(program: Path("/bin/cat"), arguments: [])];
             let piped = await PipelineCapture(commands: stages, limit: 4096).completion();

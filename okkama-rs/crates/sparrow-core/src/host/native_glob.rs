@@ -135,10 +135,10 @@ impl Heap {
             .split('/')
             .map(|s| glob_segment(n, s))
             .collect::<Result<Vec<_>, _>>()?;
-        // A link to a directory is a root like any other (#1728); links below it are not followed.
+        // A link to a directory is a root like any other; links below it are not followed.
         let metadata = std::fs::metadata(&root).map_err(|e| host(n, e))?;
         if !metadata.is_dir() {
-            return Err(fail(n, "invalid_input", "Glob root must be a directory"));
+            return Err(fail(n, "not_directory", "Glob root must be a directory"));
         }
         let mut pending = vec![(root, root_text, 0, true, true)];
         let mut visited = HashSet::new();
@@ -170,7 +170,7 @@ impl Heap {
                     continue;
                 }
                 let child = entry.path();
-                let directory = std::fs::symlink_metadata(&child).is_ok_and(|m| m.is_dir());
+                let directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
                 let child_text = joined(Spec::Unix, &[text.clone(), name]);
                 pending.push((
                     child,

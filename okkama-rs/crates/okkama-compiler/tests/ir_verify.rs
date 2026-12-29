@@ -565,6 +565,30 @@ fn builders_are_used_at_most_once_on_every_path() {
     rejects(&looped, "builder %0 is used more than once on a path");
 }
 
+/// A map builder answers reads until it grows (#1698), not after.
+#[test]
+fn a_map_builder_is_read_only_before_it_grows() {
+    let entries = || (Box::new(Type::Int), Box::new(Type::Int));
+    let (key, value) = entries();
+    let builder = Type::MapBuilder(key, value);
+    let (key, value) = entries();
+    let read = |result| inst(result, InstKind::MapLen(ValueId(0)));
+    let put = |result, builder| {
+        inst(result, InstKind::MapBuilderPut { builder: ValueId(builder), key: ValueId(1), value: ValueId(1) })
+    };
+    let program = |middle: Vec<ir::Inst>| {
+        let mut insts = vec![inst(0, InstKind::MapBuilderNew), inst(1, int(1))];
+        insts.extend(middle);
+        insts.push(inst(5, InstKind::MapBuilderFinish(ValueId(4))));
+        module(
+            vec![builder.clone(), Type::Int, Type::Int, Type::Int, builder.clone(), Type::Map(key.clone(), value.clone())],
+            vec![block(insts, TermKind::Ret(Some(ValueId(1))))],
+        )
+    };
+    ir::verify(&program(vec![read(2), read(3), put(4, 0)])).unwrap();
+    rejects(&program(vec![read(2), put(4, 0), read(3)]), "builder %0 is read after it has grown");
+}
+
 #[test]
 fn map_keys_reject_arrays_but_allow_untyped_empty_maps() {
     let bad = Type::Map(

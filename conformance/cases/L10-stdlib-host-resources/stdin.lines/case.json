@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
   "id": "L10.stdin.lines",
-  "title": "standard input lines through Utf8Input",
+  "title": "standard input lines through TextInput",
   "purpose": "Read the case's stdin fixture.",
   "level": "L10",
   "contracts": [
@@ -43,7 +43,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "io/stdin: line() removes LF and one preceding CR; text() returns all remaining text without normalisation; EndOfInput only after EOF."
+    "expected_basis": "io/stdin: line() removes LF and one preceding CR; text() returns all remaining text without normalisation; line() is none only after EOF."
   },
   "status": "mandatory"
 }

@@ -87,17 +87,15 @@ impl Site {
 
 /// Объекты, которые рантайм создаёт для intrinsic: `Self` — сам объект,
 /// `X<T>` — объект модуля с аргументами receiver, `X` — без аргументов,
-/// `E.case` — error enum модуля, чей первый case `case` рантайм бросает,
-/// `core::ArraySequence` — адаптер `@T` как `Sequencing<T>`.
+/// `E.case` — error enum модуля или его импорта, чей первый case `case` рантайм бросает.
 fn related(name: &str) -> &'static [&'static str] {
     match name {
-        "okkama.channel.Channel.new_capacity" => &["Self", "InvalidChannelCapacity.capacity"],
+        "okkama.channel.Channel.new_capacity" => &["Self", "InvalidArgument.because"],
         "okkama.channel.Channel.sending" => &["Sending<T>"],
         "okkama.channel.Channel.receiving" => &["Receiving<T>"],
-        "okkama.channel.SelectedReceiving.new_receivers" =>
-            &["Self", "EmptyChannelSelection.empty", "DuplicateChannelReceiver.duplicate"],
+        "okkama.channel.SelectedReceiving.new_receivers" => &["Self", "InvalidArgument.because"],
         "okkama.channel.SelectedReceiving.item" =>
-            &["SelectedItem<T>", "ChannelClosed.closed", "ConcurrentChannelSelection.pending"],
+            &["SelectedItem<T>", "ChannelClosed.closed", "InvalidState.because"],
         "okkama.channel.Sending.send"
         | "okkama.channel.Receiving.item"
         | "okkama.channel.Sending.close"
@@ -116,7 +114,6 @@ fn related(name: &str) -> &'static [&'static str] {
         | "okkama.atomic.Atomic.compare_and_replace" => &["AtomicClosed.closed"],
         "okkama.cancellation.Cancellation.cancelling" => &["CancellationToken"],
         "okkama.scope.FutureGroup.start" | "okkama.scope.DiscardingFutureGroup.start" => &["FinishedFutureGroup.finished"],
-        "okkama.collect.AllFutures.results" => &["core::ArraySequence"],
         "okkama.collect.Raced.winner"
         | "okkama.collect.FirstSuccessful.outcome"
         | "okkama.collect.FutureCompletions.completion" => &["NoFutures.none"],
@@ -192,14 +189,7 @@ impl Ctx<'_, '_> {
         for entry in related(name) {
             let id = match *entry {
                 "Self" => object,
-                "core::ArraySequence" => {
-                    let adapter = self.reg.adapters.array_sequence.ok_or_else(|| {
-                        LoweringError::internal(span, "no Sequencing role")
-                    })?;
-                    let element = args.first().cloned().unwrap_or(Ty::Never);
-                    self.object_instance(adapter, vec![element.clone(), element], span)?
-                }
-                other if other.contains('.') && !other.starts_with("core::") => {
+                other if other.contains('.') => {
                     // Рантайм создаёт error enum как объект его первого
                     // случая с полями payload (#290): case обязан быть первым.
                     let (name, case) = other.split_once('.').expect("enum case");
@@ -484,7 +474,7 @@ mod tests {
     }
 
     const CHANNEL: &str = "module async/channel v1.0.0;\n\
-        enum InvalidChannelCapacity is Error = (capacity(capacity is int));\n";
+        enum InvalidArgument is Error = (because(reason is string));\n";
 
     /// `Sending<T>`: the runtime makes the result object with every type
     /// argument of the receiver, so both declare as many parameters.
@@ -496,8 +486,8 @@ mod tests {
                 main() is int {{ let c is Channel<{args}> = Channel(capacity: 1); let s = c.sending(); 0; }}")
         };
         accepted(&program("T", "int"), "okkama.channel.Channel.sending");
-        refused(&program("T", "int").replace("enum InvalidChannelCapacity is Error", "enum InvalidChannelCapacity"),
-            "Channel(capacity is int)", "\"Channel(capacity)\" throws InvalidChannelCapacity.capacity");
+        refused(&program("T", "int").replace("enum InvalidArgument is Error", "enum InvalidArgument"),
+            "Channel(capacity is int)", "\"Channel(capacity)\" throws InvalidArgument.because");
         refused(&program("T, U", "int, bool"), "sending()",
             "\"Channel.sending\" creates Sending<T>: its module must declare object Sending with 2 type parameter(s)");
     }

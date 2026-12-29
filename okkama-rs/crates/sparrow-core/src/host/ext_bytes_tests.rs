@@ -104,7 +104,7 @@ unsafe extern "C" fn drop_job(p: *mut c_void) {
 static CALLBACKS: okk_async = okk_async { prepare, execute, complete, drop: drop_job };
 
 fn runtime() -> Box<Runtime> {
-    let p = okkama_sparrow::assemble(r#"sparrow 21
+    let p = okkama_sparrow::assemble(r#"sparrow 22
 module "bytes_ext" "1"
 type t0 byte
 type t1 array t0

@@ -91,7 +91,7 @@ async function start() {
     debug: { command, args: ["lsp"] },
   };
   const clientOptions = {
-    documentSelector: [{ scheme: "file", language: "okkama" }],
+    documentSelector: ["okkama", "okkama-template"].map(language => ({ scheme: "file", language })),
     initializationOptions: {
       stdlibPath: stdlibPath(config),
       importDirs: config.get("importDirs") || [],

@@ -236,5 +236,5 @@ fn method(receiver: &ast::Name, action: &str, argument: &ast::Name, span: Span) 
         span,
     };
     let args = vec![ast::Argument { name: None, value: name_expr(argument), span: argument.span, shorthand: false }];
-    ast::Expr { kind: ast::ExprKind::Call { callee: Box::new(callee), args }, span }
+    ast::Expr { kind: ast::ExprKind::Call { key: None, callee: Box::new(callee), args }, span }
 }

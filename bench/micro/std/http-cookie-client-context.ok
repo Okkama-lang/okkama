@@ -3,10 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/cookie_client" take FirstPartyCookies;
-import "http/message" take Request;
-import "http/cookie_policy" take CookieContext;
-import "url/value" take UrlParts;
+import "http" take Request;
+import "http/cookie_context" take FirstPartyCookies;
 
 
 
@@ -17,7 +15,7 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let value = FirstPartyCookies().context(Request(url:"https://site"+x+".test/a"));
-        let contribution = value.site().string().length();
+        let contribution = value.site().length()+value.domain().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

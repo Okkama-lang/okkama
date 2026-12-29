@@ -1,4 +1,4 @@
-module logging/logger v1.0.0;
+module logging/logger v2.0.0;
 
 // A logger for an application (#181): text lines to standard error, info and
 // above, without waiting for the sink, unless told otherwise.
@@ -10,238 +10,362 @@ module logging/logger v1.0.0;
 //
 // Another destination or level:
 //
-//     Logger(name: "shop", destination: JsonStreamLogs(Stdout()), level: LogLevel.debug)
+//     Logger(name: "shop", destination: StreamLogs(LogFile("app.log")), level: LogLevel.debug)
 //
-// NamedLogging stays for a clock, fixed fields or a process of one's own.
+// The logger of a part, and one whose every record has a field:
+//
+//     let db = log.child("db");                       // "shop.db"
+//     let request = log + JsonField("request", id);
 
-import "logging/level" take LogLevel, LogLevelOrder;
-import "compare" take Order;
-import "logging/name" take LogName, ChildLogName;
-import "logging/field" take LogFields;
-import "logging/named" take Logging, NamedLogging;
-import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
-import "logging/stream" take StderrLogs;
-import "json" take JsonField;
-import "logging/record" take LogRecord;
-import "logging/filter" take AllowedLogs;
-import "logging/redact" take RedactedLogs, RedactedCauseLogs;
-import "logging/enrichment" take FieldLogging;
 import "async/atomic" take Atomic;
+import "error" take InvalidArgument, InvalidState;
+import "json" take Json, JsonError, JsonField;
+import "logging/filter" take AllowedLogs;
+import "logging/level" take LogLevel, LogLevelName;
+import "logging/record" take LogRecord;
+import "logging/redact" take RedactedLogs, RedactedCauseLogs;
+import "logging/stream" take StderrLogs;
+import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
+import "operators" take Adding;
+import "runtime/process" take process_current_id;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
 
-// A logger: a name, a destination and a level.
-object Logger does Logging {
-    has name is LogName;
+// A logger: a name, a destination and a level, with the fields of its records.
+object Logger does Adding<JsonField, Logger> {
+    has name is string;
+    has destination is LogWriting;
     has level is LogLevel;
-    has target is LogWriting;
-    has origin is NamedLogging;
+    has fields is Json;
+    has clock is Timing;
+    has process is int;
 
-    // A logger called name, writing to destination at level and above.
+    // A logger called name, writing to destination at level and above. A name
+    // is parts with dots between them, "shop.db"; InvalidArgument for an empty
+    // part. fields is a JSON object every record starts with. The time of a
+    // record comes from clock, and process is the program's own unless given.
     Logger(
         name is string,
         destination is LogWriting = StderrLogs(),
-        level is LogLevel = LogLevel.info
+        level is LogLevel = LogLevel.info,
+        fields is Json = Json(fields: []),
+        clock is Timing = SystemClock(),
+        process is int = process_current_id()
     ) {
-        self.name = LogName(name.split("."));
+        confirm !name.split(".").contains("")
+            else throw InvalidArgument.because(
+                "a logger's name has no empty part, unlike \"" + name + "\""
+            );
+        self.name = name;
+        self.destination = destination;
         self.level = level;
-        target = destination;
-        origin = NamedLogging(name: self.name, destination: destination);
+        self.fields = fields;
+        self.clock = clock;
+        self.process = process;
     }
 
-    // Drains the shared destination, including records from child loggers.
+    // What it was made with.
+    shows Settings {
+        name is string {
+            name;
+        }
+
+        level is LogLevel {
+            level;
+        }
+
+        fields is Json {
+            fields;
+        }
+    }
+
+    // Drains the destination, shared with the loggers made from this one.
     async drain() is void {
-        await target.drain();
+        await destination.drain();
     }
 
     // Logs message at debug with fields; below the level it is one comparison
-    // and nothing is built.
+    // and nothing is built. Of two fields with one name the later counts, here
+    // and at every level.
     debug(message is string, fields is ...JsonField) is void {
-        if self.passes(LogLevel.debug) {
-            let listed is @JsonField = fields...;
-            self.emit(LogLevel.debug, message, listed);
+        if self.enabled(LogLevel.debug) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.debug, message, given, Maybe<Error>.none);
+        }
+    }
+
+    // With the error that caused it: log.debug("retrying", failure).
+    debug(message is string, cause is Error, fields is ...JsonField) is void {
+        if self.enabled(LogLevel.debug) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.debug, message, given, Maybe<Error>.some(cause));
         }
     }
 
     // Logs message at info with fields.
     info(message is string, fields is ...JsonField) is void {
-        if self.passes(LogLevel.info) {
-            let listed is @JsonField = fields...;
-            self.emit(LogLevel.info, message, listed);
+        if self.enabled(LogLevel.info) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.info, message, given, Maybe<Error>.none);
+        }
+    }
+
+    // Logs message at info with the error that caused it.
+    info(message is string, cause is Error, fields is ...JsonField) is void {
+        if self.enabled(LogLevel.info) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.info, message, given, Maybe<Error>.some(cause));
         }
     }
 
     // Logs message at warning with fields.
     warning(message is string, fields is ...JsonField) is void {
-        if self.passes(LogLevel.warning) {
-            let listed is @JsonField = fields...;
-            self.emit(LogLevel.warning, message, listed);
+        if self.enabled(LogLevel.warning) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.warning, message, given, Maybe<Error>.none);
         }
     }
 
-    // With the error that caused it: log.warning("retrying", failure).
+    // Logs message at warning with the error that caused it.
     warning(message is string, cause is Error, fields is ...JsonField) is void {
-        if self.passes(LogLevel.warning) {
-            let listed is @JsonField = fields...;
-            self.failed(LogLevel.warning, message, cause, listed);
+        if self.enabled(LogLevel.warning) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.warning, message, given, Maybe<Error>.some(cause));
         }
     }
 
     // Logs message at error with fields.
     error(message is string, fields is ...JsonField) is void {
-        if self.passes(LogLevel.error) {
-            let listed is @JsonField = fields...;
-            self.emit(LogLevel.error, message, listed);
+        if self.enabled(LogLevel.error) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.error, message, given, Maybe<Error>.none);
         }
     }
 
     // Logs message at error with the error that caused it.
     error(message is string, cause is Error, fields is ...JsonField) is void {
-        if self.passes(LogLevel.error) {
-            let listed is @JsonField = fields...;
-            self.failed(LogLevel.error, message, cause, listed);
+        if self.enabled(LogLevel.error) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.error, message, given, Maybe<Error>.some(cause));
         }
     }
 
     // Logs message at critical with fields.
     critical(message is string, fields is ...JsonField) is void {
-        if self.passes(LogLevel.critical) {
-            let listed is @JsonField = fields...;
-            self.emit(LogLevel.critical, message, listed);
+        if self.enabled(LogLevel.critical) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.critical, message, given, Maybe<Error>.none);
         }
     }
 
     // Logs message at critical with the error that caused it.
     critical(message is string, cause is Error, fields is ...JsonField) is void {
-        if self.passes(LogLevel.critical) {
-            let listed is @JsonField = fields...;
-            self.failed(LogLevel.critical, message, cause, listed);
+        if self.enabled(LogLevel.critical) {
+            let given is @JsonField = fields...;
+            self.emit(LogLevel.critical, message, given, Maybe<Error>.some(cause));
         }
     }
 
-    // Logs message at level.
-    log(level is LogLevel, message is string) is void {
-        if self.passes(level) {
-            origin.log(level, message);
+    // Logs message at a level known only when the program runs.
+    log(level is LogLevel, message is string, fields is ...JsonField) is void {
+        if self.enabled(level) {
+            let given is @JsonField = fields...;
+            self.emit(level, message, given, Maybe<Error>.none);
         }
     }
 
-    // Logs message at level with fields.
-    log(level is LogLevel, message is string, fields is LogFields) is void {
-        if self.passes(level) {
-            origin.log(level, message, fields);
-        }
-    }
-
-    // Logs message at level with fields and the error that caused it.
-    log(level is LogLevel, message is string, fields is LogFields, cause is Error) is void {
-        if self.passes(level) {
-            origin.log(level, message, fields, cause);
+    // Logs message at level with the error that caused it.
+    log(level is LogLevel, message is string, cause is Error, fields is ...JsonField) is void {
+        if self.enabled(level) {
+            let given is @JsonField = fields...;
+            self.emit(level, message, given, Maybe<Error>.some(cause));
         }
     }
 
     // Would a record of this level be written? Ask it before building costly
     // fields: if log.enabled(LogLevel.debug) { ... }.
     enabled(level is LogLevel) is bool {
-        self.passes(level) && target.enabled(name, level);
+        !(LogLevelName(level) < LogLevelName(self.level)) && destination.enabled(name, level);
     }
 
-    // The logger of a part, to the same destination at the same level:
-    // Logger("shop").child("db") is "shop.db".
-    child(segment is string) is Logger {
-        let named = ChildLogName(origin: name, segment: segment).name();
-        Logger(name: named.string(), destination: target, level: level);
+    // The logger of a part, to the same destination at the same level and with
+    // the same fields: Logger("shop").child("db") is "shop.db".
+    child(part is string) is Logger {
+        Logger(
+            name: name + "." + part,
+            destination: destination,
+            level: level,
+            fields: fields,
+            clock: clock,
+            process: process
+        );
     }
 
-    // Its name.
-    name() is LogName {
-        name;
+    // This logger with one more field in every record: log + JsonField("request", id).
+    plus(other is JsonField) is Logger {
+        Logger(
+            name: name,
+            destination: destination,
+            level: level,
+            fields: fields + other,
+            clock: clock,
+            process: process
+        );
     }
 
-    // The logger's own level comes first, so a call below it is one comparison.
-    hidden passes(given is LogLevel) is bool {
-        LogLevelOrder(left: given, right: level).order() != Order.less;
-    }
-
-    // Fields are built only for a destination that would write (as AllowedLogs
-    // asked it); without fields the logger's own are taken as they are.
-    hidden emit(level is LogLevel, message is string, fields is @JsonField) is void {
-        if target.enabled(name, level) {
-            if fields.size() == 0 {
-                origin.log(level, message);
-            }
-            else {
-                origin.log(level, message, LogFields(fields...));
-            }
-        }
-    }
-
-    hidden failed(
+    hidden emit(
         level is LogLevel,
         message is string,
-        cause is Error,
-        fields is @JsonField
+        given is @JsonField,
+        cause is Maybe<Error>
     ) is void {
-        if target.enabled(name, level) {
-            origin.log(level, message, LogFields(fields...), cause);
+        destination.write(
+            LogRecord(
+                time: clock.instant(),
+                level: level,
+                name: name,
+                message: message,
+                fields: if given.size() == 0: fields else: self.joined(given),
+                process: process,
+                cause: cause
+            )
+        );
+    }
+
+    hidden joined(given is @JsonField) is Json {
+        once let bare = fields.size() == 0;
+        let added = try {
+            Json(given);
         }
+        catch JsonError.duplicate_member(_) {
+            given.reduce(Json(fields: [])) -> known, field {
+                known + field;
+            };
+        };
+        if bare: added else: fields.merged(added);
     }
 }
 
 test "a logger writes its levels and leaves the rest unbuilt" {
     let kept = CollectedLogs();
-    let log = Logger(name: "shop", destination: kept);
+    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let log = Logger(name: "shop", destination: kept, clock: clock, process: 7);
     log.debug("query", JsonField("ms", 9));
     log.info("started");
     log.warning("slow", JsonField("ms", 900), JsonField("path", "/cart"));
-    log.error("payment failed", LoggerProbe.failed("card declined"));
-    log.critical("down", LoggerProbe.failed("disk"), JsonField("disk", "/var"));
-    test.is(kept.size(), 4);
-    let records = kept.records();
-    test.is(records.item(0)::Entry::message, "started");
-    test.ok(records.item(0)::Entry::level == LogLevel.info);
-    test.is(
-        records.item(1).context().fields().values().string(),
-        "{\"ms\":900,\"path\":\"/cart\"}"
-    );
-    test.ok(records.item(2).has_cause());
-    test.ok(records.item(2)::Entry::level == LogLevel.error);
-    test.is(records.item(3).context().fields().values().string(), "{\"disk\":\"/var\"}");
+    log.error("payment failed", InvalidState.because("card declined"));
+    log.critical("down", InvalidState.because("disk"), JsonField("disk", "/var"));
+    log.log(LogLevel.info, "a", JsonField("n", 1));
+    log.log(LogLevel.warning, "b", InvalidState.because("c"));
+    let lines is @string = kept.records().map() -> record {
+        record.text_line();
+    };
+    let time = "2023-11-14T22:13:20Z level=";
+    test.is(lines, [
+        time + "INFO name=\"shop\" process=7 message=\"started\" fields={}",
+        time +
+            "WARNING name=\"shop\" process=7 message=\"slow\" fields={\"ms\":900,\"path\":\"/cart\"}",
+        time + "ERROR name=\"shop\" process=7 message=\"payment failed\" fields={}" +
+            " cause=\"InvalidState.because(\\\"card declined\\\")\"",
+        time + "CRITICAL name=\"shop\" process=7 message=\"down\" fields={\"disk\":\"/var\"}" +
+            " cause=\"InvalidState.because(\\\"disk\\\")\"",
+        time + "INFO name=\"shop\" process=7 message=\"a\" fields={\"n\":1}",
+        time + "WARNING name=\"shop\" process=7 message=\"b\" fields={}" +
+            " cause=\"InvalidState.because(\\\"c\\\")\""
+    ]);
     test.ok(!log.enabled(LogLevel.debug));
     test.ok(log.enabled(LogLevel.warning));
-    test.is(log.name().string(), "shop");
 }
 
-test "a logger's level, children and the Logging role" {
+test "every level takes fields and a cause" {
     let kept = CollectedLogs();
     let log = Logger(name: "shop", destination: kept, level: LogLevel.debug);
-    let db = log.child("db");
-    db.debug("query");
-    test.is(db.name().string(), "shop.db");
-    test.is(kept.records().first().context().name().string(), "shop.db");
-    let general is Logging = log;
-    general.log(LogLevel.info, "via the role");
-    test.is(kept.size(), 2);
-    let quiet = Logger(name: "shop", destination: kept, level: LogLevel.error);
-    quiet.warning("dropped");
-    quiet.child("db").warning("dropped too");
-    test.is(kept.size(), 2);
-    let named = Logger(name: "shop.web", destination: kept);
-    test.is(named.name().string(), "shop.web");
+    let cause = InvalidState.because("x");
+    let field = JsonField("n", 1);
+    log.debug("m", field);
+    log.info("m", field);
+    log.warning("m", field);
+    log.error("m", field);
+    log.critical("m", field);
+    log.debug("m", cause, field);
+    log.info("m", cause, field);
+    log.warning("m", cause, field);
+    log.error("m", cause, field);
+    log.critical("m", cause, field);
+    let records = kept.records();
+    test.is(records.size(), 10);
+    for 0..10 -> index {
+        let record = records[index];
+        test.is(LogLevelName(record::Entry::level).rank(), index % 5);
+        test.is(record::Entry::fields.int("n"), 1);
+        test.is(
+            match record::Entry::cause {
+                case Maybe.some(failure): failure.text();
+                case Maybe.none: "";
+            },
+            if index < 5: "" else: cause.text()
+        );
+        test.ok(record::Entry::process > 0);
+    }
 }
 
-test "a logger needs only its name" {
-    let log = Logger("shop");
-    test.is(log.name().string(), "shop");
-    test.ok(log.enabled(LogLevel.info));
-    test.ok(!log.enabled(LogLevel.debug));
+test "a child, a logger with fields, and the later of two equal names" {
+    let kept = CollectedLogs();
+    let log = Logger(
+        name: "shop",
+        destination: kept,
+        level: LogLevel.debug,
+        fields: Json(JsonField("region", "eu"))
+    );
+    let request = log.child("db") + JsonField("request", "r-1") + JsonField("try", 1);
+    request.debug("query");
+    request.debug("query", JsonField("try", 2), JsonField("ms", 3));
+    log.info("twice", JsonField("a", 1), JsonField("b", 2), JsonField("a", 3));
+    let texts is @string = kept.records().map() -> record {
+        record::Entry::name + " " + record::Entry::fields.string();
+    };
+    test.is(texts, [
+        "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":1}",
+        "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":2,\"ms\":3}",
+        "shop {\"region\":\"eu\",\"a\":3,\"b\":2}"
+    ]);
+    test.is(request::Settings::name, "shop.db");
+    test.ok(request::Settings::level == LogLevel.debug);
+    test.is(request::Settings::fields.size(), 3);
+    for ["", "shop.", "a..b"] -> name {
+        test.throws(InvalidArgument) {
+            Logger(name: name, destination: kept);
+        };
+    }
+    test.throws(InvalidArgument) {
+        log.child("");
+    };
 }
 
-hidden enum LoggerProbe is Error = (failed(reason is string));
-
-test "a destination that would not write gets no fields built" {
+test "a destination that would not write is given nothing" {
     let quiet = Logger(name: "shop", destination: DiscardingLogs(), level: LogLevel.debug);
-    quiet.info("repeated", JsonField("a", 1), JsonField("a", 2));
-    quiet.error("repeated", LoggerProbe.failed("x"), JsonField("a", 1), JsonField("a", 2));
     test.ok(!quiet.enabled(LogLevel.critical));
+    let kept = CollectedLogs();
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    clock.close();
+    let filtered = Logger(
+        name: "shop",
+        destination: AllowedLogs(origin: kept, level: LogLevel.error),
+        level: LogLevel.debug,
+        clock: clock
+    );
+    // A closed clock would throw if it were asked.
+    filtered.info("skipped", JsonField("a", 1));
+    test.is(kept.size(), 0);
+}
+
+// The CLI capture test reads its one line.
+async test "default logger writes to stderr and drains" {
+    let log = Logger("default");
+    log.debug("omitted");
+    log.info("through StderrLogs");
+    await log.drain();
 }
 
 hidden object LoggerDrainProbe does LogWriting {
@@ -253,7 +377,7 @@ hidden object LoggerDrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         false;
     }
 
@@ -262,28 +386,22 @@ hidden object LoggerDrainProbe does LogWriting {
     }
 }
 
-async test "loggers children and decorators delegate drain even when disabled" {
+async test "loggers and decorators delegate drain even when disabled" {
     let count = Atomic(0);
     let destination = AllowedLogs(
-        origin: RedactedLogs(
-            origin: RedactedCauseLogs(origin: LoggerDrainProbe(count), replacement: "hidden"),
-            names: ["secret"]
-        ),
+        origin: RedactedLogs(RedactedCauseLogs(LoggerDrainProbe(count)), "secret"),
         level: LogLevel.error
     );
     let log = Logger(name: "app", destination: destination);
     await log.drain();
     await log.child("child").drain();
-    let named = NamedLogging(name: "app", destination: destination);
-    await named.drain();
-    await named.child("child").drain();
-    let general is Logging = FieldLogging(origin: log, fields: LogFields());
-    await general.drain();
-    test.is(count.value(), 5);
+    await (log + JsonField("a", 1)).drain();
+    test.is(count.value(), 3);
 }
 
-async test "default logger writes to stderr and drains" {
+async test "a logger needs only its name, writes to stderr and drains" {
     let log = Logger("default");
+    test.ok(log.enabled(LogLevel.info));
     log.debug("omitted");
     log.info("through StderrLogs");
     await log.drain();

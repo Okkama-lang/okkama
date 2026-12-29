@@ -2,9 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
+import "db" take DbInteger, DbText;
 import "db/sqlite" take SqliteMemory;
-import "db/value" take DbText, DbInteger;
-import "db/transaction" take TransactionOptions;
 
 object Sum {
     has total is int;
@@ -24,12 +23,12 @@ object Bench {
                 await db.execution("INSERT INTO t(name, amount) VALUES (?, ?)", DbText("n" + k.string()), DbInteger(i % 7 + k));
             }
             let totals = await db.query("SELECT COUNT(*) AS c, SUM(amount) AS s FROM t WHERE amount > ?", DbInteger(2)).all(1);
-            let change = await db.transaction(options: TransactionOptions());
+            let change = await db.transaction();
             let deleted = await change.execution("DELETE FROM t WHERE amount < ?", DbInteger(i % 4 + 1));
             if i % 2 == 0 { await change.commit(); } else { await change.rollback(); }
             let left = await db.query("SELECT COUNT(*) AS c FROM t").all(1);
             db.close();
-            sum = sum.add((totals[0].int("c") + totals[0].int("s") + left[0].int("c") + 2 * deleted.affected_rows()) % 7);
+            sum = sum.add((totals[0].int("c") + totals[0].int("s") + left[0].int("c") + 2 * (deleted.affected() else 0)) % 7);
         }
         sum.total();
     }

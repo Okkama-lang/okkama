@@ -1,11 +1,11 @@
 module runtime/utf v1.0.0;
 
-// The native layer under encoding/utf, http/sse, io/stdin, json: the calls
-// those modules make into the host runtime. Programs use those modules instead;
-// these declarations may change with the runtime.
+// The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime.
+// Programs use those modules instead; these declarations may change with the runtime.
 //
-// Portable UTF codec boundary for encoding/utf. Every backend implements the
-// same scalar-value, byte-order and malformed-prefix contract.
+// UTF-8, UTF-16 and UTF-32. Every scalar is kept, the noncharacters too, and a byte order mark is a character like
+// another. Bytes that are not the encoding are a NativeFailure with the code invalid_data; the prefix is how many
+// bytes, from the start, are well-formed. UTF-16 and UTF-32 are big-endian when big, little-endian otherwise.
 
 // origin in UTF-8.
 native utf8_encode(origin is string) is @byte;
@@ -13,32 +13,29 @@ native utf8_encode(origin is string) is @byte;
 // UTF-8 bytes as text.
 native utf8_decode(origin is @byte) is string;
 
+// UTF-8 bytes as text, each ill-formed sequence as U+FFFD (the decoder of WHATWG: one for a maximal subpart).
+native utf8_lenient(origin is @byte) is string;
+
 // How many bytes of origin are valid UTF-8.
 native utf8_valid_prefix(origin is @byte) is int;
 
-// origin in UTF-16 in byte order.
-native utf16_encode(origin is string, order is string) is @byte;
+// origin in UTF-16.
+native utf16_encoded(origin is string, big is bool) is @byte;
 
 // UTF-16 bytes as text.
-native utf16_decode(origin is @byte, order is string) is string;
+native utf16_text(origin is @byte, big is bool) is string;
 
 // How many bytes of origin are valid UTF-16.
-native utf16_valid_prefix(origin is @byte, order is string) is int;
+native utf16_prefix(origin is @byte, big is bool) is int;
 
-// origin in UTF-32 in byte order.
-native utf32_encode(origin is string, order is string) is @byte;
+// origin in UTF-32.
+native utf32_encoded(origin is string, big is bool) is @byte;
 
 // UTF-32 bytes as text.
-native utf32_decode(origin is @byte, order is string) is string;
+native utf32_text(origin is @byte, big is bool) is string;
 
 // How many bytes of origin are valid UTF-32.
-native utf32_valid_prefix(origin is @byte, order is string) is int;
-
-// Encoders/decoders preserve all Unicode scalars, including noncharacters.
-// UTF-16/32 order is exactly "big" or "little"; no BOM inference/stripping.
-// valid_prefix returns full byte size for valid text or the first malformed
-// scalar's starting byte. Direct malformed decode returns native invalid_data.
-// These are pure snapshots: no I/O, ambient locale or retained resource state.
+native utf32_prefix(origin is @byte, big is bool) is int;
 
 test "native UTF scalar boundaries agree with decoding" {
     let octets = [byte(239), byte(191), byte(191), byte(244), byte(143), byte(191), byte(191)];
@@ -46,13 +43,13 @@ test "native UTF scalar boundaries agree with decoding" {
     let text = utf8_decode(octets);
     test.is(text.length(), 2);
     test.is(utf8_encode(text), octets);
-    for ["big", "little"] -> order {
-        let wide16 = utf16_encode(text, order);
-        let wide32 = utf32_encode(text, order);
-        test.is(utf16_valid_prefix(wide16, order), wide16.size());
-        test.is(utf32_valid_prefix(wide32, order), wide32.size());
-        test.is(utf16_decode(wide16, order), text);
-        test.is(utf32_decode(wide32, order), text);
+    for [true, false] -> big {
+        let wide16 = utf16_encoded(text, big);
+        let wide32 = utf32_encoded(text, big);
+        test.is(utf16_prefix(wide16, big), wide16.size());
+        test.is(utf32_prefix(wide32, big), wide32.size());
+        test.is(utf16_text(wide16, big), text);
+        test.is(utf32_text(wide32, big), text);
     }
 }
 
@@ -69,7 +66,7 @@ test "native malformed UTF never becomes replacement text" {
     );
     test.is(
         try {
-            utf16_decode([byte(216), byte(0)], "big");
+            utf16_text([byte(216), byte(0)], true);
             "";
         }
         catch failure is NativeFailure {
@@ -79,7 +76,7 @@ test "native malformed UTF never becomes replacement text" {
     );
     test.is(
         try {
-            utf32_decode([byte(0), byte(17), byte(0), byte(0)], "big");
+            utf32_text([byte(0), byte(17), byte(0), byte(0)], true);
             "";
         }
         catch failure is NativeFailure {

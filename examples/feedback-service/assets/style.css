@@ -1,0 +1,36 @@
+body {
+    font-family: system-ui, sans-serif;
+    max-width: 36rem;
+    margin: 3rem auto;
+    padding: 0 1rem;
+    color: #222;
+}
+
+label {
+    display: block;
+    margin-top: 1rem;
+    font-weight: 600;
+}
+
+input,
+textarea {
+    width: 100%;
+    padding: 0.5rem;
+    font: inherit;
+    box-sizing: border-box;
+}
+
+textarea {
+    min-height: 8rem;
+}
+
+.error {
+    color: #b00020;
+    font-size: 0.9rem;
+}
+
+button {
+    margin-top: 1.5rem;
+    padding: 0.6rem 1.4rem;
+    font: inherit;
+}

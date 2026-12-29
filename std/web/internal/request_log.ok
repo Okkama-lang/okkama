@@ -1,16 +1,13 @@
 module web/internal/request_log v1.0.0;
 
-import "http/message" take Request;
+import "http" take HttpVersion, MethodName, Request, Status, StatusCode;
 import "http/request_context" take HttpRequestContext;
-import "http/method" take MethodName;
 import "time/clock" take Timing, MonotonicInstant;
 import "io/stream" take WritingText;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
 import "json" take JsonField;
-import "http/version" take HttpVersion;
 import "http/request_context" take ExchangeEnd, ExchangeWatching;
-import "http/status" take Status, StatusCode;
 
 import "testing/time" take ManualClock;
 import "time/clock" take Instant;
@@ -24,9 +21,7 @@ import "async/cancellation" take Cancellation;
 import "time/clock" take SystemClock;
 import "logging/write" take LogWriting;
 import "logging/record" take LogRecord;
-import "logging/name" take LogName;
 import "async/atomic" take Atomic;
-import "web/exception" take Exception;
 
 // Shared request log delivery for the application and AccessLog.
 object RequestLog {
@@ -362,7 +357,7 @@ test "a line says what the server reported it wrote (#1281)" {
     let lines is @string = (0..records.size()).map() -> index {
         let record = records.item(index);
         let level = if record::Entry::level == LogLevel.error: "error" else: "info";
-        level + " " + record::Entry::message + " " + record.context().fields().values().string();
+        level + " " + record::Entry::message + " " + record::Entry::fields.string();
     };
     test.is(lines, [
         "info GET http://localhost/notes 200 0.000 ms {\"address\":\"192.0.2.7\"}",
@@ -455,7 +450,7 @@ hidden object RefusingLogs does LogWriting {
         throw RequestLogFailure.broken;
     }
 
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 }

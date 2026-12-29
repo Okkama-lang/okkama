@@ -5,36 +5,36 @@ import "io/stdout" take Stdout;
 main() is int {
     let out = Stdout();
     let numbers = [1, 2, 3, 4, 5];
-    out.writeln((@+ numbers else 0).string(), " ", (@* numbers else 1).string());
-    out.writeln((@- [10, 3, 2] else 0).string());
-    out.writeln((@/ [rat(100, 1), rat(5, 1), rat(2, 1)] else rat(0, 1)).string());
-    out.writeln((@% [20, 6, 3] else 0).string());
+    out.writeln(([+] numbers else 0).string(), " ", ([*] numbers else 1).string());
+    out.writeln(([-] [10, 3, 2] else 0).string());
+    out.writeln(([/] [rat(100, 1), rat(5, 1), rat(2, 1)] else rat(0, 1)).string());
+    out.writeln(([%] [20, 6, 3] else 0).string());
     out.writeln(
-        (@& [7, 3] else 0).string(),
+        ([&] [7, 3] else 0).string(),
         " ",
-        (@| [4, 1] else 0).string(),
+        ([|] [4, 1] else 0).string(),
         " ",
-        (@^ [7, 3] else 0).string()
+        ([^] [7, 3] else 0).string()
     );
-    out.writeln(@+ ["Hello", ", ", "world!"] else "");
+    out.writeln([+] ["Hello", ", ", "world!"] else "");
     let empty is @int = [];
-    out.writeln((@+ empty else 17).string(), " ", (@+ [42] else 0).string());
-    out.writeln((@< empty).string(), " ", (@>= [5]).string());
-    out.writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string());
-    out.writeln((@> [3, 2, 1]).string(), " ", (@>= [3, 3, 3]).string());
-    out.writeln((@< [1, 3, 2]).string());
+    out.writeln(([+] empty else 17).string(), " ", ([+] [42] else 0).string());
+    out.writeln(([<] empty).string(), " ", ([>=] [5]).string());
+    out.writeln(([<] [1, 2, 2]).string(), " ", ([<=] [1, 2, 2]).string());
+    out.writeln(([>] [3, 2, 1]).string(), " ", ([>=] [3, 3, 3]).string());
+    out.writeln(([<] [1, 3, 2]).string());
     out.writeln(
-        (@* (1..6) else 1).string(),
+        ([*] (1..6) else 1).string(),
         " ",
-        (@+ (1..1) else 17).string(),
+        ([+] (1..1) else 17).string(),
         " ",
-        (@+ (1..=1) else 0).string()
+        ([+] (1..=1) else 0).string()
     );
     let prices = ["apple": 100, "banana": 200];
-    out.writeln((@+ prices.values() else 0).string());
+    out.writeln(([+] prices.values() else 0).string());
     let rows = [[1, 2], [3, 4]];
     out.writeln(rows.map() -> row {
-        (@+ row else 0).string();
+        ([+] row else 0).string();
     }.join(","));
     out.writeln(
         numbers[0].string(),

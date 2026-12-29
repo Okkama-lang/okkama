@@ -192,6 +192,26 @@ fn variables_of_imported_types_carry_over() {
     assert!(err.is_empty(), "{err}");
 }
 
+/// #1779: the cases of an error enum with data are several objects of one name; what a later cell adds
+/// before them does not move them.
+#[test]
+fn enums_with_data_carry_over() {
+    let (out, err) = repl(&[
+        "enum Shape = (round(r is int), wide(a is int, name is string), flat);",
+        "let s is Shape = Shape.wide(2, \"x\");",
+        "import \"json\" take JsonError, ParsedJson;",
+        "let doc = ParsedJson(\"{\\\"a\\\":1}\").root();",
+        "enum Early = (one(n is int), two(n is int, m is int));",
+        "let e is Early = Early.two(1, 2);",
+        "doc.int(\"a\")",
+        "(match s { case Shape.wide(a, name): name + a.string(); case _: \"other\"; })",
+        "(try { doc.int(\"b\"); } catch JsonError.missing(pointer) { pointer.length(); })",
+        "(match e { case Early.two(n, m): n + m; case _: 0; })",
+    ]);
+    assert_eq!(out, "1 (int)\n\"x2\" (string, 2 chars)\n2 (int)\n3 (int)\n", "{err}");
+    assert!(err.is_empty(), "{err}");
+}
+
 /// #1017: a bracket inside a fenced raw string or a block comment does not
 /// leave the input open; an open raw string or comment does.
 #[test]

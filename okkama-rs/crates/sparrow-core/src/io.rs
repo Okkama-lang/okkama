@@ -18,31 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Wake, Waker};
 
-/// How long the scheduler spins for a pending native reply before sleeping.
 #[cfg(feature = "host")]
-const SPIN_MICROS: u64 = 50;
-
-/// Whether a thread waiting for another one's answer spins before it sleeps (#1666): the scheduler for a native reply
-/// (`wait_tokio`), a SQLite worker for its next job (`host/native_sqlite.rs`). A spin saves the sleep and the wake-up
-/// only where the other thread runs meanwhile: with one CPU it holds the core the answer needs, so every hand-off
-/// would last the whole spin. Read once per process; `SPARROW_CORE_SPIN` overrides it for measurements and tests.
-#[cfg(feature = "host")]
-pub(crate) fn spins() -> bool {
-    static SPINS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SPINS.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SPIN", cores().is_none_or(|cores| cores > 1)))
-}
-
-/// The CPUs the threads of this process may run on at the same time; `None` when the system does not tell. On Linux
-/// its affinity, not `available_parallelism`, which also counts the cgroup quota: `docker --cpus 1` on a machine with
-/// several CPUs still runs both threads at once, and a query without the spin takes half as long again there.
-#[cfg(feature = "host")]
-fn cores() -> Option<usize> {
-    #[cfg(target_os = "linux")]
-    if let Ok(cpus) = rustix::thread::sched_getaffinity(None) {
-        return Some(cpus.count() as usize);
-    }
-    std::thread::available_parallelism().ok().map(std::num::NonZero::get)
-}
+use crate::spin::{Spin, Turn};
 
 /// The longest a spinning scheduler goes without turning the reactor when
 /// every waiting request is answered by a provider thread (#943): local
@@ -324,24 +301,21 @@ impl Runtime {
         // the spin also polls it without blocking. A turn costs a kevent
         // (about 12 microseconds on macOS, #943), so a spin for requests that
         // only provider threads wake turns it only when it has not turned
-        // for REACTOR_AT_LEAST. With one CPU nothing answers during a spin (`spins`).
-        if !self.io.requests.is_empty() && spins() {
+        // for REACTOR_AT_LEAST. With one CPU nothing answers during a spin, and under a quota the spins
+        // take what the work leaves (`crate::spin`).
+        if !self.io.requests.is_empty() && let Some(mut spin) = Spin::start() {
             self.count(|_| "scheduler spin".into());
-            let spin = Instant::now();
-            let turn = self.io.spin_turns_reactor(spin);
-            let mut turns = 0u32;
+            let turns_reactor = self.io.spin_turns_reactor(spin.started);
             while !self.io.shared.pending.load(Ordering::Acquire) {
-                std::hint::spin_loop();
-                turns += 1;
-                // Reading the clock costs more than a turn; look every 64.
-                if turns.is_multiple_of(64) {
-                    if turn {
+                match spin.turn() {
+                    Turn::Again => {}
+                    Turn::Offered if turns_reactor => {
                         self.io.block_on(tokio::task::yield_now());
                         self.io.last_turn = Some(Instant::now());
                     }
-                    if spin.elapsed() >= std::time::Duration::from_micros(SPIN_MICROS) {
-                        break;
-                    }
+                    Turn::Offered => {}
+                    // The wait below turns the reactor.
+                    Turn::Over => break,
                 }
             }
         }

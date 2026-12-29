@@ -1897,7 +1897,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.b.terminate(
             TermKind::Trap {
                 code: TrapCode::Pending,
-                message: format!("Action \"{action}\" on object \"{name}\" was called before its construction completed"),
+                // A keyed variant is named as declared (#1643).
+                message: format!(
+                    "Action \"{}\" on object \"{name}\" was called before its construction completed",
+                    okkama_runtime_core::failure::frame_name(action)
+                ),
             },
             span,
         );
@@ -2546,6 +2550,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     && let Ok(byte) = text.parse::<u8>() {
                         return Ok(Out::Value(self.constant(Constant::Byte(byte), span)));
                     }
+                if *target == thir::CastTarget::Int
+                    && let Some(out) = self.whole_division(value)?
+                {
+                    return Ok(out);
+                }
                 let Some(typed) = self.value(value)? else {
                     return Ok(Out::Diverged);
                 };
@@ -2569,7 +2578,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::Try(body) => self.try_body(body, want, span),
             ExprKind::Block(block) => self.block(block, want),
             ExprKind::Panic(message) => self.panic(message, span),
-            ExprKind::Call { callee, args, order } => self.call(callee, args, order.as_deref(), expr, span),
+            ExprKind::Call { callee, args, order, .. } => self.call(callee, args, order.as_deref(), expr, span),
             ExprKind::Array(parts) => self.array_literal(parts, expr, span),
             ExprKind::Map(entries) => self.map_literal(entries, expr, span),
             ExprKind::Index {
@@ -2926,6 +2935,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     },
                 args,
                 order,
+                ..
             } => {
                 let ExprKind::Call {
                     callee:
@@ -2937,6 +2947,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         },
                     args: ctor_args,
                     order: ctor_order,
+                    ..
                 } = &receiver.kind
                 else {
                     return Err(unsupported(span, "spawn of this receiver"));

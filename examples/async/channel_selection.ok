@@ -8,10 +8,13 @@ import "io/stdout" take Stdout;
 object Producer {
     has output is Sending<string>;
     has name is string;
+
     Producer(:output, :name);
 
     async run() is void {
-        for 0..3 -> index { await output.send(name + index.string()); }
+        for 0..3 -> index {
+            await output.send(name + index.string());
+        }
         output.close();
     }
 }
@@ -21,7 +24,7 @@ async main() is int {
     let b is Channel<string> = Channel(capacity: 0);
     let first = spawn Producer(output: a.sending(), name: "jobs-").run();
     let second = spawn Producer(output: b.sending(), name: "events-").run();
-    let selected is SelectedReceiving<string> = SelectedReceiving(receivers: [a.receiving(), b.receiving()]);
+    let selected is SelectedReceiving<string> = SelectedReceiving(a.receiving(), b.receiving());
     let jobs = Atomic(0);
     let events = Atomic(0);
     let receiving = Atomic(true);
@@ -32,11 +35,15 @@ async main() is int {
             if message.source() == 0 {
                 confirm message.value().starts_with("jobs-");
                 jobs.replace(jobs.value() + 1);
-            } else {
+            }
+            else {
                 confirm message.value().starts_with("events-");
                 events.replace(events.value() + 1);
             }
-        } catch error is ChannelClosed { receiving.replace(false); }
+        }
+        catch error is ChannelClosed {
+            receiving.replace(false);
+        }
     }
     await first;
     await second;

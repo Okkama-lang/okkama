@@ -2,64 +2,49 @@ module http/static v1.0.0;
 
 // Files from a directory, with validators, ranges and precompressed variants.
 //
-//     let files = StaticFiles(root: FileRoot(Directory(Path("public"))), media: StandardMediaTypes(), policy: StaticPolicy());
-//     Route(method: Method.get, pattern: RoutePattern("/assets/*file"),
-//         handling: StaticFiles(root: root, media: types, policy: StaticPolicy(), parameter: "file"));
+//     let files = StaticFiles(FileRoot("public"));                 // the path of the request names the file
+//     Route(Method.get, "/assets/*file",
+//         StaticFiles(root: FileRoot("public"), parameter: "file"));   // the parameter of the route does
 //
 // Paths never leave the root: each name is opened below it without following
-// links. Responses carry ETag and Last-Modified, answer conditional and range
-// requests, and serve `.br` or `.gz` companions when the policy allows. By
-// default index.html is the index, there is no listing, at most 16 ranges and
-// 1024 names per directory. web/routing's Files is the usual way in.
+// links. Responses carry ETag and Last-Modified and answer conditional and range
+// requests. A StaticPolicy says the rest: index.html is the index, there is no
+// listing, `.br` and `.gz` companions are not looked for, unless it is told
+// otherwise. web/routing's Files is the usual way in.
 
-import "http/method" take MethodName, Method;
+import "http" take Answering, BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError,
+    HttpVersion, Method, Request, RequestTarget, RequestTargetKind, Response, Status;
+import "http/negotiation" take AcceptedCodings;
+import "http/date" take HttpDate;
+import "error" take InvalidArgument, InvalidState;
 import "fs/root" take FileRoot, RootedEntry;
-import "fs/stat" take FileStat, FileKind;
-import "fs/error" take FileError;
+import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
 import "fs/path" take Path;
 import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/status" take Status, StatusCode;
-import "http/target" take RequestTargetKind, OriginTarget;
-import "http/header" take Headers, Header, HeaderName, ReplacedHeader;
-import "http/body" take BodyOpening, BodyReading, ByteBody, BodyClosed, BodyAlreadyOpened,
-    TrailersUnavailable;
-import "http/conditional" take EntityTag, ParsedEntityTags, ByteRanges, ByteRange,
-    ConditionalLimits, ConditionalItems, InvalidRange, InvalidEntityTag, ConditionalLimitExceeded;
-import "http/date" take HttpDate, ParsedHttpDate, InvalidHttpDate;
-import "http/negotiation" take AcceptedContentCodings, NoAcceptableValue, InvalidNegotiation;
-import "http/content_coding" take ContentCoding;
-import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent, InvalidPercentEncoding;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
-import "html/entities" take EscapedHtml;
+import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
+import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/hex" take HexEncoded;
+import "html" take EscapedHtml;
 import "collections/sequence" take Sequencing;
-import "strings/parse" take Number;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "io/stream" take InvalidReadLimit;
 import "random/source" take Randomizing, SecureRandom;
-import "encoding/hex" take HexEncoded;
 import "time/clock" take Timing, SystemClock, Instant;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;
-import "http/routing" take Routes, Route, RoutePattern;
+import "http/routing" take Routes, Route;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "digest/sha2" take Sha256;
-import "digest/state" take Digesting;
+import "digest" take Digesting, Sha256;
 
-// Policy is immutable; the supplied root is borrowed. Every selected response
-// owns an independent descriptor. No joined request path or stat/open pair.
+// How files are served; a part that is not given keeps its default.
 object StaticPolicy {
     has indexes is @string;
     has listing, precompressed is bool;
@@ -67,57 +52,45 @@ object StaticPolicy {
     has cache is string;
     has tags is FileTags;
 
-    // index.html, no listing, no companions, 16 ranges, 1024 names, no
-    // Cache-Control, metadata ETags.
-    StaticPolicy() {
-        indexes = ["index.html"];
-        listing = false;
-        precompressed = false;
-        ranges = 16;
-        names = 1024;
-        cache = "";
-        tags = FileTags.metadata;
-    }
-
-    // These indexes, listing and companions, with the other defaults.
-    StaticPolicy(indexes is Sequencing<string>, listing is bool, precompressed is bool) {
-        let checked = StaticIndexes(indexes);
-        self.indexes = checked.values();
-        self.listing = listing;
-        self.precompressed = precompressed;
-        ranges = 16;
-        names = 1024;
-        cache = "";
-        tags = FileTags.metadata;
-    }
-
-    // cache: the Cache-Control of every file served, "" for none (#109);
-    // tags: how ETags are made, from metadata (the default) or from content.
+    // indexes are the files that answer for their directory, the first one there; listing shows the names of a directory that has
+    // none, at most `names` of them; precompressed sends a `.br` or `.gz` companion of the same time to a client that takes it;
+    // a request for more than `ranges` ranges gets the whole file; cache is the Cache-Control of every file, "" for none
+    // (#109); tags says what ETags are made of. InvalidArgument for a part that cannot be.
     StaticPolicy(
-        indexes is Sequencing<string>,
-        listing is bool,
-        precompressed is bool,
-        ranges is int,
-        names is int,
+        indexes is Sequencing<string> = ["index.html"],
+        listing is bool = false,
+        precompressed is bool = false,
+        ranges is int = 16,
+        names is int = 1024,
         cache is string = "",
         tags is FileTags = FileTags.metadata
     ) {
-        confirm ranges >= 0 && ranges <= 128 && names >= 0 && names <= 4096
-            else throw InvalidStaticPolicy.because("range/listing budget");
-        self.indexes = StaticIndexes(indexes).values();
+        confirm ranges >= 0 && ranges <= 128
+            else throw InvalidArgument.because("a file is served in at most 128 ranges");
+        confirm names >= 0 && names <= 4096
+            else throw InvalidArgument.because("a listing has at most 4096 names");
+        confirm indexes.size() <= 32
+            else throw InvalidArgument.because("a directory has at most 32 indexes");
+        let listed is @string = (0..indexes.size()).map() -> index {
+            let name = indexes.item(index);
+            confirm StaticName(name).valid()
+                else throw InvalidArgument.because("not the name of an index file: " + name);
+            name;
+        };
+        self.indexes = listed;
         self.listing = listing;
         self.precompressed = precompressed;
         self.ranges = ranges;
         self.names = names;
         if cache != "" {
-            Header(name: HeaderName("Cache-Control"), value: cache);
+            Header(name: "Cache-Control", value: cache);
         }
         self.cache = cache;
         self.tags = tags;
     }
 
     // The index file names, tried in order.
-    indexes() is Sequencing<string> {
+    indexes() is @string {
         indexes;
     }
 
@@ -149,167 +122,94 @@ object StaticPolicy {
     }
 }
 
-hidden object StaticIndexes {
-    has origin is @string;
+// The name of one file or directory.
+hidden object StaticName {
+    has text is string;
 
-    StaticIndexes(values is Sequencing<string>) {
-        confirm values.size() >= 0 && values.size() <= 32
-            else throw InvalidStaticPolicy.because("index count");
-        let names is @string = (0..values.size()).map() -> index {
-            let name = values.item(index);
-            try {
-                StaticCoordinate(name);
-            }
-            catch e is InvalidStaticPath {
-                throw InvalidStaticPolicy.because("invalid index coordinate");
-            }
-            name;
-        };
-        origin = names;
+    StaticName(text is string) {
+        self.text = text;
     }
 
-    values() is @string {
-        origin;
+    valid() is bool {
+        text =~ m/^[^\x{0}-\x{1f}\x{7f}\/\\]+$/
+            && text != "."
+            && text != ".."
+            && Utf8Encoded(text).bytes().size() <= 255;
     }
 }
 
-hidden object StaticCoordinate {
-    StaticCoordinate(name is string) {
-        confirm name != ""
-            && name != "."
-            && name != ".."
-            && Utf8Encoded(name).bytes().size() <= 255
-            && !name.contains("/")
-            && !name.contains("\\")
-            else throw InvalidStaticPath.invalid;
-        for Utf8Encoded(name).bytes() -> octet {
-            confirm octet.int() >= 32 && octet.int() != 127 else throw InvalidStaticPath.invalid;
-        }
-    }
-}
-
+// Which file a request asks for.
 hidden object StaticPath {
-    has segments is @string;
-    has wire, query is string;
-    has slash, chosen is bool;
+    has wire is string;
+    has query, given is Maybe<string>;
+    has chosen is bool;
 
-    // relative: the file's path below the root when a route parameter holds
-    // it, already decoded; none takes the request path.
-    // chosen: the program named the file, so the final slash of the request
-    // says nothing about it (#1760).
-    StaticPath(request is Request, relative is Maybe<string>, chosen is bool) {
-        self.chosen = chosen;
-        let target = request::Head::target;
-        let path = if target.kind() == RequestTargetKind.origin {
-            target.path();
-        }
-        else {
-            if target.kind() == RequestTargetKind.absolute {
-                let url = target.url();
-                url::Parts::path;
-            }
-            else {
-                throw InvalidStaticPath.invalid;
-            }
-        };
-        let raw = if path == "" {
-            "/";
-        }
-        else {
-            path;
-        };
-        confirm raw.length() <= 8192 && raw.starts_with("/") else throw InvalidStaticPath.invalid;
-        let trailing = raw.ends_with("/");
-        slash = trailing;
-        wire = raw;
-        let q is Maybe<string> = if target.kind() == RequestTargetKind.origin {
-            target.query();
+    // given: the path of the file below the root, decoded, when something else than the path of the request names it. chosen:
+    // that is the program and not the route, so the final slash of the request says nothing about the file.
+    StaticPath(target is RequestTarget, given is Maybe<string>, chosen is bool) {
+        confirm target.kind() == RequestTargetKind.origin
+            || target.kind() == RequestTargetKind.absolute
+            else throw StaticRefusal.unreadable;
+        if target.kind() == RequestTargetKind.origin {
+            wire = target.path();
+            query = target.query();
         }
         else {
             let url = target.url();
-            url::Parts::query;
-        };
-        query = if q != Maybe<string>.none {
-            "?" + (q else "");
+            let path = url::Parts::path;
+            wire = if path == "": "/" else: path;
+            query = url::Parts::query;
         }
-        else {
-            "";
-        };
-        // The coordinates come from the raw path, decoded here, or from the
-        // route parameter, decoded already; the final slash is the request's.
-        let decoded = relative != Maybe<string>.none;
-        let given = relative else "";
-        let inner = if given.ends_with("/") {
-            given.slice(0, given.length() - 1);
-        }
-        else {
-            given;
-        };
-        let named is @string = if !decoded {
-            raw.split("/");
-        }
-        else {
-            if inner == "" {
-                [""];
-            }
-            else {
-                ("/" + inner).split("/");
-            }
-        };
-        let parts is @string = if decoded && trailing {
-            named + [""];
-        }
-        else {
-            named;
-        };
-        confirm parts.size() <= 258 else throw InvalidStaticPath.invalid;
-        let end = parts.size() - if trailing {
-            1;
-        }
-        else {
-            0;
-        };
-        let coordinates is @string = (1..end).map() -> index {
-            let name = if decoded {
-                parts[index];
-            }
-            else {
-                try {
-                    PercentDecoded(parts[index]).string();
-                }
-                catch e is InvalidPercentEncoding {
-                    throw InvalidStaticPath.invalid;
-                }
-                catch e is InvalidUtf8 {
-                    throw InvalidStaticPath.invalid;
-                };
-            };
-            StaticCoordinate(name);
-            name;
-        };
-        segments = coordinates;
+        self.given = given;
+        self.chosen = chosen;
     }
 
-    segments() is @string {
-        segments;
+    // The names from the root to the file.
+    names() is @string {
+        let path = given else wire.slice(1, wire.length());
+        let whole = if path.ends_with("/"): path.slice(0, path.length() - 1) else: path;
+        if path == "" {
+            return [];
+        }
+        let names is @string = whole.split("/").map() -> part {
+            let name = if given == Maybe<string>.none && part.contains("%") {
+                try {
+                    PercentDecoded(part).string();
+                }
+                catch e is Error {
+                    throw StaticRefusal.unreadable;
+                };
+            }
+            else {
+                part;
+            };
+            confirm StaticName(name).valid() else throw StaticRefusal.unreadable;
+            name;
+        };
+        confirm names.size() <= 256 else throw StaticRefusal.unreadable;
+        names;
     }
 
     // Whether the request can mean a directory, and a file.
     fits(directory is bool) is bool {
-        chosen || slash == directory;
+        chosen || wire.ends_with("/") == directory;
     }
 
+    // The same path as a directory.
     redirect() is string {
-        wire + "/" + query;
+        match query {
+            case Maybe.some(text) {
+                wire + "/?" + text;
+            }
+            else {
+                wire + "/";
+            }
+        }
     }
 }
 
-// Files below root, answered with validators, ranges and optional precompressed
-// companions. The request path names the file, or, with parameter:, the route
-// parameter of that name does (a final wildcard, #107):
-//
-//     Route(method: Method.get, pattern: RoutePattern("/assets/*file"),
-//         handling: StaticFiles(root:, media:, policy:, parameter: "file"))
+// Files below root. The path of the request names the file or, with parameter:, the parameter of the route that has this name, a
+// final wildcard (#107).
 object StaticFiles does Handling {
     has root is FileRoot;
     has media is MediaIdentifying;
@@ -319,15 +219,14 @@ object StaticFiles does Handling {
     has parameter is string;
     has tagged is Atomic<%string:string>;
 
-    // Files below root, typed by media; random makes multipart range
-    // boundaries, clock dates the answers (the system's unless given), and
-    // parameter names the route parameter that holds the path.
+    // The files below root, which stays the caller's to close. media knows their types; random makes the boundaries of answers
+    // with several ranges, and clock dates the answers.
     StaticFiles(
         root is FileRoot,
-        media is MediaIdentifying,
-        policy is StaticPolicy,
-        random is Randomizing = SecureRandom(),
+        media is MediaIdentifying = StandardMediaTypes(),
+        policy is StaticPolicy = StaticPolicy(),
         parameter is string = "",
+        random is Randomizing = SecureRandom(),
         clock is Timing = SystemClock()
     ) {
         self.root = root;
@@ -340,108 +239,84 @@ object StaticFiles does Handling {
     }
 
     // Answers GET and HEAD with the file the request names.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         context.cancelling().check();
-        let method = MethodName(request::Head::method).string();
-        let now = clock.instant();
-        if method != "GET" && method != "HEAD" {
-            return ResponseHandling(
-                Response(
-                    status: Status.method_not_allowed,
-                    headers: Headers(
-                        Header(name: HeaderName("Allow"), value: "GET, HEAD"),
-                        Header(name: HeaderName("Date"), value: HttpDate(now).string())
-                    )
+        let method = request::Head::method;
+        if method != Method.get && method != Method.head {
+            return Response(
+                status: Status.method_not_allowed,
+                headers: Headers(
+                    Header(name: "Allow", value: "GET, HEAD"),
+                    Header(name: "Date", value: HttpDate(clock.instant()).string())
                 )
             );
         }
-        let relative = if parameter == "" {
-            Maybe<string>.none;
-        }
-        else {
-            Maybe.some(context.parameters()[parameter] else "");
-        };
-        ResponseHandling(self.answered(request, now, relative, false));
+        if parameter == "": self.response(request) else: self.answered(
+            request,
+            Maybe.some(context.parameters()[parameter] else ""),
+            false
+        );
     }
 
-    // The response for the file at path below root, as a GET of request asks
-    // for it (validators and ranges), with the Date of now: web/reply's
-    // FileReply (#82). A missing file is 404, a bad path 400.
-    file_response(request is Request, path is string) is Response {
-        self.answered(request, clock.instant(), Maybe.some(path), true);
+    // The answer to a GET or HEAD of the file that request names: 404 when it is not there, 400 for a path that cannot be.
+    response(request is Request) is Response {
+        self.answered(request, Maybe<string>.none, false);
     }
 
-    // The answer to request at now.
-    response(request is Request, now is Instant) is Response {
-        self.served(request, now, Maybe<string>.none, false);
+    // The same for the file at path below root: request has the validators and the ranges (#82).
+    response(request is Request, path is string) is Response {
+        self.answered(request, Maybe.some(path), true);
     }
 
     hidden answered(
         request is Request,
-        now is Instant,
-        relative is Maybe<string>,
+        given is Maybe<string>,
         chosen is bool
     ) is Response {
+        let now = clock.instant();
         let response = try {
-            self.served(request, now, relative, chosen);
+            self.served(request, now, StaticPath(request::Head::target, given, chosen));
         }
-        catch e is InvalidStaticPath {
+        catch StaticRefusal.unreadable {
             Response(status: Status.bad_request);
         }
-        catch e is InvalidEntityTag {
-            Response(status: Status.bad_request);
-        }
-        catch e is ConditionalLimitExceeded {
-            Response(status: Status.bad_request);
-        }
-        catch e is InvalidNegotiation {
-            Response(status: Status.bad_request);
-        }
-        catch e is NoAcceptableValue {
+        catch StaticRefusal.unacceptable {
             Response(
                 status: Status.not_acceptable,
-                headers: Headers(Header(name: HeaderName("Vary"), value: "Accept-Encoding"))
+                headers: Headers(Header(name: "Vary", value: "Accept-Encoding"))
             );
         }
-        catch FileError.not_found(
+        catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(
+            _,
             _
-        ), FileError.invalid_operation(_), FileError.permission_denied(_), FileError.invalid_text(
-            _
-        ) {
+        ), FileError.permission_denied(_), FileError.invalid_text(_) {
             Response(status: Status.not_found);
         };
-        let headers = ReplacedHeader(
-            origin: response::Head::headers,
-            entry: Header(name: HeaderName("Date"), value: HttpDate(now).string())
-        ).headers();
         Response(
             status: response::Head::status,
-            headers: headers,
+            headers: response::Head::headers + Header(name: "Date", value: HttpDate(now).string()),
             body: response.body(),
             version: response::Head::version
         );
     }
 
-    hidden served(
-        request is Request,
-        now is Instant,
-        relative is Maybe<string>,
-        chosen is bool
-    ) is Response {
-        let path = StaticPath(request: request, relative: relative, chosen: chosen);
-        let coordinates = path.segments();
-        let opened = root.entry(coordinates);
+    hidden served(request is Request, now is Instant, path is StaticPath) is Response {
+        let names = path.names();
+        let opened = root.entry(names);
         let owned = StaticSelection(entry: opened, coding: "");
         defer owned.close_unclaimed();
         let metadata = opened.stat();
-        if metadata::Shape::kind == FileKind.directory && !path.fits(true) {
-            return Response(
-                status: Status.permanent_redirect,
-                headers: Headers(Header(name: HeaderName("Location"), value: path.redirect()))
-            );
-        }
-        let chosen = self.index(coordinates, metadata::Shape::kind == FileKind.directory);
-        if metadata::Shape::kind == FileKind.directory {
+        let directory = metadata::Shape::kind == FileKind.directory;
+        // Here and not in the branch: the index file is open as long as what found it is there.
+        let chosen is @StaticIndexFile = if directory
+            && path.fits(directory): self.index(names) else: [];
+        if directory {
+            if !path.fits(directory) {
+                return Response(
+                    status: Status.permanent_redirect,
+                    headers: Headers(Header(name: "Location", value: path.redirect()))
+                );
+            }
             if chosen.size() == 0 {
                 if !policy::Settings::listing {
                     return Response(status: Status.forbidden);
@@ -451,50 +326,45 @@ object StaticFiles does Handling {
             owned.replace(chosen[0].entry(), "", chosen[0].name());
         }
         else {
-            confirm metadata::Shape::kind == FileKind.file else throw InvalidStaticPath.invalid;
-            if !path.fits(false) {
+            confirm metadata::Shape::kind == FileKind.file else throw StaticRefusal.unreadable;
+            if !path.fits(directory) {
                 return Response(status: Status.not_found);
             }
-            owned.name(if coordinates.size() > 0 {
-                coordinates[coordinates.size() - 1];
-            }
-            else {
-                "";
-            });
+            owned.name(if names.size() == 0: "" else: names[names.size() - 1]);
         }
         // The opened file answers for itself: an index or a companion is
         // asked once, the same file is not asked again (#108).
         let source = owned.entry();
-        let source_stat = if metadata::Shape::kind == FileKind.directory {
-            source.stat();
-        }
-        else {
-            metadata;
-        };
+        let source_stat = if directory: source.stat() else: metadata;
         let type = try {
             media.type(Path(owned.name())).string();
         }
         catch e is UnknownMediaType {
             "application/octet-stream";
         };
-        let companions = self.companions(
-            coordinates,
-            owned.name(),
-            metadata::Shape::kind == FileKind.directory,
-            source_stat,
-            policy::Settings::precompressed
-        );
+        let companions = if policy::Settings::precompressed {
+            self.companions(if directory: names + [owned.name()] else: names, source_stat);
+        }
+        else {
+            let none_kept is @StaticRepresentation = [];
+            none_kept;
+        };
         let compression = StaticRepresentations(companions);
         defer compression.close();
+        let accepted = try {
+            AcceptedCodings(request::Head::headers);
+        }
+        catch e is HttpError {
+            throw StaticRefusal.unreadable;
+        };
         if policy::Settings::precompressed {
-            let preferences = StaticEncoding(request::Head::headers).codings();
-            let rows is @StaticRepresentation = [
-                StaticRepresentation(entry: source, coding: "identity")
-            ] + companions;
-            let available is @ContentCoding = rows.map() -> row {
-                ContentCoding(row.coding());
+            // The smaller ones first; without Accept-Encoding the file itself.
+            let codings is @string = companions.map() -> row {
+                row.coding();
             };
-            let selected = preferences.preference(available).string();
+            let selected = accepted.preferred(
+                (codings + ["identity"])...
+            ) else throw StaticRefusal.unacceptable;
             for companions -> row {
                 if row.coding() == selected {
                     owned.replace(row.entry(), selected, owned.name());
@@ -503,10 +373,7 @@ object StaticFiles does Handling {
             }
         }
         else {
-            confirm StaticEncoding(request::Head::headers).codings().quality(
-                ContentCoding("identity")
-            ).acceptable()
-                else throw NoAcceptableValue.none;
+            confirm accepted.accepts("identity") else throw StaticRefusal.unacceptable;
         }
         let file = owned.entry();
         let facts = if owned.coding() == "" {
@@ -516,7 +383,7 @@ object StaticFiles does Handling {
             file.stat();
         };
         confirm facts::Shape::size >= 0 && facts::Shape::size <= 9007199254740991
-            else throw InvalidStaticPolicy.because("file size exceeds exact offsets");
+            else throw StaticFileChanged.changed;
         let size = facts::Shape::size;
         let tag = if policy::Settings::tags == FileTags.content {
             self.content_tag(file, facts, owned.coding());
@@ -524,148 +391,109 @@ object StaticFiles does Handling {
         else {
             StaticValidator(facts: facts, coding: owned.coding()).tag();
         };
-        let modified = facts.times().modification();
+        let modified = facts.modified();
         let date = HttpDate(if modified.order(now) == Order.greater {
             now;
         }
         else {
             modified;
         });
+        let encoded = owned.coding();
+        let extra is @Header = [
+            Header(
+                name: "Cache-Control",
+                value: policy::Settings::cache
+            ) if policy::Settings::cache != "",
+            Header(name: "Vary", value: "Accept-Encoding") if policy::Settings::precompressed,
+            Header(name: "Content-Encoding", value: encoded) if encoded != ""
+        ];
         let headers = Atomic(
             Headers(
-                Header(name: HeaderName("Content-Type"), value: type),
-                Header(name: HeaderName("Content-Length"), value: size.string()),
-                Header(name: HeaderName("ETag"), value: tag.string()),
-                Header(name: HeaderName("Last-Modified"), value: date.string()),
-                Header(name: HeaderName("Accept-Ranges"), value: "bytes")
+                [
+                    Header(name: "Content-Type", value: type),
+                    Header(name: "Content-Length", value: size.string()),
+                    Header(name: "ETag", value: tag.string()),
+                    Header(name: "Last-Modified", value: date.string()),
+                    Header(name: "Accept-Ranges", value: "bytes")
+                ] + extra
             )
         );
-        if policy::Settings::cache != "" {
-            headers.replace(
-                headers.value().addition(
-                    Header(name: HeaderName("Cache-Control"), value: policy::Settings::cache)
-                )
-            );
-        }
-        if policy::Settings::precompressed {
-            headers.replace(
-                ReplacedHeader(
-                    origin: headers.value(),
-                    entry: Header(name: HeaderName("Vary"), value: "Accept-Encoding")
-                ).headers()
-            );
-        }
-        if owned.coding() != "" {
-            headers.replace(
-                ReplacedHeader(
-                    origin: headers.value(),
-                    entry: Header(name: HeaderName("Content-Encoding"), value: owned.coding())
-                ).headers()
-            );
-        }
-        let decision = StaticPreconditions(
-            head: request::Head::headers,
-            tag: tag,
-            date: date,
-            reference: now
-        ).status();
-        if decision == 304 {
-            return Response(status: Status.not_modified, headers: headers.value());
-        }
-        if decision == 412 {
-            return Response(
-                status: Status.precondition_failed,
-                headers: Headers(Header(name: HeaderName("ETag"), value: tag.string()))
-            );
+        let preconditions = Preconditions(request);
+        match preconditions.status(tag, date.instant()) {
+            case Maybe.some(Status.not_modified) {
+                return Response(status: Status.not_modified, headers: headers.value());
+            }
+            case Maybe.some(status) {
+                return Response(status: status, headers: Headers(tag));
+            }
+            else {}
         }
         if request::Head::method == Method.head {
             return Response(status: Status.ok, headers: headers.value());
         }
-        let range = StaticRanges(
-            head: request::Head::headers,
-            size: size,
-            maximum: policy::Settings::ranges
-        );
-        let ranges = range.values();
-        let apply = range.present()
-            && StaticIfRange(head: request::Head::headers, tag: tag, date: date).allowed();
+        let asked = if preconditions.ranged(tag) {
+            StaticRanges(
+                headers: request::Head::headers,
+                size: size,
+                maximum: policy::Settings::ranges
+            ).ranges();
+        }
+        else {
+            Maybe<@ByteRange>.none;
+        };
+        let apply = asked != Maybe<@ByteRange>.none;
+        let whole is @ByteRange = [];
+        let ranges = asked else whole;
         if apply && ranges.size() == 0 {
             return Response(
                 status: Status.range_not_satisfiable,
                 headers: Headers(
-                    Header(name: HeaderName("Content-Range"), value: "bytes */" + size.string()),
-                    Header(name: HeaderName("ETag"), value: tag.string())
+                    Header(name: "Content-Range", value: "bytes */" + size.string()),
+                    tag
                 )
             );
         }
-        let pieces is ConditionalItems<StaticPiece> = ConditionalItems();
-        let status = if apply {
-            206;
-        }
-        else {
-            200;
-        };
-        if apply {
-            if ranges.size() == 1 {
-                let part = ranges[0];
-                headers.replace(
-                    ReplacedHeader(
-                        origin: headers.value(),
-                        entry: Header(
-                            HeaderName("Content-Range"),
-                            "bytes " + part.string() + "/" + size.string()
-                        )
-                    ).headers()
-                );
-                pieces = pieces.following(
+        let status = if apply: Status.partial_content else: Status.ok;
+        let parts is @StaticPiece = if ranges.size() > 1 {
+            let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
+            headers.replace(
+                headers.value().replaced(
+                    Header("Content-Type", "multipart/byteranges; boundary=" + boundary)
+                )
+            );
+            let empty is @StaticPiece = [];
+            ranges.reduce(empty) -> pieces, range {
+                pieces + [
                     StaticPiece(
-                        start: part.start(),
-                        size: part.size()
-                    )
-                );
-            }
-            else {
-                let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
-                headers.replace(
-                    ReplacedHeader(
-                        origin: headers.value(),
-                        entry: Header(
-                            HeaderName("Content-Type"),
-                            "multipart/byteranges; boundary=" + boundary
-                        )
-                    ).headers()
-                );
-                for ranges -> part {
-                    pieces = pieces.following(
-                        StaticPiece(
-                            "--" + boundary + "\r\nContent-Type: " + type +
-                                "\r\nContent-Range: bytes " + part.string() + "/" + size.string() +
-                                "\r\n\r\n"
-                        )
-                    );
-                    pieces = pieces.following(
-                        StaticPiece(
-                            start: part.start(),
-                            size: part.size()
-                        )
-                    );
-                    pieces = pieces.following(StaticPiece("\r\n"));
-                }
-                pieces = pieces.following(StaticPiece("--" + boundary + "--\r\n"));
-            }
+                        "--" + boundary + "\r\nContent-Type: " + type +
+                            "\r\nContent-Range: bytes " + range.string() + "/" + size.string() +
+                            "\r\n\r\n"
+                    ),
+                    StaticPiece(range::Bounds::start, range::Bounds::size),
+                    StaticPiece("\r\n")
+                ];
+            } + [StaticPiece("--" + boundary + "--\r\n")];
+        }
+        else if ranges.size() == 1 {
+            headers.replace(
+                headers.value().replaced(
+                    Header("Content-Range", "bytes " + ranges[0].string() + "/" + size.string())
+                )
+            );
+            [StaticPiece(ranges[0]::Bounds::start, ranges[0]::Bounds::size)];
         }
         else {
-            pieces = pieces.following(StaticPiece(start: 0, size: size));
-        }
-        let body = StaticBody(entry: file, pieces: pieces.values());
+            [StaticPiece(0, size)];
+        };
+        let length = parts.reduce(0) -> used, piece {
+            used + piece.size();
+        };
+        let body = StaticBody(entry: file, pieces: parts);
         headers.replace(
-            ReplacedHeader(
-                origin: headers.value(),
-                entry: Header(name: HeaderName("Content-Length"), value: body.length().string())
-            ).headers()
+            headers.value().replaced(Header(name: "Content-Length", value: length.string()))
         );
         owned.claim();
-        Response(status: StatusCode(status).status(), headers: headers.value(), body: body);
+        Response(status: status, headers: headers.value(), body: body);
     }
 
     // A strong ETag from the bytes of the file, the same on every replica
@@ -675,7 +503,7 @@ object StaticFiles does Handling {
         let version = StaticValidator(facts: facts, coding: coding).tag().string();
         let known = tagged.value();
         if known.has(version) {
-            return EntityTag(value: known[version], weak: false);
+            return EntityTag(known[version]);
         }
         let digest = StaticDigest(entry: file, size: facts::Shape::size).hex().slice(0, 32);
         let value = if coding == "" {
@@ -691,118 +519,70 @@ object StaticFiles does Handling {
             known;
         };
         tagged.replace(kept + [version: value]);
-        EntityTag(value: value, weak: false);
+        EntityTag(value);
     }
 
-    // The index files of a directory at coordinates.
-    index(coordinates is @string, directory is bool) is @StaticIndexFile {
-        if !directory {
-            let empty is @StaticIndexFile = [];
-            return empty;
-        }
+    // The first index file of the directory with these names, or nothing.
+    hidden index(names is @string) is @StaticIndexFile {
         for policy.indexes() -> name {
-            let parts is @string = coordinates + [name];
-            let candidates is @RootedEntry = try {
-                [root.entry(parts)];
-            }
-            catch FileError.not_found(_), FileError.invalid_operation(_) {
-                [];
-            };
-            if candidates.size() == 1 {
-                let candidate = candidates[0];
-                if candidate.stat()::Shape::kind == FileKind.file {
-                    return [StaticIndexFile(entry: candidate, name: name)];
+            for self.opened(names + [name]) -> entry {
+                if entry.stat()::Shape::kind == FileKind.file {
+                    return [StaticIndexFile(entry: entry, name: name)];
                 }
-                candidate.close();
+                entry.close();
             }
         }
-        let empty is @StaticIndexFile = [];
-        empty;
+        [];
     }
 
-    // The precompressed variants of a file, when enabled.
-    companions(
-        coordinates is @string,
-        name is string,
-        directory is bool,
-        facts is FileStat,
-        enabled is bool
-    ) is @StaticRepresentation {
-        if !enabled {
-            let empty is @StaticRepresentation = [];
-            return empty;
-        }
-        let base is @string = if directory {
-            coordinates + [name];
-        }
-        else {
-            coordinates;
+    // The precompressed variants of the file with these names that are as old as it is.
+    hidden companions(names is @string, facts is FileStat) is @StaticRepresentation {
+        let base = names.slice(0, names.size() - 1);
+        let name = names[names.size() - 1];
+        // To the second: a compressor may not keep more of the time.
+        let time = facts.modified().unix_duration()::Span::seconds.int();
+        let start is @StaticRepresentation = [];
+        [["br", ".br"], ["gzip", ".gz"]].reduce(start) -> kept, coding {
+            let found is @RootedEntry = self.opened(base + [name + coding[1]]).filter() -> entry {
+                let metadata = entry.stat();
+                let same = metadata::Shape::kind == FileKind.file
+                    && metadata.modified().unix_duration()::Span::seconds.int() == time;
+                if !same {
+                    entry.close();
+                }
+                same;
+            };
+            kept + found.map() -> entry {
+                StaticRepresentation(entry: entry, coding: coding[0]);
+            };
         };
-        let groups is @@StaticRepresentation = ["br", "gzip"].map() -> coding {
-            let suffix = if coding == "br" {
-                ".br";
-            }
-            else {
-                ".gz";
-            };
-            let parts is @string = (0..base.size()).map() -> index {
-                if index + 1 == base.size() {
-                    base[index] + suffix;
-                }
-                else {
-                    base[index];
-                }
-            };
-            let candidates is @RootedEntry = try {
-                [root.entry(parts)];
-            }
-            catch FileError.not_found(_), FileError.invalid_operation(_) {
-                [];
-            };
-            if candidates.size() == 1 {
-                let candidate = candidates[0];
-                let metadata = candidate.stat();
-                if metadata::Shape::kind == FileKind.file
-                    && metadata.times().modification().order(facts.times().modification()) ==
-                    Order.equal {
-                    return [StaticRepresentation(entry: candidate, coding: coding)];
-                }
-                candidate.close();
-            }
-            let empty is @StaticRepresentation = [];
-            empty;
-        };
-        let result is ConditionalItems<StaticRepresentation> = ConditionalItems();
-        for groups -> group {
-            for group -> row {
-                result = result.following(row);
-            }
+    }
+
+    // What has these names, or nothing when it is not there or is a link.
+    hidden opened(names is @string) is @RootedEntry {
+        try {
+            [root.entry(names)];
         }
-        result.values();
+        catch FileError.not_found(_), FileError.not_directory(_), FileError.refused(_, _) {
+            [];
+        }
     }
 
     // An HTML listing of directory.
-    listing(directory is RootedEntry, request is Request) is Response {
-        let names = directory.names(policy::Settings::names);
-        let text = Atomic("<!doctype html><meta charset=\"utf-8\"><title>Directory</title><ul>");
-        let used = Atomic(text.value().length());
-        for names -> name {
+    hidden listing(directory is RootedEntry, request is Request) is Response {
+        let rows = directory.names(policy::Settings::names).map() -> name {
             let href = PercentEncoded(origin: name, component: UrlComponent.data).string();
-            let row = "<li><a href=\"./" + EscapedHtml(origin: href, quotes: true).string() +
-                "\">" + EscapedHtml(
-                    name
-                ).string() + "</a></li>";
-            let width = Utf8Encoded(row).bytes().size();
-            confirm width <= 1048576 - used.value()
-                else throw InvalidStaticPolicy.because("listing byte budget");
-            used.replace(used.value() + width);
-            text.replace(text.value() + row);
-        }
-        let bytes = Utf8Encoded(text.value() + "</ul>").bytes();
+            "<li><a href=\"./" + EscapedHtml(href).string() + "\">" +
+                EscapedHtml(origin: name, quotes: false).string() + "</a></li>";
+        };
+        let bytes = Utf8Encoded(
+            "<!doctype html><meta charset=\"utf-8\"><title>Directory</title><ul>" + rows.join("") +
+                "</ul>"
+        ).bytes();
         let headers = Headers(
-            Header(name: HeaderName("Content-Type"), value: "text/html; charset=utf-8"),
-            Header(name: HeaderName("Content-Length"), value: bytes.size().string()),
-            Header(name: HeaderName("Cache-Control"), value: "no-store")
+            Header(name: "Content-Type", value: "text/html; charset=utf-8"),
+            Header(name: "Content-Length", value: bytes.size().string()),
+            Header(name: "Cache-Control", value: "no-store")
         );
         if request::Head::method == Method.head {
             Response(status: Status.ok, headers: headers);
@@ -860,7 +640,7 @@ hidden object StaticSelection {
 }
 
 // An index file found in a directory.
-object StaticIndexFile {
+hidden object StaticIndexFile {
     has entry is RootedEntry;
     has name is string;
 
@@ -882,7 +662,7 @@ object StaticIndexFile {
 }
 
 // A file or one of its precompressed companions.
-object StaticRepresentation {
+hidden object StaticRepresentation {
     has entry is RootedEntry;
     has coding is string;
 
@@ -925,35 +705,22 @@ hidden object StaticRepresentations {
     }
 }
 
-hidden object StaticEncoding {
-    has head is Headers;
-
-    StaticEncoding(head is Headers) {
-        self.head = head;
-    }
-
-    codings() is AcceptedContentCodings {
-        let fields = head.values(HeaderName("Accept-Encoding"));
-        if fields.size() == 0 {
-            AcceptedContentCodings();
-        }
-        else {
-            let text is @string = fields.map() -> field {
-                field;
-            };
-            AcceptedContentCodings(text.join(","));
-        }
-    }
-}
+// Why a file that is there is not sent.
+hidden enum StaticRefusal is Error = (
+    // The path or Accept-Encoding cannot be read.
+    unreadable,
+    // The client takes no coding that there is.
+    unacceptable
+);
 
 hidden object StaticValidator {
     has tag is EntityTag;
 
     StaticValidator(facts is FileStat, coding is string) {
-        let value = facts.identity()::Identity::device.string() + "-" +
-            facts.identity().inode().string() + "-" + facts::Shape::size.string() + "-" +
-            facts.times().modification().unix_duration()::Span::seconds.int().string() + "-" +
-            facts.times().change().unix_duration()::Span::seconds.int().string() + "-" + coding;
+        let value = facts::Identity::device.string() + "-" +
+            facts::Identity::inode.string() + "-" + facts::Shape::size.string() + "-" +
+            facts.modified().unix_duration().nanoseconds().string() + "-" +
+            facts.changed().unix_duration().nanoseconds().string() + "-" + coding;
         tag = EntityTag(value: value, weak: true);
     }
 
@@ -962,132 +729,34 @@ hidden object StaticValidator {
     }
 }
 
-hidden object StaticPreconditions {
-    has head is Headers;
-    has tag is EntityTag;
-    has date is HttpDate;
-    has reference is Instant;
-
-    StaticPreconditions(head is Headers, tag is EntityTag, date is HttpDate, reference is Instant) {
-        self.head = head;
-        self.tag = tag;
-        self.date = date;
-        self.reference = reference;
-    }
-
-    status() is int {
-        let matches = head.values(HeaderName("If-Match"));
-        if matches.size() > 0 {
-            let strings is @string = matches.map() -> field {
-                field;
-            };
-            if !ParsedEntityTags(strings.join(",")).tags().strong_matches(tag) {
-                return 412;
-            }
-        }
-        else {
-            let fields = head.values(HeaderName("If-Unmodified-Since"));
-            if fields.size() == 1 {
-                let valid is @HttpDate = try {
-                    [
-                        HttpDate(
-                            ParsedHttpDate(origin: fields.item(0), reference: reference).instant()
-                        )
-                    ];
-                }
-                catch e is InvalidHttpDate {
-                    [];
-                };
-                if valid.size() == 1 && date.order(valid[0]) == Order.greater {
-                    return 412;
-                }
-            }
-        }
-        let none_matches = head.values(HeaderName("If-None-Match"));
-        if none_matches.size() > 0 {
-            let strings is @string = none_matches.map() -> field {
-                field;
-            };
-            if ParsedEntityTags(strings.join(",")).tags().weak_matches(tag) {
-                return 304;
-            }
-        }
-        else {
-            let fields = head.values(HeaderName("If-Modified-Since"));
-            if fields.size() == 1 {
-                let valid is @HttpDate = try {
-                    [
-                        HttpDate(
-                            ParsedHttpDate(origin: fields.item(0), reference: reference).instant()
-                        )
-                    ];
-                }
-                catch e is InvalidHttpDate {
-                    [];
-                };
-                if valid.size() == 1 && date.order(valid[0]) != Order.greater {
-                    return 304;
-                }
-            }
-        }
-        200;
-    }
-}
-
-// Metadata validators are weak; no date-only or tag If-Range can certify byte
-// identity under in-place filesystem mutation. Such requests receive full 200.
-hidden object StaticIfRange {
-    has head is Headers;
-
-    StaticIfRange(head is Headers, tag is EntityTag, date is HttpDate) {
-        self.head = head;
-    }
-
-    allowed() is bool {
-        head.values(HeaderName("If-Range")).size() == 0;
-    }
-}
-
+// The ranges that a request asks for in a file of size bytes.
 hidden object StaticRanges {
-    has ranges is @ByteRange;
-    has present is bool;
+    has headers is Headers;
+    has size, maximum is int;
 
-    StaticRanges(head is Headers, size is int, maximum is int) {
-        let fields = head.values(HeaderName("Range"));
-        let empty is @ByteRange = [];
-        let selected = Atomic(empty);
-        let accepted = Atomic(false);
-        if fields.size() == 1 && maximum > 0 {
-            let parsed is @ByteRange = try {
-                let entries = ByteRanges(
-                    origin: fields.item(0),
-                    limits: ConditionalLimits(8192, maximum)
-                ).ranges(
-                    size
-                );
-                accepted.replace(true);
-                (0..entries.size()).map() -> index {
-                    entries.item(index);
-                };
-            }
-            catch e is InvalidRange {
-                [];
-            }
-            catch e is ConditionalLimitExceeded {
-                [];
-            };
-            selected.replace(parsed);
+    StaticRanges(headers is Headers, size is int, maximum is int) {
+        self.headers = headers;
+        self.size = size;
+        self.maximum = maximum;
+    }
+
+    // None for the whole file: no Range, one that cannot be read or has too many, or the last bytes of an empty file. No ranges
+    // when the file has none of them.
+    ranges() is Maybe<@ByteRange> {
+        let fields = headers.values("Range");
+        if fields.size() != 1 || maximum == 0 {
+            return Maybe<@ByteRange>.none;
         }
-        ranges = selected.value();
-        present = accepted.value();
-    }
-
-    values() is @ByteRange {
-        ranges;
-    }
-
-    present() is bool {
-        present;
+        let asked = try {
+            ByteRanges(fields[0], maximum);
+        }
+        catch e is HttpError {
+            return Maybe<@ByteRange>.none;
+        };
+        if size == 0 && asked.satisfiable(size) {
+            return Maybe<@ByteRange>.none;
+        }
+        Maybe.some(asked.within(size));
     }
 }
 
@@ -1123,9 +792,7 @@ hidden object StaticPiece {
     }
 
     bytes(start is int, size is int) is @byte {
-        (start..start + size).map() -> index {
-            data[index];
-        };
+        data.slice(start, start + size);
     }
 }
 
@@ -1136,16 +803,14 @@ hidden object StaticBody does BodyOpening {
 
     StaticBody(entry is RootedEntry, pieces is @StaticPiece) {
         size = pieces.reduce(0) -> used, piece {
-            confirm piece.size() <= 9007199254740991 - used
-                else throw InvalidStaticPolicy.because("response byte budget");
             used + piece.size();
         };
         reading = StaticBodyReading(entry: entry, pieces: pieces);
         opened = Atomic(false);
     }
 
-    length() is int {
-        size;
+    length() is Maybe<int> {
+        Maybe.some(size);
     }
 
     replayable() is bool {
@@ -1158,7 +823,8 @@ hidden object StaticBody does BodyOpening {
     }
 
     reading() is BodyReading {
-        confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the body was already opened");
         reading;
     }
 
@@ -1196,13 +862,14 @@ hidden object StaticBodyReading does BodyReading {
     }
 
     trailers() is Headers {
-        confirm finished.ready() else throw TrailersUnavailable.unavailable;
+        confirm finished.ready()
+            else throw InvalidState.because("trailers are known at the end of the body");
         Headers();
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        confirm !self.closed() else throw BodyClosed.closed;
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !self.closed() else throw InvalidState.because("the body is closed");
         if finished.ready() {
             return [];
         }
@@ -1295,12 +962,6 @@ hidden object StaticDigest {
     }
 }
 
-// A request path that does not name a file below the root.
-enum InvalidStaticPath is Error = (invalid);
-
-// A policy that cannot be used; reason says why.
-enum InvalidStaticPolicy is Error = (because(reason is string));
-
 // A file changed while it was being served.
 enum StaticFileChanged is Error = (changed);
 
@@ -1310,10 +971,10 @@ test "static policy defaults bound ranges and disable optional file modes" {
     test.is(policy::Settings::ranges, 16);
     test.is(policy::Settings::names, 1024);
     test.ok(try {
-        StaticPolicy(indexes: ["../outside"], listing: false, precompressed: false);
+        StaticPolicy(indexes: ["../outside"]);
         false;
     }
-    catch e is InvalidStaticPolicy {
+    catch e is InvalidArgument {
         true;
     });
 }
@@ -1336,7 +997,7 @@ hidden object StaticDispatch {
             cancellation: Cancellation().cancelling()
         );
         let request = Request(
-            target: OriginTarget(path: path, query: Maybe<string>.none),
+            target: RequestTarget(path: path, query: Maybe<string>.none),
             headers: headers
         );
         (await routes.handling(request, context)).response();
@@ -1366,40 +1027,25 @@ hidden object StaticText {
 }
 
 async test "files are served below a route parameter with a cache rule and content tags" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "http-static-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "http-static-test-");
     let base = scratch.path();
-    Directory(path: base.child("css")).create();
-    let style = File(path: base.child("css").child("site.css"), mode: FileMode.writing);
-    style.text().write("body{}");
-    style.close();
-    let index = File(path: base.child("index.html"), mode: FileMode.writing);
-    index.text().write("<h1>hi</h1>");
-    index.close();
-    let root = FileRoot(directory: Directory(path: base));
+    Directory(base.child("css")).create();
+    File(base.child("css").child("site.css")).write("body{}");
+    File(base.child("index.html")).write("<h1>hi</h1>");
+    let root = FileRoot(Directory(base));
     let policy = StaticPolicy(
-        indexes: ["index.html"],
-        listing: false,
-        precompressed: false,
-        ranges: 16,
-        names: 1024,
         cache: "public, max-age=60",
         tags: FileTags.content
     );
     let files = StaticFiles(
         root: root,
-        media: StandardMediaTypes(),
         policy: policy,
-        random: SecureRandom(),
-        clock: SystemClock(),
         parameter: "file"
     );
     let table = StaticDispatch(
         Routes(
             routes: [
-                Route(method: Method.get, pattern: RoutePattern("/assets/*file"), handling: files)
+                Route(method: Method.get, pattern: "/assets/*file", handling: files)
             ],
             fallback: files
         )
@@ -1422,15 +1068,11 @@ async test "files are served below a route parameter with a cache rule and conte
     test.is(directory::Head::headers.text("Location"), "/assets/");
     test.is(await StaticText(await table.get("/assets/", Headers())).text(), "<h1>hi</h1>");
     test.is((await table.get("/assets/missing.txt", Headers()))::Head::status, Status.not_found);
-    let request = Request(target: OriginTarget(path: "/download", query: Maybe<string>.none));
-    let one = files.file_response(request, "css/site.css");
+    let request = Request(target: RequestTarget("/download"));
+    let one = files.response(request, "css/site.css");
     test.is(one::Head::status, Status.ok);
     test.is(await StaticText(one).text(), "body{}");
-    test.is(files.file_response(request, "../secret")::Head::status, Status.bad_request);
-    // The slash of the request says nothing about a file the program names (#1760).
-    let slashed = Request(target: OriginTarget(path: "/download/", query: Maybe<string>.none));
-    test.is(await StaticText(files.file_response(slashed, "css/site.css")).text(), "body{}");
-    test.is(await StaticText(files.file_response(request, "")).text(), "<h1>hi</h1>");
+    test.is(files.response(request, "../secret")::Head::status, Status.bad_request);
     root.close();
     scratch.close();
 }
@@ -1438,27 +1080,169 @@ async test "files are served below a route parameter with a cache rule and conte
 // #1460: the answers are dated on the clock the files were given: Date is its
 // now, and a file changed after that now is Last-Modified now.
 test "static files date their answers on the clock they are given" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "http-static-clock-"
-    );
+    let scratch = TemporaryDirectory(prefix: "http-static-clock-");
     let base = scratch.path();
-    let page = File(path: base.child("page.txt"), mode: FileMode.writing);
-    page.text().write("text");
-    page.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("page.txt")).write("text");
+    let root = FileRoot(Directory(base));
     let then = Instant(Duration(seconds: 1000000000.rat()));
     let files = StaticFiles(
         root: root,
-        media: StandardMediaTypes(),
-        policy: StaticPolicy(),
         clock: ManualClock(then)
     );
-    let request = Request(target: OriginTarget(path: "/page.txt", query: Maybe<string>.none));
-    let answer = files.file_response(request, "page.txt");
+    let request = Request(target: RequestTarget("/page.txt"));
+    let answer = files.response(request, "page.txt");
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
     test.is(answer::Head::headers.text("Last-Modified"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();
     scratch.close();
+}
+
+// A directory with page.txt of ten bytes and an empty file, asked with fields.
+hidden object StaticAsking {
+    has scratch is TemporaryDirectory;
+    has root is FileRoot;
+    has tags is FileTags;
+
+    StaticAsking(tags is FileTags) {
+        let folder = TemporaryDirectory(prefix: "http-static-ranges-");
+        File(folder.path().child("page.txt")).write("0123456789");
+        File(folder.path().child("empty.txt")).write("");
+        root = FileRoot(Directory(folder.path()));
+        scratch = folder;
+        self.tags = tags;
+    }
+
+    answer(name is string, headers is Headers) is Response {
+        let files = StaticFiles(
+            root: root,
+            policy: StaticPolicy(
+                indexes: [],
+                listing: false,
+                precompressed: false,
+                ranges: 2,
+                names: 16,
+                tags: tags
+            )
+        );
+        files.response(Request(target: RequestTarget("/" + name), headers: headers), name);
+    }
+
+    async text(name is string, headers is Headers) is string {
+        let body = self.answer(name, headers).body().reading();
+        defer body.close();
+        Utf8Decoded(await body.bytes(1000)).string();
+    }
+
+    close() is void {
+        root.close();
+        scratch.close();
+    }
+}
+
+async test "a range of a file is a part of it, several are parts of one body, and too many are the whole file" {
+    let asking = StaticAsking(FileTags.content);
+    defer asking.close();
+    let ranged = (text is string) is Headers {
+        Headers(Header("Range", text));
+    };
+    let one = asking.answer("page.txt", ranged("bytes=2-4"));
+    test.is(one::Head::status, Status.partial_content);
+    test.is(one::Head::headers.text("Content-Range"), "bytes 2-4/10");
+    test.is(one::Head::headers.text("Content-Length"), "3");
+    test.is(await asking.text("page.txt", ranged("bytes=2-4")), "234");
+    test.is(await asking.text("page.txt", ranged("bytes=-3")), "789");
+    let two = asking.answer("page.txt", ranged("bytes=0-1, 5-6"));
+    test.ok(two::Head::headers.text("Content-Type").starts_with("multipart/byteranges; boundary="));
+    let whole = ["bytes=0-0,2-2,4-4", "bytes=x", "lines=1-2"];
+    for whole -> text {
+        test.is(asking.answer("page.txt", ranged(text))::Head::status, Status.ok);
+    }
+    let beyond = asking.answer("page.txt", ranged("bytes=10-"));
+    test.is(beyond::Head::status, Status.range_not_satisfiable);
+    test.is(beyond::Head::headers.text("Content-Range"), "bytes */10");
+    test.is(asking.answer("empty.txt", ranged("bytes=-5"))::Head::status, Status.ok);
+    test.is(
+        asking.answer("empty.txt", ranged("bytes=0-"))::Head::status,
+        Status.range_not_satisfiable
+    );
+}
+
+test "a file that the client has is not sent again, and If-Range keeps the ranges of the same content" {
+    let asking = StaticAsking(FileTags.content);
+    defer asking.close();
+    let tag = EntityTag(asking.answer("page.txt", Headers())::Head::headers);
+    let known = asking.answer("page.txt", Headers(Header("If-None-Match", tag.string())));
+    test.is(known::Head::status, Status.not_modified);
+    test.is(known::Head::headers.text("ETag"), tag.string());
+    test.is(
+        asking.answer("page.txt", Headers(Header("If-None-Match", "no quotes")))::Head::status,
+        Status.ok
+    );
+    test.is(
+        asking.answer("page.txt", Headers(Header("If-Match", "\"other\"")))::Head::status,
+        Status.precondition_failed
+    );
+    let part = (condition is string) is Status {
+        asking.answer(
+            "page.txt",
+            Headers(Header("Range", "bytes=0-1"), Header("If-Range", condition))
+        )::Head::status;
+    };
+    test.is(part(tag.string()), Status.partial_content);
+    test.is(part("\"other\""), Status.ok);
+    // The tag of the metadata is weak: it does not prove that the bytes are the same.
+    let plain = StaticAsking(FileTags.metadata);
+    defer plain.close();
+    let weak = EntityTag(plain.answer("page.txt", Headers())::Head::headers);
+    test.is(
+        plain.answer(
+            "page.txt",
+            Headers(Header("Range", "bytes=0-1"), Header("If-Range", weak.string()))
+        )::Head::status,
+        Status.ok
+    );
+}
+
+async test "a directory is its index, a listing or 403, and a compressed companion goes to who takes it" {
+    let scratch = TemporaryDirectory(prefix: "http-static-directory-");
+    defer scratch.close();
+    let base = scratch.path();
+    Directory(base.child("docs")).create();
+    Directory(base.child("bare")).create();
+    File(base.child("docs").child("start.html")).write("start");
+    File(base.child("bare").child("a & b.txt")).write("plain");
+    File(base.child("bare").child("a & b.txt.gz")).write("packed");
+    let root = FileRoot(Directory(base));
+    defer root.close();
+    let files = StaticFiles(
+        root: root,
+        policy: StaticPolicy(indexes: ["index.html", "start.html"], precompressed: true)
+    );
+    let get = (path is string, headers is Headers) is Response {
+        files.response(Request(target: RequestTarget(path), headers: headers));
+    };
+    test.is(await StaticText(get("/docs/", Headers())).text(), "start");
+    test.is(get("/docs?a=1", Headers())::Head::headers.text("Location"), "/docs/?a=1");
+    test.is(get("/docs/start.html/", Headers())::Head::status, Status.not_found);
+    test.is(get("/bare/", Headers())::Head::status, Status.forbidden);
+    for ["/../x", "/a%2Fb", "//docs", "/%5c"] -> path {
+        test.is(get(path, Headers())::Head::status, Status.bad_request);
+    }
+    let packed = get("/bare/a%20&%20b.txt", Headers(Header("Accept-Encoding", "gzip")));
+    test.is(packed::Head::headers.text("Content-Encoding"), "gzip");
+    test.is(packed::Head::headers.text("Content-Type"), "text/plain");
+    test.is(await StaticText(packed).text(), "packed");
+    test.is(await StaticText(get("/bare/a%20&%20b.txt", Headers())).text(), "plain");
+    let shown = StaticFiles(root: root, policy: StaticPolicy(listing: true)).response(
+        Request(target: RequestTarget("/bare/"))
+    );
+    test.ok(
+        (await StaticText(shown).text()).contains("<a href=\"./a%20%26%20b.txt\">a &amp; b.txt</a>")
+    );
+    // A path that the program gives does not depend on the slash of the request.
+    let named = files.response(Request(target: RequestTarget("/download/")), "docs/start.html");
+    test.is(await StaticText(named).text(), "start");
+    let folder = files.response(Request(target: RequestTarget("/download")), "docs");
+    test.is(await StaticText(folder).text(), "start");
 }

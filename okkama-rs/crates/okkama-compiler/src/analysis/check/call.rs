@@ -6,7 +6,7 @@
 //! аргументов (вывод generic-конструирования, тег `[]`); иначе аргументы
 //! проверяются сами по себе, а перегрузка выбирается по ним (§11.8).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::expected::Expected;
 use super::stmt::strip_grouping;
@@ -50,6 +50,16 @@ pub(super) struct Shape {
     /// Where each parameter's default value is declared (#149); empty when
     /// no parameter has one.
     pub defaults: Vec<Option<DefaultRef>>,
+}
+
+/// A call's arguments in parameter order, as `ExprKind::Call` holds them.
+#[derive(Default)]
+pub(super) struct Arranged {
+    pub args: Vec<Expr>,
+    /// The order they run in, when it is not parameter order (#1434).
+    pub order: Option<Box<[usize]>>,
+    /// Those that are expanded default values (#1642).
+    pub defaulted: Box<[usize]>,
 }
 
 /// A parameter's default value: the action or constructor declaring it.
@@ -341,6 +351,12 @@ impl Checker<'_, '_> {
         let Some(expr) = expr else {
             return Self::poisoned(span);
         };
+        let identity = (default.object, default.ctor, default.member, default.param);
+        if self.reg.active_defaults.contains(&identity) {
+            self.reg.error(expr.span, "Cyclic parameter default value");
+            return Self::poisoned(span);
+        }
+        self.reg.active_defaults.push(identity);
         let reported = self.reg.errors.len();
         let saved_module = self.module;
         let saved_barrier = self.barrier.replace(self.scopes.len());
@@ -368,6 +384,7 @@ impl Checker<'_, '_> {
         self.barrier = saved_barrier;
         self.module = saved_module;
         self.reg.set_module(saved_module);
+        self.reg.active_defaults.pop();
         let failed = self.reg.errors.drain(reported..).next();
         // A default that checks where it is declared may still fail at a
         // call (its value needs what the caller lacks: an async action to own
@@ -376,6 +393,10 @@ impl Checker<'_, '_> {
         // and is said only if nothing else was, since the declaration or the
         // call's types report their own errors (#1294).
         if let Some(failed) = failed {
+            if failed.message == "Cyclic parameter default value" {
+                self.reg.errors.push(failed);
+                return Self::poisoned(span);
+            }
             let name = self.param_name(&default);
             self.reg.default_failures.push(SemanticError::invalid(
                 self.module,
@@ -715,7 +736,7 @@ impl Checker<'_, '_> {
         shape: &Shape,
         what: &str,
         span: Span,
-    ) -> (Vec<Expr>, Option<Box<[usize]>>) {
+    ) -> Arranged {
         if shape.variadic && call.named() {
             let subject = what
                 .strip_prefix("Action ")
@@ -724,7 +745,7 @@ impl Checker<'_, '_> {
                 span,
                 format!("Variadic {subject} does not accept named arguments"),
             );
-            return (Vec::new(), None);
+            return Arranged::default();
         }
         let fixed_count = if shape.variadic {
             shape.params.len() - 1
@@ -748,7 +769,7 @@ impl Checker<'_, '_> {
             );
             let Ok(bound) = bound else {
                 // A duplicate diagnosed in call_arguments can reach a native.
-                return (Vec::new(), None);
+                return Arranged::default();
             };
             let mut written: Vec<Option<Arg>> = values.into_iter().map(Some).collect();
             for (slot, position) in slots.iter_mut().zip(bound) {
@@ -765,6 +786,7 @@ impl Checker<'_, '_> {
         // Each argument's place in the evaluation order: explicit ones by
         // written position, then defaults by parameter (#1434).
         let mut runs: Vec<(bool, usize)> = Vec::new();
+        let mut defaulted = Vec::new();
         for (index, (slot, (name, ty))) in slots.into_iter().zip(&shape.params[..fixed_count]).enumerate() {
             match slot {
                 Some((position, arg)) => {
@@ -774,6 +796,7 @@ impl Checker<'_, '_> {
                 }
                 None => {
                     if let Some(default) = shape.defaults.get(index).cloned().flatten() {
+                        defaulted.push(args.len());
                         args.push(self.param_default(default, ty, span));
                         runs.push((true, index));
                     }
@@ -838,13 +861,12 @@ impl Checker<'_, '_> {
                 span,
             ));
         }
-        (args, order)
+        Arranged { args, order, defaulted: defaulted.into_boxed_slice() }
     }
 
     fn call_result(
         callee: Callee,
-        args: Vec<Expr>,
-        order: Option<Box<[usize]>>,
+        Arranged { args, order, defaulted }: Arranged,
         result: Option<Ty>,
         is_async: bool,
         span: Span,
@@ -856,7 +878,7 @@ impl Checker<'_, '_> {
             result
         };
         Expr {
-            kind: ExprKind::Call { callee, args, order },
+            kind: ExprKind::Call { callee, args, order, defaulted },
             ty,
             diverges,
             span,
@@ -872,14 +894,14 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
-        if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
-            && let Some((id, explicit)) = self.variant_receiver(object) {
-                return self.variant_construct(id, explicit, name, args, expected, span);
-            }
         if let Some(arg) = args.iter().skip_while(|arg| arg.name.is_none()).find(|arg| arg.name.is_none()) {
             self.error(arg.span, "Positional argument after a named argument");
             return Self::poisoned(span);
         }
+        if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
+            && let Some((id, explicit)) = self.variant_receiver(object) {
+                return self.variant_construct(id, explicit, name, args, expected, span);
+            }
         match &strip_grouping(callee).kind {
             // Примитивные приведения важнее одноимённых локальных привязок (§6.6.1).
             ast::ExprKind::Name(name)
@@ -936,7 +958,7 @@ impl Checker<'_, '_> {
                 }
                 // `ns.Object(...)` и `ns.native(...)`: имя пространства, не локальная.
                 if let ast::ExprKind::Name(space) = &strip_grouping(object).kind
-                    && self.local(&space.text).is_none()
+                    && !self.has_local(&space.text)
                         && self.reg.is_namespace(self.module, &space.text)
                     {
                         return self.qualified_call(&space.text, name, args, span, expected);
@@ -961,7 +983,7 @@ impl Checker<'_, '_> {
     ) -> Option<Expr> {
         match &strip_grouping(object).kind {
             ast::ExprKind::Name(role_name)
-                if name.text == "fake" && self.local(&role_name.text).is_none() =>
+                if name.text == "fake" && !self.has_local(&role_name.text) =>
             {
                 let Some(TypeRef::Role(role)) = self.reg.find_type(self.module, &role_name.text)
                 else {
@@ -1057,11 +1079,10 @@ impl Checker<'_, '_> {
                 return Self::poisoned(span);
             }
         }
-        let (args, order) = self.arrange(call, &shape, &format!("Native action \"{name}\""), span);
+        let arranged = self.arrange(call, &shape, &format!("Native action \"{name}\""), span);
         Self::call_result(
             Callee::Native(native),
-            args,
-            order,
+            arranged,
             result,
             is_async,
             span,
@@ -1121,7 +1142,7 @@ impl Checker<'_, '_> {
         }
         let diverges = call.diverges || callee.diverges;
         // Positional only, so in parameter order.
-        let (args, _) = self.arrange(call, &shape, "Action value", span);
+        let Arranged { args, .. } = self.arrange(call, &shape, "Action value", span);
         let result = if action.is_async {
             Some(Ty::Future(action.result.clone().map(Box::new)))
         } else {
@@ -1405,14 +1426,15 @@ impl Checker<'_, '_> {
             .find(|fields| fields.len() == args.len())
             .or(shorthands.first())?;
         let named: Vec<String> = fields.iter().map(|field| format!("{}: …", info.fields[*field].name)).collect();
-        let suggestion = format!("{}({})", info.name, named.join(", "));
+        let name = self.type_name(&Ty::Object(object, Vec::new()));
+        let suggestion = format!("{}({})", name, named.join(", "));
         // With a full constructor too, positional calls of other arities stay valid.
         Some(if shorthands.len() == info.ctors.len() {
-            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", info.name)
+            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", name)
         } else {
             format!(
                 "No constructor of \"{}\" takes {} positional argument(s); the shorthand takes named ones: write {suggestion}",
-                info.name,
+                name,
                 args.len()
             )
         })
@@ -1474,7 +1496,7 @@ impl Checker<'_, '_> {
                 return Self::poisoned_call(span, call.into_values());
             }
             Err(false) => {
-                let declared = &self.reg.objects[object.0].name;
+                let declared = &name;
                 let candidates: Vec<&Shape> = shapes.iter().map(|(shape, ..)| shape).collect();
                 let message = format!(
                     "No constructor of \"{name}\" accepts ({}){}",
@@ -1525,7 +1547,7 @@ impl Checker<'_, '_> {
         } else {
             (shape, Vec::new())
         };
-        let (args, order) = self.arrange(call, &shape, &format!("Constructor \"{name}\""), span);
+        let Arranged { args, order, defaulted } = self.arrange(call, &shape, &format!("Constructor \"{name}\""), span);
         Expr {
             kind: ExprKind::Call {
                 callee: Callee::Ctor {
@@ -1536,6 +1558,7 @@ impl Checker<'_, '_> {
                 },
                 args,
                 order,
+                defaulted,
             },
             ty: Some(object_ty),
             diverges,
@@ -1554,11 +1577,11 @@ impl Checker<'_, '_> {
             .copied()
             .zip(args.iter().cloned())
             .collect();
-        info.methods
+        info.methods_named(name)
             .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name)
-            .map(|(index, method)| {
+            .copied()
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     Shape {
@@ -1841,6 +1864,15 @@ impl Checker<'_, '_> {
         let object_name = self.type_name(&Ty::Object(object, type_args.clone()));
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
+            if self.reg.keyed_families.contains_key(&(object, name.text.clone())) {
+                let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
+                let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
+                    .and_then(|tail| crate::syntax::lexer::lex(tail).tokens.into_iter().find(|token| token.kind == crate::syntax::token::TokenKind::LeftParen)).map(|token| name.span.end + token.span.end);
+                if let Some(at) = insertion {
+                    self.reg.error_fixed(name.span, message, Span::new(at, at), "=> ".into());
+                } else { self.error(name.span, message); }
+                return Self::poisoned(span);
+            }
             let message = format!("Object \"{object_name}\" has no action \"{}\"", name.text);
             if !self.other_regex_action(&Ty::Object(object, Vec::new()), name) {
                 self.error(name.span, message);
@@ -1854,10 +1886,47 @@ impl Checker<'_, '_> {
             self.error(at, message);
             return Self::poisoned(span);
         }
-        let hint = self.unique_shape(&shapes, args);
+        let display = self.reg.objects[object.0].methods[shapes[0].0].decl
+            .and_then(|decl| decl.keyed.as_deref().map(|(_, key)| (decl.name.text.clone(), key)));
+        let display_name = display.as_ref().and_then(|(family, key)| {
+            let module = self.reg.objects[object.0].module;
+            self.reg.action_key(module, key).map(|key| format!("{family}(=> {key})"))
+        });
+        let name = &ast::Name { text: display_name.unwrap_or_else(|| name.text.clone()), span: name.span };
+        let hint = if display.is_some() { Some(shapes[0].1.clone()) } else { self.unique_shape(&shapes, args) };
         let call = self.call_arguments(args, hint.as_ref());
         let plain: Vec<Shape> = shapes.iter().map(|(_, shape)| shape.clone()).collect();
-        let chosen = match self.select_overload(&call, &plain) {
+        let keyed = display.is_some();
+        if keyed {
+            let shape = &plain[0];
+            let mut invalid = false;
+            if !shape.variadic && let Some((_, at)) = &call.spread {
+                self.error(*at, "Unpack requires a variadic parameter");
+                invalid = true;
+            }
+            for (index, arg) in args.iter().enumerate() {
+                if let Some(name) = &arg.name {
+                    if !shape.params.iter().any(|(param, _)| param == &name.text) {
+                        self.error(name.span, format!("Unknown argument \"{}\"", name.text));
+                        invalid = true;
+                    }
+                } else if !shape.variadic && index >= shape.params.len() {
+                    self.error(arg.value.span, "Extra positional argument");
+                    invalid = true;
+                }
+            }
+            let prefix = call.values.iter().take_while(|arg| arg.name.is_none()).count();
+            let named = call.names();
+            for (index, (param, _)) in shape.params.iter().enumerate() {
+                let present = index < prefix || named.contains(param);
+                if !present && !shape.has_default(index) && !(shape.variadic && index + 1 == shape.params.len()) {
+                    self.error(name.span, format!("Missing required argument \"{param}\""));
+                    invalid = true;
+                }
+            }
+            if invalid { return Self::poisoned_call(span, call.into_values()); }
+        }
+        let chosen = match if keyed { Ok(0) } else { self.select_overload(&call, &plain) } {
             Ok(index) => index,
             Err(ambiguous) => {
                 let message = if ambiguous {
@@ -1903,7 +1972,7 @@ impl Checker<'_, '_> {
         let result = Ty::subst_result(info.result.as_ref(), &env);
         let is_async = info.is_async;
         let diverges = call.diverges || target.diverges;
-        let (args, order) = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
+        let arranged = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
         // Вызов на receiver потребляет successor-результат.
         Self::call_result(
             Callee::Method {
@@ -1911,8 +1980,7 @@ impl Checker<'_, '_> {
                 object,
                 method,
             },
-            args,
-            order,
+            arranged,
             result,
             is_async,
             span,
@@ -1985,7 +2053,7 @@ impl Checker<'_, '_> {
         let result = Ty::subst_result(info.methods[slot].result.as_ref(), &env);
         let is_async = info.methods[slot].is_async;
         let diverges = call.diverges || target.diverges;
-        let (args, order) = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
+        let arranged = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
         // Значение `self` в позиции receiver роли: граница роли.
         let target = match Self::ty_of(&target).taken() {
             Ty::Role(..) => target,
@@ -2000,8 +2068,7 @@ impl Checker<'_, '_> {
                 role,
                 slot,
             },
-            args,
-            order,
+            arranged,
             result,
             is_async,
             span,
@@ -2075,19 +2142,12 @@ impl Checker<'_, '_> {
             }
             values = vec![left, right];
         }
-        let call = ExprKind::Call {
-            callee: Callee::Test(name.text.clone()),
-            args: values,
-            order: None,
-        };
+        let callee = Callee::Test(name.text.clone());
         // `test.case` answers whether its block runs (#809).
         if name.text == "case" {
-            return Self::call_result(Callee::Test(name.text.clone()), match call {
-                ExprKind::Call { args, .. } => args,
-                _ => unreachable!(),
-            }, None, Some(Ty::Bool), false, span, false);
+            return Self::call_result(callee, Arranged { args: values, ..Arranged::default() }, Some(Ty::Bool), false, span, false);
         }
-        Self::unit(call, span)
+        Self::unit(ExprKind::Call { callee, args: values, order: None, defaulted: Box::default() }, span)
     }
 
     // ----- доступ к членам -----
@@ -2150,7 +2210,7 @@ impl Checker<'_, '_> {
             };
         }
         if let ast::ExprKind::Name(space) = &strip_grouping(receiver).kind
-            && self.local(&space.text).is_none() {
+            && !self.has_local(&space.text) {
                 if let Some(id) = self.reg.find_qualified_const(self.module, &space.text, &name.text) {
                     return self.const_value(id, span);
                 }
@@ -2280,11 +2340,11 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
     ) -> Option<crate::analysis::ty::EnumId> {
         match &strip_grouping(receiver).kind {
-            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => {
+            ast::ExprKind::Name(name) if !self.has_local(&name.text) => {
                 self.enum_named(&name.text)
             }
             ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
-                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                ast::ExprKind::Name(space) if !self.has_local(&space.text) => {
                     match self
                         .reg
                         .find_qualified(self.module, &space.text, &name.text)
@@ -2320,11 +2380,11 @@ impl Checker<'_, '_> {
             .zip(type_args.iter().cloned())
             .collect();
         let candidates: Vec<(usize, ActionTy, bool)> = info
-            .methods
-            .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name.text && !method.successor && !method.variadic)
-            .map(|(index, method)| {
+            .methods_named(&name.text)
+            .iter().copied()
+            .filter(|index| !info.methods[*index].successor && !info.methods[*index].variadic)
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     ActionTy {
@@ -2418,7 +2478,12 @@ impl Checker<'_, '_> {
             visible.insert("$index_receiver".into(), (local, Self::ty_of(receiver)));
             inherited.remove("$index_receiver");
         }
+        let mut constants = HashMap::new();
+        for name in visible.keys().chain(inherited.keys()) {
+            if let Some(value) = self.constant_binding(name) { constants.insert(name.clone(), value); }
+        }
         let outer = Outer {
+            constants,
             visible,
             inherited,
             self_ty: if matches!(

@@ -1121,6 +1121,7 @@ pub const INT_ADD: u64 = 0;
 pub const INT_SUB: u64 = 1;
 pub const INT_MUL: u64 = 2;
 pub const INT_MOD: u64 = 3;
+pub const INT_DIV: u64 = 4;
 
 /// Exact integer arithmetic beyond the inline fast path.
 #[inline(never)]
@@ -1145,11 +1146,18 @@ pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Wor
             }
             &*l * &*r
         }
-        _ => {
+        INT_MOD => {
             if r.is_zero() {
                 return fail(ctx, runtime, FailureKind::Program("Modulo by zero".into()));
             }
             &*l % &*r
+        }
+        _ => {
+            // #1686: the words of `rat.new`, which `(a / b).int()` was before.
+            if r.is_zero() {
+                return fail(ctx, runtime, FailureKind::Program("Division by zero".into()));
+            }
+            &*l / &*r
         }
     };
     let word = runtime.heap.big(result);
@@ -1158,7 +1166,7 @@ pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Wor
     }
     // #1147 (A4): machine code checks no status after add, subtract or multiply without a memory budget or polling.
     debug_assert!(
-        op == INT_MOD || ctx.status == OK || runtime.limits.memory.is_some() || runtime.polled(),
+        op >= INT_MOD || ctx.status == OK || runtime.limits.memory.is_some() || runtime.polled(),
         "an int operation failed where machine code does not check"
     );
     word
@@ -2029,7 +2037,7 @@ mod embedding_tests {
     /// refused before any analysis indexes it.
     #[test]
     fn public_runtimes_verify_their_program() {
-        let source = "sparrow 21\nmodule \"bad\" \"1.0.0\"\ntype t0 int\n\
+        let source = "sparrow 22\nmodule \"bad\" \"1.0.0\"\ntype t0 int\n\
             function f0 \"f\" {\n registers [t0]\n params [r0]\n result t0\n 0: ret r0\n}\n";
         let good = okkama_sparrow::assemble(source).unwrap();
         assert!(Runtime::new(Loaded::verified(good.clone()).unwrap()).is_ok());
@@ -2039,7 +2047,7 @@ mod embedding_tests {
     }
 
     fn bridge_runtime() -> Box<Runtime> {
-        let source = "sparrow 21\nmodule \"bridge\" \"1.0.0\"\ntype t0 int\n\
+        let source = "sparrow 22\nmodule \"bridge\" \"1.0.0\"\ntype t0 int\n\
             function f0 \"sync\" {\n registers [t0, t0]\n params [r0, r1]\n result t0\n 0: ret r0\n}\n\
             function f1 \"async\" async {\n registers [t0]\n params [r0]\n result t0\n 0: ret r0\n}\n";
         Box::new(Runtime::new(Loaded::new(okkama_sparrow::assemble(source).unwrap())).unwrap())

@@ -1,20 +1,22 @@
-// #244: Сериализация SETTINGS.
+// The SETTINGS of a server.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/http2_settings" take Http2Settings, Http2SettingsWire;
-
-
+import "http/internal/http2_settings" take Http2Settings;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let data = Http2SettingsWire(Http2Settings(header_table: 4096, initial_window: 65535 + v, frame_size: 16384, streams: 100), true).bytes();
-        let contribution = data.reduce(0) -> s, b { s + b.int(); };
+        let data = Http2Settings(streams: 100, window: 65535 + v, head: 16384).frame(false).bytes();
+        let contribution = data.reduce(0) -> s, b {
+            s + b.int();
+        };
         self.run(i + 1, n, acc + contribution);
     }
 }

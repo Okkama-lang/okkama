@@ -11,7 +11,7 @@ module mail/imap_uid v1.0.0;
 // numbers; sets hold at most 4096 by default.
 
 import "collections/sequence" take Sequencing;
-import "collections/set" take Set, OrderedSet;
+import "collections/set" take OrderedSet;
 import "compare" take Comparing, Order;
 import "mime/media_type" take MimeItems, MimePosition;
 import "mail/imap_name" take ImapMailboxName;
@@ -309,7 +309,7 @@ hidden object ImapUidSnapshot {
 }
 
 hidden object ImapUidSeen {
-    has value is Set<string>;
+    has value is OrderedSet<string>;
 
     ImapUidSeen() {
         let empty is @string = [];
@@ -321,7 +321,7 @@ hidden object ImapUidSeen {
     }
 
     addition(origin is string) is ^ImapUidSeen {
-        let extended = value.addition(origin);
+        let extended = value + origin;
         ^value = extended;
     }
 }

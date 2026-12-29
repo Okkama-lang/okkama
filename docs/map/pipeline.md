@@ -23,6 +23,22 @@ trace.
 Where one ownership rule lives in several rows, rules.md lists them. The aim is lowering plus the runtime, with
 one elaboration pass (#909) and one debug-only checker (#910).
 
+Static keyed object actions (`=>`, #1629 phase A) keep each flat declaration’s key, optional binding, name and
+parameter spans in the AST. Registry collection gives each variant a separate
+internal method name; `analysis/check/keyed.rs` evaluates literal/const keys,
+checks canonical typed duplicates and family result consistency, and indexes values per
+object/name to select one method before ordinary argument binding.
+Object methods have a cached name index; ordinary overload identities use a hash of
+parameter types and the variadic flag, preserving declaration order and IR suffixes (#1631).
+Local visibility probes never allocate closure captures. The key binding is a constant
+initializer in THIR, omitted when unused. Lowering
+uses the existing direct method call and adds no ABI parameter or instruction.
+IDE indexing retains the chosen variant's signature and source definition;
+unknown keys supply typo fixes and editable source variant stubs. Source edits and key
+completion use only accessible enum spellings; incomplete signature help canonicalizes
+literals and visible constants, including comments before the selector. Documentation
+extracts every key and its parameter signature from each flat source declaration.
+
 Static equality (#1349/#1350) belongs to `analysis/check/comparable.rs`: registry-cached
 object/variant declaration summaries reach a finite fixpoint, recording a fixed refusal
 and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.
@@ -45,6 +61,17 @@ search results and IDE documentation. `ide::build` selects declarations using
 analysis spans; std path completion uses the same public inventory and editor
 overlays, resolving selected entries through LSP `completionItem/resolve`.
 This path neither lowers bodies nor generates or executes code.
+
+Template editor support (#1624) lives in CLI `lsp/template.rs`: the server compiles the standard
+`template2/generate` once to session-local bytecode and generates buffers in a private temporary tree.
+The generated text overlays `target/generated/` with project-relative `.ok` paths (#1628) for normal import resolution; scalar source-map
+spans translate diagnostics and editor queries to `.tok` positions in the negotiated encoding. Generated
+modules with an ownership header and v1 map redirect definition targets to the template.
+Template2 registries contain one flat keyed `render` action per source template,
+in sorted key order; ordinary argument checking owns errors for the selected key.
+The editor offers key completion, signature help and typo fixes from that family.
+“Add key” creates a new `.tok` under Blade's configured root, refuses existing
+files and path escapes, then runs normal Blade generation and refreshes overlays.
 
 
 Documentation checks (#514) consume that same public model. `doc::examples`

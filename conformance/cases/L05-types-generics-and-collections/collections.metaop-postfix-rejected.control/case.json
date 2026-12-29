@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-postfix-rejected.control",
   "title": "collections.metaop-postfix-rejected.control",
-  "purpose": "Prefix metaoperator syntax, unary precedence and array/regex interoperability",
+  "purpose": "The postfix spelling is refused; the offending expression is repaired to ([+] numbers).",
   "level": "L05",
   "contracts": [
     {
@@ -29,8 +29,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "#1619",
-    "expected_basis": "Prefix metaoperator syntax, unary precedence and array/regex interoperability"
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "The postfix spelling is refused; the offending expression is repaired to ([+] numbers)."
   },
   "status": "mandatory",
   "requires": {

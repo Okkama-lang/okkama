@@ -1,24 +1,26 @@
 module json v1.0.0;
 
-import "numbers/bigint" take BoundedPower;
-import "math/decimal" take Decimal;
-import "numbers/bigint" take BigPowerLimitExceeded;
-import "compare" take Order;
-import "cell" take Cell;
-import "runtime/number_text" take int_parse_valid, int_parse;
-import "runtime/utf" take utf8_encode, utf8_decode;
-import "runtime/json" take JsonSplitState, json_split_state, json_split_feed, json_split_finish,
-    json_split_next, json_split_item, json_split_error, json_split_offset;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
-import "runtime/json" take JsonParseState, JsonNodeState, json_parse_state, json_parse_bytes_state,
-    json_parse_valid, json_parse_offset, json_parse_line, json_parse_column, json_parse_message,
-    json_parse_duplicate, json_parse_has_duplicate, json_parse_root, json_node_kind,
-    json_node_boolean, json_node_number, json_node_text, json_node_size, json_node_item,
-    json_member_value, json_member_position, json_member_text, json_member_spelling,
-    json_member_boolean, json_member_int, json_text_node, json_number_node, json_boolean_node,
-    json_null_node, json_array_node, json_object_node, json_node_write, json_node_pointer,
-    json_member_names, json_member_values, json_node_items, json_repeated_name;
+import "collections/iteration" take Batching;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "io" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Reading;
+import "math/decimal" take Decimal;
+import "numbers/bigint" take BigPowerLimitExceeded, BoundedPower;
+import "operators" take Adding, Subtracting;
+import "runtime/json" take JsonNodeState, JsonParseState, JsonSplitState, json_array_node,
+    json_boolean_node, json_member_boolean, json_member_float, json_member_int, json_member_kind,
+    json_member_names, json_member_position, json_member_spelling, json_member_text,
+    json_member_value, json_member_values, json_node_boolean, json_node_float, json_node_item,
+    json_node_items, json_node_kind, json_node_number, json_node_pointer, json_node_size,
+    json_node_text, json_node_write, json_null_node, json_number_node, json_object_merged,
+    json_object_node, json_object_without, json_parse_bytes_state, json_parse_column,
+    json_parse_duplicate, json_parse_has_duplicate, json_parse_line, json_parse_message,
+    json_parse_offset, json_parse_root, json_parse_state, json_parse_valid, json_repeated_name,
+    json_split_error, json_split_items, json_split_offset, json_split_rest, json_split_state,
+    json_text_node;
+import "runtime/number_text" take int_parse, int_parse_valid;
 
 // JSON values: one immutable Json, parsed or built in code, read without
 // casts and written by the runtime in one call.
@@ -43,10 +45,12 @@ import "runtime/json" take JsonParseState, JsonNodeState, json_parse_state, json
 //     let reply = Json(
 //         JsonField("id", 4711),
 //         JsonField("customer", Json(JsonField("name", "Ada"))),
-//         JsonField("tags", Json(items: [Json("new"), Json("vip")])),
+//         JsonField("tags", ["new", "vip"]),
 //     );
+//     reply + JsonField("state", "paid") - "tags";    // a changed copy
 //     reply.string();                                 // compact text
-//     reply.pretty(2);                                // indented text
+//     reply.pretty();                                 // indented text
+//     file <- reply <- "\n";                          // its UTF-8, wherever bytes are written
 //
 // Everything that goes wrong is a JsonError. Reads check kinds: a value of
 // another kind is JsonError.wrong_kind, a missing member or index
@@ -54,9 +58,11 @@ import "runtime/json" take JsonParseState, JsonNodeState, json_parse_state, json
 // JsonError.invalid_number; each names the RFC 6901 pointer of the value
 // ("" is the root). Strict RFC 8259 parsing keeps member order, rejects
 // repeated names (JsonError.duplicate_member_at) and nests at most 128 values deep
-// unless told otherwise. Numbers are exact: Decimal, int or int, never
-// float. Text output writes numbers positionally while that stays short
-// (integers up to 21 digits, fractions down to 1e-6) and exactly otherwise.
+// unless told otherwise. Numbers are kept as they are written: int() reads an
+// integer of up to 4096 bits, number() any number exactly, and float() gives
+// the nearest float. Text output writes numbers positionally while that stays
+// short (integers up to 21 digits, fractions down to 1e-6) and exactly
+// otherwise.
 
 // Which of the six JSON kinds a value is.
 //
@@ -69,7 +75,7 @@ import "runtime/json" take JsonParseState, JsonNodeState, json_parse_state, json
 enum JsonKind = (null_value, boolean_value, number_value, string_value, array_value, object_value);
 
 // One JSON value, parsed or built: read it without casts, write it in one call.
-object Json {
+object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> {
     has node is JsonNodeState;
     has root is JsonNodeState;
 
@@ -163,6 +169,51 @@ object Json {
         root = made;
     }
 
+    // An array of strings: Json(["new", "vip"]).
+    Json(strings is @string) {
+        let made = json_array_node(strings.map() -> value {
+            json_text_node(value);
+        });
+        node = made;
+        root = made;
+    }
+
+    // An array of ints.
+    Json(ints is @int) {
+        let made = json_array_node(ints.map() -> value {
+            json_number_node(value.string());
+        });
+        node = made;
+        root = made;
+    }
+
+    // An array of floats, each written as its shortest exact decimal.
+    Json(floats is @float) {
+        let made = json_array_node(floats.map() -> value {
+            json_number_node(value.string());
+        });
+        node = made;
+        root = made;
+    }
+
+    // An array of exact decimals.
+    Json(decimals is @Decimal) {
+        let made = json_array_node(decimals.map() -> value {
+            json_number_node(value.string());
+        });
+        node = made;
+        root = made;
+    }
+
+    // An array of true and false.
+    Json(booleans is @bool) {
+        let made = json_array_node(booleans.map() -> value {
+            json_boolean_node(value);
+        });
+        node = made;
+        root = made;
+    }
+
     // A document of the runtime, as ParsedJson makes it.
     Json(node is JsonNodeState) {
         self.node = node;
@@ -231,16 +282,21 @@ object Json {
         }
     }
 
-    // The exact integer of any size; fractions and exponents beyond 4096 bits
-    // are JsonError.invalid_number.
-    integer() is int {
-        ExactJsonNumber(exact: self.number(), origin: self).integer();
+    // This number as the nearest float; one past its range is the largest.
+    float() is float {
+        try {
+            json_node_float(node);
+        }
+        catch failure is NativeFailure {
+            throw self.wrong(JsonKind.number_value);
+        }
     }
 
-    // A builtin int: the integer must fit the signed 64-bit range.
+    // This integer. A fraction, or an integer of more than 4096 bits, is
+    // JsonError.invalid_number; number() reads those.
     int() is int {
         let spelling = self.spelling();
-        if spelling.length() <= 18 && int_parse_valid(spelling, 10) {
+        if spelling.length() <= 1233 && int_parse_valid(spelling, 10) {
             int_parse(spelling, 10);
         }
         else {
@@ -302,26 +358,39 @@ object Json {
         values;
     }
 
+    // The members in document order, each a name and its value:
+    // `for order.fields() -> field { field::Member::name; }`.
+    fields() is @JsonField {
+        let names = self.names();
+        let values = self.values();
+        (0..names.size()).map() -> index {
+            JsonField(names[index], values[index]);
+        };
+    }
+
+    // This object with the member: a new one is the last, one of the same
+    // name is replaced in its place.
+    plus(other is JsonField) is Json {
+        self.merged(Json(other));
+    }
+
+    // This object without the member called name; the same when it has none.
+    minus(name is string) is Json {
+        try {
+            Json(json_object_without(node, name));
+        }
+        catch failure is NativeFailure {
+            throw self.wrong(JsonKind.object_value);
+        }
+    }
+
     // This object with the members of other: a member of both takes other's
     // value in this object's place, and other's new members follow in its
     // order.
     merged(other is Json) is Json {
-        let mine = self.names();
-        let theirs = other.names();
-        let kept is @JsonField = mine.map() -> name {
-            if other.has(name) {
-                JsonField(name, other.get(name));
-            }
-            else {
-                JsonField(name, self.get(name));
-            }
-        };
-        let added is @JsonField = theirs.filter() -> name {
-            !self.has(name);
-        }.map() -> name {
-            JsonField(name, other.get(name));
-        };
-        Json(kept + added);
+        self.expect(JsonKind.object_value);
+        let theirs = JsonObjectOf(origin: other).json();
+        Json(json_object_merged(node, theirs::Node::state));
     }
 
     // Whether this object has the member, even when it is null.
@@ -344,30 +413,14 @@ object Json {
     // kind is still JsonError.wrong_kind. presence(name) keeps absent and null
     // apart.
     maybe(name is string) is JsonMaybeReader {
-        JsonMaybeReader(
-            origin: self.presence(name),
-            owner: Maybe.some(self),
-            location: "",
-            names: [name]
-        );
+        self.expect(JsonKind.object_value);
+        JsonMaybeReader(owner: self, name: name);
     }
 
     // The member read three ways: present, null or absent.
     presence(name is string) is JsonPresenceReader {
-        let position = self.position(name);
-        let found is Presence<Json> = if position < 0 {
-            Presence.missing;
-        }
-        else {
-            let value = Json(json_member_value(node, position), root);
-            if value.kind() == JsonKind.null_value {
-                Presence.none;
-            }
-            else {
-                Presence.some(value);
-            }
-        };
-        JsonPresenceReader(origin: found);
+        self.expect(JsonKind.object_value);
+        JsonPresenceReader(owner: self, name: name);
     }
 
     // Members read in one runtime call; a member that is missing, of another
@@ -391,7 +444,17 @@ object Json {
         }
     }
 
-    // The member as an int; a fraction or a number past 64 bits is
+    // The member as the nearest float.
+    float(name is string) is float {
+        try {
+            json_member_float(node, name);
+        }
+        catch failure is NativeFailure {
+            self.get(name).float();
+        }
+    }
+
+    // The member as an int; a fraction, or an integer of more than 4096 bits, is
     // JsonError.invalid_number.
     int(name is string) is int {
         try {
@@ -412,11 +475,6 @@ object Json {
         }
     }
 
-    // The member as an integer of any size.
-    integer(name is string) is int {
-        self.get(name).integer();
-    }
-
     // The member's array items: `order.list("items").map() -> line { … }`.
     list(name is string) is @Json {
         self.get(name).items();
@@ -427,10 +485,16 @@ object Json {
         json_node_write(node, -1);
     }
 
+    // The compact text as UTF-8, so that a value goes wherever bytes are written.
+    bytes() is @byte {
+        Utf8Encoded(json_node_write(node, -1)).bytes();
+    }
+
     // Indented JSON text: one member or item per line, indentation spaces
     // per level, ": " after names, no final line break.
-    pretty(indentation is int) is string {
-        confirm indentation >= 0 else throw JsonError.invalid_indentation(indentation);
+    pretty(indentation is int = 2) is string {
+        confirm indentation >= 0
+            else throw InvalidArgument.because("an indentation is zero or more spaces");
         json_node_write(node, indentation);
     }
 
@@ -488,7 +552,8 @@ hidden object JsonObjectNode {
 }
 
 // One member of an object: a name and its value. Scalars need no Json:
-// JsonField("id", 42), JsonField("name", "Ada"), JsonField("vip", true).
+// JsonField("id", 42), JsonField("name", "Ada"), JsonField("vip", true), and
+// neither do arrays of them: JsonField("tags", ["new", "vip"]).
 object JsonField {
     has member is string;
     has content is Json;
@@ -529,7 +594,43 @@ object JsonField {
         content = Json(value);
     }
 
-    // Read only by Json(fields), which writes the member.
+    // An array of values.
+    JsonField(name is string, items is @Json) {
+        member = name;
+        content = Json(items);
+    }
+
+    // An array of strings.
+    JsonField(name is string, strings is @string) {
+        member = name;
+        content = Json(strings);
+    }
+
+    // An array of ints.
+    JsonField(name is string, ints is @int) {
+        member = name;
+        content = Json(ints);
+    }
+
+    // An array of floats.
+    JsonField(name is string, floats is @float) {
+        member = name;
+        content = Json(floats);
+    }
+
+    // An array of exact decimals.
+    JsonField(name is string, decimals is @Decimal) {
+        member = name;
+        content = Json(decimals);
+    }
+
+    // An array of true and false.
+    JsonField(name is string, booleans is @bool) {
+        member = name;
+        content = Json(booleans);
+    }
+
+    // The member, as Json.fields() gives it.
     shows Member {
         // The unescaped JSON member name.
         name is string {
@@ -548,29 +649,17 @@ object JsonField {
 object ParsedJson {
     has state is JsonParseState;
 
-    // Parses text, at most 128 values deep; errors come with root().
-    ParsedJson(origin is string) {
-        state = json_parse_state(origin, 128);
-    }
-
-    // Parses text at most maximum_depth values deep.
-    ParsedJson(origin is string, maximum_depth is int) {
-        confirm maximum_depth > 0
-            else throw JsonError.invalid(0, 1, 1, "maximum JSON depth must be positive");
+    // Parses text at most maximum_depth values deep; errors come with root().
+    ParsedJson(origin is string, maximum_depth is int = 128) {
+        confirm maximum_depth > 0 else throw InvalidArgument.because("a document is a value deep");
         state = json_parse_state(origin, maximum_depth);
     }
 
     // JSON as UTF-8 bytes, as a body or a file gives it: the parser checks the
     // UTF-8 itself, with no text in between. Bytes that are not UTF-8 are
     // JsonError.invalid where the valid prefix ends.
-    ParsedJson(origin is @byte) {
-        state = json_parse_bytes_state(origin, 128);
-    }
-
-    // Parses UTF-8 bytes at most maximum_depth values deep.
-    ParsedJson(origin is @byte, maximum_depth is int) {
-        confirm maximum_depth > 0
-            else throw JsonError.invalid(0, 1, 1, "maximum JSON depth must be positive");
+    ParsedJson(origin is @byte, maximum_depth is int = 128) {
+        confirm maximum_depth > 0 else throw InvalidArgument.because("a document is a value deep");
         state = json_parse_bytes_state(origin, maximum_depth);
     }
 
@@ -599,69 +688,151 @@ object ParsedJson {
     }
 }
 
-// JSON items read as a stream gives them (#136), one at a time with bounded
-// memory: the elements of one top-level array, or values one after another
-// (NDJSON, or any whitespace between them).
+// JSON items read as a stream gives them (#136), with bounded memory: the
+// elements of one top-level array, or values one after another (NDJSON, or any
+// whitespace between them).
 //
-//     for await JsonItems(origin: upload) -> item {
-//         item.text("name");
-//     }
+//     for JsonItems(file) -> item { item.text("name"); }
+//     for await JsonItems(upload) -> item { item.text("name"); }
 //
 // A stream whose first significant byte is "[" is one array; its elements
 // are the items. Each item is parsed whole as ParsedJson parses bytes, so its
 // errors are JsonError.invalid with offsets inside the item; a broken stream
 // is JsonError.invalid at its byte offset in the stream, line and column 0.
-// An item may be 16 MiB and 128 levels deep unless told otherwise.
-object JsonItems {
-    has origin is AsyncReading;
+// The items before a mistake are given, then the error is thrown, each time it
+// is asked again. An item may be 16 MiB and 128 levels deep unless told
+// otherwise. The stream is not closed.
+object JsonItems does Batching<Json> {
+    has near is Maybe<Reading>;
+    has far is Maybe<AsyncReading>;
     has state is JsonSplitState;
     has maximum_depth is int;
+    // Items cut out and not yet given: those from given on.
+    has waiting is Atomic<@@byte>;
+    has given is Atomic<int>;
+    has ended is Atomic<bool>;
 
-    // Items of one array or NDJSON from a stream, each at most 16 MiB and 128
+    // Items of a reading, each at most maximum_item bytes and maximum_depth
     // values deep.
-    JsonItems(origin is AsyncReading) {
-        self.origin = origin;
-        state = json_split_state(16777216);
-        maximum_depth = 128;
-    }
-
-    // Items of a stream within these limits.
-    JsonItems(origin is AsyncReading, maximum_item is int, maximum_depth is int) {
+    JsonItems(
+        origin is Reading,
+        maximum_item is int = 16777216,
+        maximum_depth is int = 128
+    ) {
         confirm maximum_item > 0 && maximum_depth > 0
-            else throw JsonError.invalid(0, 1, 1, "item limits must be positive");
-        self.origin = origin;
+            else throw InvalidArgument.because("an item is a byte long and a value deep");
+        near = Maybe.some(origin);
+        far = Maybe<AsyncReading>.none;
         state = json_split_state(maximum_item);
         self.maximum_depth = maximum_depth;
+        let none_read is @@byte = [];
+        waiting = Atomic(none_read);
+        given = Atomic(0);
+        ended = Atomic(false);
     }
 
-    // The next item, or none after the last: for await walks it.
+    // Items of a source that is waited for; it is walked with for await.
+    JsonItems(
+        origin is AsyncReading,
+        maximum_item is int = 16777216,
+        maximum_depth is int = 128
+    ) {
+        confirm maximum_item > 0 && maximum_depth > 0
+            else throw InvalidArgument.because("an item is a byte long and a value deep");
+        near = Maybe<Reading>.none;
+        far = Maybe.some(origin);
+        state = json_split_state(maximum_item);
+        self.maximum_depth = maximum_depth;
+        let none_read is @@byte = [];
+        waiting = Atomic(none_read);
+        given = Atomic(0);
+        ended = Atomic(false);
+    }
+
+    // The next items, as many as a piece of the stream completes; none after the last.
+    batch() is @Json {
+        let origin = match near {
+            case Maybe.some(reading): reading;
+            case Maybe.none: throw InvalidState.because(
+                "a source that is waited for is walked with for await"
+            );
+        };
+        loop {
+            last if given.value() < waiting.value().size();
+            if self.done() {
+                return [];
+            }
+            self.take(origin.bytes(65536));
+        }
+        let read is Atomic<@Json> = Atomic([]);
+        for given.value()..waiting.value().size() -> index {
+            // One that is not JSON waits for the next batch, so that those before it are given.
+            let item = try {
+                self.parsed(index);
+            }
+            catch failure is JsonError {
+                confirm read.value().size() > 0 else throw failure;
+                return read.value();
+            };
+            read.replace(read.value() + [item]);
+            given.replace(index + 1);
+        }
+        read.value();
+    }
+
+    // The next item, or none after the last; for await walks the stream with it, whichever kind it is.
     async next() is Maybe<Json> {
         loop {
-            let status = json_split_next(state);
-            if status == "item" {
-                return Maybe.some(
-                    ParsedJson(origin: json_split_item(state), maximum_depth: maximum_depth).root()
-                );
-            }
-            if status == "end" {
+            last if given.value() < waiting.value().size();
+            if self.done() {
                 return Maybe<Json>.none;
             }
-            if status == "error" {
-                throw JsonError.invalid(json_split_offset(state), 0, 0, json_split_error(state));
-            }
-            let chunk = await origin.bytes(65536);
-            if chunk.size() == 0 {
-                json_split_finish(state);
-            }
-            else {
-                json_split_feed(state, chunk);
-            }
+            self.take(match far {
+                case Maybe.some(origin): await origin.bytes(65536);
+                case Maybe.none: self.read();
+            });
+        }
+        let index = given.value();
+        let item = self.parsed(index);
+        given.replace(index + 1);
+        Maybe.some(item);
+    }
+
+    hidden read() is @byte {
+        match near {
+            case Maybe.some(origin): origin.bytes(65536);
+            case Maybe.none: [];
+        }
+    }
+
+    hidden parsed(index is int) is Json {
+        ParsedJson(origin: waiting.value()[index], maximum_depth: maximum_depth).root();
+    }
+
+    // Whether the stream has ended; a mistake after the items given is thrown now.
+    hidden done() is bool {
+        let broken = json_split_error(state);
+        confirm broken == ""
+            else throw JsonError.invalid(json_split_offset(state), 0, 0, broken);
+        ended.value();
+    }
+
+    // The items that a piece completes; an empty one is the end.
+    hidden take(piece is @byte) is void {
+        given.replace(0);
+        if piece.size() == 0 {
+            ended.replace(true);
+            waiting.replace(json_split_rest(state));
+        }
+        else {
+            waiting.replace(json_split_items(state, piece));
         }
     }
 }
 
 // JSON values written one per line, as NDJSON (#136):
-// await JsonLines(destination: output).write(item).
+// await JsonLines(output).write(item). A Writing needs none of it:
+// file <- item <- "\n".
 object JsonLines {
     has destination is AsyncWriting;
 
@@ -672,256 +843,183 @@ object JsonLines {
 
     // Writes the item as compact JSON and a LF.
     async write(item is Json) is void {
-        await destination.write(utf8_encode(item.string() + "\n"));
+        await destination.write(Utf8Encoded(item.string() + "\n"));
     }
 }
 
 // A selected member: missing and JSON null remain distinct.
 object JsonPresenceReader {
-    has origin is Presence<Json>;
+    has owner is Json;
+    has name is string;
 
     // Made by Json.presence(name); not constructed directly.
-    JsonPresenceReader(:origin);
+    JsonPresenceReader(:owner, :name);
 
     // The member as a node of any kind.
     node() is Presence<Json> {
-        origin;
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.get(name));
+        }
     }
 
     // Keep the Json object for strict reads of its members.
     object() is Presence<Json> {
-        match origin {
-            case Presence.some(value) {
-                confirm value.kind() == JsonKind.object_value
-                    else throw JsonError.wrong_kind(
-                        value.pointer(),
-                        JsonKind.object_value,
-                        value.kind()
-                    );
-                Presence.some(value);
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(JsonObjectOf(origin: owner.get(name)).json());
         }
     }
 
     // The member as a string, null, or absent.
     text() is Presence<string> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.text());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.text(name));
         }
     }
 
     // The member as an int, null, or absent.
     int() is Presence<int> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.int());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.int(name));
+        }
+    }
+
+    // The member as the nearest float, null, or absent.
+    float() is Presence<float> {
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.float(name));
         }
     }
 
     // The member as true or false, null, or absent.
     boolean() is Presence<bool> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.boolean());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.boolean(name));
         }
     }
 
-    // The member as a number, null, or absent.
+    // The member as an exact number, null, or absent.
     number() is Presence<Decimal> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.number());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
-        }
-    }
-
-    // The member as an integer of any size, null, or absent.
-    integer() is Presence<int> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.integer());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.number(name));
         }
     }
 
     // The member's items, null, or absent.
     list() is Presence<@Json> {
-        match origin {
-            case Presence.some(value) {
-                Presence.some(value.items());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+        match json_member_kind(owner::Node::state, name) {
+            case -1: Presence.missing;
+            case 0: Presence.none;
+            case _: Presence.some(owner.list(name));
         }
     }
 }
 
 // The same readers with missing and JSON null folded into Maybe.none.
 object JsonMaybeReader {
-    has origin is JsonPresenceReader;
-    // The value the member was asked of; its pointer is a search of the
-    // document, made only when pointer() asks (#1687).
-    has owner is Maybe<Json>;
-    // Where the names below begin when there is no owner.
-    has location is string;
-    // The names from there to the member.
-    has names is @string;
+    // The last value there is on the way, the member asked of it, and the
+    // members asked of that one, which are absent.
+    has owner is Json;
+    has name is string;
+    has beyond is @string;
 
     // Made by Json.maybe(name); not constructed directly.
-    JsonMaybeReader(origin is JsonPresenceReader, location is string) {
-        self.origin = origin;
-        self.location = location;
-        owner = Maybe<Json>.none;
-        names = [];
-    }
-
-    // The member that names lead to from owner, or from location without one.
-    JsonMaybeReader(
-        origin is JsonPresenceReader,
-        owner is Maybe<Json>,
-        location is string,
-        names is @string
-    ) {
-        self.origin = origin;
+    JsonMaybeReader(owner is Json, name is string, beyond is @string = []) {
         self.owner = owner;
-        self.location = location;
-        self.names = names;
+        self.name = name;
+        self.beyond = beyond;
     }
 
     // There and not null.
     present() is bool {
-        match origin.node() {
-            case Presence.some(found) {
-                true;
-            }
-            case Presence.none {
-                false;
-            }
-            case Presence.missing {
-                false;
-            }
-        }
+        beyond.size() == 0 && json_member_kind(owner::Node::state, name) > 0;
     }
 
-    // The pointer of the member, for errors.
+    // The pointer of the member, for errors; it is searched for when asked (#1687).
     pointer() is string {
-        let start = match owner {
-            case Maybe.some(value): value.pointer();
-            case Maybe.none: location;
+        let steps = ([name] + beyond).map() -> step {
+            "/" + JsonPointerToken(step).string();
         };
-        let steps is @string = names.map() -> name {
-            "/" + JsonPointerToken(name).string();
-        };
-        start + steps.join("");
+        owner.pointer() + steps.join("");
     }
 
     // A member of this member; absent whenever this one is absent or null.
     maybe(name is string) is JsonMaybeReader {
-        match origin.node() {
-            case Presence.some(found) {
-                found.maybe(name);
-            }
-            case Presence.none {
-                self.absent(name);
-            }
-            case Presence.missing {
-                self.absent(name);
-            }
+        if self.present() {
+            owner.get(self.name).maybe(name);
+        }
+        else {
+            JsonMaybeReader(owner: owner, name: self.name, beyond: beyond + [name]);
         }
     }
 
     // The member as a node of any kind.
     node() is Maybe<Json> {
-        origin.node().fold();
+        if self.present(): Maybe.some(owner.get(name)) else: Maybe<Json>.none;
     }
 
     // The member, or none when it is absent or null.
     object() is Maybe<Json> {
-        origin.object().fold();
+        if self.present(): Maybe.some(
+            JsonObjectOf(origin: owner.get(name)).json()
+        ) else: Maybe<Json>.none;
     }
 
     // The member as a string, or none.
     text() is Maybe<string> {
-        origin.text().fold();
+        if self.present(): Maybe.some(owner.text(name)) else: Maybe<string>.none;
     }
 
     // The member as an int, or none.
     int() is Maybe<int> {
-        origin.int().fold();
+        if self.present(): Maybe.some(owner.int(name)) else: Maybe<int>.none;
+    }
+
+    // The member as the nearest float, or none.
+    float() is Maybe<float> {
+        if self.present(): Maybe.some(owner.float(name)) else: Maybe<float>.none;
     }
 
     // The member as true or false, or none.
     boolean() is Maybe<bool> {
-        origin.boolean().fold();
+        if self.present(): Maybe.some(owner.boolean(name)) else: Maybe<bool>.none;
     }
 
-    // The member as a number, or none.
+    // The member as an exact number, or none.
     number() is Maybe<Decimal> {
-        origin.number().fold();
-    }
-
-    // The member as an integer of any size, or none.
-    integer() is Maybe<int> {
-        origin.integer().fold();
+        if self.present(): Maybe.some(owner.number(name)) else: Maybe<Decimal>.none;
     }
 
     // The member's items, or none.
     list() is Maybe<@Json> {
-        origin.list().fold();
+        if self.present(): Maybe.some(owner.list(name)) else: Maybe<@Json>.none;
     }
+}
 
-    hidden absent(name is string) is JsonMaybeReader {
-        let nothing is Presence<Json> = Presence.missing;
-        JsonMaybeReader(
-            origin: JsonPresenceReader(origin: nothing),
-            owner: owner,
-            location: location,
-            names: names + [name]
-        );
+// A value that has to be an object.
+hidden object JsonObjectOf {
+    has origin is Json;
+
+    JsonObjectOf(:origin);
+
+    json() is Json {
+        let actual = origin.kind();
+        confirm actual == JsonKind.object_value
+            else throw JsonError.wrong_kind(origin.pointer(), JsonKind.object_value, actual);
+        origin;
     }
 }
 
@@ -942,94 +1040,69 @@ object JsonPointerToken {
 
 test "511 exact int JSON preserves large values presence and bounded reads" {
     let huge is int = 123456789012345678901234567890;
-    test.is(Json(huge).integer(), huge);
-    test.is(ParsedJson(Json(huge).string()).root().integer(), huge);
+    test.is(Json(huge).int(), huge);
+    test.is(ParsedJson(Json(huge).string()).root().int(), huge);
     let doc = ParsedJson("{\"n\":123456789012345678901234567890,\"nil\":null}").root();
-    test.is(doc.integer("n"), huge);
-    test.is(doc.maybe("n").integer() else 0, huge);
+    test.is(doc.int("n"), huge);
+    test.is(doc.maybe("n").int() else 0, huge);
     test.is(
-        match doc.presence("n").integer() {
+        match doc.presence("n").int() {
             case Presence.some(n): n;
             case _: 0;
         },
         huge
     );
-    test.ok(match doc.presence("absent").integer() {
+    test.ok(match doc.presence("absent").float() {
         case Presence.missing: true;
         case _: false;
     });
-    test.ok(match doc.presence("nil").integer() {
+    test.ok(match doc.presence("nil").int() {
         case Presence.none: true;
         case _: false;
     });
-    test.ok(match doc.maybe("nil").integer() {
+    test.ok(match doc.maybe("nil").int() {
         case Maybe.none: true;
         case _: false;
     });
     for ["0.5", "-1.5", "1e1234"] -> invalid {
         test.ok(try {
-            ParsedJson(invalid).root().integer();
+            ParsedJson(invalid).root().int();
             false;
         }
         catch error is JsonError {
             true;
         });
     }
-    test.ok(try {
-        Json(huge).int();
-        false;
-    }
-    catch error is JsonError {
-        true;
-    });
-    test.is(ParsedJson("1e1233").root().integer(), 10.pow(1233));
-    test.is(ParsedJson("-1200e2").root().integer(), -120000);
+    test.is(ParsedJson("1e1233").root().int(), 10.pow(1233));
+    test.is(ParsedJson("-1200e2").root().int(), -120000);
 }
 
-// An exact integer. Reconstructing a positive decimal exponent bounds the
-// power of ten to 4096 bits; this is not a limit on int itself.
+// The integer of a number that is not a short run of digits. Its size is
+// checked before it is made: a million digits take seconds to read, and a
+// document may come from anybody.
 hidden object ExactJsonNumber {
     has exact is Decimal;
     has origin is Json;
 
     ExactJsonNumber(:exact, :origin);
 
-    integer() is int {
-        confirm exact.exponent() >= 0
-            else throw JsonError.invalid_number(
-                origin.pointer(),
-                exact.string(),
-                "integer required"
-            );
-        if exact.exponent() == 0 {
-            exact.coefficient();
+    int() is int {
+        confirm exact.exponent() >= 0 else throw self.refusal("integer required");
+        confirm exact.string().length() <= 1300
+            else throw self.refusal("integer exceeds 4096 bits");
+        let scale = try {
+            BoundedPower(base: 10).int(exact.exponent(), 4096);
         }
-        else {
-            let scale = try {
-                BoundedPower(base: 10).int(exact.exponent(), 4096);
-            }
-            catch failure is BigPowerLimitExceeded {
-                throw JsonError.invalid_number(
-                    origin.pointer(),
-                    exact.string(),
-                    "integer exceeds 4096 bits"
-                );
-            };
-            (exact.coefficient() * scale);
-        }
+        catch failure is BigPowerLimitExceeded {
+            throw self.refusal("integer exceeds 4096 bits");
+        };
+        let value = exact.coefficient() * scale;
+        confirm value.abs() < 2.pow(4096) else throw self.refusal("integer exceeds 4096 bits");
+        value;
     }
 
-    // A builtin int: an integer in the signed 64-bit range.
-    int() is int {
-        let integer = self.integer();
-        confirm integer.order(9223372036854775807) != Order.greater
-            && integer.order(-9223372036854775808) != Order.less
-            else throw JsonError.invalid_number(
-                origin.pointer(),
-                integer.string(),
-                "integer outside int range"
-            );
-        integer;
+    hidden refusal(reason is string) is JsonError {
+        JsonError.invalid_number(origin.pointer(), exact.string(), reason);
     }
 }
 
@@ -1095,7 +1168,6 @@ object JsonLocation {
 // - `invalid`: Invalid JSON text, with zero-based byte offset and one-based line and column, plus a message.
 // - `duplicate_member`: Building an object supplied the same member name more than once.
 // - `duplicate_member_at`: Parsing found a repeated name, with its byte offset and one-based line and column.
-// - `invalid_indentation`: Pretty-print indentation must be nonnegative; amount was refused.
 enum JsonError is Error = (
     wrong_kind(pointer is string, expected is JsonKind, actual is JsonKind),
     missing(
@@ -1114,8 +1186,7 @@ enum JsonError is Error = (
         offset is int,
         line is int,
         column is int
-    ),
-    invalid_indentation(amount is int)
+    )
 );
 
 test "values built in code are written compact and pretty" {
@@ -1160,10 +1231,10 @@ test "values built in code are written compact and pretty" {
             Json(1).pretty(-1);
             "";
         }
-        catch JsonError.invalid_indentation(amount) {
-            amount.string();
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        "-1"
+        "an indentation is zero or more spaces"
     );
     for [
         ["404", "404"],
@@ -1271,8 +1342,7 @@ test "reads check kinds and name the pointer" {
     test.is(numbers[4].int(), 123456789012345678);
     test.is(numbers[5].int(), 1234567890123456789);
     test.is(numbers[2].number().string(), "5e-1");
-    test.is(numbers[6].integer().string(), "9223372036854775808");
-    //test.is(try { numbers[2].int(); ""; } catch failure is JsonError { failure.text(); }, "JSON number 5e-1 at /a~1b/~0/2: integer required");
+    test.is(numbers[6].int().string(), "9223372036854775808");
     //test.is(try { numbers[6].int(); ""; } catch failure is JsonError { failure.pointer(); }, "/a~1b/~0/6");
     test.is(doc.text("s") + doc.get("o").text("k"), "xv");
     test.is(doc.boolean("t"), true);
@@ -1690,28 +1760,28 @@ test "typed member readers preserve absence and reject invalid values" {
         true
     );
     test.is(
-        match doc.presence("absent").integer() {
+        match doc.presence("absent").float() {
             case Presence.missing: true;
             case _: false;
         },
         true
     );
     test.is(
-        match doc.maybe("absent").integer() {
+        match doc.maybe("absent").float() {
             case Maybe.none: true;
             case _: false;
         },
         true
     );
     test.is(
-        match doc.presence("nil").integer() {
+        match doc.presence("nil").float() {
             case Presence.none: true;
             case _: false;
         },
         true
     );
     test.is(
-        match doc.maybe("nil").integer() {
+        match doc.maybe("nil").float() {
             case Maybe.none: true;
             case _: false;
         },
@@ -1757,11 +1827,11 @@ test "typed member readers preserve absence and reject invalid values" {
         "1.25"
     );
     test.is(
-        (doc.maybe("big").integer() else panic "unexpected absence").string(),
+        (doc.maybe("big").int() else panic "unexpected absence").string(),
         "9223372036854775808"
     );
     test.is(
-        (doc.presence("big").integer().fold() else panic "unexpected absence").string(),
+        (doc.presence("big").int().fold() else panic "unexpected absence").string(),
         "9223372036854775808"
     );
     test.is((doc.maybe("items").list() else panic "unexpected absence").size(), 0);
@@ -1793,16 +1863,6 @@ test "typed member readers preserve absence and reject invalid values" {
             location
         },
         "/decimal"
-    );
-    test.is(
-        try {
-            doc.maybe("big").int();
-            "no error";
-        }
-        catch JsonError.invalid_number(location, _, _) {
-            location
-        },
-        "/big"
     );
     test.is(
         try {
@@ -1866,16 +1926,6 @@ test "typed member readers preserve absence and reject invalid values" {
     );
     test.is(
         try {
-            doc.presence("big").int();
-            "no error";
-        }
-        catch JsonError.invalid_number(location, _, _) {
-            location
-        },
-        "/big"
-    );
-    test.is(
-        try {
             doc.presence("flag").list();
             "no error";
         }
@@ -1918,10 +1968,13 @@ test "typed member readers preserve absence and reject invalid values" {
 
 test "json parses from UTF-8 bytes as from text" {
     let text = "{\"name\": \"Zoë 😀\", \"sizes\": [1, 2.5], \"none\": null}";
-    let parsed = ParsedJson(utf8_encode(text)).root();
+    let parsed = ParsedJson(Utf8Encoded(text).bytes()).root();
     test.is(parsed.text("name"), "Zoë 😀");
     test.is(parsed.string(), ParsedJson(text).root().string());
-    test.is(ParsedJson(origin: utf8_encode("[[1]]"), maximum_depth: 3).root().string(), "[[1]]");
+    test.is(
+        ParsedJson(origin: Utf8Encoded("[[1]]").bytes(), maximum_depth: 3).root().string(),
+        "[[1]]"
+    );
     let located = (origin is @byte) is string {
         try {
             ParsedJson(origin: origin, maximum_depth: 2).root().string();
@@ -1940,7 +1993,7 @@ test "json parses from UTF-8 bytes as from text" {
     };
     // Errors land where they would in the text, in characters.
     for ["[1,\n ]", "{\"ë\": tru}", "[[[1]]]", "", "1 2", "\"😀\\x\""] -> broken {
-        test.is(located(utf8_encode(broken)), textual(broken));
+        test.is(located(Utf8Encoded(broken).bytes()), textual(broken));
     }
     // Bytes that are not UTF-8 fail where the valid prefix ends, in characters.
     let stray is @byte = [
@@ -1968,7 +2021,7 @@ hidden object JsonTestUpload does AsyncReading {
     has position is Atomic<int>;
 
     JsonTestUpload(text is string) {
-        content = utf8_encode(text);
+        content = Utf8Encoded(text).bytes();
         position = Atomic(0);
     }
 
@@ -2011,7 +2064,7 @@ hidden object JsonTestOutput does AsyncWriting {
     }
 
     text() is string {
-        utf8_decode(written.value());
+        Utf8Decoded(written.value()).string();
     }
 }
 
@@ -2073,4 +2126,177 @@ async test "values are written one per line (#136)" {
     await lines.write(ParsedJson("{\"a\": [1, 2]}").root());
     await lines.write(ParsedJson("\"line\\nbreak\"").root());
     test.is(output.text(), "{\"a\":[1,2]}\n\"line\\nbreak\"\n");
+}
+
+test "arrays of scalars need no Json around each (#1778)" {
+    test.is(Json(["a", "b"]).string(), "[\"a\",\"b\"]");
+    test.is(Json([1, 123456789012345678901]).string(), "[1,123456789012345678901]");
+    test.is(Json([1.5, 1e300]).string(), "[1.5,1e300]");
+    test.is(Json([true, false]).string(), "[true,false]");
+    test.is(Json([Decimal("0.10")]).string(), "[0.1]");
+    let nothing is @string = [];
+    test.is(Json(nothing).string(), "[]");
+    let order = Json(
+        JsonField("tags", ["new", "vip"]),
+        JsonField("counts", [1, 2]),
+        JsonField("prices", [1.5]),
+        JsonField("exact", [Decimal("2.50")]),
+        JsonField("flags", [true]),
+        JsonField("lines", [Json(JsonField("sku", "A"))]),
+    );
+    test.is(
+        order.string(),
+        "{\"tags\":[\"new\",\"vip\"],\"counts\":[1,2],\"prices\":[1.5],\"exact\":[2.5],\"flags\":[true],\"lines\":[{\"sku\":\"A\"}]}"
+    );
+}
+
+test "a float is read from any number (#1778)" {
+    let doc = ParsedJson(
+        "{\"a\":0.1,\"b\":-3,\"c\":1e400,\"d\":\"1\",\"e\":[2.5E+1,1e-400],\"f\":null}"
+    ).root();
+    test.is(doc.float("a"), 0.1);
+    test.is(doc.float("b"), -3.0);
+    test.is(doc.float("c"), Decimal("1e400").float());
+    test.is(doc.get("e").at(0).float(), 25.0);
+    test.is(doc.get("e").at(1).float(), 0.0);
+    test.is(doc.maybe("a").float() else 9.0, 0.1);
+    test.is(doc.maybe("f").float() else 9.0, 9.0);
+    test.is(
+        try {
+            doc.float("d").string();
+        }
+        catch JsonError.wrong_kind(pointer, expected, actual) {
+            pointer + " " + JsonKindName(expected).string() + " " + JsonKindName(actual).string();
+        },
+        "/d number string"
+    );
+    test.throws(JsonError) {
+        doc.float("none");
+    };
+    test.throws(JsonError) {
+        doc.maybe("d").float();
+    };
+}
+
+test "a member is added, replaced and taken out of a copy (#1778)" {
+    let order = ParsedJson("{\"id\":7,\"state\":\"new\",\"note\":null}").root();
+    test.is(
+        (order + JsonField("tags", ["a"])).string(),
+        "{\"id\":7,\"state\":\"new\",\"note\":null,\"tags\":[\"a\"]}"
+    );
+    test.is(
+        (order + JsonField("state", "paid") - "note").string(),
+        "{\"id\":7,\"state\":\"paid\"}"
+    );
+    test.is((order - "none").string(), order.string());
+    test.is((Json(fields: []) + JsonField("a", 1)).string(), "{\"a\":1}");
+    test.is(order.string(), "{\"id\":7,\"state\":\"new\",\"note\":null}");
+    let list = ParsedJson("[{\"a\":[1]}]").root();
+    test.throws(JsonError) {
+        list + JsonField("a", 1);
+    };
+    test.throws(JsonError) {
+        list - "a";
+    };
+    test.throws(JsonError) {
+        order.merged(list);
+    };
+    // A value taken from a document stands at its place in the new one.
+    let moved = Json(JsonField("b", 0)) + JsonField("list", list.at(0));
+    test.is(moved.get("list").list("a")[0].pointer(), "/list/a/0");
+}
+
+test "the members of an object are walked with their names (#1778)" {
+    let order = ParsedJson("{\"id\":7,\"to\":{\"city\":\"Turin\"}}").root();
+    let shown = order.fields().map() -> field {
+        let value = field::Member::value;
+        field::Member::name + "=" + value.string() + "@" + value.pointer();
+    };
+    test.is(shown.join(" "), "id=7@/id to={\"city\":\"Turin\"}@/to");
+    test.throws(JsonError) {
+        Json([1]).fields();
+    };
+}
+
+test "a value is written wherever bytes are (#1778)" {
+    let buffer = ByteBuffer();
+    buffer <- Json(JsonField("name", "Zoë")) <- "\n" <- Json([1]) <- "\n";
+    test.is(Utf8Decoded(buffer.content()).string(), "{\"name\":\"Zoë\"}\n[1]\n");
+    let names = JsonItems(ByteBuffer("{\"n\":1} {\"n\":2}\n3")).map() -> item {
+        item.string();
+    };
+    test.is(names.join(" "), "{\"n\":1} {\"n\":2} 3");
+}
+
+test "the items before a mistake are given, then the mistake each time (#1778)" {
+    let items = JsonItems(ByteBuffer("1 2 tru 4"));
+    test.is(items.batch().size(), 2);
+    for 0..2 -> _again {
+        test.throws(JsonError) {
+            items.batch();
+        };
+    }
+    let cut = JsonItems(ByteBuffer("[1, 2,]"));
+    test.is(cut.batch().size(), 2);
+    for 0..2 -> _again {
+        test.is(
+            try {
+                cut.batch().size().string();
+            }
+            catch JsonError.invalid(offset, _line, _column, message) {
+                offset.string() + " " + message;
+            },
+            "6 a comma before ]"
+        );
+    }
+    test.is(JsonItems(ByteBuffer("")).batch().size(), 0);
+    test.throws(InvalidArgument) {
+        JsonItems(origin: ByteBuffer("1"), maximum_item: 0);
+    };
+    test.throws(InvalidArgument) {
+        ParsedJson("1", 0);
+    };
+    test.throws(InvalidState) {
+        JsonItems(JsonTestUpload("1")).batch();
+    };
+}
+
+async test "for await walks a reading too (#1778)" {
+    let total = Atomic(0);
+    for await JsonItems(ByteBuffer("[1, 20, 300]")) -> item {
+        total.replace(total.value() + item.int());
+    }
+    test.is(total.value(), 321);
+}
+
+test "an integer of more than 4096 bits is refused before it is read (#1778)" {
+    let nines = (10.pow(1233) - 1).string();
+    test.is(ParsedJson(nines).root().int() + 1, 10.pow(1233));
+    test.is(ParsedJson("-" + nines).root().int() - 1, -10.pow(1233));
+    let long = (10.pow(5000) - 1).string();
+    for ["9" + nines, "-9" + nines, long, long + "e1", "99e1233", "1e1234"] -> text {
+        test.is(
+            try {
+                ParsedJson("[" + text + "]").root().at(0).int();
+                "read";
+            }
+            catch JsonError.invalid_number(pointer, _spelling, reason) {
+                pointer + " " + reason;
+            },
+            "/0 integer exceeds 4096 bits"
+        );
+    }
+    test.is(ParsedJson(long).root().number().coefficient(), 10.pow(5000) - 1);
+}
+
+test "the steps of a pointer and what an absent member is asked (#1778)" {
+    test.is(JsonPointerToken("a/b~c").string(), "a~1b~0c");
+    test.is(JsonLocation("").string(), "the document root");
+    let order = Json(JsonField("id", 7), JsonField("note", Json()));
+    test.is(JsonMaybeReader(order, "id").pointer(), "/id");
+    test.ok(!JsonMaybeReader(order, "note").present());
+    test.is(JsonMaybeReader(order, "note").maybe("by").maybe("a/b").pointer(), "/note/by/a~1b");
+    test.is(JsonPresenceReader(owner: order, name: "id").float().fold() else 0.0, 7.0);
+    test.is(JsonPresenceReader(owner: order, name: "note").int(), Presence<int>.none);
+    test.is(JsonPresenceReader(owner: order, name: "by").int(), Presence<int>.missing);
 }

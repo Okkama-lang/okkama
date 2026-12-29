@@ -1,9 +1,9 @@
 // #244: http-cache-directives; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/cache_control" take CacheControl, CacheDeltaSeconds;
+import "http/cache_control" take CacheControl;
 import "http/date" take HttpDate;
-import "http/header" take Headers, Header;
+import "http" take Header, Headers;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "compare" take Order;
@@ -15,9 +15,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let control = CacheControl(Headers(Header("Cache-Control","max-age="+x+", public")));
-        let seconds = CacheDeltaSeconds(control.arguments("max-age")[0]).seconds();
+        let seconds = (control.maybe("max-age").int() else 0);
         let date = HttpDate(Instant(Duration(seconds: v.rat())));
-        let contribution = seconds+control.count("public")+(if date.order(date)==Order.equal { 1; } else { 0; });
+        let contribution = seconds+(if control.has("public") { 1; } else { 0; })+(if date.order(date)==Order.equal { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }
 }

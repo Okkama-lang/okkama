@@ -1,151 +1,96 @@
-module logging/level v1.0.0;
+module logging/level v2.0.0;
 
 // Log levels, from debug to critical.
 //
-//     LogLevelFromName("warning").level();             // LogLevel.warning
-//     LogLevelName(LogLevel.error).string();           // "ERROR"
-//     LogLevelOrder(left: LogLevel.info, right: LogLevel.error).order();   // less
+//     LogLevelName(LogLevel.error).string();                    // "ERROR"
+//     LogLevelName("warning").level();                          // LogLevel.warning
+//     LogLevelName(level) < LogLevelName(LogLevel.error);       // less than an error?
 
-import "compare" take Order;
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
 
 // How much a record matters.
 enum LogLevel = (debug, info, warning, error, critical);
 
-// The name of a level.
-object LogLevelName {
+// A level and its name, either made from the other. Names compare as their
+// levels do: debug is the least.
+object LogLevelName does Comparing<LogLevelName> {
     has origin is LogLevel;
 
-    // The level.
+    // The name of a level.
     LogLevelName(origin is LogLevel) {
         self.origin = origin;
+    }
+
+    // The level called text, in letters of any case; InvalidArgument for a name
+    // that is no level.
+    LogLevelName(text is string) {
+        origin = match text.lower() {
+            case "debug": LogLevel.debug;
+            case "info": LogLevel.info;
+            case "warning": LogLevel.warning;
+            case "error": LogLevel.error;
+            case "critical": LogLevel.critical;
+            else {
+                throw InvalidArgument.because(
+                    "a log level is debug, info, warning, error or critical, not \"" + text + "\""
+                );
+            }
+        };
+    }
+
+    // The level.
+    level() is LogLevel {
+        origin;
     }
 
     // `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
     string() is string {
         match origin {
-            case LogLevel.debug {
-                "DEBUG";
-            }
-            case LogLevel.info {
-                "INFO";
-            }
-            case LogLevel.warning {
-                "WARNING";
-            }
-            case LogLevel.error {
-                "ERROR";
-            }
-            case LogLevel.critical {
-                "CRITICAL";
-            }
+            case LogLevel.debug: "DEBUG";
+            case LogLevel.info: "INFO";
+            case LogLevel.warning: "WARNING";
+            case LogLevel.error: "ERROR";
+            case LogLevel.critical: "CRITICAL";
         }
     }
-}
 
-// A level read from its name.
-object LogLevelFromName {
-    has origin is string;
-
-    // The name.
-    LogLevelFromName(origin is string) {
-        self.origin = origin;
+    // less when this level matters less than the other.
+    order(other is LogLevelName) is Order {
+        self.rank().order(other.rank());
     }
 
-    // The level; InvalidLogLevel for another name.
-    level() is LogLevel {
-        confirm origin.length() > 0 && origin.length() <= 8
-            else throw InvalidLogLevel.origin(origin);
-        let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        let lower = "abcdefghijklmnopqrstuvwxyz";
-        let parts is @string = (0..origin.length()).map() -> index {
-            let char = origin.slice(index, index + 1);
-            let split = alphabet.split(char);
-            if split.size() == 2 {
-                lower.slice(split[0].length(), split[0].length() + 1);
-            }
-            else {
-                char;
-            }
-        };
-        match parts.join("") {
-            case "debug" {
-                LogLevel.debug;
-            }
-            case "info" {
-                LogLevel.info;
-            }
-            case "warning" {
-                LogLevel.warning;
-            }
-            case "error" {
-                LogLevel.error;
-            }
-            case "critical" {
-                LogLevel.critical;
-            }
-            else {
-                throw InvalidLogLevel.origin(origin);
-            }
-        }
-    }
-}
-
-// Levels compared.
-object LogLevelOrder {
-    has left, right is LogLevel;
-
-    // left and right.
-    LogLevelOrder(left is LogLevel, right is LogLevel) {
-        self.left = left;
-        self.right = right;
-    }
-
-    // less when left matters less than right.
-    order() is Order {
-        LogLevelRank(left).rank().order(LogLevelRank(right).rank());
-    }
-}
-
-hidden object LogLevelRank {
-    has origin is LogLevel;
-
-    LogLevelRank(origin is LogLevel) {
-        self.origin = origin;
-    }
-
+    // 0 for debug to 4 for critical.
     rank() is int {
         match origin {
-            case LogLevel.debug {
-                0;
-            }
-            case LogLevel.info {
-                1;
-            }
-            case LogLevel.warning {
-                2;
-            }
-            case LogLevel.error {
-                3;
-            }
-            case LogLevel.critical {
-                4;
-            }
+            case LogLevel.debug: 0;
+            case LogLevel.info: 1;
+            case LogLevel.warning: 2;
+            case LogLevel.error: 3;
+            case LogLevel.critical: 4;
         }
     }
 }
 
-// A name that is not a level.
-enum InvalidLogLevel is Error = (origin(origin is string));
-
-test "logging levels have canonical names and a portable severity order" {
-    test.is(LogLevelName(LogLevel.info).string(), "INFO");
-    test.ok(LogLevelFromName("wArNiNg").level() == LogLevel.warning);
-    test.ok(LogLevelOrder(left: LogLevel.debug, right: LogLevel.critical).order() == Order.less);
-    test.ok(try {
-        LogLevelFromName("trace").level();
-        false;
+test "levels have names, are read from them and compare" {
+    let names is @string = [
+        LogLevel.debug,
+        LogLevel.info,
+        LogLevel.warning,
+        LogLevel.error,
+        LogLevel.critical
+    ].map() -> level {
+        LogLevelName(level).string();
+    };
+    test.is(names, ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
+    for 0..names.size() -> index {
+        test.is(LogLevelName(names[index]).rank(), index);
+        test.is(LogLevelName(names[index].lower()).string(), names[index]);
     }
-    catch e is InvalidLogLevel {
-        true;
-    });
+    test.ok(LogLevelName("wArNiNg").level() == LogLevel.warning);
+    test.ok(LogLevelName(LogLevel.debug) < LogLevelName(LogLevel.critical));
+    test.ok(!(LogLevelName(LogLevel.error) < LogLevelName(LogLevel.error)));
+    test.throws(InvalidArgument) {
+        LogLevelName("trace");
+    };
 }

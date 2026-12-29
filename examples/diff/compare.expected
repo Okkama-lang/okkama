@@ -1,5 +1,5 @@
---- left
-+++ right
+--- server.ini
++++ server.ini.new
 @@ -1,4 +1,5 @@
  [server]
 -port = 80
@@ -7,8 +7,8 @@
  host = example.org
  workers = 4
 +tls = on
-*** left
---- right
+*** server.ini
+--- server.ini.new
 ***************
 *** 1,4 ****
   [server]

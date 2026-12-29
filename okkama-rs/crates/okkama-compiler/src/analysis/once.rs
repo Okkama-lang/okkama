@@ -12,14 +12,12 @@ use super::ty::ObjectId;
 const EFFECTFUL: &[&str] = &[
     "runtime/account",
     "runtime/application",
-    "runtime/crypto",
     "runtime/database",
     "runtime/db",
     "runtime/environment",
     "runtime/fs",
     "runtime/fs_root",
     "runtime/host_crypto",
-    "runtime/input_state",
     "runtime/locale",
     "runtime/net",
     "runtime/network",
@@ -35,8 +33,10 @@ const EFFECTFUL: &[&str] = &[
     "runtime/testing",
     "runtime/time",
     "runtime/tls_transport",
-    "runtime/x509",
 ];
+
+/// Natives that reach the world from a module whose others compute over their arguments only.
+const EFFECTFUL_NATIVES: &[(&str, &str)] = &[("runtime/x509", "system_certificates")];
 
 /// std modules whose objects hold shared, changing state.
 const STATEFUL: &[&str] = &["cell"];
@@ -120,8 +120,8 @@ impl<'b> Walk<'_, '_, 'b> {
                 Callee::Native(index) => {
                     let native = &self.reg.natives[*index];
                     let module = &self.reg.modules[native.module].name;
-                    EFFECTFUL
-                        .contains(&module.as_str())
+                    (EFFECTFUL.contains(&module.as_str())
+                        || EFFECTFUL_NATIVES.contains(&(module.as_str(), native.name.as_str())))
                         .then(|| format!("calls native {} of {module}", native.name))
                 }
                 Callee::Method { object, method, .. } => stateful(self.reg, *object)

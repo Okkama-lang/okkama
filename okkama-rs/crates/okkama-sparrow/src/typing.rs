@@ -168,7 +168,7 @@ impl<'a> Typing<'a> {
 
     fn entry(&self, map: Register) -> Result<(TypeRef, TypeRef), String> {
         match self.ty(map) {
-            Type::Map(k, v) if *self.resolve(*k) != Type::Never => Ok((*k, *v)),
+            Type::Map(k, v) | Type::MapBuilder(k, v) if *self.resolve(*k) != Type::Never => Ok((*k, *v)),
             other => Err(format!("r{} has type {}, expected a non-empty map", map.0, self.name(other))),
         }
     }
@@ -336,6 +336,7 @@ impl<'a> Typing<'a> {
             | I::IntSub { dst, left, right }
             | I::IntMul { dst, left, right }
             | I::IntMod { dst, left, right }
+            | I::IntDiv { dst, left, right }
             | I::IntAnd { dst, left, right }
             | I::IntOr { dst, left, right }
             | I::IntXor { dst, left, right }
@@ -831,7 +832,7 @@ impl<'a> Typing<'a> {
                 other => Err(format!("map.new defines a map, not {}", self.name(other))),
             },
             I::MapLen { dst, map } => {
-                if !matches!(self.ty(*map), Type::Map(..)) {
+                if !matches!(self.ty(*map), Type::Map(..) | Type::MapBuilder(..)) {
                     return Err(format!("map.len of non-map r{}", map.0));
                 }
                 self.define(dst.0, &int, "map.len")
@@ -1356,7 +1357,7 @@ mod abi_tests {
     fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
         use crate::abi::{Signature, Type as A};
         let program = crate::assemble_unverified(
-            r#"sparrow 21
+            r#"sparrow 22
 module "abi-1223" "1.0.0"
 type t0 int
 type t1 float

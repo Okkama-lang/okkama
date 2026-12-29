@@ -297,7 +297,7 @@ impl Session {
     /// error nothing changes: the published program and the runtime stay as they were.
     fn load(&mut self, input: Option<&str>) -> Result<(), String> {
         let mut decls = String::from(
-            "module repl;\nimport \"debug/dumper\" as repl_dumper;\nimport \"io/stdout\" as repl_io;\n",
+            "module repl;\nimport \"debug\" as repl_debug;\nimport \"io/stdout\" as repl_io;\n",
         );
         for import in &self.imports {
             decls.push_str(import);
@@ -312,7 +312,7 @@ impl Session {
         decls.push_str(&format!(
             "object {KEEPER}<T> {{ has value is T; {KEEPER}(:value); }}\n\
              object ReplShow {{ ReplShow(); show(value is any) is void \
-             {{ repl_io.Stdout().writeln(repl_dumper.Dumper(value).all()); }} }}\n\
+             {{ repl_io.Stdout().writeln(repl_debug.Dump(value).string()); }} }}\n\
              object ReplResources {{ ReplResources(); destroy {{}} }}\n\
              main() is int {{ let repl_resources = ReplResources(); 0; }}\n"
         ));

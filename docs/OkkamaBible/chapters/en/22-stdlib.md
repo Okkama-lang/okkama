@@ -40,7 +40,7 @@ into many small dialects unless something holds it together.
 ## 22.2 The reference: `json`
 
 Three modules were rewritten first, as exemplars for the rest: `json`,
-`fs/file` and the HTTP client. `json` is the one this chapter returns to,
+`fs` and the HTTP client. `json` is the one this chapter returns to,
 because it is small enough to read in full and touches every principle.
 
 {{example:22-json}}
@@ -54,14 +54,14 @@ no intermediate "node" object to unwrap. An optional member is read with
 `maybe(name)`, which answers a `Maybe` for each kind, so the default is
 written where the value is used: `order.maybe("note").text() else "none"`.
 
-Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; `string()` returns compact text and `pretty(2)` indents it. Numbers read exactly, without a `float`: `int()` requires a signed 64-bit integer, `integer()` returns an exact `int` of any size within its conversion limits, and `number()` returns a `Decimal`.
+Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; an array of scalars is written as one, `JsonField("tags", ["new", "vip"])`; `string()` returns compact text and `pretty()` indents it. A changed copy is made by operators, as with a map: `order + JsonField("state", "paid") - "tags"`. A number is kept as it was written, and the reader chooses: `int()` returns an integer of up to 4096 bits, `number()` an exact `Decimal`, `float()` the nearest `float`.
 
 The module's errors are `JsonError` values. Read failures name the value
 by its RFC 6901 pointer [@rfc6901]; parse failures instead carry a source
-offset, line and column, and formatting errors name the invalid indentation.
+offset, line and column.
 Asking for text where the
 document has a number is `JsonError.wrong_kind("/id", …)`, a missing member
-is `JsonError.missing`, a number that does not fit the integer asked for is
+is `JsonError.missing`, a fraction where an integer is asked for is
 `JsonError.invalid_number`. Parsing is strict RFC 8259 [@rfc8259]: member
 order is kept, a repeated name is an error rather than a silent overwrite,
 and nesting stops at 128 levels unless the caller allows more.
@@ -110,9 +110,8 @@ Five rules follow from it.
 
 Data that really is data still answers questions rather than exposing
 columns: a parsed `Accept-Encoding` header answers
-`AcceptedContentCodings("gzip;q=0.8, br").preference([ContentCoding("gzip"),
-ContentCoding("br")])` with the coding to use, `br`, not with a list of
-tokens and their weights.
+`AcceptedCodings("gzip;q=0.8, br").preferred("gzip", "br")` with the coding to
+use, `br`, not with a list of tokens and their weights.
 
 ## 22.4 Flat, short, one way
 
@@ -142,9 +141,9 @@ Several rules keep the surface flat.
   defaults replaces a family of overloads. The rule has a limit: an object
   with twenty-five actions is no improvement.
 - **Named arguments and safe defaults.** Constructors in std take named
-  arguments, `File(path: Path("notes.txt"), mode: FileMode.appending)`,
+  arguments, `TemporaryFile(directory: reports, prefix: ".report-")`,
   except a constructor of a single value, where a name adds nothing:
-  `Path("notes.txt")`. Every part with a sensible default has one, and the
+  `File("notes.txt")`. Every part with a sensible default has one, and the
   defaults are the safe ones. `HttpClient()` works as written, reaches only
   public endpoints and follows no redirects; a special case names only what
   differs.
@@ -157,16 +156,16 @@ Several rules keep the surface flat.
   `for doc.names() -> name { … }`, and rebuilt with `map`.
 - **One name, one meaning.** An action never returns an iterator in one
   module and an array under the same name in another. Actions that answer
-  are nouns, `lines()`, `content()`; verbs are commands that answer
+  are nouns, `lines()`, `text()`; verbs are commands that answer
   nothing, `write`, `close`. An object that computes one thing has no
   `value()` or `result()`: its action names the answer,
   `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, or is
   an adjective when the answer is yes or no, `FileEncoding(name).supported()`.
   When the review started, 406 actions answered under a generic name; they
   were renamed module by module.
-- **No dependency cycles.** A domain's errors live in a module below
-  everything that throws them, such as `fs/error`, and a lower concept never
-  imports a higher one.
+- **No dependency cycles.** A domain's errors live in the module that
+  throws them, or, when several do, in one below them all, and a lower concept
+  never imports a higher one.
 
 Each of these rules alone would be a matter of taste. Together they make
 the library predictable: a reader who has met `json` can guess the shape of
@@ -229,10 +228,7 @@ spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
 can still construct a `SystemClock()` anywhere it likes. The library itself
-does so only in its own tests and in defaults its signatures show. The one
-clock a caller does not hand in is a `Logger`'s, for the timestamps of its
-records, which nothing compares; `NamedLogging(clock:)` takes one when a
-test wants fixed timestamps.
+does so only in its own tests and in defaults its signatures show.
 
 ## 22.7 Failures and asynchrony
 
@@ -243,19 +239,19 @@ throws. The second voice gets the same care as the first.
 `enum X is Error = (…)`, whose cases say what went wrong: a missing file is
 `FileError.not_found(path)`, a JSON value of the wrong kind is
 `JsonError.wrong_kind(pointer, …)`, a status number with a registered name
-given as `other` is `InvalidStatus.named(code)`. The cases carry what the
+given as `other` is `HttpError.status(code)`. The cases carry what the
 caller needs to act — the path, the pointer, the refused value — and never
-only a message to be parsed. The enum lives in a module below everything
-that throws it, `fs/error` below `fs/file` and `fs/directory`, so throwing
-it never creates an import cycle.
+only a message to be parsed. The enum lives in the module that throws it,
+or, when several modules do, in one below them all: `fs/watch` and `fs/root`
+take `FileError` from `fs`, so throwing it never creates an import cycle.
 
 **Natives are translated at the border.** The runtime reports a failed
 host call as a `NativeFailure` with a short code such as `"not_found"` or
 `"would_block"`. Domain wrappers catch it and throw their own domain's error,
 or, when the code
-means something ordinary, turn it into an ordinary answer. `File.lock`
+means something ordinary, turn it into an ordinary answer. `OpenFile.lock`
 does both: `"would_block"`, another lock in the way, becomes `Maybe.none`;
-anything else goes through `FileFailure`, in `fs/error`, which turns it into
+anything else goes through `FileFailure`, in `fs`, which turns it into
 the `FileError` that names the path. Low-level standard-stream writes and
 flushes deliberately expose `NativeFailure` of `core.stdio` instead.
 
@@ -322,14 +318,16 @@ the vocabulary of every structured source in std.
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
+| settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
-| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` for an empty/short field; `MissingCsvColumn` for an unknown header |
+| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` for an empty field; `CsvError.missing_column` for an unknown name |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
 
 The readers share a vocabulary: `text`, `int` and `boolean` ask for typed
 values, and invalid reads use domain errors. CSV's `text` returns `""` for
 an empty or short field; its numeric and boolean reads instead throw
-`MissingCsvValue`. Where the source supports them, `list` reads a collection
+`CsvError.missing`. Where the source supports them, `list` reads a collection
 and `get` steps into a nested value. A `maybe` reader answers a `Maybe`, so
 the default sits where the value is used. Each domain keeps
 what is its own — a query parameter may be given twice and `list` reads
@@ -358,8 +356,8 @@ batch when one runs out (#465). A file of text, a socket and a stream of
 directory entries are all walked with the same `for`, and none of them has
 to allocate an object per item, as a cursor would.
 
-**Read to the end, carry across.** Two objects in `io/transfer` replace the
-read loop modules used to repeat (#130): `ReadUntilEnd(origin: reader,
+**Read to the end, carry across.** Two objects in `io` replace the read
+loop modules used to repeat (#130): `ReadUntilEnd(origin: reader,
 limit: …)` reads a source to its end and refuses one longer than the
 limit, and `Copy(from: reader, to: writer)` carries every byte across, 64
 KiB at a time, and answers how many it carried. Both accept a synchronous
@@ -367,10 +365,11 @@ or an asynchronous source; neither flushes nor closes anything it was not
 asked to.
 
 **Structured data in pieces.** `json` reads a stream item by item with
-bounded memory (#136): `for await JsonItems(origin: upload) -> item` walks
+bounded memory (#136): `for JsonItems(file) -> item`, or `for await` over a source that
+is waited for, walks
 the elements of one top-level array or a sequence of values (NDJSON), each
-item parsed whole and read as in Section 22.10, and `JsonLines` writes
-values one per line. A broken stream is a `JsonError` at the byte offset
+item parsed whole and read as in Section 22.10, and a line is
+written with `file <- item <- "\n"`. A broken stream is a `JsonError` at the byte offset
 where it broke, so a log of a million records fails at the one that is
 wrong, not at an offset nobody can find.
 
@@ -378,7 +377,7 @@ wrong, not at an offset nobody can find.
 or an object that does `ByteSource`, such as `Utf8Encoded`.
 A chain such as `writer <- "header: " <- payload <- "\n"` reads left
 to right and stops at the first failed write. A write takes the whole
-source or throws `IncompleteWrite.after(written)` with the number of bytes
+source or throws `IoError.incomplete(written)` with the number of bytes
 taken; it never retries, flushes or closes behind the caller's back.
 
 ## 22.12 `okkama man`: the reference lives in the source
@@ -499,20 +498,23 @@ library of five hundred modules drifts fast.
 
 The encoding modules show the style at its smallest. Every codec is two
 objects, named for what they hold once the work is done:
-`Base64Encoded(origin: bytes).string()` is the text, and
-`Base64Decoded(origin: text).bytes()` the bytes; `Utf8Encoded`,
+`Base64Encoded(bytes).string()` is the text, and
+`Base64Decoded(text).bytes()` the bytes; `Utf8Encoded`,
 `Utf8Decoded`, `QuotedPrintableEncoded`, `Base85Decoded` and the rest
-follow the same shape. Choices that vary — an alphabet, a byte order — are
-named arguments (`Base64Alphabet.url`, `ByteOrder.little`), never a second
-family of objects. Base64 defaults to the standard alphabet; UTF-16 and
-UTF-32 require an explicit byte order, and Base85 requires an alphabet.
+follow the same shape. Choices that vary — an alphabet, the padding, a byte
+order — are arguments (`Base64Alphabet.url`, `padding: false`,
+`ByteOrder.little`), never a second family of objects. What has a usual
+answer defaults to it: Base64 to the standard alphabet with padding, UTF-16
+and UTF-32 to big-endian. Base85 has none, and requires an alphabet.
 
-Decoding is strict. Input that is not exactly the encoding fails with the
-domain's error, carrying the offset of the first violation:
-`InvalidBase64.at(offset)`, `InvalidUtf8.at(offset)`. Offsets count Unicode
-scalars for text inputs and bytes for byte inputs, so they point at what a
-person sees in the input. There is no "lenient" mode that repairs, skips or
-replaces: a decoder that guesses produces data nobody asked for.
+Decoding is strict. Input that is not exactly the encoding fails with the one
+error of the domain, carrying the name of the encoding and the offset of the
+first violation: `EncodingError.malformed(encoding, offset)`. Offsets count
+Unicode scalars for text inputs and bytes for byte inputs, so they point at
+what a person sees in the input. No decoder repairs, skips or replaces on its
+own: one that guesses produces data nobody asked for. The single exception is
+asked for by name — `Utf8Decoded(bytes).lenient()` puts U+FFFD where the bytes
+are not UTF-8, for a log or a stream whose damage must not stop the reader.
 
 The objects are thin; the work is done by natives, and how it is done is
 not part of the API. 0.5.8 rewrote most of them without changing a single
@@ -582,14 +584,15 @@ reports its failures as its own named errors.
 
 `CsvRecords` reads a document with a header, and each record answers by
 column name (`record.int("qty")`), so the program never counts columns.
-`CsvString` writes rows back and quotes only what needs quoting: the field
-with a comma, and the field with a quote, whose quote doubles. The dialect
-(separator, quote and line end) is a value passed to both sides. The
-default ends lines with CRLF, as RFC 4180 does, so a document with bare
-`\n` lines needs its own dialect. A malformed document is refused whole:
-`InvalidCsv` names the offset, and the text-backed reader hands out no partial
-rows. The asynchronous reader can already have delivered valid earlier rows
-when a later part of its stream fails.
+`Csv` writes rows, each value by its own `string()`, and quotes only what
+needs quoting: the field with a comma, and the field with a quote, whose
+quote doubles. The dialect (separator, quote and line end) is a value. A
+document that is read may end its lines with LF or CRLF; a written one ends
+them with CRLF, as RFC 4180 does, unless the dialect says otherwise. A
+malformed document is refused whole: `CsvError.invalid` names the line, the
+column and the reason, and no record of it is given. `CsvReading` reads a
+file or an upload as it comes, in the same words, with `for` or `for await`;
+it has already given the earlier records when it meets a mistake.
 
 ### Addresses: `url`
 
@@ -642,6 +645,24 @@ namespace even when it has none: that is the `xmlns=""` in the output, and a
 fragment cut out of a larger document keeps its meaning. Limits on depth and
 on the number of parse events are constructor arguments, as for json.
 
+### Pages: `html`
+
+{{example:22-html}}
+
+`ParsedHtml` reads a page the way a browser splits it into tags and text, by
+the tokenizer of the HTML standard, so there is no malformed page and no
+error to catch: the attribute without quotes, the tag in capitals and the
+paragraph that nobody closed are all in order. The page is walked with `for`,
+and each step is a case of `HtmlEvent`: a start tag, the name of an end tag,
+text with its references read, `raw` for the contents of a script or a style,
+in which `<a href=x>` is not a tag, a comment, a doctype, an instruction. The
+common question has a shorter form, `tags("a")`, and a tag answers by the name
+of an attribute with a `Maybe`, since any may be missing. What the module does
+not do is build a tree: it does not close the paragraph for you. In the other
+direction `HtmlTag` writes a tag from values and `EscapedHtml` makes any text
+safe between tags and inside a quoted attribute; whole pages are the work of a
+template (Section 22.18).
+
 ### Identifiers and media types: `uuid`, `mime`
 
 {{example:22-ids}}
@@ -681,30 +702,48 @@ sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 
 {{example:22-crypto}}
 
-For password storage, keep the Argon2id hash: `PasswordHash` takes the
-policy (cost in memory and iterations) and the source of the salt as
-arguments, and `PasswordCheck` compares an attempt with the stored text in
-constant time, so how long the check takes says nothing about how close the
-attempt was. Keys and passwords travel as `SecretBytes`, a resource that
-never shows its bytes when printed or compared; `close()` overwrites them,
-though a copy the program exported may remain. `Hmac` signs a message with a
-key, and `matches` checks a tag, again in constant time. `AesGcm` seals data
-under a nonce that the program draws from an entropy source it names;
-opening verifies the tag before releasing plaintext, so a single changed byte is
-`AuthenticationFailed`, never a quietly different plaintext.
+For password storage, keep the Argon2id hash: `PasswordHash` draws a salt of
+its own for every password, and `PasswordCheck` compares an attempt with the
+stored text in constant time, so how long the check takes says nothing about
+how close the attempt was. When the cost is raised one day,
+`PasswordCheck(…).outdated()` tells which hashes to renew at the next login.
+
+Keys and passwords travel as `SecretBytes`, a resource that never shows its
+bytes when printed or compared; `close()` overwrites them, though a copy the
+program took with `bytes()` may remain. `SecretBytes(32)` is a new random key.
+`Hmac` signs a message with a key, and `matches` checks a tag, as bytes or as
+hex, again in constant time.
+
+`AesGcm` encrypts data. It draws a fresh nonce for every message and puts it in
+front, so the program has nothing to keep but the key. Opening verifies the tag
+before releasing plaintext: a single changed byte is
+`CryptoError.authentication_failed`, never a quietly different plaintext. The
+second argument, `sealed(text, "order 7")`, is a context that is not secret and
+not stored but must be the same at opening, so a message cannot be moved to
+another place.
+
+Keys that sign are in `crypto/key`, read from the PEM files that OpenSSL writes,
+and `crypto/jwt` makes and checks JSON Web Tokens with them.
 
 ### Packing: `compression`, `archive`
 
 {{example:22-packing}}
 
-Every decompressor takes a `limit` on what it may produce, so a small input
-cannot unfold into gigabytes (a decompression bomb): going over the limit is
-`CompressionLimitExceeded`, without returning output beyond the limit. This
-bounds output size, not all codec working memory. An archive
-in the ZIP example is written to any `Writing`, here a buffer in memory, and its central
-directory goes out when the writer closes. Reading an entry is asynchronous
-and takes a limit too. An entry's name is a path inside the archive, checked
-when it is added and when it is read: `../escape.txt` is `UnsafeArchivePath`,
+Every decompressor has a `limit` on what it may produce, 1 GiB unless told
+another, so a small input cannot unfold without end (a decompression bomb): going
+over the limit is `CompressionError.over_limit`, without returning output beyond
+it. Text goes in as it is, `GzipCompressed("tea")`, and comes out with `text()`. A
+stream goes through a codec: `CodedReading(file, GzipDecompressor())` reads what a
+`.gz` file holds, and `CodedWriting(file, GzipCompressor())` writes one. The limit
+bounds output size, not all codec working memory. What goes into an archive
+is an entry, `ArchiveFile`, `ArchiveDirectory` or `ArchiveLink`, the same for ZIP and TAR:
+`ZipArchive(entries).bytes()` makes the whole archive at once, and the example writes
+one entry by entry to any `Writing`, here a buffer in memory; the list of the entries goes out
+when the writer closes. `ParsedZip` reads the list at once and unpacks a file when its
+`bytes()` or `text()` is asked for, all of it within `ArchiveLimits`, which have defaults
+and take a named argument where a program wants less. Everything that goes wrong is an
+`ArchiveError`. An entry's path is checked when it is made and when it is read:
+`../escape.txt` is `ArchiveError.unsafe_path`,
 which blocks textual parent traversal. This is lexical path validation;
 safe extraction must also enforce destination containment and prevent
 symlink traversal or races.
@@ -716,31 +755,36 @@ symlink traversal or races.
 A message with a number in it has as many forms as the language has plural
 categories: English has two, Russian has four, and which one a number takes
 is a rule of the locale, not of the program (`21` takes the same form as
-`1` in Russian, and `1.5` takes a form of its own). A `MessageCatalog` holds
-the forms by category, and `plural` picks one from the number given as text,
-so `1.5` is not first rounded to an int. The locale data is CLDR's, pinned
+`1` in Russian, and `1.5` takes a form of its own). `Translations`
+holds the messages of a language, `PluralForms` the forms of one of them, and
+the count given to `text` picks the form; `PluralNumber("1.5")` is a count that
+keeps its fraction. Several `Translations` make one, in which the later wins,
+and a `GettextCatalog` read from a `.po` or `.mo` file can be one of them. The locale data is CLDR's, pinned
 in the library, so the output does not depend on the host: a list is joined
 as the language joins it (an Oxford comma in English, `и` in Russian, `、`
 in Japanese), and a date is written in its words. Two things do come from the
 host: the system's locale, which the program asks for explicitly, and
-locale-aware sorting (`CollatedString`), which needs the pinned ICU library
-and says so with `UnavailableCollation` when it is missing. The words of the
-list are not translated: the program translates them, through the catalog.
+locale-aware sorting (`LocaleSorting`), which needs the pinned ICU library
+and says so with `LocaleError.unavailable` when it is missing. The words of the
+list are not translated: the program translates them, as its messages.
 
 ### Settings and logs: `config`, `logging`
 
 {{example:22-config}}
 
-Settings come in layers, each a reader of one source: a document (TOML,
-JSON or INI), the environment, the command line. `LayeredSettings` merges
-them, later layers winning, and every value remembers its source, so a
-program can say that the port came from `APP_PORT` and not from
-`app.toml`. Only the environment variables bound to a key are read, and the
-environment is itself a value: `Environment()` copies the run's host-session
-snapshot, and `Environment(values: ...)` gives exactly the ones listed, which
-is how a test or an example stays independent of the host. Scalar reads by
-name answer a `Maybe`, settled at the point of use; `texts(name)` returns an
-array and `entry(key)` requires a present entry.
+Settings come from several sources: defaults, a document (TOML, JSON or
+INI), the environment, the command line. `Settings` takes them in order, a
+later one winning key by key, and every value remembers its source, so a
+program can say that the port came from `$APP_PORT` and not from
+`app.toml`. A key is a dotted name, a table and its member. Only the
+environment variables listed with a key are read, and the environment is
+itself a value: `Environment()` copies the run's host-session snapshot, and
+`Environment(values: ...)` gives exactly the ones listed, which is how a test
+or an example stays independent of the host. Reads are those of every
+structured source (Section 22.10): `int(key)` requires the setting,
+`maybe(key).int()` answers a `Maybe`, `get("server")` steps into a group,
+and `list(key)` returns every value. Whatever is wrong is a `SettingError`
+that names the key and the source, or the document and the line.
 
 A logger writes to a destination, and a destination is a role: the
 library's text and JSON streams, a file with rotation, syslog, or, as here,
@@ -748,8 +792,8 @@ the program's own object. A record below the logger's level costs one
 question inside the logger and builds no record. Call arguments are still
 evaluated first; guard costly fields with `log.enabled(LogLevel.debug)`.
 Destinations wrap one another: `RedactedLogs` writes
-the named fields as `[redacted]` before anything reaches the destination
-it wraps, so those configured fields never reach the log in clear text.
+the named fields as `[redacted]`, at any depth, before anything reaches the
+destination it wraps, so those fields never reach the log in clear text.
 Messages and other fields are not redacted by that field-name policy. The
 example's own destination leaves out the time and the process id, so its
 output is the same on every run.
@@ -757,7 +801,9 @@ output is the same on every run.
 `Logger("shop")` defaults to `StderrLogs()`: it formats the same text
 lines, then gives their UTF-8 bytes to a bounded host buffer whose writer
 runs off the task scheduler. Servers and async code can use it directly;
-`StderrLogs(json: true)` selects JSON. After the tasks that log have settled,
+`StderrLogs(json: true)` selects JSON. `log + JsonField("request", id)` is a
+logger whose every record has the field, and `log.child("db")` is called
+`shop.db`. After the tasks that log have settled,
 call `await log.drain()`; the host waits at most two seconds, and
 `WebApplication.listen()` does this at shutdown. A full buffer drops whole
 lines and reports their count in the stream; `dropped()` reads the shared
@@ -785,3 +831,114 @@ name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
 register. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
+
+## 22.18 Templates
+
+{{example:22-template}}
+
+`template` renders text at run time in the style of Mojolicious templates.
+`TextTemplate` and `HtmlTemplate` take the source, named `includes` (name to
+source) and custom `filters`, and fill the template from a `%string:string`
+map: a template takes text in and gives text out, with no expressions and no
+access to objects. `<%= key %>` inserts a value, `<%== key %>` inserts it raw,
+`<%= include "footer" %>` inserts another source with the same values, and
+`<%# … %>`, `<%%` and `=%>` mean what they mean in `template2`. Keys are
+identifiers; `keys()` lists the ones a template needs, through its includes, and
+a missing one fails with `MissingTemplateValue.key(name)`.
+
+The only difference between the two objects is the default for `<%= %>`:
+`HtmlTemplate` escapes the value for HTML (`& < > " '`), `TextTemplate` leaves
+it as it is. `<%== %>` is raw in both. There are no rules about where a value
+may go: a value in `href`, `src`, an event attribute or a script is written
+there like any other, escaped by `<%= %>` and nothing more.
+
+Everything else is a filter, written after the value and applied from left to
+right before the tag's own escaping: `<%= query | url %>`, `<%= name | f("a", 3) %>`.
+`template/filter` ships five: `html` (entities, for HTML assembled in a
+`TextTemplate` or a raw tag), `url` (percent-encodes a query or path
+component), `json` (a JSON string literal), `js` (the content of a quoted
+JavaScript string) and `safe_url` (keeps relative references other than
+`//host` and `http`, `https`, `mailto`, `tel` URLs, and replaces anything else
+with `about:invalid#unsafe`). A custom filter is an object that does
+`TemplateFilter`: a `name()`, a `validate(arguments)` that refuses bad arguments
+when the template is parsed, and a pure `apply(value, arguments)`.
+
+Errors carry the place: `TemplateFailure` (`syntax`, `invalid_filter`,
+`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) holds a
+`TemplatePosition` with the source name, line, column and the chain of
+includes. `TemplateLimits` bounds source size, tokens, includes, depth,
+filter work and output. `HtmlTemplate.rendering(values)` returns an
+`HtmlRendering`, which `HtmlReply` sends.
+
+Loops, sections and typed values are `template2`'s job: `template` is for text
+whose shape is fixed and whose values arrive as strings, such as mail, messages
+kept in a database and pages edited by users.
+
+### Typed templates (`template2`)
+
+Write `.tok` templates and pass typed parameters to `Template2().render`.
+A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` names templates relative to `views/`,
+without the extension: `views/admin/users.tok` is `"admin/users"`.
+
+```html
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+```
+
+The parameter declaration is optional for pages without parameters. Imports
+precede parameters; a layout follows them, before the body. Layouts declare
+`content is Html` and insert the page with `<%= content %>`. Includes and layouts
+resolve by name during generation; unknown names and invalid parameters are errors.
+
+```okkama,ignore
+import "template2" take Template2;
+
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
+```
+
+The explicit project import is `"template2"`; standard modules such as
+`"template2/html"` remain available. `render` returns `HtmlRendering`, which
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
+
+The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
+`<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
+and `%== expression` insert raw values in text. `<%# comment %>` and `%# comment`
+emit nothing. `<%%` and `%%` emit literal delimiters, `=%>` trims surrounding
+whitespace, and a trailing backslash continues a text line. Code lines consume
+their newline. `% let fragment = begin` captures HTML until `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
+as `content`; blocks nest.
+
+`<%= %>` escapes strings and scalars for HTML, quotes included, wherever they
+land; `<%== %>` inserts them raw. `Html.trusted(text)` admits trusted markup,
+and `Html` and rendered pages are inserted as they are. The generator does not
+refuse values by place: `href`, `src`, event attributes, scripts and unquoted
+attributes take values like text does. Filters are the same as in `template`
+and run left to right before escaping: `<%= link | safe_url %>`,
+`%= title | url`. A project filter is declared once in the template, after its
+import: `% filter slug = filters.Slug();`. A `|` at the top level of a tag
+starts a filter, so bitwise OR goes in parentheses, `<%= (a | b) %>`. Built-in
+filter arguments are checked during generation and custom ones on the first
+rendering; a filter takes strings and scalars, and anything else is a compile
+error at the expression.
+
+Generation performs no runtime template parsing. Build artifacts live under
+`target/generated/`; ignore `target/` in version control. The language server
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
+See `examples/blog-template2` for a complete project.

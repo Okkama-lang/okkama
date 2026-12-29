@@ -48,6 +48,11 @@ main() is int {
         out.writeln("multiple of 3: " + n.string());
     }
 
+    // A guard picks the elements the body sees.
+    for 1..=20 -> n if n % 5 == 0 {
+        out.writeln("multiple of 5: " + n.string());
+    }
+
     out.writeln("first below 60: " + (book.first_below(60) else "nobody"));
     out.writeln("first below 50: " + (book.first_below(50) else "nobody"));
     0;

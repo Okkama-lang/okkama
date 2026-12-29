@@ -1,0 +1,366 @@
+module http/internal/websocket_handshake v1.0.0;
+
+// How a WebSocket connection opens (RFC 6455, 4): the client's request, and the server's 101 or refusal.
+//
+// Internal to the http modules; programs do not import it.
+
+import "digest" take Sha1;
+import "encoding/base64" take Base64Decoded, Base64Encoded;
+import "encoding/charset" take AsciiEncoded;
+import "encoding/error" take EncodingError;
+import "error" take InvalidArgument;
+import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget, RequestTargetKind,
+    Response, Status, TextBody;
+import "http/websocket" take WebSocketError, WebSocketProtocols;
+import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+
+// What a server answers to a key: it shows that the server knows the protocol. SHA-1 is part of the protocol and protects
+// nothing.
+hidden object WebSocketAccept {
+    has key is string;
+
+    WebSocketAccept(key is string) {
+        self.key = key;
+    }
+
+    string() is string {
+        Base64Encoded(
+            Sha1(AsciiEncoded(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").bytes()).bytes()
+        ).string();
+    }
+}
+
+// The fields by which both sides leave HTTP: "Upgrade: websocket" and "Connection: Upgrade".
+hidden object WebSocketSwitch {
+    has headers is Headers;
+
+    WebSocketSwitch(headers is Headers) {
+        self.headers = headers;
+    }
+
+    present() is bool {
+        let protocols = headers.list("Upgrade");
+        protocols.size() == 1
+            && protocols[0].lower() == "websocket"
+            && headers.list("Connection").filter() -> option {
+                option.lower() == "upgrade";
+            }.size() > 0;
+    }
+}
+
+// The client's side.
+object WebSocketClientHandshake {
+    has request is Request;
+    has accept is string;
+    has offered is WebSocketProtocols;
+
+    // Asks url, ws or wss, for a connection that speaks one of protocols; nonce is 16 random bytes. InvalidArgument for a URL
+    // that cannot be asked, and for a field of headers that the handshake writes itself.
+    WebSocketClientHandshake(
+        url is UrlParts,
+        protocols is WebSocketProtocols,
+        headers is Headers,
+        nonce is @byte
+    ) {
+        let scheme = url::Parts::scheme;
+        confirm scheme == "ws" || scheme == "wss"
+            else throw InvalidArgument.because("a WebSocket URL begins with ws or wss");
+        let kind = if url::Parts::host == Maybe<string>.none: UrlHostKind.empty else: url.host_kind();
+        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
+            else throw InvalidArgument.because("the URL has no host");
+        confirm url::Parts::userinfo == Maybe<string>.none
+            else throw InvalidArgument.because("the URL has a user name or a password");
+        confirm url::Parts::fragment == Maybe<string>.none
+            else throw InvalidArgument.because("a WebSocket URL has no fragment");
+        for [
+            "Host",
+            "Upgrade",
+            "Connection",
+            "Sec-WebSocket-Key",
+            "Sec-WebSocket-Version",
+            "Sec-WebSocket-Protocol",
+            "Sec-WebSocket-Extensions",
+            "Sec-WebSocket-Accept",
+            "Content-Length",
+            "Transfer-Encoding",
+            "Expect",
+            "Trailer",
+            "Proxy-Authorization"
+        ] -> name {
+            confirm !headers.has(name)
+                else throw InvalidArgument.because("the handshake writes " + name + " itself");
+        }
+        let key = Base64Encoded(nonce).string();
+        let fields = headers + Header(name: "Host", value: url.authority()) +
+            Header(name: "Upgrade", value: "websocket") +
+            Header(name: "Connection", value: "Upgrade") +
+            Header(name: "Sec-WebSocket-Key", value: key) +
+            Header(name: "Sec-WebSocket-Version", value: "13");
+        request = Request(
+            method: Method.get,
+            target: RequestTarget(
+                path: if url::Parts::path == "": "/" else: url::Parts::path,
+                query: url::Parts::query
+            ),
+            headers: if protocols.items().size() == 0: fields else: fields + Header(
+                name: "Sec-WebSocket-Protocol",
+                value: protocols.string()
+            )
+        );
+        accept = WebSocketAccept(key).string();
+        offered = protocols;
+    }
+
+    // The request.
+    request() is Request {
+        request;
+    }
+
+    // The protocol that the server chose. WebSocketError.refused when response is not 101, WebSocketError.handshake when it is
+    // not an answer to this request.
+    protocol(response is Response) is Maybe<string> {
+        confirm response::Head::status == Status.switching_protocols
+            else throw WebSocketError.refused(response::Head::status);
+        let headers = response::Head::headers;
+        confirm WebSocketSwitch(headers).present()
+            else throw WebSocketError.handshake("the server did not switch to WebSocket");
+        confirm (headers.maybe("Sec-WebSocket-Accept").text() else "") == accept
+            else throw WebSocketError.handshake("Sec-WebSocket-Accept is not for this key");
+        confirm !headers.has("Sec-WebSocket-Extensions")
+            else throw WebSocketError.handshake("the server chose an extension nobody offered");
+        let chosen = headers.maybe("Sec-WebSocket-Protocol").text();
+        match chosen {
+            case Maybe.some(name) {
+                confirm offered.has(name)
+                    else throw WebSocketError.handshake(
+                        "the server chose a protocol nobody offered"
+                    );
+            }
+            case _ {}
+        }
+        chosen;
+    }
+}
+
+// An answer instead of a connection.
+object WebSocketRefusal {
+    has status is Status;
+    has text is string;
+
+    // With this status, and text for a person who reads it.
+    WebSocketRefusal(status is Status, text is string) {
+        self.status = status;
+        self.text = text;
+    }
+
+    // The response, after which the connection closes. It says what the server speaks here.
+    response() is Response {
+        Response(
+            status: status,
+            content: TextBody(text: text + "\n"),
+            headers: Headers(
+                Header(name: "Connection", value: "Upgrade, close"),
+                Header(name: "Upgrade", value: "websocket"),
+                Header(name: "Sec-WebSocket-Version", value: "13")
+            )
+        );
+    }
+}
+
+// The server's side.
+object WebSocketServerHandshake {
+    has request is Request;
+    has protocols is WebSocketProtocols;
+
+    // Looks at request; protocols are those the server speaks.
+    WebSocketServerHandshake(request is Request, protocols is WebSocketProtocols) {
+        self.request = request;
+        self.protocols = protocols;
+    }
+
+    // Why the request does not open a connection: 426 when it asks for no WebSocket or for another version of it, 400 when it
+    // is malformed. None when it does.
+    refusal() is Maybe<WebSocketRefusal> {
+        let headers = request::Head::headers;
+        if request::Head::method != Method.get
+            || request::Head::version != HttpVersion.http_1_1
+            || request::Head::target.kind() != RequestTargetKind.origin {
+            return self.refused(Status.bad_request, "A WebSocket opens with GET over HTTP/1.1.");
+        }
+        if !WebSocketSwitch(headers).present() {
+            return self.refused(Status.upgrade_required, "This address speaks WebSocket.");
+        }
+        if (headers.maybe("Sec-WebSocket-Version").text() else "") != "13" {
+            return self.refused(Status.upgrade_required, "The version of WebSocket here is 13.");
+        }
+        let keys = headers.values("Sec-WebSocket-Key");
+        if keys.size() != 1 || !self.nonce(keys[0]) {
+            return self.refused(Status.bad_request, "Sec-WebSocket-Key is 16 bytes in Base64.");
+        }
+        Maybe<WebSocketRefusal>.none;
+    }
+
+    // The first of the server's protocols that the client offers.
+    protocol() is Maybe<string> {
+        let offered = request::Head::headers.list("Sec-WebSocket-Protocol");
+        for protocols.items() -> name {
+            if offered.contains(name) {
+                return Maybe.some(name);
+            }
+        }
+        Maybe<string>.none;
+    }
+
+    // The 101 that opens the connection.
+    response() is Response {
+        let key = request::Head::headers.text("Sec-WebSocket-Key");
+        let fields = Headers(
+            Header(name: "Upgrade", value: "websocket"),
+            Header(name: "Connection", value: "Upgrade"),
+            Header(name: "Sec-WebSocket-Accept", value: WebSocketAccept(key).string())
+        );
+        Response(
+            status: Status.switching_protocols,
+            headers: match self.protocol() {
+                case Maybe.some(name): fields + Header(name: "Sec-WebSocket-Protocol", value: name);
+                case _: fields;
+            }
+        );
+    }
+
+    hidden refused(status is Status, text is string) is Maybe<WebSocketRefusal> {
+        Maybe.some(WebSocketRefusal(status: status, text: text));
+    }
+
+    hidden nonce(key is string) is bool {
+        try {
+            key.length() == 24 && Base64Decoded(key).bytes().size() == 16;
+        }
+        catch _malformed is EncodingError {
+            false;
+        };
+    }
+}
+
+hidden object HandshakeTesting {
+    HandshakeTesting();
+
+    client(url is string, headers is Headers = Headers()) is WebSocketClientHandshake {
+        WebSocketClientHandshake(
+            url: ParsedUrl(url).parts(),
+            protocols: WebSocketProtocols("v2", "v1"),
+            headers: headers,
+            nonce: AsciiEncoded("the sample nonce").bytes()
+        );
+    }
+
+    // The status that request is refused with; 101 when it opens a connection.
+    status(request is Request) is Status {
+        match WebSocketServerHandshake(request: request, protocols: WebSocketProtocols("v1"))
+            .refusal() {
+            case Maybe.some(refusal): refusal.response()::Head::status;
+            case _: Status.switching_protocols;
+        };
+    }
+}
+
+test "the two sides agree on a protocol" {
+    let client is WebSocketClientHandshake = HandshakeTesting().client(
+        "ws://example.test:8080/chat?room=1"
+    );
+    let request = client.request();
+    test.is(request::Head::target.string(), "/chat?room=1");
+    test.is(request::Head::headers.text("Host"), "example.test:8080");
+    let server = WebSocketServerHandshake(
+        request: request,
+        protocols: WebSocketProtocols("v1", "v2")
+    );
+    test.ok(server.refusal() == Maybe<WebSocketRefusal>.none);
+    let response = server.response();
+    test.is(response::Head::headers.text("Sec-WebSocket-Accept"), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    test.is(client.protocol(response) else "", "v1");
+    let plain = WebSocketServerHandshake(request: request, protocols: WebSocketProtocols());
+    test.is(client.protocol(plain.response()) else "none", "none");
+}
+
+test "a client does not take another answer for a connection" {
+    let client = HandshakeTesting().client("ws://example.test/");
+    let refused = try {
+        client.protocol(Response(status: Status.unauthorized));
+        Status.ok;
+    }
+    catch WebSocketError.refused(status) {
+        status;
+    };
+    test.is(refused, Status.unauthorized);
+    let good = WebSocketServerHandshake(
+        request: client.request(),
+        protocols: WebSocketProtocols("v1")
+    ).response();
+    for [
+        good::Head::headers - "Upgrade",
+        good::Head::headers - "Connection",
+        good::Head::headers.replaced(Header(name: "Sec-WebSocket-Accept", value: "x")),
+        good::Head::headers + Header(name: "Sec-WebSocket-Extensions", value: "deflate"),
+        good::Head::headers.replaced(Header(name: "Sec-WebSocket-Protocol", value: "v3"))
+    ] -> headers {
+        let answer = try {
+            client.protocol(Response(status: Status.switching_protocols, headers: headers));
+            "taken";
+        }
+        catch WebSocketError.handshake(_) {
+            "handshake";
+        };
+        test.is(answer, "handshake");
+    }
+}
+
+test "a URL that is no WebSocket, and a field of the handshake, are refused" {
+    for [
+        "http://example.test/",
+        "ws://user@example.test/",
+        "ws://example.test/#part",
+        "ws:/path"
+    ] -> url {
+        test.throws(InvalidArgument) {
+            HandshakeTesting().client(url);
+        };
+    }
+    test.throws(InvalidArgument) {
+        HandshakeTesting().client(
+            "ws://example.test/",
+            Headers(Header(name: "connection", value: "close"))
+        );
+    };
+}
+
+test "a request that opens no connection is told why" {
+    let testing = HandshakeTesting();
+    let good = testing.client("ws://example.test/").request();
+    let headers = good::Head::headers;
+    test.is(testing.status(good), Status.switching_protocols);
+    let changed = (headers is Headers) is Status {
+        testing.status(
+            Request(method: Method.get, target: good::Head::target, headers: headers)
+        );
+    };
+    test.is(changed(headers), Status.switching_protocols);
+    test.is(changed(Headers()), Status.upgrade_required);
+    test.is(
+        changed(headers.replaced(Header(name: "Sec-WebSocket-Version", value: "8"))),
+        Status.upgrade_required
+    );
+    test.is(
+        changed(headers.replaced(Header(name: "Sec-WebSocket-Key", value: "short"))),
+        Status.bad_request
+    );
+    test.is(
+        testing.status(
+            Request(method: Method.delete, target: good::Head::target, headers: headers)
+        ),
+        Status.bad_request
+    );
+    let refusal = WebSocketRefusal(status: Status.upgrade_required, text: "No.").response();
+    test.is(refusal::Head::headers.text("Sec-WebSocket-Version"), "13");
+    test.is(refusal::Head::headers.text("Upgrade"), "websocket");
+}

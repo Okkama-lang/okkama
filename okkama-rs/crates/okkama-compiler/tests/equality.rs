@@ -578,7 +578,7 @@ fn generic_atomic_nested_refusals_bound_wrappers_and_identity_leaves() {
 fn generic_std_consumers_and_cas_run_on_both_engines() {
     let source = SourceFile::new("std-equality.ok", r#"module app v1.0.0;
         import "async/atomic" take Atomic;
-        import "collections/set" take OrderedSet, DifferentFrom;
+        import "collections/set" take OrderedSet, LinearSet;
         import "collections/frequencies" take Frequencies;
         object Value { has n is int; Value(:n); }
         main() is int {
@@ -586,7 +586,7 @@ fn generic_std_consumers_and_cas_run_on_both_engines() {
             confirm counts.total() == 3 && counts.size() == 2 && counts.amount(1) == 2;
             let values = OrderedSet(values: [Value(n: 1), Value(n: 1), Value(n: 2)]);
             confirm values.size() == 2 && values.membership(Value(n: 2));
-            confirm DifferentFrom(origin: 1).comparison(2);
+            confirm LinearSet([[1], [1], [2]]).size() == 2;
             let value = Value(n: 1);
             let cell = Atomic(value);
             confirm cell.compare_and_replace(value, Value(n: 2));

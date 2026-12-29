@@ -1,61 +1,106 @@
 module locale/case v1.0.0;
 
-// Text in the case a language writes it. Turkish and Azeri pair the dotted and
-// dotless i (I and ı, İ and i); Lithuanian keeps the dot above i and j when an
-// accent stands over them, and drops it again in capitals. Every other
-// language takes the Unicode default case mapping, as string.lower() and
-// upper() do. The rules are Unicode's SpecialCasing.txt.
+// Upper, lower and title case as a language writes them.
 //
-//     LocalizedCase(text: "istanbul", locale: Locale("tr")).upper();      // "İSTANBUL"
-//     LocalizedCase(text: "DİYARBAKIR", locale: Locale("tr")).lower();    // "diyarbakır"
-//     LocalizedCase(text: "iğdır ılıca", locale: Locale("tr")).title();   // "İğdır Ilıca"
-//     LocalizedCase(text: "ÌR", locale: Locale("lt")).lower();            // "i̇̀r"
+//     let turkish = LocaleCase("tr");
+//     turkish.upper("istanbul");       // "İSTANBUL"
+//     turkish.lower("DİYARBAKIR");     // "diyarbakır"
+//     turkish.title("iğdır ılıca");    // "İğdır Ilıca"
 //
-// title() starts each word with its title case and lowers the rest (Unicode's
-// toTitlecase): "ǆemal" is "ǅemal", "ßa" is "Ssa", and Georgian keeps its
-// letters. A word is a run of letters, marks, digits and connectors such as
-// "_", joined across an apostrophe, a full stop, a colon or a middle dot that
-// stands between two of them, so "don't" is one word and "3rd" begins with its
-// digit. Anything outside a word keeps its title case on its own.
+// Turkish and Azeri pair the dotted and the dotless i: `I` and `ı`, `İ` and `i`. Lithuanian keeps the dot above `i` and `j` under an
+// accent, and drops it in capitals. Every other language has the default of Unicode, as string.lower() and upper(). The rules are those
+// of Unicode's SpecialCasing.txt; a Greek sigma at the end of a word is `ς`.
 //
-// The Greek final sigma follows string.lower(): "ΟΔΟΣ" is "οδος".
+// title() begins each word with its title case and lowers the rest: `ǆemal` is `ǅemal`, `ßa` is `Ssa`, and Georgian keeps its letters.
+// A word is a run of letters, marks, digits and connectors such as `_`, joined across an apostrophe, a full stop, a colon or a middle
+// dot between two of them: `don't` is one word, and `3rd` begins with its digit.
 
-import "locale/tag" take Locale;
+import "locale" take Locale;
 import "runtime/unicode_character" take category_code, character_combining_class;
 
-// A text and the language whose case rules apply to it.
-object LocalizedCase {
-    has text, language is string;
+// The case of a language.
+object LocaleCase {
+    has language is string;
 
-    // text, cased as locale's language writes it.
-    LocalizedCase(text is string, locale is Locale) {
-        self.text = text;
+    // That of locale.
+    LocaleCase(locale is Locale) {
         language = locale.language();
     }
 
-    // It in lowercase.
-    lower() is string {
+    // The same, by the tag of the locale, such as "tr-CY".
+    LocaleCase(locale is string) {
+        language = Locale(locale).language();
+    }
+
+    // The text in small letters.
+    lower(text is string) is string {
+        if self.simple(text) {
+            return self.lowered(text);
+        }
         let characters = text.characters();
-        CaseRules(language: language, characters: characters).lowered(
-            start: 0,
-            end: characters.size(),
-            before: "",
-        );
+        CaseRules(language, characters).lowered(0, characters.size(), "");
     }
 
-    // It in uppercase.
-    upper() is string {
-        CaseRules(language: language, characters: text.characters()).uppered();
+    // The text in capitals.
+    upper(text is string) is string {
+        if self.simple(text): (if self.dotted(): text.replace("i", "\u{130}") else: text)
+            .upper() else: CaseRules(
+                language,
+                text.characters()
+            )
+            .uppered();
     }
 
-    // It in title case: each word begins with its title case, the rest lower.
-    title() is string {
-        CaseRules(language: language, characters: text.characters()).titled();
+    // Each word with a capital first and small letters after it.
+    title(text is string) is string {
+        let mark = "␟";
+        if !self.simple(text) || text.contains(mark) {
+            return CaseRules(language, text.characters()).titled();
+        }
+        // Between two marks is a word, and before, after and between the words is the rest.
+        let marked = text =~ s/([\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc}]+(?:['.:\x{b7}\x{387}\x{55f}\x{5f4}\x{2018}\x{2019}\x{2024}\x{2027}\x{fe13}\x{fe52}\x{fe55}\x{ff07}\x{ff0e}\x{ff1a}][\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc}]+)*)/␟$1␟/g;
+        let parts = marked.split(mark);
+        let written is @string = (0..parts.size()).map() -> index {
+            if index % 2 == 0: parts[index].upper() else: self.titled(parts[index]);
+        };
+        written.join("");
+    }
+
+    // One word.
+    hidden titled(word is string) is string {
+        let first = word.slice(0, 1);
+        let letter = first.characters()[0];
+        if letter.code() >= 0x300 && category_code(letter).starts_with("M") {
+            return CaseRules(language, word.characters()).titled();
+        }
+        let capital = if letter.code() < 0x80: self.capital(first) else: TitleCase(letter).string();
+        let start = self.lowered(first);
+        let small = self.lowered(start + word.slice(1, word.length()));
+        capital + small.slice(start.length(), small.length());
+    }
+
+    hidden capital(letter is string) is string {
+        if letter == "i" && self.dotted(): "\u{130}" else: letter.upper();
+    }
+
+    hidden lowered(text is string) is string {
+        if self.dotted(): text.replace("\u{130}", "i")
+            .replace("I", "\u{131}")
+            .lower() else: text.lower();
+    }
+
+    hidden dotted() is bool {
+        language == "tr" || language == "az";
+    }
+
+    // Whether each letter has its case by itself. The dot above and, in Lithuanian, any accent change the letter before them.
+    hidden simple(text is string) is bool {
+        if language == "lt": text !~ m/[\p{M}\x{cc}\x{cd}\x{128}]/ else: !self.dotted()
+            || !text.contains("\u{307}");
     }
 }
 
-// The language's conditional mappings over the characters of one text; the
-// rest is the Unicode default of string.lower() and upper().
+// The rules for a text where a letter depends on the ones around it, over its characters.
 hidden object CaseRules {
     has language is string;
     has characters is @char;
@@ -485,83 +530,83 @@ hidden object SoftDottedMath {
 }
 
 test "Turkish and Azeri: dotted and dotless i both ways" {
-    let turkish = Locale("tr");
-    test.is(LocalizedCase(text: "istanbul", locale: turkish).upper(), "İSTANBUL");
-    test.is(LocalizedCase(text: "ılık su", locale: turkish).upper(), "ILIK SU");
-    test.is(LocalizedCase(text: "DİYARBAKIR", locale: turkish).lower(), "diyarbakır");
-    test.is(LocalizedCase(text: "IİIı", locale: turkish).lower(), "ıiıı");
+    let turkish = LocaleCase("tr");
+    test.is(turkish.upper("istanbul"), "İSTANBUL");
+    test.is(turkish.upper("ılık su"), "ILIK SU");
+    test.is(turkish.lower("DİYARBAKIR"), "diyarbakır");
+    test.is(turkish.lower("IİIı"), "ıiıı");
     // I with a combining dot above is İ: one dotted i.
-    test.is(LocalizedCase(text: "I\u{307}stanbul", locale: turkish).lower(), "istanbul");
+    test.is(turkish.lower("I\u{307}stanbul"), "istanbul");
     // A mark below between them still joins them; a base character does not.
-    test.is(LocalizedCase(text: "I\u{328}\u{307}", locale: turkish).lower(), "i\u{328}");
-    test.is(LocalizedCase(text: "IA\u{307}", locale: turkish).lower(), "\u{131}a\u{307}");
-    test.is(LocalizedCase(text: "I", locale: Locale("az")).lower(), "\u{131}");
-    test.is(LocalizedCase(text: "i", locale: Locale("az")).upper(), "\u{130}");
-    test.is(LocalizedCase(text: "i", locale: Locale("tr", "CY")).upper(), "\u{130}");
-    test.is(LocalizedCase(text: "", locale: turkish).lower(), "");
+    test.is(turkish.lower("I\u{328}\u{307}"), "i\u{328}");
+    test.is(turkish.lower("IA\u{307}"), "\u{131}a\u{307}");
+    test.is(LocaleCase("az").lower("I"), "\u{131}");
+    test.is(LocaleCase("az").upper("i"), "\u{130}");
+    test.is(LocaleCase("tr-CY").upper("i"), "\u{130}");
+    test.is(turkish.lower(""), "");
 }
 
 test "Turkish title case starts a word with dotted or dotless I" {
-    let turkish = Locale("tr");
-    test.is(LocalizedCase(text: "iğdır ılıca", locale: turkish).title(), "İğdır Ilıca");
-    test.is(LocalizedCase(text: "İSTANBUL'DA KIŞ", locale: turkish).title(), "İstanbul'da Kış");
+    let turkish = LocaleCase("tr");
+    test.is(turkish.title("iğdır ılıca"), "İğdır Ilıca");
+    test.is(turkish.title("İSTANBUL'DA KIŞ"), "İstanbul'da Kış");
     // The dot above the first I stays: it is the title, not the lowered rest.
-    test.is(LocalizedCase(text: "I\u{307}ZMIR", locale: turkish).title(), "I\u{307}zmır");
+    test.is(turkish.title("I\u{307}ZMIR"), "I\u{307}zmır");
 }
 
 test "Lithuanian keeps the dot above i under an accent and drops it in capitals" {
-    let lithuanian = Locale("lt");
-    test.is(LocalizedCase(text: "\u{CC}", locale: lithuanian).lower(), "i\u{307}\u{300}");
-    test.is(LocalizedCase(text: "\u{CD}", locale: lithuanian).lower(), "i\u{307}\u{301}");
-    test.is(LocalizedCase(text: "\u{128}", locale: lithuanian).lower(), "i\u{307}\u{303}");
-    test.is(LocalizedCase(text: "I\u{301}", locale: lithuanian).lower(), "i\u{307}\u{301}");
-    test.is(LocalizedCase(text: "J\u{303}", locale: lithuanian).lower(), "j\u{307}\u{303}");
+    let lithuanian = LocaleCase("lt");
+    test.is(lithuanian.lower("\u{CC}"), "i\u{307}\u{300}");
+    test.is(lithuanian.lower("\u{CD}"), "i\u{307}\u{301}");
+    test.is(lithuanian.lower("\u{128}"), "i\u{307}\u{303}");
+    test.is(lithuanian.lower("I\u{301}"), "i\u{307}\u{301}");
+    test.is(lithuanian.lower("J\u{303}"), "j\u{307}\u{303}");
     test.is(
-        LocalizedCase(text: "\u{12E}\u{301}", locale: lithuanian).lower(),
+        lithuanian.lower("\u{12E}\u{301}"),
         "\u{12F}\u{307}\u{301}"
     );
     // Without a mark above, or past a base character, i is plain.
-    test.is(LocalizedCase(text: "IA\u{301}", locale: lithuanian).lower(), "ia\u{301}");
-    test.is(LocalizedCase(text: "I\u{328}", locale: lithuanian).lower(), "i\u{328}");
-    test.is(LocalizedCase(text: "i\u{307}\u{301}", locale: lithuanian).upper(), "I\u{301}");
-    test.is(LocalizedCase(text: "j\u{307}", locale: lithuanian).upper(), "J");
-    test.is(LocalizedCase(text: "i\u{328}\u{307}", locale: lithuanian).upper(), "I\u{328}");
-    test.is(LocalizedCase(text: "\u{1D422}\u{307}", locale: lithuanian).upper(), "\u{1D422}");
-    test.is(LocalizedCase(text: "a\u{307}", locale: lithuanian).upper(), "A\u{307}");
-    test.is(LocalizedCase(text: "ia\u{307}", locale: lithuanian).upper(), "IA\u{307}");
+    test.is(lithuanian.lower("IA\u{301}"), "ia\u{301}");
+    test.is(lithuanian.lower("I\u{328}"), "i\u{328}");
+    test.is(lithuanian.upper("i\u{307}\u{301}"), "I\u{301}");
+    test.is(lithuanian.upper("j\u{307}"), "J");
+    test.is(lithuanian.upper("i\u{328}\u{307}"), "I\u{328}");
+    test.is(lithuanian.upper("\u{1D422}\u{307}"), "\u{1D422}");
+    test.is(lithuanian.upper("a\u{307}"), "A\u{307}");
+    test.is(lithuanian.upper("ia\u{307}"), "IA\u{307}");
 }
 
 test "other languages take the Unicode default, as string.lower() and upper()" {
-    let english = Locale("en");
-    test.is(LocalizedCase(text: "TITLE I", locale: english).lower(), "title i");
-    test.is(LocalizedCase(text: "i", locale: english).upper(), "I");
-    test.is(LocalizedCase(text: "\u{130}", locale: english).lower(), "\u{130}".lower());
-    test.is(LocalizedCase(text: "\u{CC}", locale: english).lower(), "\u{EC}");
-    test.is(LocalizedCase(text: "i\u{307}", locale: english).upper(), "I\u{307}");
-    test.is(LocalizedCase(text: "Straße", locale: Locale("de")).upper(), "STRASSE");
-    test.is(LocalizedCase(text: "ΟΔΟΣ ΑΣ", locale: Locale("el")).lower(), "οδος ας");
+    let english = LocaleCase("en");
+    test.is(english.lower("TITLE I"), "title i");
+    test.is(english.upper("i"), "I");
+    test.is(english.lower("\u{130}"), "\u{130}".lower());
+    test.is(english.lower("\u{CC}"), "\u{EC}");
+    test.is(english.upper("i\u{307}"), "I\u{307}");
+    test.is(LocaleCase("de").upper("Straße"), "STRASSE");
+    test.is(LocaleCase("el").lower("ΟΔΟΣ ΑΣ"), "οδος ας");
 }
 
 test "title case: words, digraphs, ligatures, Greek and Georgian" {
-    let english = Locale("en");
-    test.is(LocalizedCase(text: "hello wORLD", locale: english).title(), "Hello World");
+    let english = LocaleCase("en");
+    test.is(english.title("hello wORLD"), "Hello World");
     test.is(
-        LocalizedCase(text: "don't stop_now e.g. 3rd", locale: english).title(),
+        english.title("don't stop_now e.g. 3rd"),
         "Don't Stop_now E.g. 3rd"
     );
-    test.is(LocalizedCase(text: "'quoted' (word)", locale: english).title(), "'Quoted' (Word)");
+    test.is(english.title("'quoted' (word)"), "'Quoted' (Word)");
     test.is(
-        LocalizedCase(text: "\u{1C6}emal \u{1C4}EMAL", locale: Locale("hr")).title(),
+        LocaleCase("hr").title("\u{1C6}emal \u{1C4}EMAL"),
         "\u{1C5}emal \u{1C5}emal"
     );
-    test.is(LocalizedCase(text: "ßa \u{FB01}sh", locale: english).title(), "Ssa Fish");
-    test.is(LocalizedCase(text: "ΟΔΟΣ ΑΣ", locale: Locale("el")).title(), "Οδος Ας");
+    test.is(english.title("ßa \u{FB01}sh"), "Ssa Fish");
+    test.is(LocaleCase("el").title("ΟΔΟΣ ΑΣ"), "Οδος Ας");
     test.is(
-        LocalizedCase(text: "\u{1FB3}\u{3A3}", locale: Locale("el")).title(),
+        LocaleCase("el").title("\u{1FB3}\u{3A3}"),
         "\u{1FBC}\u{3C2}"
     );
-    test.is(LocalizedCase(text: "ქართული ენა", locale: Locale("ka")).title(), "ქართული ენა");
-    test.is(LocalizedCase(text: "\u{301}abc", locale: english).title(), "\u{301}Abc");
-    test.is(LocalizedCase(text: "", locale: english).title(), "");
-    test.is(LocalizedCase(text: "iıI", locale: english).title(), "Iıi");
+    test.is(LocaleCase("ka").title("ქართული ენა"), "ქართული ენა");
+    test.is(english.title("\u{301}abc"), "\u{301}Abc");
+    test.is(english.title(""), "");
+    test.is(english.title("iıI"), "Iıi");
 }

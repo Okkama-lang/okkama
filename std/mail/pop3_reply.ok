@@ -10,7 +10,7 @@ module mail/pop3_reply v1.0.0;
 // A negative reply never has a body. Replies are bounded: 512 bytes of status,
 // 1 MiB per line, 16 MiB of body and 100000 lines by default.
 
-import "encoding/single_byte" take Latin1Decoded, Latin1Encoded;
+import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
 import "mime/media_type" take MimePosition;
 import "error" take InvalidArgument, InvalidState;

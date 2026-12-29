@@ -1,7 +1,7 @@
 // #244: http-conditional-tags; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/conditional" take EntityTag, EntityTags, ConditionalLimits, ConditionalItems;
+import "http/conditional" take EntityTag, EntityTags;
 
 object Bench {
     Bench();
@@ -11,9 +11,7 @@ object Bench {
         let x = v.string();
         let tag = EntityTag(x,false);
         let weak = EntityTag(x,true);
-        let items is ConditionalItems<EntityTag> = ConditionalItems();
-        items = items.following(tag);
-        let tags = EntityTags(items.values(),ConditionalLimits(bytes:128,entries:4));
+        let tags = EntityTags(tag);
         let contribution = tag.string().length()+tags.string().length()
          + (if tag.strong_matches(tag) && tag.weak_matches(weak) && !tag.strong_matches(weak) { v; } else { 0; });
         self.run(i + 1, n, acc + contribution);

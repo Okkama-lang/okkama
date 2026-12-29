@@ -10,6 +10,7 @@ module mail/imap_command_reading v1.0.0;
 // wrong tag, an unexpected continuation, the end of input or a limit leave the
 // connection unusable. By default a command may draw 4096 responses and 64 MiB.
 
+import "io" take ByteBuffer;
 import "mail/imap_response" take ParsedImapResponse;
 import "encoding/utf" take Utf8Encoded;
 import "io/stream" take AsyncReading;
@@ -18,7 +19,6 @@ import "mail/imap_response" take ImapResponse, ImapResponseKind, ImapResponseLim
     ImapResponseHeader;
 import "collections/sequence" take Sequencing;
 import "mime/media_type" take MimeItems, MimePosition;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
 import "async/event" take Event;
 
@@ -417,9 +417,9 @@ hidden object ImapCommandPrefixJoin {
 
     bytes() is @byte {
         let buffer = ByteBuffer(first);
-        defer buffer.closing().close();
-        buffer.writing().write(second);
-        buffer.content().bytes();
+        defer buffer.close();
+        buffer.write(second);
+        buffer.content();
     }
 }
 

@@ -100,6 +100,7 @@ pub enum ExprKind {
     /// `callee(args)` — calls, constructions and primitive casts such as
     /// `byte(112)` all share this node; telling them apart is semantic.
     Call {
+        key: Option<Box<Expr>>,
         callee: Box<Expr>,
         args: Vec<Argument>,
     },
@@ -124,7 +125,7 @@ pub enum ExprKind {
         owner: Name,
         name: Name,
     },
-    /// Postfix operator reduction or adjacent comparison (#1571).
+    /// `[+] xs`, a reduction, or `[<] xs`, adjacent comparisons (#1571, #1661).
     Reduce { collection: Box<Expr>, op: BinaryOp, op_span: Span },
     /// `object[index]` with an optional `else fallback`.
     Index {
@@ -457,8 +458,9 @@ impl ExprKind {
                     take(fallback);
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, key } => {
                 take(callee);
+                out.extend(key.take().map(|key| *key));
                 out.extend(args.drain(..).map(|arg| arg.value));
             }
             ExprKind::Functional { receiver, args, .. } => {

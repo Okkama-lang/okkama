@@ -12,10 +12,15 @@ let checks = 0;
   await onig.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
   const registry = new textmate.Registry({
     onigLib: Promise.resolve({createOnigScanner: p => new onig.OnigScanner(p), createOnigString: s => new onig.OnigString(s)}),
-    loadGrammar: async scope => scope === 'source.okkama'
-      ? textmate.parseRawGrammar(fs.readFileSync(path.join(root, 'syntaxes/okkama.tmLanguage.json'), 'utf8'), 'okkama.json') : null,
+    loadGrammar: async scope => {
+      const files = {'source.okkama': 'okkama', 'text.html.okkama-tok': 'okkama-template'};
+      if (files[scope]) return textmate.parseRawGrammar(fs.readFileSync(path.join(root, `syntaxes/${files[scope]}.tmLanguage.json`), 'utf8'), 'grammar.json');
+      // VS Code's actual HTML grammar, pinned locally for offline tests.
+      if (scope === 'text.html.basic') return textmate.parseRawGrammar(fs.readFileSync(path.join(__dirname, 'fixtures/html.tmLanguage.json'), 'utf8'), 'html.json');
+      return null;
+    },
   });
-  const grammar = await registry.loadGrammar('source.okkama');
+  let grammar = await registry.loadGrammar('source.okkama');
   function tokenize(source) {
     let stack = textmate.INITIAL;
     return source.split('\n').map(line => {
@@ -67,10 +72,26 @@ let checks = 0;
   check('let x = xs[0, # - 1..];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = matrix[#][#];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = #;', 0, '#', 'invalid.illegal.unknown-character.okkama');
-  // #1571: prefix metaoperators keep their ordinary highlighting scopes.
-  for (const op of ['+', '-', '*', '/', '%']) check(`let n = @${op} xs else 0;`, 0, `@${op}`, 'keyword.operator.arithmetic.okkama');
-  for (const op of ['&', '|', '^']) check(`let n = @${op} xs;`, 0, `@${op}`, 'keyword.operator.bitwise.okkama');
-  for (const op of ['<', '<=', '>', '>=']) check(`if @${op} xs {}`, 0, `@${op}`, 'keyword.operator.comparison.okkama');
+  // #1661: a bracketed metaoperator is one token with the scope of its operator.
+  const metaoperators = {
+    'keyword.operator.arithmetic.okkama': ['+', '-', '*', '/', '%'],
+    'keyword.operator.bitwise.okkama': ['&', '|', '^'],
+    'keyword.operator.comparison.okkama': ['<', '<=', '>', '>='],
+  };
+  for (const [scope, ops] of Object.entries(metaoperators)) for (const op of ops) {
+    for (const source of [`let n = [${op}] xs else 0;`, `if ![${op}] xs {}`, `f([${op}] [1, 2], [[${op}] ys]);`, `xs[[${op}] ys]`]) {
+      check(source, 0, `[${op}]`, scope);
+      check(source, 0, `[${op}]`, 'meta.metaoperator.okkama');
+    }
+    check(`let n = xs[${op}];`, 0, `${op}]`.slice(0, -1), 'meta.metaoperator.okkama', true);
+    check(`let n = @${op} xs;`, 0, op, 'meta.metaoperator.okkama', true);
+  }
+  for (const source of ['let a = [-1, -2];', 'let a = [-x];', 'let a = xs[-1];', 'let a = [];', 'let a = xs[0, #];']) {
+    check(source, 0, '[', 'meta.metaoperator.okkama', true);
+  }
+  check('let a = [+] [1, 2];', 0, '1', 'constant.numeric.integer.okkama');
+  check('let a = [+] matrix[#];', 0, '#', 'variable.language.last-index.okkama');
+  check('let a = [/] xs; let b = t =~ m/a/;', 0, 'xs', 'string.regexp.okkama', true);
   for (const source of ['let xs is @int = [];', 'let xs is @@int = [];', 'let xs = @int(1, 2);', 'let xs is @Type = [];']) {
     check(source, 0, '@', 'storage.modifier.collection.okkama');
   }
@@ -244,9 +265,9 @@ let checks = 0;
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',
-    'std/config/document.ok', 'std/logging/field.ok', 'std/net/tcp_racing.ok',
+    'std/config/document.ok', 'std/logging/record.ok', 'std/net/tcp_racing.ok',
     'std/regex/pattern.ok', 't/lang/regex.ok', 'examples/bible/06-patterns.ok',
-    't/op/bits.ok', 'std/time/iso.ok', 'std/template/sections.ok', 'std/url/query.ok']) {
+    't/op/bits.ok', 'std/time/iso.ok', 'std/template.ok', 'std/url/query.ok']) {
     const source = fs.readFileSync(path.join(root, '..', file), 'utf8');
     const rows = tokenize(source + '\n__okkama_end__');
     checks++;
@@ -254,6 +275,44 @@ let checks = 0;
     try { assert.deepEqual(last.scopes, ['source.okkama'], `unclosed highlighting context in ${file}`); }
     catch (error) { failures.push(error.message); }
   }
+  // #1624: templates embed Okkama both at the HTML root and inside attributes.
+  grammar = await registry.loadGrammar('text.html.okkama-tok');
+  for (const form of ['<%= name =%>', '<%== name %>', '%= name', '%== name']) {
+    check(form, 0, 'name', 'source.okkama');
+  }
+  check('<%= name =%>after', 0, '=%>', 'punctuation.section.embedded.end.okkama-tok');
+  check('<%# ignored =%>after', 0, 'after', 'comment.block.okkama-tok', true);
+  check('%% literal', 0, '%%', 'constant.character.escape.okkama-tok');
+  check('text\\\nnext', 0, '\\', 'constant.character.escape.okkama-tok');
+  check('text\\\\\nnext', 0, '\\\\', 'constant.character.escape.okkama-tok');
+  check('% let x = begin\nbody\n% end', 0, 'begin', 'keyword.control.template.okkama-tok');
+  check('% let x = begin\nbody\n% end', 2, 'end', 'keyword.control.template.okkama-tok');
+  check('% params (name is string);', 0, 'params', 'keyword.declaration.template.okkama-tok');
+  check('% params (name is string);', 0, 'string', 'storage.type.primitive.okkama');
+  check('% template Card (name is string);', 0, 'template', 'keyword.declaration.template.okkama-tok', true);
+  check('% layout "layouts/main", title: name;', 0, 'layout', 'keyword.declaration.template.okkama-tok');
+  check('<%= include "panel", title: name %>', 0, 'include', 'keyword.declaration.template.okkama-tok');
+  check('% let count = 42;\n<p>after</p>', 0, '42', 'constant.numeric.integer.okkama');
+  check('% let count = 42;\n<p>after</p>', 1, 'after', 'source.okkama', true);
+  check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 1, 'inside', 'source.okkama', true);
+  check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 3, 'after', 'source.okkama', true);
+  check('<!-- <%= post::title %> -->', 0, 'title', 'variable.other.member.cap.okkama');
+  check('<!-- <%# post::title %> -->', 0, 'title', 'comment.block.okkama-tok');
+  check('<p><%= post::title %></p>', 0, 'title', 'variable.other.member.cap.okkama');
+  check('<a href="<%= post::url %>">link</a>', 0, 'url', 'variable.other.member.cap.okkama');
+  check('<a href="<%= post::url %>">link</a>', 0, 'href', 'entity.other.attribute-name.html');
+  check('<%= Panel(title: "text") begin %>body<% end %>', 0, 'begin', 'keyword.control.template.okkama-tok');
+  check('<%= Panel(title: "text") begin %>body<% end %>', 0, 'end', 'keyword.control.template.okkama-tok');
+  check('<% let x = 1; %>after', 0, 'let', 'keyword.declaration.okkama');
+  check('<% if true { %><p>inside</p><% } %>after', 0, 'inside', 'source.okkama', true);
+  check('<% let x = "%>"; %>after', 0, '%>', 'string.quoted.double.okkama');
+  check('<% let x = "%>"; %>after', 0, 'after', 'source.okkama', true);
+  check('%# let comment = 42;', 0, 'let', 'comment.line.percentage.okkama-tok');
+  check('<%# multi\nlet x = 1; %>after', 1, 'let', 'comment.block.okkama-tok');
+  check('<%# multi\nlet x = 1; %>after', 1, 'after', 'comment.block.okkama-tok', true);
+  check('<%%= escaped', 0, '<%%', 'constant.character.escape.okkama-tok');
+  check('<%%= escaped', 0, 'escaped', 'source.okkama', true);
+  check('template layout begin end', 0, 'template', 'keyword.declaration.template.okkama-tok', true);
   console.log(JSON.stringify({checks, passed: checks - failures.length, failed: failures.length, failures}, null, 2));
   registry.dispose();
   if (failures.length) process.exitCode = 1;

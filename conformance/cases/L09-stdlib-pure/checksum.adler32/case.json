@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.CHECKSUM.ADLER32",
+      "contract": "STD.CHECKSUM",
       "aspects": [
         "normal",
         "boundary"
@@ -28,11 +28,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - Wikipedia\nok 2 - chunked\nok 3 - empty\nchecks: 3, failed: 0\n"
+      "text": "ok 1 - Wikipedia\nok 2 - chunked\nok 3 - empty\nok 4 - hex\nchecks: 4, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/checksum/adler32.ok",
+    "std/checksum.ok",
     "RFC 1950"
   ],
   "budget": {

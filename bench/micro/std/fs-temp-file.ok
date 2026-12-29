@@ -3,8 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "os/environment" take Environment;
-import "fs/temp" take TemporaryDirectory;
-import "fs/temp" take TemporaryFile;
+import "fs" take TemporaryDirectory, TemporaryFile;
 
 // A temporary file written as text, a line and bytes; flushed, synced, sized and read from its current position.
 object Bench {

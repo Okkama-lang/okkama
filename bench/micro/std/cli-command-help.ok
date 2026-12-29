@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "cli/command" take CliCommand, CompletionShell;
+import "cli" take CliCommand, CompletionShell;
 
 object Bench {
     has command is CliCommand;
@@ -15,11 +15,7 @@ object Bench {
         if i == n {
             return acc;
         }
-        let v = i % 23 + 1;
-        let x = v.string();
-        let program = "tool" + x;
-        let result = command.usage(program, 80).length() + command.completion(
-            program,
+        let result = command.usage(60 + i % 23).length() + command.completion(
             CompletionShell.fish
         ).length();
         self.run(i + 1, n, acc + result);

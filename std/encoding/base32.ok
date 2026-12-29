@@ -1,86 +1,90 @@
 module encoding/base32 v1.0.0;
 
-import "runtime/base32" take base32_encode, base32_invalid_offset, base32_decode;
+// Bytes as Base32 text (RFC 4648), eight characters for five bytes.
+//
+//     Base32Encoded(@byte(102, 111, 111)).string();    // "MZXW6==="
+//     Base32Decoded("MZXW6===").bytes();               // [102, 111, 111]
+//
+// The alphabet is A to Z and 2 to 7, so the text can be read out and typed; = fills the last group up to eight. The
+// secrets of one-time passwords come without it:
+//
+//     Base32Decoded(origin: "JBSWY3DPEHPK3PXP", padding: false).bytes();
+//
+// Decoding is strict: lowercase, 0 and 1, spaces, a = too many or too few (with padding: false, any) and bits that no
+// byte holds are EncodingError.malformed("Base32", offset).
 
-// Strict RFC 4648 Base32.
-//
-//     Base32Encoded(origin: [byte(102), byte(111), byte(111)]).string();
-//     // "MZXW6==="
-//
-//     Base32Decoded(origin: "MZXW6===").bytes();
-//     // [102, 111, 111]
-//
-// The alphabet is uppercase ASCII A-Z followed by 2-7. Encoding always emits
-// canonical `=` padding to a multiple of eight characters. Decoding requires
-// that exact padding and rejects lowercase, 0/1 aliases, whitespace,
-// separators, misplaced padding and nonzero unused trailing bits. Empty input
-// is valid. InvalidBase32.offset() is a Unicode-scalar offset; a structurally
-// incomplete final quantum reports origin.length().
+import "io/stream" take ByteSource;
+import "encoding/error" take EncodingError;
+import "runtime/base32" take base32_text, base32_bytes, base32_fault;
 
-// Bytes as RFC 4648 Base32 text, padded.
+// Bytes as Base32 text.
 object Base32Encoded {
     has origin is @byte;
+    has padding is bool;
 
-    // Encodes origin.
-    Base32Encoded(origin is @byte) {
+    // Encodes origin, with = at the end or without.
+    Base32Encoded(origin is @byte, padding is bool = true) {
         self.origin = origin;
+        self.padding = padding;
     }
 
-    // The encoded text.
+    // The text.
     string() is string {
-        base32_encode(origin);
+        base32_text(origin, padding);
     }
 }
 
-// RFC 4648 Base32 text back to bytes; anything else is InvalidBase32.
-object Base32Decoded {
+// Base32 text back to bytes.
+object Base32Decoded does ByteSource {
     has origin is string;
+    has padding is bool;
 
-    // Decodes origin.
-    Base32Decoded(origin is string) {
+    // Decodes origin, with = at the end or without.
+    Base32Decoded(origin is string, padding is bool = true) {
         self.origin = origin;
+        self.padding = padding;
     }
 
-    // The decoded bytes.
+    // The bytes.
     bytes() is @byte {
-        let offset is int = base32_invalid_offset(origin);
-        confirm offset == -1 else throw InvalidBase32.at(offset);
-        base32_decode(origin);
+        try {
+            base32_bytes(origin, padding);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("Base32", base32_fault(origin, padding));
+        }
     }
 }
 
-// Text that is not strict Base32; offset says where.
-enum InvalidBase32 is Error = (at(offset is int));
-
-test "base32 round-trips with canonical padding" {
-    let foobar = [byte(102), byte(111), byte(111), byte(98), byte(97), byte(114)];
-    test.is(Base32Encoded(origin: foobar).string(), "MZXW6YTBOI======");
-    test.is(Base32Decoded(origin: "MZXW6YTBOI======").bytes(), foobar);
-    let empty is @byte = [];
-    test.is(Base32Encoded(origin: empty).string(), "");
-    test.is(Base32Decoded(origin: "").bytes().size(), 0);
+test "base32 round-trips, with padding and without" {
+    let foobar = @byte(102, 111, 111, 98, 97, 114);
+    test.is(Base32Encoded(foobar).string(), "MZXW6YTBOI======");
+    test.is(Base32Decoded("MZXW6YTBOI======").bytes(), foobar);
+    test.is(Base32Encoded(foobar, false).string(), "MZXW6YTBOI");
+    test.is(Base32Decoded("MZXW6YTBOI", false).bytes(), foobar);
+    test.is(Base32Encoded([]).string(), "");
+    test.is(Base32Decoded("").bytes(), []);
 }
 
-test "base32 refuses lowercase and broken padding" {
-    for ["mzxw6===", "MZXW6==", "MZXW6=A=", "MZ XW6==="] -> invalid {
-        test.ok(
+test "base32 refuses lowercase, broken padding and spare bits" {
+    let offsets = [
+        "mzxw6===": 0,
+        "MZXW6==": 7,
+        "MZXW6=A=": 6,
+        "MZ XW6==": 2,
+        "MZ======": 1,
+        "MZXW6": 5
+    ];
+    for offsets.keys() -> text {
+        test.is(
             try {
-                Base32Decoded(origin: invalid).bytes();
-                false;
+                Base32Decoded(text).bytes();
+                "accepted";
             }
-            catch InvalidBase32.at(offset) {
-                offset >= 0 && offset <= invalid.length();
-            }
+            catch e is EncodingError {
+                e.text();
+            },
+            EncodingError.malformed("Base32", offsets[text]).text()
         );
     }
-    test.is(
-        try {
-            Base32Decoded(origin: "mZXW6===").bytes();
-            -1;
-        }
-        catch InvalidBase32.at(offset) {
-            offset;
-        },
-        0
-    );
 }

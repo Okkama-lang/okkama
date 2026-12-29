@@ -273,6 +273,15 @@ impl Heap {
         let yes = Slot::boolean(true);
         match n {
             ProcessProcessCurrentId => return Ok(Slot::small(i64::from(std::process::id()))),
+            ProcessPreforkWorker => return Ok(Slot::small(i64::from(crate::prefork::worker()))),
+            ProcessPreforkStop => {
+                crate::prefork::stop();
+                return Ok(yes);
+            }
+            ProcessPreforkSupervise => {
+                let ended = crate::prefork::supervise(self.int64(a[0])?.unwrap_or(i64::MAX)).map_err(|why| fail(n, "refused", &why))?;
+                return Ok(self.native_io(async move { ended.await.map(|()| true).map_err(|why| failure(n, "failed", &why)) })?);
+            }
             ProcessProcessArguments => {
                 let args = self.arguments.clone();
                 let values = args
@@ -773,6 +782,7 @@ mod tests {
                 (Native::ProcessProcessStateInputWriteAsync, vec![state, bytes]),
                 (Native::ProcessProcessStateCapture, vec![state, bytes, one]),
                 (Native::ProcessPipelineStateCapture, vec![pipeline, bytes, one]),
+                (Native::ProcessPreforkSupervise, vec![one]),
             ];
             let asynchronous: std::collections::BTreeSet<&str> = Native::ALL
                 .iter()
@@ -782,7 +792,7 @@ mod tests {
             let tried = calls.iter().map(|(n, _)| n.symbol()).collect();
             assert_eq!(asynchronous, tried, "every async process native is tried");
             for (native, arguments) in calls {
-                // A process that has not started, a pipeline without commands.
+                // A process that has not started, a pipeline without commands, no program to start again.
                 let Outcome::Value(future) = heap.native_process(native, &arguments).unwrap() else {
                     panic!("{native:?} refused without a Future")
                 };

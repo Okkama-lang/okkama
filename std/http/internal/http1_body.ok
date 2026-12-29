@@ -1,0 +1,443 @@
+module http/internal/http1_body v1.0.0;
+
+// The body of an HTTP/1.1 message as it comes over a connection: a length of bytes, chunks with trailers after them, or all
+// until the connection ends (RFC 9112 §6, §7).
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "http" take BodyReading, ByteBodyInput, Header, Headers, HttpError;
+import "http/client_policy" take HttpLimits;
+import "http/internal/http1_framing" take Http1Ending;
+import "http/internal/http1_head" take Http1FieldLine;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/trailers" take HttpTrailerRules;
+
+// One body. It says once how it ended: whole, or left, broken or cancelled on the way, after which the connection has no
+// place to go on from.
+object Http1Body does BodyReading {
+    has input is Http1Input;
+    has ending is Http1Ending;
+    has head is Headers;
+    has limits is HttpLimits;
+    has ended is Maybe<(bool) is void>;
+    // What is left of the length or of the chunk; -1 when the CRLF after a chunk is still to come.
+    has left, used is Atomic<int>;
+    // What the framing of the chunks has cost over what their data allows.
+    has excess is Atomic<int>;
+    has reading, finished, stopped is Atomic<bool>;
+    has trailers is Atomic<Headers>;
+
+    // The body in input that ends as ending says, of a message with the fields head. ended is told whether it was read whole.
+    Http1Body(
+        input is Http1Input,
+        ending is Http1Ending,
+        head is Headers,
+        limits is HttpLimits,
+        ended is Maybe<(bool) is void> = Maybe<(bool) is void>.none
+    ) {
+        let length = match ending {
+            case Http1Ending.fixed(length): length;
+            case _: 0;
+        };
+        confirm length <= limits::Limits::body_bytes
+            else throw HttpError.body_limit(limits::Limits::body_bytes);
+        self.input = input;
+        self.ending = ending;
+        self.head = head;
+        self.limits = limits;
+        self.ended = ended;
+        left = Atomic(length);
+        used = Atomic(0);
+        excess = Atomic(0);
+        reading = Atomic(false);
+        finished = Atomic(false);
+        stopped = Atomic(false);
+        trailers = Atomic(Headers());
+    }
+
+    // At most limit bytes; [] at the end.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        if finished.value() {
+            return [];
+        }
+        confirm reading.compare_and_replace(false, true)
+            else throw InvalidState.because("the body is being read already");
+        defer self.settle();
+        let chunk = match ending {
+            case Http1Ending.fixed(_): await self.fixed(limit);
+            case Http1Ending.chunked: await self.chunked(limit);
+            case Http1Ending.closing: await self.closing(limit);
+            case _: [];
+        };
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        reading.replace(false);
+        if chunk.size() == 0 {
+            finished.replace(true);
+            self.tell(true);
+        }
+        chunk;
+    }
+
+    // The fields after the last chunk; InvalidState before the end.
+    trailers() is Headers {
+        confirm finished.value()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        trailers.value();
+    }
+
+    // Whether its end was read.
+    finished() is bool {
+        finished.value();
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        stopped.value();
+    }
+
+    // Leaves the body where it is.
+    close() is void {
+        if stopped.compare_and_replace(false, true) && !finished.value() {
+            self.tell(false);
+        }
+    }
+
+    destroy {
+        try {
+            self.close();
+        }
+        catch failure is Error {}
+        catch failure is NativeFailure {}
+    }
+
+    hidden tell(whole is bool) is void {
+        match ended {
+            case Maybe.some(action): action(whole);
+            case _ {}
+        }
+    }
+
+    // A read that did not come to its end leaves the connection inside the body.
+    hidden settle() is void {
+        if reading.compare_and_replace(true, false) {
+            self.close();
+        }
+    }
+
+    hidden async fixed(limit is int) is @byte {
+        let rest = left.value();
+        if rest == 0 {
+            return [];
+        }
+        let chunk = await input.bytes(if rest < limit: rest else: limit);
+        confirm chunk.size() > 0
+            else throw HttpError.message("the connection ended before the whole body came");
+        left.replace(rest - chunk.size());
+        chunk;
+    }
+
+    hidden async closing(limit is int) is @byte {
+        let most = limits::Limits::body_bytes;
+        let chunk = await input.bytes(limit);
+        confirm chunk.size() <= most - used.value() else throw HttpError.body_limit(most);
+        used.replace(used.value() + chunk.size());
+        chunk;
+    }
+
+    hidden async chunked(limit is int) is @byte {
+        if left.value() < 0 {
+            confirm await input.line(limits::Limits::line_bytes) == ""
+                else throw HttpError.message("a chunk ends with CRLF");
+            left.replace(0);
+        }
+        if left.value() == 0 {
+            let size = await self.size();
+            if size == 0 {
+                trailers.replace(await self.after());
+                return [];
+            }
+            left.replace(size);
+        }
+        let rest = left.value();
+        let chunk = await input.bytes(if rest < limit: rest else: limit);
+        confirm chunk.size() > 0
+            else throw HttpError.message("the connection ended inside a chunk");
+        left.replace(if rest == chunk.size(): -1 else: rest - chunk.size());
+        chunk;
+    }
+
+    // The size of the next chunk.
+    hidden async size() is int {
+        let line = await input.line(limits::Limits::line_bytes);
+        let size = Http1ChunkLine(line).size(limits::Limits::body_bytes - used.value());
+        used.replace(used.value() + size);
+        // Two CRLF and the line are the price of a chunk. It is bounded by the data the chunk brings: what is over 16 bytes and
+        // twice the data adds up, so a stream of small chunks goes on for as long as it likes, and a peer that sends framing
+        // without data does not (#1772).
+        let over = excess.value() + line.length() + 4 - 16 - 2 * size;
+        excess.replace(if over > 0: over else: 0);
+        confirm over <= limits::Limits::header_bytes
+            else throw HttpError.message("chunks with more framing than data");
+        size;
+    }
+
+    // The trailers after the last chunk.
+    hidden async after() is Headers {
+        let none_yet is @string = [];
+        let lines = Atomic(none_yet);
+        let size = Atomic(0);
+        loop {
+            let line = await input.line(limits::Limits::line_bytes);
+            last if line == "";
+            size.replace(size.value() + line.length() + 2);
+            confirm size.value() <= limits::Limits::header_bytes
+                else throw HttpError.too_many("bytes of trailers");
+            confirm lines.value().size() < 128 else throw HttpError.too_many("trailers");
+            lines.replace(lines.value() + [line]);
+        }
+        if lines.value().size() == 0 {
+            return Headers();
+        }
+        Http1Trailers(head).checked(Headers(lines.value().map() -> line {
+            Http1FieldLine(line).header();
+        }));
+    }
+}
+
+// The line before the data of a chunk: its size in hex, and extensions, which are checked and ignored.
+object Http1ChunkLine {
+    has line is string;
+
+    // line without its CRLF.
+    Http1ChunkLine(line is string) {
+        self.line = line;
+    }
+
+    // The size. HttpError.body_limit when it is over most, HttpError.message for a line that is not one.
+    size(most is int) is int {
+        let digits = if line.contains(";") {
+            if line =~ m/^(?<size>[0-9A-Fa-f]+)(?:[\t ]*;[\t ]*[!#$%&'*+\-.^_`|~0-9A-Za-z]+(?:[\t ]*=[\t ]*(?:[!#$%&'*+\-.^_`|~0-9A-Za-z]+|"(?:[\t \x{21}\x{23}-\x{5b}\x{5d}-\x{7e}\x{80}-\x{ff}]|\\[\t \x{21}-\x{7e}\x{80}-\x{ff}])*"))?)*$/ {
+                size;
+            }
+            else {
+                throw HttpError.message("an extension of a chunk is a name with a value");
+            }
+        }
+        else {
+            line;
+        };
+        confirm digits != "" && digits.length() <= 1024
+            else throw HttpError.message("a chunk begins with its size");
+        // The size stops growing past most, so it stays small whatever the line says.
+        let size = digits.characters().reduce(0) -> sum, character {
+            let grown = sum * 16 + self.digit(character.code());
+            if grown > most: most + 1 else: grown;
+        };
+        confirm size <= most else throw HttpError.body_limit(most);
+        size;
+    }
+
+    hidden digit(code is int) is int {
+        if code >= 48 && code <= 57 {
+            return code - 48;
+        }
+        let lower = code | 32;
+        confirm lower >= 97 && lower <= 102
+            else throw HttpError.message("the size of a chunk is in hex");
+        lower - 87;
+    }
+}
+
+// What may stand in the trailers of a message with the fields head.
+object Http1Trailers {
+    has head is Headers;
+
+    // For head.
+    Http1Trailers(head is Headers) {
+        self.head = head;
+    }
+
+    // fields; HttpError.message when one of them belongs into the head.
+    checked(fields is Headers) is Headers {
+        let nominated is @string = head.list("Connection").map() -> name {
+            name.lower();
+        };
+        let rules = HttpTrailerRules(nominated);
+        for fields.items() -> field {
+            rules.check(field);
+        }
+        fields;
+    }
+}
+
+hidden object BodyTesting {
+    has input is Http1Input;
+    has ends is Atomic<string>;
+
+    // A connection that holds text.
+    BodyTesting(text is string) {
+        input = Http1Input(ByteBodyInput(Latin1Encoded(text).bytes()));
+        ends = Atomic("");
+    }
+
+    body(ending is Http1Ending, limits is HttpLimits = HttpLimits()) is Http1Body {
+        Http1Body(
+            input: input,
+            ending: ending,
+            head: Headers(Header(name: "Connection", value: "X-Hop")),
+            limits: limits,
+            ended: Maybe.some(self.note)
+        );
+    }
+
+    // How bodies ended, a word for each.
+    ends() is string {
+        ends.value();
+    }
+
+    note(whole is bool) is void {
+        ends.replace(ends.value() + if whole: "whole " else: "broken ");
+    }
+
+    // All of body, limit bytes at a time.
+    async all(body is Http1Body, limit is int) is string {
+        let none_yet is @byte = [];
+        let whole = Atomic(none_yet);
+        loop {
+            let chunk = await body.bytes(limit);
+            last if chunk.size() == 0;
+            whole.replace(whole.value() + chunk);
+        }
+        Latin1Decoded(whole.value()).string();
+    }
+
+    async rest() is string {
+        Latin1Decoded(await input.bytes(1024)).string();
+    }
+}
+
+async test "a body of a length ends there" {
+    for [1, 2, 64] -> limit {
+        let testing = BodyTesting("hellonext");
+        let body = testing.body(Http1Ending.fixed(5));
+        test.throws(InvalidState) {
+            body.trailers();
+        };
+        test.is(await testing.all(body, limit), "hello");
+        test.is(await body.bytes(1), []);
+        test.is(body.trailers().items().size(), 0);
+        body.close();
+        test.is(testing.ends(), "whole ");
+        test.is(await testing.rest(), "next");
+    }
+    let short = BodyTesting("hel");
+    let body = short.body(Http1Ending.fixed(5));
+    test.throws(HttpError) {
+        await short.all(body, 64);
+    };
+    test.ok(body.closed());
+    test.is(short.ends(), "broken ");
+}
+
+async test "a body without a length ends with the connection" {
+    let testing = BodyTesting("hello");
+    test.is(await testing.all(testing.body(Http1Ending.closing), 2), "hello");
+    test.is(testing.ends(), "whole ");
+}
+
+async test "chunks are read to the last one, and the trailers after it" {
+    let wire = "5\r\nhello\r\n1;a=b; c=\"x;\\\"y\"\r\n!\r\n0\r\nX-Sum: 7\r\n\r\nnext";
+    for [1, 3, 64] -> limit {
+        let testing = BodyTesting(wire);
+        let body = testing.body(Http1Ending.chunked);
+        test.is(await testing.all(body, limit), "hello!");
+        test.is(body.trailers().text("X-Sum"), "7");
+        test.is(await testing.rest(), "next");
+    }
+    for [
+        "5\r\nhello",
+        "5\r\nhel",
+        "5\r\nhelloX\r\n0\r\n\r\n",
+        "x\r\n",
+        "\r\n",
+        "0\r\n",
+        "0\r\nX\r\n\r\n",
+        "0\r\nContent-Length: 1\r\n\r\n",
+        "0\r\nX-Hop: 1\r\n\r\n"
+    ] -> bad {
+        let testing = BodyTesting(bad);
+        test.throws(HttpError) {
+            await testing.all(testing.body(Http1Ending.chunked), 64);
+        };
+        test.is(testing.ends(), "broken ");
+    }
+}
+
+async test "a body has as many chunks as its data needs, and framing without data is bounded (#1772)" {
+    let small = BodyTesting("1\r\nA\r\n".repeat(15000) + "0\r\n\r\n");
+    test.is((await small.all(small.body(Http1Ending.chunked), 100)).length(), 15000);
+    let padded = BodyTesting(("1;x=" + "y".repeat(4000) + "\r\nA\r\n").repeat(20));
+    test.throws(HttpError) {
+        await padded.all(padded.body(Http1Ending.chunked), 100);
+    };
+}
+
+async test "a body has a limit" {
+    let limits = HttpLimits(body_bytes: 4);
+    test.throws(HttpError) {
+        BodyTesting("").body(Http1Ending.fixed(5), limits);
+    };
+    for [
+        "5\r\nhello\r\n0\r\n\r\n",
+        "2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n",
+        "FFFFFFFFFFFFFFFFFFFF\r\n"
+    ] -> wire {
+        let testing = BodyTesting(wire);
+        test.throws(HttpError) {
+            await testing.all(testing.body(Http1Ending.chunked, limits), 64);
+        };
+    }
+    let open = BodyTesting("hello");
+    test.throws(HttpError) {
+        await open.all(open.body(Http1Ending.closing, limits), 64);
+    };
+}
+
+async test "a body that is left leaves its connection inside it" {
+    let testing = BodyTesting("hello");
+    let body is Http1Body = testing.body(Http1Ending.fixed(5));
+    test.is((await body.bytes(2)).size(), 2);
+    body.close();
+    body.close();
+    test.is(testing.ends(), "broken ");
+    test.throws(InvalidState) {
+        await body.bytes(1);
+    };
+}
+
+test "a chunk line is a size and extensions" {
+    test.is(Http1ChunkLine("0; ignored=\"safe;value\"").size(9), 0);
+    test.is(Http1ChunkLine("1a").size(99), 26);
+    test.is(Http1ChunkLine("FF ; name ; other = token ;q=\"a\\\"b\"").size(999), 255);
+    test.is(Http1ChunkLine("0000000000000000010").size(99), 16);
+    for ["", "x", "1 ", "1;", "1;a b", "1;a=", "1;a=\"open", "1 2", ";a", "g", "@"] -> bad {
+        test.throws(HttpError) {
+            Http1ChunkLine(bad).size(99);
+        };
+    }
+}
+
+test "trailers hold nothing that belongs into the head" {
+    let rules = Http1Trailers(Headers(Header(name: "Connection", value: "X-Hop")));
+    test.is(rules.checked(Headers(Header(name: "X-Sum", value: "7"))).text("X-Sum"), "7");
+    for ["Content-Length", "Transfer-Encoding", "x-hop"] -> name {
+        test.throws(HttpError) {
+            rules.checked(Headers(Header(name: name, value: "1")));
+        };
+    }
+}

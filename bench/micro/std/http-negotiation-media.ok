@@ -1,9 +1,7 @@
 // #244: http-negotiation-media; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/negotiation" take MediaRange, MediaMatch, MediaSpecificity, MediaNegotiationLimits, AcceptedMediaTypes;
-import "http/media_type" take HttpMediaType;
-import "compare" take Order;
+import "http/negotiation" take AcceptedMediaTypes;
 
 object Bench {
     Bench();
@@ -11,16 +9,10 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let q = "0."+(1000+v).string().slice(1,4);
-        let range = MediaRange("text/plain;q="+q);
-        let media = HttpMediaType("text/plain");
-        let matched = MediaMatch();
-        matched = matched.following(range,v);
-        let exact = MediaSpecificity(2,0);
-        let accepted = AcceptedMediaTypes("text/plain;q="+q,MediaNegotiationLimits(bytes:128,entries:4,parameters:4,available:4));
-        let contribution = (accepted.quality(media).weight()*1000.rat()).int() + (matched.quality().weight()*1000.rat()).int()
-         + accepted.preference([media]).string().length()+accepted.string().length()+range.string().length()
-         + (if range.matches(media) && matched.specificity().order(exact)==Order.equal { 1; } else { 0; });
+        let quality = "0."+(1000+v).string().slice(1,4);
+        let accepted = AcceptedMediaTypes("text/plain;q="+quality);
+        let selected = accepted.preferred("text/plain") else "";
+        let contribution = (accepted.quality("text/plain")*1000.0+0.5).int()+accepted.items().size()+accepted.string().length()+selected.length();
         self.run(i + 1, n, acc + contribution);
     }
 }

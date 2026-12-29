@@ -1,0 +1,152 @@
+module crypto/blake2 v1.0.0;
+
+// BLAKE2 with a key (RFC 7693): a tag that only the holders of the key can make, as crypto/hmac, and faster.
+//
+//     let key = SecretBytes(32);
+//     Blake2bMac(key, "amount=100").hex();
+//     Blake2bMac(key, body).matches(tag);     // bytes or hex, in constant time
+//
+// Never compare tags with ==: its time tells how much of a guess was right.
+
+import "crypto" take SecretBytes, ConstantTimeEqual;
+import "digest" take Digesting;
+import "error" take InvalidArgument;
+import "runtime/digest" take DigestState, digest_of, digest_of_text, digest_after,
+    digest_after_text, digest_value, digest_hex;
+
+// The tag of a message under a key, for 64-bit machines.
+object Blake2bMac does Digesting {
+    has fed is DigestState;
+
+    // The tag of these bytes; without them, of a message that state() gives piece by piece. The key has 1 to 64
+    // bytes.
+    Blake2bMac(key is SecretBytes, message is @byte = []) {
+        confirm key.size() >= 1 && key.size() <= 64
+            else throw InvalidArgument.because("a key of Blake2bMac has 1 to 64 bytes");
+        fed = digest_of("blake2b-mac", key.bytes(), 0, message);
+    }
+
+    // The tag of a text, as UTF-8.
+    Blake2bMac(key is SecretBytes, message is string) {
+        confirm key.size() >= 1 && key.size() <= 64
+            else throw InvalidArgument.because("a key of Blake2bMac has 1 to 64 bytes");
+        fed = digest_of_text("blake2b-mac", key.bytes(), 0, message);
+    }
+
+    // The tag, 64 bytes.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The tag as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // Whether tag is the right one.
+    matches(tag is @byte) is bool {
+        ConstantTimeEqual(self.bytes(), tag).matches();
+    }
+
+    // The same with a tag in lowercase hex.
+    matches(hex is string) is bool {
+        ConstantTimeEqual(self.hex(), hex).matches();
+    }
+
+    // The tag of the message so far and then origin; this one stays as it is.
+    state(origin is @byte) is ^Blake2bMac {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text.
+    state(text is string) is ^Blake2bMac {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+// The same for small machines.
+object Blake2sMac does Digesting {
+    has fed is DigestState;
+
+    // The tag of these bytes; without them, of a message that state() gives piece by piece. The key has 1 to 32
+    // bytes.
+    Blake2sMac(key is SecretBytes, message is @byte = []) {
+        confirm key.size() >= 1 && key.size() <= 32
+            else throw InvalidArgument.because("a key of Blake2sMac has 1 to 32 bytes");
+        fed = digest_of("blake2s-mac", key.bytes(), 0, message);
+    }
+
+    // The tag of a text, as UTF-8.
+    Blake2sMac(key is SecretBytes, message is string) {
+        confirm key.size() >= 1 && key.size() <= 32
+            else throw InvalidArgument.because("a key of Blake2sMac has 1 to 32 bytes");
+        fed = digest_of_text("blake2s-mac", key.bytes(), 0, message);
+    }
+
+    // The tag, 32 bytes.
+    bytes() is @byte {
+        digest_value(fed);
+    }
+
+    // The tag as lowercase hex.
+    hex() is string {
+        digest_hex(fed);
+    }
+
+    // Whether tag is the right one.
+    matches(tag is @byte) is bool {
+        ConstantTimeEqual(self.bytes(), tag).matches();
+    }
+
+    // The same with a tag in lowercase hex.
+    matches(hex is string) is bool {
+        ConstantTimeEqual(self.hex(), hex).matches();
+    }
+
+    // The tag of the message so far and then origin; this one stays as it is.
+    state(origin is @byte) is ^Blake2sMac {
+        ^fed = digest_after(fed, origin);
+    }
+
+    // The same with text.
+    state(text is string) is ^Blake2sMac {
+        ^fed = digest_after_text(fed, text);
+    }
+}
+
+test "keyed BLAKE2 matches its reference vectors" {
+    let key is @byte = (0..64).map() -> i {
+        i.byte();
+    };
+    test.is(
+        Blake2bMac(SecretBytes(key)).hex(),
+        "10ebb67700b1868efb4417987acf4690ae9d972fb7a590c2f02871799aaa4786b5e996e8f0f4eb981fc214b005f42d2ff4233499391653df7aefcbc13fc51568"
+    );
+    test.is(
+        Blake2sMac(SecretBytes(key.slice(0, 32)), [0.byte()]).hex(),
+        "40d15fee7c328830166ac3f918650f807e7e01e177258cdc0a39b11f598066f1"
+    );
+}
+
+test "a tag depends on the key and is checked" {
+    let key = SecretBytes("a shared key");
+    let tag = Blake2bMac(key, "amount=100");
+    test.is(tag.matches(tag.bytes()), true);
+    test.is(tag.matches(tag.hex()), true);
+    test.is(Blake2bMac(key, "amount=999").matches(tag.hex()), false);
+    test.is(Blake2bMac(SecretBytes("another key"), "amount=100").matches(tag.bytes()), false);
+    test.is(
+        Blake2sMac(key).state("amount=").state([49.byte()]).hex(),
+        Blake2sMac(key, "amount=1").hex()
+    );
+    test.is(Blake2sMac(key, "a").matches(Blake2sMac(key).state("a").bytes()), true);
+}
+
+test "a key too long is refused" {
+    test.throws(InvalidArgument) {
+        Blake2sMac(SecretBytes(33));
+    };
+    test.throws(InvalidArgument) {
+        Blake2bMac(SecretBytes(65), "a");
+    };
+}

@@ -6,7 +6,7 @@
 use super::seal::{FAULT, Fault, SealPlan, SealPolicy, block_params, seal_order};
 use super::*;
 
-const PRELUDE: &str = "sparrow 21\nmodule \"seal\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 str\ntype t3 failure\n";
+const PRELUDE: &str = "sparrow 22\nmodule \"seal\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 str\ntype t3 failure\n";
 
 /// f0 `spin` counts its argument down (a loop, so it is never inlined: a real call, a safepoint); f1 `twice` is
 /// small and loop-free (inlined).
@@ -242,7 +242,7 @@ fn the_plan_holds_handler_targets_and_waits_for_back_edges() {
 /// the outer header from there.
 #[test]
 fn a_repeated_test_makes_the_body_wait_for_the_back_edge() {
-    let text = "sparrow 21\nmodule \"repeats\" \"1.0.0\"\ntype t0 int\ntype t1 bool\nfunction f0 \"loop\" {\n \
+    let text = "sparrow 22\nmodule \"repeats\" \"1.0.0\"\ntype t0 int\ntype t1 bool\nfunction f0 \"loop\" {\n \
                 registers [t0, t0, t1]\n params [r0]\n result t0\n 0: const r1, int 0\n 1: int.cmp lt, r2, r1, r0\n \
                 2: br r2, @3, @8\n 3: int.add r1, r1, r0\n 4: int.cmp lt, r2, r1, r0\n 5: br r2, @6, @1\n \
                 6: int.add r1, r1, r0\n 7: jmp @4\n 8: ret r1\n}\n";

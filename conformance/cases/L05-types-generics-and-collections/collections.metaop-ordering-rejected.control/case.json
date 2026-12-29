@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-ordering-rejected.control",
   "title": "collections.metaop-ordering-rejected.control",
-  "purpose": "Ordering requires eligible element types, even with no conversion; the offending expression is repaired to (@< [1, 2]).",
+  "purpose": "Ordering requires eligible element types, even with no conversion; the offending expression is repaired to ([<] [1, 2]).",
   "level": "L05",
   "contracts": [
     {
@@ -30,7 +30,7 @@
   },
   "provenance": {
     "origin": "Authored for prefix collection metaoperators (#1571, approved design)",
-    "expected_basis": "Ordering requires eligible element types, even with no conversion; the offending expression is repaired to (@< [1, 2])."
+    "expected_basis": "Ordering requires eligible element types, even with no conversion; the offending expression is repaired to ([<] [1, 2])."
   },
   "status": "mandatory"
 }

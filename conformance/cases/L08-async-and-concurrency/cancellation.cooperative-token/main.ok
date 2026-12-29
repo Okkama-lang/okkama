@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, Receiving, ChannelClosed, InvalidChannelCapacity;
+import "async/channel" take Channel, Sending, Receiving, ChannelClosed;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/collect" take AllFutures, Raced, NoFutures;

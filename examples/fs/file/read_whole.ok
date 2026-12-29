@@ -1,20 +1,16 @@
 module examples/fs/file/read_whole v1.0.0;
 
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take File;
 import "io/stdout" take Stdout;
 
 // Read a whole text file and print it.
 
 main() is int {
-    let path = Path("notes.txt");
-    let sample = File(path: path, mode: FileMode.writing);
-    sample.text().write("first line\nsecond line\n");
-    sample.close();
+    let notes = File("notes.txt");
+    notes.write("first line\nsecond line\n");
 
-    Stdout().write(File(path: path).text().content());
+    Stdout().write(notes.text());
 
-    FileEntry(path: path).remove();
+    notes.remove();
     0;
 }

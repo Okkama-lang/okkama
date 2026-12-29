@@ -311,44 +311,56 @@ impl Heap {
     fn json_write(&self, root: u64, indentation: Option<usize>) -> Result<String, Error> {
         write_tree(root, indentation, |id| self.json_nodes.get(id))
     }
-    /// StderrLogs' text line with its LF as UTF-8 (#1201), from the same functions that build it piece by piece:
-    /// `TextLogLine` (rfc3339_text, json_quoted, the compact writer) and `PhysicalLogLine`. None where that path
-    /// does more than concatenate: a time rfc3339_text leaves to Rfc3339, a line with a character to escape, or one
-    /// over 262144 characters, whose size the Okkama path checks. StderrLogs then takes that path, so an escaped,
-    /// refused or failing line behaves exactly as before.
-    fn log_text_line(&self, args: &[Slot]) -> Result<Option<Vec<u8>>, Error> {
+    /// A log record's line with its LF as UTF-8, text or JSON (#1201, #1785). The time, the quoted strings and the
+    /// fields are written by the functions behind rfc3339_text, json_quoted and Json.string(). Empty for a time
+    /// rfc3339_text leaves to Rfc3339; the caller reports it.
+    fn log_line(&self, args: &[Slot]) -> Result<Vec<u8>, Error> {
         let rat = |slot: Slot| match self.core().payload::<crate::ops::Rational>(slot.bits) {
             Some(rational) => Ok(&rational.0),
             None => Err(Error("expected a rat".into())),
         };
-        let Some(time) = okkama_runtime_core::native::rfc3339_text(rat(args[0])?, rat(args[1])?) else {
-            return Ok(None);
+        let json = args[0].bits != 0;
+        let Some(time) = okkama_runtime_core::native::rfc3339_text(rat(args[1])?, rat(args[2])?) else {
+            return Ok(Vec::new());
         };
-        let level = self.text(args[2])?;
-        let name = self.text(args[3])?;
-        let process = match self.integer_view(args[4])? {
+        let level = self.text(args[3])?;
+        let name = self.text(args[4])?;
+        let process = match self.integer_view(args[5])? {
             crate::heap::Integer::Small(n) => n.to_string(),
             crate::heap::Integer::Big(n) => n.to_string(),
         };
-        let message = self.text(args[5])?;
-        let fields = self.json_write(self.json_id(args[6])?, None)?;
-        let mut line = String::with_capacity(time.len() + level.len() + name.len() + message.len() + fields.len() + 64);
+        let message = self.text(args[6])?;
+        let cause = self.text(args[8])?;
+        let mut line =
+            String::with_capacity(time.len() + level.len() + name.len() + message.len() + cause.len() + 160);
+        // What stands before each value; the time and the level need no quoting.
+        let marks = if json {
+            ["{\"time\":\"", "\",\"level\":\"", "\",\"name\":", ",\"process\":", ",\"message\":", ",\"fields\":", ",\"cause\":"]
+        } else {
+            ["", " level=", " name=", " process=", " message=", " fields=", " cause="]
+        };
+        line.push_str(marks[0]);
         line.push_str(&time);
-        line.push_str(" level=");
+        line.push_str(marks[1]);
         line.push_str(level);
-        line.push_str(" name=");
+        line.push_str(marks[2]);
         push_quoted(&mut line, name);
-        line.push_str(" process=");
+        line.push_str(marks[3]);
         line.push_str(&process);
-        line.push_str(" message=");
+        line.push_str(marks[4]);
         push_quoted(&mut line, message);
-        line.push_str(" fields=");
-        line.push_str(&fields);
-        if okkama_runtime_core::native::display_invalid_index(&line) >= 0 || line.chars().count() > 262_144 {
-            return Ok(None);
+        line.push_str(marks[5]);
+        write_tree_into(&mut line, self.json_id(args[7])?, None, |id| self.json_nodes.get(id))?;
+        if !cause.is_empty() {
+            line.push_str(marks[6]);
+            push_quoted(&mut line, cause);
         }
+        if json {
+            line.push('}');
+        }
+        let mut line = one_line(line);
         line.push('\n');
-        Ok(Some(line.into_bytes()))
+        Ok(line.into_bytes())
     }
     fn json_pointer(&self, root: u64, target: u64) -> Result<Option<String>, Error> {
         tree_pointer(root, target, |id| self.json_nodes.get(id))
@@ -361,13 +373,23 @@ fn write_tree<'a>(
     indentation: Option<usize>,
     get: impl Fn(u64) -> Result<&'a Node, Error>,
 ) -> Result<String, Error> {
+    let mut out = String::new();
+    write_tree_into(&mut out, root, indentation, get)?;
+    Ok(out)
+}
+/// The same, after what `out` already holds.
+fn write_tree_into<'a>(
+    out: &mut String,
+    root: u64,
+    indentation: Option<usize>,
+    get: impl Fn(u64) -> Result<&'a Node, Error>,
+) -> Result<(), Error> {
     // One frame per open container: pending work is bounded by depth,
     // not by the width of the containers on the way.
     struct Frame<'n> {
         node: &'n Node,
         next: usize,
     }
-    let mut out = String::new();
     let mut frames: Vec<Frame> = Vec::new();
     let mut current = Some(get(root)?);
     loop {
@@ -375,11 +397,11 @@ fn write_tree<'a>(
             match node {
                 Node::Null => out.push_str("null"),
                 Node::Boolean(value) => out.push_str(if *value { "true" } else { "false" }),
-                Node::Text(text) => push_quoted(&mut out, text),
+                Node::Text(text) => push_quoted(out, text),
                 Node::Number(text) if plain_integer(text) => out.push_str(text),
                 Node::Number(text) => {
                     if let Some(parts) = crate::host::native_numbers::components(text) {
-                        push_number(&mut out, &parts);
+                        push_number(out, &parts);
                     } else {
                         out.push_str(text);
                     }
@@ -398,7 +420,7 @@ fn write_tree<'a>(
             let object = matches!(node, Node::Object(..));
             frames.pop();
             if !children.is_empty() {
-                push_line(&mut out, indentation, level - 1)?;
+                push_line(out, indentation, level - 1)?;
             }
             out.push(if object { '}' } else { ']' });
             continue;
@@ -408,9 +430,9 @@ fn write_tree<'a>(
         if index > 0 {
             out.push(',');
         }
-        push_line(&mut out, indentation, level)?;
+        push_line(out, indentation, level)?;
         if let Node::Object(names, _) = node {
-            push_quoted(&mut out, &names[index]);
+            push_quoted(out, &names[index]);
             out.push(':');
             if indentation.is_some() {
                 out.push(' ');
@@ -418,7 +440,27 @@ fn write_tree<'a>(
         }
         current = Some(get(children[index])?);
     }
-    Ok(out)
+    Ok(())
+}
+
+/// `line` with what would break it on a terminal or in a file written as JSON escapes: DEL, C1 and the Unicode line
+/// separators, which JSON text may hold as they are. C0 is escaped by the quoting already.
+fn one_line(line: String) -> String {
+    // The bytes those characters begin with, all looked at together; only a line with one is read closer.
+    let suspect = |byte: u8| (byte < 0x20) | (byte == 0x7f) | (byte == 0xc2) | (byte == 0xe2);
+    if !line.bytes().fold(false, |found, byte| found | suspect(byte))
+        || okkama_runtime_core::native::display_invalid_index(&line) < 0
+    {
+        return line;
+    }
+    let mut out = String::with_capacity(line.len() + 32);
+    for character in line.chars() {
+        match character as u32 {
+            code @ (0..=0x1f | 0x7f..=0x9f | 0x2028 | 0x2029) => out.push_str(&format!("\\u{code:04x}")),
+            _ => out.push(character),
+        }
+    }
+    out
 }
 
 /// The RFC 6901 pointer of `target` below `root`, if it is there.
@@ -480,6 +522,13 @@ fn push_quoted(quoted: &mut String, origin: &str) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     quoted.reserve(origin.len() + 2);
     quoted.push('"');
+    // Most text needs no escape. Without an early way out the check compiles to vector code.
+    let escaped = |byte: u8| (byte < 0x20) | (byte == b'"') | (byte == b'\\');
+    if !origin.bytes().fold(false, |found, byte| found | escaped(byte)) {
+        quoted.push_str(origin);
+        quoted.push('"');
+        return;
+    }
     // Runs that need no escape are copied whole; every escape is ASCII, so
     // byte positions in `origin` are always character boundaries here.
     let bytes = origin.as_bytes();
@@ -525,10 +574,6 @@ fn push_line(out: &mut String, indentation: Option<usize>, level: usize) -> Resu
     Ok(())
 }
 
-/// The JSON spelling of an exact decimal (as `json.Json` writes it):
-/// positional while that stays short — integers up to 21 digits, fractions
-/// down to 1e-6, the thresholds of JavaScript's `Number#toString` — and the
-/// canonical scientific form beyond them, so the value is never expanded.
 /// An integer already in the form `push_number` writes: `0`, or an optional `-` and up to 21
 /// digits without a leading zero. Written as it is, without reading it as a decimal (#1180).
 fn plain_integer(text: &str) -> bool {
@@ -540,6 +585,15 @@ fn plain_integer(text: &str) -> bool {
             && digits.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// The float nearest to a JSON number; one past the range is the largest float, as a literal of the language is (#986).
+fn nearest(text: &str) -> f64 {
+    text.parse::<f64>().unwrap_or(0.0).clamp(f64::MIN, f64::MAX)
+}
+
+/// The JSON spelling of an exact decimal (as `json.Json` writes it):
+/// positional while that stays short — integers up to 21 digits, fractions
+/// down to 1e-6, the thresholds of JavaScript's `Number#toString` — and the
+/// canonical scientific form beyond them, so the value is never expanded.
 fn push_number(out: &mut String, parts: &crate::host::native_numbers::Decimal) {
     let digits = parts.digits.as_str();
     let length = digits.len() as i128;
@@ -652,6 +706,55 @@ impl Heap {
                 };
                 self.json_text(text)?
             }
+            JsonJsonNodeFloat | JsonJsonMemberFloat => {
+                let node = match native {
+                    JsonJsonNodeFloat => Some(self.json_id(args[0])?),
+                    _ => self.json_member(args[0], args[1])?,
+                };
+                match node.map(|id| self.json_nodes.get(id)).transpose()? {
+                    Some(Node::Number(text)) => Slot { tag: FLOAT, bits: nearest(text).to_bits() },
+                    _ => return Err(invalid("JSON node or member is missing or not a number")),
+                }
+            }
+            JsonJsonMemberKind => {
+                let Node::Object(names, values) = self.json_node(args[0])? else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let kind = match names.position(self.text(args[1])?) {
+                    Some(at) => self.json_nodes.get(values[at])?.kind(),
+                    None => -1,
+                };
+                Slot::small(kind)
+            }
+            JsonJsonObjectMerged => {
+                let (Node::Object(names, values), Node::Object(added, others)) =
+                    (self.json_node(args[0])?, self.json_node(args[1])?)
+                else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let (mut list, mut children) = (names.to_vec(), values.clone());
+                for (name, &value) in added.iter().zip(others) {
+                    match names.position(name) {
+                        Some(at) => children[at] = value,
+                        None => {
+                            list.push(name.clone());
+                            children.push(value);
+                        }
+                    }
+                }
+                self.json_new(Node::Object(list.into(), children))?
+            }
+            JsonJsonObjectWithout => {
+                let Node::Object(names, values) = self.json_node(args[0])? else {
+                    return Err(invalid("JSON node is not an object"));
+                };
+                let (mut list, mut children) = (names.to_vec(), values.clone());
+                if let Some(at) = names.position(self.text(args[1])?) {
+                    list.remove(at);
+                    children.remove(at);
+                }
+                self.json_new(Node::Object(list.into(), children))?
+            }
             JsonJsonNodeSize => match self.json_node(args[0])? {
                 Node::Array(values) | Node::Object(_, values) => Slot::small(values.len() as i64),
                 _ => return Err(invalid("JSON node has no children")),
@@ -729,8 +832,8 @@ impl Heap {
                 push_quoted(&mut quoted, self.text(args[0])?);
                 self.allocate_text(quoted)?
             }
-            JsonLogTextLine => {
-                let line = self.log_text_line(args)?.unwrap_or_default();
+            JsonLogLine => {
+                let line = self.log_line(args)?;
                 self.native_byte_array(line)?
             }
             JsonJsonTextNode => {
@@ -876,6 +979,39 @@ mod source_tests {
             _ => None,
         }).collect();
         assert_eq!(texts, ["дом 🏠", "-1.5e3"]);
+    }
+
+    /// #1778: names are shared between objects and compared without a set while they are few; the repeated one is
+    /// found on both sides of the limit.
+    #[test]
+    fn repeated_names_are_found_in_small_and_big_objects() {
+        use num_bigint::BigInt;
+        for count in [1usize, 2, 15, 16, 17, 40] {
+            let members: Vec<String> = (0..count).map(|i| format!("\"k{i}\":{i}")).collect();
+            let object = format!("{{{}}}", members.join(","));
+            assert!(super::parser::parse(&format!("[{object},{object}]"), &BigInt::from(9)).is_ok());
+            for again in [0, count - 1] {
+                // The same name spelled with an escape is the same name.
+                let text = format!("{{{},\"\\u006b{again}\":0}}", members.join(","));
+                let error = super::parser::parse(&text, &BigInt::from(9)).unwrap_err();
+                assert_eq!(error.duplicate.as_deref(), Some(format!("k{again}").as_str()), "{count}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_exponent_out_of_range_is_refused_and_a_long_spelling_is_not() {
+        let parse = |text: &str| super::parser::parse(text, &num_bigint::BigInt::from(9)).map(|_| ());
+        assert!(parse("1e999999999999").is_ok());
+        assert!(parse("1e000000000000000000000000000007").is_ok());
+        assert!(parse("0.001e9223372036854775807").is_ok());
+        assert!(parse("1e9223372036854775807").is_ok());
+        assert!(parse("1e9223372036854775808").is_err());
+        assert!(parse("1000e9223372036854775807").is_err());
+        assert!(parse("1.5e-9223372036854775808").is_err());
+        assert_eq!(super::nearest("1e999"), f64::MAX);
+        assert_eq!(super::nearest("-1e999"), f64::MIN);
+        assert_eq!(super::nearest("1e-999"), 0.0);
     }
 
     /// #1012: the member fast paths (`text(name)` and the like) find the

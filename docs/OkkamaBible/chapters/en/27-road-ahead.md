@@ -88,8 +88,8 @@ came in 0.10.0.
 0.12 made everyday code shorter without new kinds of entity. `match` takes
 arrays apart (#1601) and tests intervals (#1603) and regexes (#1580), with
 cases named by their place (#1607); `value in collection` asks a collection
-(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `@+ xs` reduces
-(#1571); `$` is the current element of `filter` and `map` (#1570); a `for`
+(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `[+] xs` reduces
+(#1571, spelled `@+ xs` until 0.13); `$` is the current element of `filter` and `map` (#1570); a `for`
 takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
 enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
 (#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
@@ -113,7 +113,7 @@ after it left open.
 
 - **Closed in 0.6.2.** Five items this section used to list are done: the
   library calls the string builtins instead of its old workarounds (#260),
-  `LocalizedCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
+  `LocaleCase` gives Turkish, Azeri and Lithuanian case (#261), the I/O
   decorators have asynchronous forms (#131), nine cleanup guards are
   `async destroy` objects (#329), and `okkama run -t` has report formats,
   seeds, workers and deadlines (#339).

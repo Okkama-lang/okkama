@@ -1,6 +1,6 @@
 module examples/encoding/binary v1.0.0;
 
-import "encoding/binary" take Binary, IntegerBytes, FloatBytes, Signedness, FloatWidth;
+import "encoding/binary" take Signedness, FloatWidth, IntegerBytes, FloatBytes, ByteRange;
 import "encoding/utf" take ByteOrder;
 import "encoding/hex" take HexEncoded;
 import "io/stdout" take Stdout;
@@ -10,14 +10,14 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let record = IntegerBytes(value: 8080, size: 2, signedness: Signedness.unsigned, order: ByteOrder.big).bytes()
-        + FloatBytes(value: 2.5, width: FloatWidth.bits32, order: ByteOrder.little).bytes()
-        + IntegerBytes(value: -3, size: 1, signedness: Signedness.signed, order: ByteOrder.big).bytes();
+    let record = IntegerBytes(8080, 2).bytes()
+        + FloatBytes(2.5, FloatWidth.bits32, ByteOrder.little).bytes()
+        + IntegerBytes(-3, 1, Signedness.signed).bytes();
     out.writeln("record: ", HexEncoded(origin: record));
 
-    out.writeln("port: ", Binary(bytes: record.slice(0, 2), order: ByteOrder.big).int(Signedness.unsigned));
-    out.writeln("ratio: ", Binary(bytes: record.slice(2, 6), order: ByteOrder.little).float(FloatWidth.bits32));
-    out.writeln("delta: ", Binary(bytes: record.slice(6, 7), order: ByteOrder.big).int(Signedness.signed));
-    out.writeln("same byte unsigned: ", Binary(bytes: record.slice(6, 7), order: ByteOrder.big).int(Signedness.unsigned));
+    out.writeln("port: ", ByteRange(record, 0, 2).int());
+    out.writeln("ratio: ", ByteRange(record, 2, 6).float(ByteOrder.little));
+    out.writeln("delta: ", ByteRange(record, 6, 7).int(Signedness.signed));
+    out.writeln("same byte unsigned: ", ByteRange(record, 6, 7).int());
     0;
 }

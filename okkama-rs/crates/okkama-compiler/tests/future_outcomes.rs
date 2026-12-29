@@ -27,20 +27,9 @@ fn compile(body: &str) -> okkama_sparrow::Program {
         import "async/scope" take FutureGroup, FutureScope, Supervising, FinishedFutureGroup;
         import "async/internal/discarding" take DiscardingFutureGroup;
         import "db/sqlite" take SqliteMemory;
-        import "db/pool" take DbPreparedPool, PoolOptions;
-        import "db/acquisition" take DbAcquiring, DbAcquisition;
+        import "db/pool" take DbPool, PoolOptions;
         import "time/clock" take SystemClock;
         import "time/duration" take Duration;
-        import "db/prepared" take Prepared;
-        import "db/query" take Query;
-        import "db/transaction" take TransactionOptions;
-        object MemoryAcquiring does DbAcquiring {{
-            MemoryAcquiring();
-            async acquisition() is DbAcquisition {{
-                let db = await SqliteMemory().connection();
-                DbAcquisition(connection: db, preparation: db, transactions: db);
-            }}
-        }}
         object Res {{
             has name is string;
             has log is Atomic<string>;
@@ -870,20 +859,17 @@ fn future_outcome_async_helper_returns_unique_future() {
 #[test]
 fn future_outcome_prepared_pool_lease_survives_factory() {
     check(r#"
-        let pool = DbPreparedPool(origin: MemoryAcquiring(),
-            options: PoolOptions(minimum: 0, maximum: 1, idle_timeout: Duration(seconds: 30.rat()),
-                lifetime: Duration(seconds: 60.rat()), acquisition_timeout: Duration(seconds: 5.rat())),
-            clock: SystemClock());
+        let pool = DbPool(SqliteMemory(), PoolOptions(maximum: 1));
         defer await pool.settled(); defer pool.close();
         let lease = await pool.connection();
         await lease.execution("CREATE TABLE t(n INTEGER)");
         await lease.execution("INSERT INTO t VALUES (42)");
         confirm (await lease.query("SELECT n FROM t").one()).int("n") == 42;
-        let lookup = await Prepared(origin: lease, text: "SELECT n FROM t").statement();
-        confirm (await Query(lookup, []).one()).int("n") == 42;
-        confirm (await Query(lookup, []).one()).int("n") == 42;
+        let lookup = await lease.prepared("SELECT n FROM t");
+        confirm (await lookup.query().one()).int("n") == 42;
+        confirm (await lookup.query().one()).int("n") == 42;
         lookup.close();
-        let transaction = await lease.transaction(TransactionOptions());
+        let transaction = await lease.transaction();
         await transaction.execution("INSERT INTO t VALUES (99)");
         lease.close(); await pool.settled();
         let reused = await pool.connection();

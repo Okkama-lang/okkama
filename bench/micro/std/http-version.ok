@@ -3,19 +3,25 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "http/version" take Http1VersionText, ParsedHttp1Version;
-
-
+import "http" take VersionName;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let text = if i % 2 == 0 { "HTTP/1.0"; } else { "HTTP/1.1"; };
-        let value = ParsedHttp1Version(text).version();
-        let contribution = Http1VersionText(value).string().characters()[7].code();
+        let text = if i % 2 == 0 {
+            "HTTP/1.0";
+        }
+        else {
+            "HTTP/1.1";
+        };
+        let value = VersionName(text).version();
+        let contribution = VersionName(value).string().characters()[7].code();
         self.run(i + 1, n, acc + contribution);
     }
 }

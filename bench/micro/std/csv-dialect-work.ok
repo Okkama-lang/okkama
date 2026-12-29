@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "csv" take CsvDialect, CsvSymbol;
+import "csv" take Csv, CsvDialect;
 
 object Bench {
     Bench();
@@ -13,17 +13,8 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let dialect = CsvDialect(";", "'", "\n");
-        let field = x + ";'q'";
-        let result = dialect.size(field) + dialect.encoded(field).length() + dialect.record(
-            [x, field],
-            128
-        ).length() + (if dialect.symbol(";") == CsvSymbol.separator {
-            1;
-        }
-        else {
-            0;
-        });
+        let dialect = CsvDialect(delimiter: ";", quote: "'", line_ending: "\n");
+        let result = Csv(dialect).row(x, x + ";'q'").string().length();
         self.run(i + 1, n, acc + result);
     }
 }

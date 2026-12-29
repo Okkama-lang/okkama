@@ -1,12 +1,29 @@
 # Changelog
 
-## 0.14.3
+## 0.15.5
 
 - Highlight contextual `shows` and offer object and module capability snippets (#1807).
 
-## 0.14.2
+## 0.15.4
 
 - Highlight contextual `by` for individual and grouped action delegation (#1794, #1800).
+
+## 0.15.3
+
+- Highlight collection metaoperators in brackets (`[+] xs`, `[<=] xs`), which replace `@+ xs` (#1661).
+
+## 0.15.2
+
+- Highlight `% filter name = …` declarations in `.tok` templates (#1647).
+
+## 0.15.1
+
+- Highlight all Mojo::Template forms in `.tok`: raw and line expressions, escaped percent lines, whitespace trimming and backslash continuation (#1626).
+
+## 0.15.0
+
+- Highlight `.tok` templates with HTML and embedded Okkama, template headers, wrappers and comments (#1624).
+- Start the language server for `.tok` files, with diagnostics, hover, completion, signature help, definitions and symbols through the generated module.
 
 ## 0.14.1
 

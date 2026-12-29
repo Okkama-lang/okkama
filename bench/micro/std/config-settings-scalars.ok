@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "config/source" take Settings, SettingEntry, SettingSource, SettingSourceKind;
-import "config/key" take SettingKey;
+import "config" take Setting, Settings;
 
 object Bench {
     Bench();
@@ -13,21 +12,15 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let x = v.string();
-        let source = SettingSource(SettingSourceKind.document, "s" + x);
-        let key = SettingKey("n");
-        let settings = Settings(
-            SettingEntry(key, [x], source),
-            SettingEntry(SettingKey("b"), ["true"], source)
-        );
-        let result = (settings.int("n") else 0) + (settings.float("n") else 0.0).int() + (settings.text(
-            "n"
-        ) else "").length() + (if settings.bool("b") else false {
+        let settings = Settings(Setting("n", v), Setting("b", true));
+        let truth = if settings.boolean("b") {
             1;
         }
         else {
             0;
-        }) + settings.entry(key).values().size();
+        };
+        let result = settings.int("n") + settings.float("n").int() + settings.text("n").length() +
+            truth + settings.list("n").size();
         self.run(i + 1, n, acc + result);
     }
 }

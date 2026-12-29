@@ -1,0 +1,68 @@
+module http/internal/unclaimed_response v1.0.0;
+
+import "async/event" take Event;
+import "async/atomic" take Atomic;
+import "http" take BodyOpening, BodyReading, ByteBody, Response, Status;
+
+// Closes the body of a response that a decorator read and does not hand out.
+object UnclaimedResponse {
+    has response is Response;
+    has retained, closed is Event;
+
+    // response, unless retained fires.
+    UnclaimedResponse(response is Response, retained is Event) {
+        self.response = response;
+        self.retained = retained;
+        closed = Event();
+    }
+
+    // Closes the body.
+    close() is void {
+        if !retained.ready() && !closed.ready() {
+            closed.set();
+            response.body().reading().close();
+        }
+    }
+}
+
+hidden object WatchedBody does BodyOpening {
+    has openings is Atomic<int>;
+
+    WatchedBody() {
+        openings = Atomic(0);
+    }
+
+    length() is Maybe<int> {
+        Maybe.some(0);
+    }
+
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    replayable() is bool {
+        true;
+    }
+
+    reading() is BodyReading {
+        openings.replace(openings.value() + 1);
+        ByteBody([]).reading();
+    }
+
+    openings() is int {
+        openings.value();
+    }
+}
+
+test "the body of a response nobody took is closed once, and not when it was handed out" {
+    let dropped = WatchedBody();
+    let cleanup = UnclaimedResponse(Response(status: Status.ok, body: dropped), Event());
+    cleanup.close();
+    cleanup.close();
+    test.is(dropped.openings(), 1);
+    let taken = WatchedBody();
+    let retained = Event();
+    retained.set();
+    UnclaimedResponse(Response(status: Status.ok, body: taken), retained).close();
+    test.is(taken.openings(), 0);
+}

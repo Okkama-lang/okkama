@@ -166,9 +166,10 @@ const SYSTEM_CONSTANTS: &[&str] = &["system_platform", "system_architecture", "s
 /// `every_native_is_classified` fails until then.
 const PURE: &[&str] = &[
     "runtime/bigint", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
-    "runtime/collections", "runtime/crypto", "runtime/db", "runtime/debug",
-    "runtime/decimal", "runtime/diff", "runtime/format", "runtime/hex", "runtime/host_crypto",
-    "runtime/hpack", "runtime/idna", "runtime/input_state", "runtime/io_decorators", "runtime/json",
+    "runtime/collections", "runtime/csv", "runtime/db", "runtime/debug",
+    "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex", "runtime/host_crypto",
+    "runtime/html",
+    "runtime/hpack", "runtime/idna", "runtime/json",
     "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution",
     "runtime/regex", "runtime/secret", "runtime/single_byte", "runtime/statistics",
@@ -603,11 +604,6 @@ mod tests {
     }
 
     #[test]
-    fn standard_input_line_buffers_are_pure() {
-        pure_family("runtime/input_state@1::", 9, "runtime/stdio@1::stdin_read/", NativeGroup::Terminal);
-    }
-
-    #[test]
     fn ip_address_text_is_pure() {
         pure_family("runtime/net@1::ip_", 2, "runtime/network@1::", NativeGroup::Net);
     }
@@ -638,11 +634,11 @@ mod tests {
         let refused = |symbol: &str| limits.permits(native(symbol)).unwrap_err();
         assert_eq!(refused("runtime/fs@1::"), format!("Native {} is not available in the playground", native("runtime/fs@1::").symbol()));
         assert!(refused("runtime/collation@1::").ends_with("is not available in the playground"));
-        assert!(refused("runtime/x509@1::certificate_facts").ends_with("is not available in the playground"));
+        assert!(refused("runtime/x509@1::certificate_period").ends_with("is not available in the playground"));
         assert!(refused("runtime/system@1::system_host_name").ends_with("is not available in the playground"));
         assert!(refused("runtime/application@").ends_with("is not available in the playground"));
         assert!(refused("runtime/network@1::").ends_with("is not available in the playground"));
-        for symbol in ["runtime/net@1::ip_parse", "runtime/input_state@1::", "runtime/time@1::wall_clock", "runtime/system@1::secure_random", "runtime/stdio@1::stdin_read/", "runtime/stdio@1::stdout_write", "runtime/json@", "runtime/random@"] {
+        for symbol in ["runtime/net@1::ip_parse", "runtime/time@1::wall_clock", "runtime/system@1::secure_random", "runtime/stdio@1::stdin_read/", "runtime/stdio@1::stdout_write", "runtime/json@", "runtime/random@"] {
             assert_eq!(limits.permits(native(symbol)), Ok(()), "{symbol}");
         }
         assert_eq!(limits.permits_workers(), Ok(()), "#1127: the playground's workers are emulated");
@@ -658,7 +654,7 @@ mod tests {
     /// `host_crypto`), UUIDs and checksums is in the playground's profile.
     #[test]
     fn the_playground_offers_digests_macs_uuids_and_checksums() {
-        let modules = ["runtime/crypto@", "runtime/host_crypto@", "runtime/uuid@", "runtime/checksum@"];
+        let modules = ["runtime/digest@", "runtime/host_crypto@", "runtime/uuid@", "runtime/checksum@"];
         let natives: Vec<Native> =
             Native::ALL.iter().copied().filter(|native| modules.iter().any(|module| native.symbol().starts_with(module))).collect();
         assert!(natives.len() >= 8, "{natives:?}");

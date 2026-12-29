@@ -1,152 +1,75 @@
-module logging/filter v1.0.0;
+module logging/filter v2.0.0;
 
 // Which records pass: a level per logger name, the longest name winning.
 //
-//     AllowedLogs(origin: destination, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug]);
+//     AllowedLogs(origin: logs, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug]);
+//
+// The levels hold for the names below as well: shop.db.pool logs at debug too.
 
-import "logging/name" take LogName;
-import "logging/level" take LogLevel, LogLevelOrder;
-import "logging/record" take LogRecord, LogContext;
+import "async/atomic" take Atomic;
+import "error" take InvalidArgument;
+import "logging/level" take LogLevel, LogLevelName;
+import "logging/record" take LogRecord;
 import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
-import "collections/sequence" take Sequencing;
-import "compare" take Order;
-import "logging/field" take LogFields;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "async/atomic" take Atomic;
 
 // What decides whether a record passes.
 role LogAllowing {
-    // Whether a record of name at level passes.
-    allowed(name is LogName, level is LogLevel) is bool;
+    // Whether a record of the logger called name passes at level.
+    allowed(name is string, level is LogLevel) is bool;
 }
 
-// A level for one logger name and those below it.
-object LevelOverride {
-    has name is LogName;
-    has level is LogLevel;
-
-    // level for name.
-    LevelOverride(name is LogName, level is LogLevel) {
-        self.name = name;
-        self.level = level;
-    }
-
-    // The name.
-    name() is LogName {
-        name;
-    }
-
-    // The level.
-    level() is LogLevel {
-        level;
-    }
-}
-
-// A level per logger name, the longest matching name winning.
-object LevelThresholds does LogAllowing {
+// A level for every logger, and others for some names and those below them.
+object LogLevels does LogAllowing {
     has fallback is LogLevel;
-    has overrides is @LevelOverride;
-    // The threshold of each logger name asked about, resolved once (#182).
+    has overrides is %string:LogLevel;
+    // The level of each logger name asked about, resolved once (#182).
     has resolved is Atomic<%string:LogLevel>;
 
-    // fallback, with overrides by name.
-    LevelThresholds(fallback is LogLevel, overrides is Sequencing<LevelOverride>) {
-        let size = overrides.size();
-        confirm size >= 0 && size <= 1024 else throw InvalidLogThreshold.invalid;
-        let snapshot is @LevelOverride = (0..size).map() -> index {
-            overrides.item(index);
-        };
-        for (0..size) -> index {
-            for (0..index) -> previous {
-                confirm snapshot[index].name().order(snapshot[previous].name()) != Order.equal
-                    else throw InvalidLogThreshold.invalid;
-            }
+    // level, with overrides by dotted logger name.
+    LogLevels(level is LogLevel, overrides is %string:LogLevel = [:]) {
+        for overrides.keys() -> name {
+            confirm !name.split(".").contains("")
+                else throw InvalidArgument.because(
+                    "a logger's name has no empty part, unlike \"" + name + "\""
+                );
         }
-        self.fallback = fallback;
-        self.overrides = snapshot;
+        fallback = level;
+        self.overrides = overrides;
         let empty is %string:LogLevel = [:];
         resolved = Atomic(empty);
     }
 
-    // Levels by dotted logger name, the longest name winning:
-    // LevelThresholds(fallback: LogLevel.info, overrides: ["shop.db": LogLevel.debug]).
-    LevelThresholds(fallback is LogLevel, overrides is %string:LogLevel = [:]) {
-        let names = overrides.keys();
-        let levels = overrides.values();
-        confirm names.size() <= 1024 else throw InvalidLogThreshold.invalid;
-        let listed is @LevelOverride = (0..names.size()).map() -> index {
-            LevelOverride(name: LogName(names[index].split(".")), level: levels[index]);
-        };
-        self.fallback = fallback;
-        self.overrides = listed;
-        let empty is %string:LogLevel = [:];
-        resolved = Atomic(empty);
+    // Whether level is the logger's own or above it.
+    allowed(name is string, level is LogLevel) is bool {
+        let least = if overrides.size() == 0: fallback else: self.known(name);
+        !(LogLevelName(level) < LogLevelName(least));
     }
 
-    // A logger's threshold is looked up once per name; at most 4096 names are
-    // kept, and the 4097th starts the table afresh.
-    allowed(name is LogName, level is LogLevel) is bool {
-        let key = name.string();
-        let known = resolved.value();
-        let threshold = if known.has(key) {
-            known[key];
+    // At most 4096 names are kept, and the 4097th starts the table afresh.
+    hidden known(name is string) is LogLevel {
+        let table = resolved.value();
+        if table.has(name) {
+            return table[name];
         }
-        else {
-            let chosen = self.threshold(name);
-            let kept is %string:LogLevel = if known.size() >= 4096 {
-                [:];
-            }
-            else {
-                known;
-            };
-            resolved.replace(kept + [key: chosen]);
-            chosen;
-        };
-        LogLevelOrder(left: level, right: threshold).order() != Order.less;
+        let found = self.level(name);
+        let empty is %string:LogLevel = [:];
+        resolved.replace((if table.size() < 4096: table else: empty) + [name: found]);
+        found;
     }
 
-    // The level of the longest override that is a prefix of name.
-    hidden threshold(name is LogName) is LogLevel {
-        let choice = overrides.reduce(
-            LogThresholdChoice(level: fallback, size: 0)
-        ) -> old, override {
-            let prefix = override.name().segments();
-            let actual = name.segments();
-            let matches = if prefix.size() > actual.size() {
-                false;
+    // The level of the longest name that is this one or above it: for
+    // shop.db.pool that and shop.db and shop are looked up in turn.
+    hidden level(name is string) is LogLevel {
+        let parts = name.split(".");
+        for 0..parts.size() -> dropped {
+            let above = parts.take(parts.size() - dropped).join(".");
+            if overrides.has(above) {
+                return overrides[above];
             }
-            else {
-                (0..prefix.size()).reduce(true) -> same, index {
-                    same && prefix.item(index) == actual.item(index);
-                };
-            };
-            if matches && prefix.size() > old.size() {
-                LogThresholdChoice(level: override.level(), size: prefix.size());
-            }
-            else {
-                old;
-            }
-        };
-        choice.level();
-    }
-}
-
-hidden object LogThresholdChoice {
-    has level is LogLevel;
-    has size is int;
-
-    LogThresholdChoice(level is LogLevel, size is int) {
-        self.level = level;
-        self.size = size;
-    }
-
-    level() is LogLevel {
-        level;
-    }
-
-    size() is int {
-        size;
+        }
+        fallback;
     }
 }
 
@@ -165,7 +88,7 @@ object AllowedLogs does LogWriting {
     // AllowedLogs(origin: logs, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug]).
     AllowedLogs(origin is LogWriting, level is LogLevel, overrides is %string:LogLevel = [:]) {
         self.origin = origin;
-        allowing = LevelThresholds(fallback: level, overrides: overrides);
+        allowing = LogLevels(level: level, overrides: overrides);
     }
 
     // Drains the wrapped destination.
@@ -175,107 +98,65 @@ object AllowedLogs does LogWriting {
 
     // Writes record when it passes.
     write(record is LogRecord) is void {
-        if allowing.allowed(record.context().name(), record::Entry::level) {
+        if allowing.allowed(record::Entry::name, record::Entry::level) {
             origin.write(record);
         }
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // Whether it passes and origin would write it.
+    enabled(name is string, level is LogLevel) is bool {
         allowing.allowed(name, level) && origin.enabled(name, level);
     }
 }
 
-hidden object EnabledLog {
-    has origin is LogAllowing;
-    has name is LogName;
-    has level is LogLevel;
-
-    EnabledLog(origin is LogAllowing, name is LogName, level is LogLevel) {
-        self.origin = origin;
-        self.name = name;
-        self.level = level;
-    }
-
-    enabled() is bool {
-        origin.allowed(name, level);
-    }
-}
-
-// Thresholds that cannot be built.
-enum InvalidLogThreshold is Error = (invalid);
-
-test "thresholds: the most specific override wins; allowed logs drop the rest" {
-    let thresholds = LevelThresholds(
-        fallback: LogLevel.warning,
-        overrides: [LevelOverride(name: LogName("app", "db"), level: LogLevel.debug)],
-    );
-    test.ok(!thresholds.allowed(LogName("app"), LogLevel.info));
-    test.ok(thresholds.allowed(LogName("app"), LogLevel.error));
-    test.ok(thresholds.allowed(LogName("app", "db"), LogLevel.debug));
-    test.ok(thresholds.allowed(LogName("app", "db", "pool"), LogLevel.debug));
-    test.ok(!thresholds.allowed(LogName("app", "http"), LogLevel.debug));
-    // Asked again, from the resolved table (#182).
-    for (0..2) -> round {
-        test.ok(!thresholds.allowed(LogName("app"), LogLevel.info));
-        test.ok(thresholds.allowed(LogName("app", "db", "pool"), LogLevel.debug));
-        test.ok(!thresholds.allowed(LogName("app", "http"), LogLevel.debug));
-    }
-    let collected = CollectedLogs();
-    let allowed = AllowedLogs(origin: collected, allowing: thresholds);
-    for [[LogLevel.info, LogLevel.error]] -> pair {
-        for pair -> level {
-            let name = LogName("app");
-            allowed.write(LogRecord(
-                occurred: Instant(Duration(seconds: 0.rat())),
-                level: level,
-                message: "m",
-                context: LogContext(name: name, fields: LogFields(), process: 1),
-            ));
-        }
-    }
-    test.is(collected.size(), 1);
-}
-
-test "thresholds and filters take levels by dotted name" {
-    let levels = LevelThresholds(
-        fallback: LogLevel.info,
+test "the longest name wins, asked once or again" {
+    let levels = LogLevels(
+        level: LogLevel.info,
         overrides: ["shop.db": LogLevel.debug, "shop.db.slow": LogLevel.error]
     );
-    test.ok(levels.allowed(LogName("shop", "db"), LogLevel.debug));
-    test.ok(!levels.allowed(LogName("shop"), LogLevel.debug));
-    test.ok(!levels.allowed(LogName("shop", "db", "slow"), LogLevel.warning));
-    test.ok(LevelThresholds(fallback: LogLevel.warning).allowed(LogName("any"), LogLevel.error));
+    for 0..2 -> _round {
+        test.ok(!levels.allowed("shop", LogLevel.debug));
+        test.ok(levels.allowed("shop", LogLevel.info));
+        test.ok(levels.allowed("shop.db", LogLevel.debug));
+        test.ok(levels.allowed("shop.db.pool", LogLevel.debug));
+        test.ok(!levels.allowed("shop.db.slow", LogLevel.warning));
+        test.ok(!levels.allowed("shop.db.slow.query", LogLevel.warning));
+        test.ok(!levels.allowed("shop.dbx", LogLevel.debug));
+        test.ok(!levels.allowed("web", LogLevel.debug));
+    }
+    let plain = LogLevels(LogLevel.warning);
+    test.ok(plain.allowed("any", LogLevel.error));
+    test.ok(!plain.allowed("any", LogLevel.info));
+    test.throws(InvalidArgument) {
+        LogLevels(level: LogLevel.info, overrides: ["shop..db": LogLevel.debug]);
+    };
+}
+
+test "allowed logs drop the rest, and say so before a record exists" {
     let kept = CollectedLogs();
-    let filtered = AllowedLogs(
+    let logs = AllowedLogs(
         origin: kept,
         level: LogLevel.info,
         overrides: ["shop.db": LogLevel.debug]
     );
-    for [LogName("shop"), LogName("shop", "db")] -> name {
-        filtered.write(LogRecord(
-            occurred: Instant(Duration(seconds: 0.rat())),
-            level: LogLevel.debug,
-            message: "m",
-            context: LogContext(name: name, fields: LogFields(), process: 1),
-        ));
+    for ["shop", "shop.db"] -> name {
+        for [LogLevel.debug, LogLevel.error] -> level {
+            logs.write(
+                LogRecord(
+                    time: Instant(Duration(seconds: 0.rat())),
+                    level: level,
+                    name: name,
+                    message: "m"
+                )
+            );
+        }
     }
-    test.is(kept.size(), 1);
-}
-
-test "allowed logs say which levels pass before a record exists" {
-    let logs = AllowedLogs(
-        origin: CollectedLogs(),
-        level: LogLevel.info,
-        overrides: ["shop.db": LogLevel.debug]
-    );
-    test.ok(!logs.enabled(LogName("shop"), LogLevel.debug));
-    test.ok(logs.enabled(LogName("shop"), LogLevel.warning));
-    test.ok(logs.enabled(LogName(["shop", "db"]), LogLevel.debug));
-    test.ok(
-        !AllowedLogs(origin: DiscardingLogs(), level: LogLevel.debug).enabled(
-            LogName("shop"),
-            LogLevel.error
-        )
-    );
+    let names is @string = kept.records().map() -> record {
+        record::Entry::name + " " + LogLevelName(record::Entry::level).string();
+    };
+    test.is(names, ["shop ERROR", "shop.db DEBUG", "shop.db ERROR"]);
+    test.ok(!logs.enabled("shop", LogLevel.debug));
+    test.ok(logs.enabled("shop.db", LogLevel.debug));
+    let silent = AllowedLogs(origin: DiscardingLogs(), allowing: LogLevels(LogLevel.debug));
+    test.ok(!silent.enabled("shop", LogLevel.error));
 }

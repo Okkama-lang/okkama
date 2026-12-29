@@ -1,0 +1,33 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "locale" take Locale;
+import "locale/system" take SystemLocales;
+import "os/environment" take Environment;
+
+// What the user wants by the variables LANGUAGE, LC_ALL and LANG; what comes again and what is no tag is left out.
+object Bench {
+    has environments is @Environment;
+    Bench() {
+        environments = [Environment(values: ["LANGUAGE": "de_DE:fr:de_DE.UTF-8:?", "LANG": "en_US.UTF-8"]),
+            Environment(values: ["LC_ALL": "pt_BR.UTF-8@euro", "LANG": "en_US"]), Environment(values: ["LANG": "C"]), Environment(values: ["LANG": "sr_RS@latin"])];
+    }
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let system = SystemLocales(environments[i % 4]);
+        let total = system.items().size() + 10 * (system.first() else Locale("und")).string().length();
+        self.run(i + 1, n, acc + total % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

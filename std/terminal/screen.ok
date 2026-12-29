@@ -10,7 +10,6 @@ module terminal/screen v1.0.0;
 
 import "terminal/capability" take TerminalSize;
 import "terminal/error" take TerminalUnavailable, TerminalProblem, TerminalClosed;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "runtime/application" take TerminalResizeState, terminal_resize_next, terminal_resize_closed,
     terminal_resize_close, terminal_resize_open, terminal_standard, terminal_close;
 import "async/atomic" take Atomic;

@@ -3,12 +3,12 @@ module examples/json/integers v1.0.0;
 import "json" take Json, ParsedJson;
 import "io/stdout" take Stdout;
 
-// JSON integers are arbitrary-precision ints; int() is the bounded reader.
+// A JSON integer is an int, of up to 4096 bits.
 main() is int {
     let out = Stdout();
-    let value is int = ParsedJson("123456789012345678901234567890").root().integer();
+    let value is int = ParsedJson("123456789012345678901234567890").root().int();
     out.writeln("integer: ", value);
     out.writeln("next: ", value + 1);
-    out.writeln("round trip: ", ParsedJson(Json(value).string()).root().integer() == value);
+    out.writeln("round trip: ", ParsedJson(Json(value).string()).root().int() == value);
     0;
 }

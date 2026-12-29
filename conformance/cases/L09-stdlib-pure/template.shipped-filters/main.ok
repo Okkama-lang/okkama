@@ -1,0 +1,145 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "template" take TextTemplate, TemplateFailure;
+import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
+    SafeUrlFilter;
+import "error" take InvalidArgument;
+
+object Wrap does TemplateFilter {
+    Wrap();
+
+    name() is string {
+        "wrap";
+    }
+
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 2
+            else throw InvalidArgument.because("wrap takes two arguments");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        arguments[0] + value + arguments[1];
+    }
+}
+
+object Render {
+    Render();
+
+    of(source is string, value is string) is string {
+        try {
+            TextTemplate(source: source, filters: [Wrap()]).string(["v": value]);
+        }
+        catch failure is TemplateFailure {
+            failure.text();
+        }
+    }
+}
+
+main() is int {
+    let c = Checks();
+    let bare = @string();
+    c = c.same_text(
+        "html",
+        HtmlFilter().apply("<a href=\"x\">'&", bare),
+        "&lt;a href=&quot;x&quot;&gt;&#39;&amp;"
+    );
+    c = c.same_text(
+        "url keeps only unreserved",
+        UrlFilter().apply("a b/é?&=-._~", bare),
+        "a%20b%2F%C3%A9%3F%26%3D-._~"
+    );
+    c = c.same_text(
+        "json string literal",
+        JsonFilter().apply("a\"<&'", bare),
+        "\"a\\\"\\u003c\\u0026\\u0027\""
+    );
+    c = c.same_text(
+        "js string content",
+        JsFilter().apply("a b'é😀", bare),
+        "a\\x20b\\x27\\xe9\\ud83d\\ude00"
+    );
+    let safe = SafeUrlFilter();
+    c = c.same_text(
+        "safe_url http",
+        safe.apply("https://example.org/a?b=1", bare),
+        "https://example.org/a?b=1"
+    );
+    c = c.same_text("safe_url relative", safe.apply("/posts?page=2", bare), "/posts?page=2");
+    c = c.same_text(
+        "safe_url mailto",
+        safe.apply("mailto:ada@example.org", bare),
+        "mailto:ada@example.org"
+    );
+    c = c.same_text("safe_url tel", safe.apply("tel:+15550100", bare), "tel:+15550100");
+    c = c.same_text(
+        "safe_url javascript",
+        safe.apply("javascript:alert(1)", bare),
+        "about:invalid#unsafe"
+    );
+    c = c.same_text(
+        "safe_url mixed case and spaces",
+        safe.apply("  JaVaScRiPt:x", bare),
+        "about:invalid#unsafe"
+    );
+    c = c.same_text(
+        "safe_url control inside scheme",
+        safe.apply("java\tscript:x", bare),
+        "about:invalid#unsafe"
+    );
+    c = c.same_text(
+        "safe_url network path",
+        safe.apply("//evil.example", bare),
+        "about:invalid#unsafe"
+    );
+    c = c.same_text("safe_url data", safe.apply("data:text/html,x", bare), "about:invalid#unsafe");
+    c = c.same_text(
+        "names",
+        [
+            HtmlFilter().name(),
+            UrlFilter().name(),
+            JsonFilter().name(),
+            JsFilter().name(),
+            SafeUrlFilter().name()
+        ].join(","),
+        "html,url,json,js,safe_url"
+    );
+    c = c.same_text("left to right", Render().of("<%= v | url | html %>", "<a&b>"), "%3Ca%26b%3E");
+    c = c.same_text(
+        "right to left differs",
+        Render().of("<%= v | html | url %>", "<a&b>"),
+        "%26lt%3Ba%26amp%3Bb%26gt%3B"
+    );
+    c = c.same_text(
+        "custom filter with decoded arguments",
+        Render().of("<%= v | wrap(\"[|\", \"%>\") %>", "x"),
+        "[|x%>"
+    );
+    c = c.ok(
+        "custom filter validate refuses",
+        Render().of("<%= v | wrap(\"a\") %>", "x").starts_with("TemplateFailure.invalid_filter(")
+    );
+    c = c.ok(
+        "built-in filter refuses arguments",
+        Render().of("<%= v | html(1) %>", "x").starts_with("TemplateFailure.invalid_filter(")
+    );
+    c = c.ok("built-in name cannot be registered again", try {
+        let probe = TextTemplate(source: "x", filters: [UrlFilter()]).string([:]);
+        false;
+    }
+    catch failure is TemplateFailure {
+        failure.text().starts_with("TemplateFailure.duplicate_filter(");
+    });
+    c = c.same_text(
+        "validate directly",
+        try {
+            HtmlFilter().validate(["1"]);
+            "accepted";
+        }
+        catch failure is InvalidArgument {
+            "refused";
+        },
+        "refused"
+    );
+    c.done();
+}

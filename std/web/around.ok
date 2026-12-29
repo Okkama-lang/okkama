@@ -2,34 +2,27 @@ module web/around v1.0.0;
 
 import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRoutes, Around, Get,
     Scope;
-import "http/routing" take Route, RoutePattern, SlashPolicy;
+import "http/routing" take Route, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
-import "http/body_coding" take GzipEncodedBody, BrotliEncodedBody;
-import "http/body" take ByteBody, UnknownBodyLength, BodyOpening, OneShotBody;
-import "http/negotiation" take AcceptedContentCodings, InvalidNegotiation, NegotiationLimitExceeded;
-import "http/content_coding" take ContentCoding;
-import "compression/gzip" take GzipCompressed, GzipDecompressed;
-import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecompressed;
-import "compression/state" take UnsupportedCompression;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http" take Answering, ByteBody, Header, Headers, HttpError, HttpVersion, Method,
+    OneShotBody, Request, RequestTarget, Responding, Response, Status, StatusCode;
+import "http/negotiation" take AcceptedCodings;
+import "http/coding" take EncodedBody;
+import "compression/gzip" take GzipDecompressed;
+import "compression/brotli" take BrotliCompressor, BrotliDecompressed;
+import "compression" take CompressionError;
+import "http/handler" take Handling;
 import "web/request" take WebRequest;
 import "web/internal/request_log" take RequestLog, WrittenExchange;
 import "web/exception" take Exception, ProblemReply;
-import "http/message" take Request, Response, Responding;
-import "http/status" take Status, StatusCode;
-import "http/header" take Headers, Header, HeaderName, HeadersWithout;
-import "compare" take Order;
-import "http/method" take Method;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
-import "http/internal/failure_response" take Http1FailureStatus;
-import "http/target" take OriginTarget;
+import "http/internal/failure_response" take FailureStatus;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "io/stream" take WritingText;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
-import "crypto/constant_time" take ConstantTimeEqual;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "crypto" take ConstantTimeEqual;
+import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
@@ -111,10 +104,7 @@ object BearerAuth does Surrounding {
             );
         }
         let supplied = given.slice(7, given.length()).trim();
-        if !ConstantTimeEqual(
-            left: Utf8Encoded(token).bytes(),
-            right: Utf8Encoded(supplied).bytes()
-        ).matches() {
+        if !ConstantTimeEqual(token, supplied).matches() {
             return ProblemReply(
                 status: Status.unauthorized,
                 detail: "the bearer token is not valid",
@@ -150,7 +140,7 @@ object Cors does WebRouting {
         [
             Route(
                 method: Method.options,
-                pattern: RoutePattern(prefix + "/*preflight"),
+                pattern: prefix + "/*preflight",
                 handling: CorsPreflight(origin)
             )
         ];
@@ -213,7 +203,7 @@ hidden object CorsPreflight does Handling {
         self.origin = origin;
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         let allowed = CorsOrigin(allowed: origin, request: request).fields();
         let asked = request::Head::headers.maybe("Access-Control-Request-Method").text() else "";
         let fields is @Header = if allowed.size() == 0 || asked == "" {
@@ -233,7 +223,7 @@ hidden object CorsPreflight does Handling {
                 Header(name: "Access-Control-Max-Age", value: "600")
             ] + named;
         };
-        ResponseHandling(Response(status: Status.no_content, headers: Headers(entries: fields)));
+        Response(status: Status.no_content, headers: Headers(fields: fields));
     }
 }
 
@@ -252,7 +242,7 @@ hidden object CorsMarking does Surrounding {
         }
         let response = answer.response();
         let marked = fields.reduce(response::Head::headers) -> headers, field {
-            headers.addition(field);
+            headers + field;
         };
         Response(
             status: response::Head::status,
@@ -302,71 +292,46 @@ object Compression does Surrounding {
                 bytes.size() < minimum;
             }
             else {
-                try {
-                    body.length().order((minimum)) == Order.less;
-                }
-                catch failure is UnknownBodyLength {
-                    false;
-                };
+                (body.length() else minimum) < minimum;
             }
         };
         if small {
             return answer;
         }
-        let kept = HeadersWithout(
-            origin: response::Head::headers,
-            names: [
-                HeaderName("Content-Length"),
-                HeaderName("Accept-Ranges"),
-                HeaderName("ETag"),
-                HeaderName("Vary")
-            ]
-        ).headers();
+        let kept = response::Head::headers - "Content-Length" - "Accept-Ranges" - "ETag" - "Vary";
         let tag = response::Head::headers.maybe("ETag").text() else "";
         let tagged = if tag == "" {
             kept;
         }
         else {
             if tag.starts_with("W/") {
-                kept.addition(Header(name: "ETag", value: tag));
+                kept + Header(name: "ETag", value: tag);
             }
             else {
-                kept.addition(Header(name: "ETag", value: "W/" + tag));
+                kept + Header(name: "ETag", value: "W/" + tag);
             }
         };
         let varied = response::Head::headers.maybe("Vary").text() else "";
-        let marked = tagged.addition(Header(name: "Content-Encoding", value: coding)).addition(
-            Header(name: "Vary", value: if varied == "" {
+        let marked = tagged + Header(name: "Content-Encoding", value: coding) + Header(
+            name: "Vary",
+            value: if varied == "" {
                 "Accept-Encoding";
             }
             else {
                 varied + ", Accept-Encoding";
-            })
+            }
         );
-        match body.contained() {
-            case Maybe.some(bytes) {
-                let packed = if coding == "br" {
-                    BrotliCompressed(origin: bytes, level: 5).bytes();
-                }
-                else {
-                    GzipCompressed(bytes).bytes();
-                };
+        let encoded = EncodedBody(body, coding);
+        match encoded.contained() {
+            case Maybe.some(packed) {
                 Response(
                     status: response::Head::status,
-                    headers: marked.addition(
-                        Header(name: "Content-Length", value: packed.size().string())
-                    ),
+                    headers: marked + Header(name: "Content-Length", value: packed.size().string()),
                     body: ByteBody(packed),
                     version: response::Head::version
                 );
             }
             else {
-                let encoded is BodyOpening = if coding == "br" {
-                    BrotliEncodedBody(origin: body);
-                }
-                else {
-                    GzipEncodedBody(origin: body);
-                };
                 Response(
                     status: response::Head::status,
                     headers: marked,
@@ -389,7 +354,7 @@ object Compression does Surrounding {
             return "";
         }
         let headers = response::Head::headers;
-        if headers.membership(HeaderName("Content-Encoding")) {
+        if headers.has("Content-Encoding") {
             return "";
         }
         let media = (headers.maybe("Content-Type").text() else "").lower();
@@ -401,32 +366,32 @@ object Compression does Surrounding {
             || type == "image/svg+xml"
             || type.ends_with("+json")
             || type.ends_with("+xml");
-        let accepted = request.header().list("Accept-Encoding");
-        if !compressible || accepted.size() == 0 {
+        let asked = request.request()::Head::headers;
+        if !compressible || !asked.has("Accept-Encoding") {
             return "";
         }
+        let chosen = try {
+            self.preferred(AcceptedCodings(asked));
+        }
         // A field that cannot be read asks for nothing (#1740).
-        try {
-            self.accepted(AcceptedContentCodings(accepted.join(", ")));
-        }
-        catch e is InvalidNegotiation {
-            "";
-        }
-        catch e is NegotiationLimitExceeded {
-            "";
+        catch e is HttpError {
+            Maybe<string>.none;
         };
+        match chosen {
+            case Maybe.some(coding) if coding != "identity" {
+                coding;
+            }
+            else {
+                "";
+            }
+        }
     }
 
-    hidden accepted(codings is AcceptedContentCodings) is string {
-        let gzip = codings.quality(ContentCoding("gzip"));
-        let br = codings.quality(ContentCoding("br"));
-        if brotli && br.acceptable() && br.order(gzip) != Order.less {
-            return "br";
+    hidden preferred(accepted is AcceptedCodings) is Maybe<string> {
+        if brotli {
+            return accepted.preferred("br", "gzip", "identity");
         }
-        if gzip.acceptable() {
-            return "gzip";
-        }
-        "";
+        accepted.preferred("gzip", "identity");
     }
 }
 
@@ -439,7 +404,7 @@ hidden object CompressionCodecs {
             BrotliCompressor(level: 0);
             true;
         }
-        catch failure is UnsupportedCompression {
+        catch failure is CompressionError {
             false;
         };
     }
@@ -511,14 +476,14 @@ hidden object AroundDispatch {
         else {
             Headers(Header(name: "Authorization", value: authorization));
         };
-        let request = Request(target: OriginTarget(path: path, query: query), headers: headers);
+        let request = Request(target: RequestTarget(path: path, query: query), headers: headers);
         // As the server does: the context is told what went out (#1281).
         let result = try {
             await routes.handling(request, context);
         }
         catch failure is Error {
             context.report(
-                ExchangeEnd.answered(StatusCode(Http1FailureStatus(failure, 1).code()).status())
+                ExchangeEnd.answered(StatusCode(FailureStatus(failure, 1).code()).status())
             );
             throw failure;
         };
@@ -526,7 +491,7 @@ hidden object AroundDispatch {
         context.report(ExchangeEnd.answered(response::Head::status));
         let code = StatusCode(response::Head::status).number().string();
         if response::Head::status == Status.unauthorized {
-            return code + " " + response::Head::headers.first(HeaderName("WWW-Authenticate"));
+            return code + " " + response::Head::headers.text("WWW-Authenticate");
         }
         code;
     }
@@ -660,7 +625,7 @@ async test "cors answers preflights and marks replies to its origin" {
     );
     let preflight = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             method: Method.options,
             headers: Headers(
                 Header(name: "Origin", value: "https://app.example"),
@@ -683,7 +648,7 @@ async test "cors answers preflights and marks replies to its origin" {
     );
     let actual = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             headers: Headers(
                 Header(name: "Origin", value: "https://app.example"),
                 Header(name: "Authorization", value: "Bearer s3cret"),
@@ -699,7 +664,7 @@ async test "cors answers preflights and marks replies to its origin" {
     test.is(actual.response()::Head::headers.text("Vary"), "Origin");
     let foreign = await routes.handling(
         Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
+            target: RequestTarget("/notes"),
             headers: Headers(
                 Header(name: "Origin", value: "https://evil.example"),
                 Header(name: "Authorization", value: "Bearer s3cret"),
@@ -708,7 +673,7 @@ async test "cors answers preflights and marks replies to its origin" {
         context
     );
     test.ok(
-        !foreign.response()::Head::headers.membership(HeaderName("Access-Control-Allow-Origin"))
+        !foreign.response()::Head::headers.has("Access-Control-Allow-Origin")
     );
 }
 
@@ -730,7 +695,7 @@ hidden object CompressionProbe {
 
     async stream(request is WebRequest) is Responding {
         StreamReply(
-            body: GzipEncodedBody(origin: ByteBody(Utf8Encoded("milk ".repeat(1000)).bytes())),
+            body: EncodedBody(ByteBody(Utf8Encoded("milk ".repeat(1000)).bytes()), "gzip"),
             media_type: "text/plain"
         );
     }
@@ -771,7 +736,7 @@ async test "replies are compressed for clients that accept it" {
     );
     let gzip = Headers(Header(name: "Accept-Encoding", value: "br;q=0.5, gzip;q=0.8"));
     let long = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/long"), headers: gzip),
         context
     )).response();
     test.is(long::Head::headers.text("Content-Encoding"), "gzip");
@@ -780,37 +745,36 @@ async test "replies are compressed for clients that accept it" {
     let packed = long.body().contained() else [];
     test.is(long::Head::headers.int("Content-Length"), packed.size());
     test.is(
-        Utf8Decoded(GzipDecompressed(origin: packed, limit: 10000).bytes()).string(),
+        GzipDecompressed(packed).text(),
         "tea ".repeat(1000)
     );
     let plain = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none)),
+        Request(target: RequestTarget("/long")),
         context
     )).response();
-    test.ok(!plain::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!plain::Head::headers.has("Content-Encoding"));
     let short = (await routes.handling(
-        Request(target: OriginTarget(path: "/short", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/short"), headers: gzip),
         context
     )).response();
-    test.ok(!short::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!short::Head::headers.has("Content-Encoding"));
     let image = (await routes.handling(
-        Request(target: OriginTarget(path: "/image", query: Maybe<string>.none), headers: gzip),
+        Request(target: RequestTarget("/image"), headers: gzip),
         context
     )).response();
-    test.ok(!image::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!image::Head::headers.has("Content-Encoding"));
     let refused = Headers(Header(name: "Accept-Encoding", value: "gzip;q=0, identity"));
     let none_wanted = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: refused),
+        Request(target: RequestTarget("/long"), headers: refused),
         context
     )).response();
-    test.ok(!none_wanted::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!none_wanted::Head::headers.has("Content-Encoding"));
     // A field that cannot be read asks for nothing: the page goes out as it is
     // (#1740).
     let unreadable = [
         "gzip;q=high",
         "gzip;q=2",
         "gzip;level=9",
-        "gzip, gzip",
         "g zip",
         "@",
         "\"gzip\"",
@@ -821,13 +785,13 @@ async test "replies are compressed for clients that accept it" {
     for unreadable -> asked {
         let whole = (await routes.handling(
             Request(
-                target: OriginTarget(path: "/long", query: Maybe<string>.none),
+                target: RequestTarget("/long"),
                 headers: Headers(Header(name: "Accept-Encoding", value: asked))
             ),
             context
         )).response();
         test.is(whole::Head::code, 200);
-        test.ok(!whole::Head::headers.membership(HeaderName("Content-Encoding")));
+        test.ok(!whole::Head::headers.has("Content-Encoding"));
     }
     // A browser lists gzip first and br later at the same weight: br wins
     // where the engine has it (#184).
@@ -840,7 +804,7 @@ async test "replies are compressed for clients that accept it" {
         "gzip";
     };
     let packed_long = (await routes.handling(
-        Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: browser),
+        Request(target: RequestTarget("/long"), headers: browser),
         context
     )).response();
     test.is(packed_long::Head::headers.text("Content-Encoding"), chosen);
@@ -848,18 +812,18 @@ async test "replies are compressed for clients that accept it" {
         let squeezed = packed_long.body().contained() else [];
         test.is(packed_long::Head::headers.int("Content-Length"), squeezed.size());
         test.is(
-            Utf8Decoded(BrotliDecompressed(origin: squeezed, limit: 10000).bytes()).string(),
+            BrotliDecompressed(squeezed).text(),
             "tea ".repeat(1000)
         );
     }
     let only_br = Headers(Header(name: "Accept-Encoding", value: "br"));
     let streamed = (await routes.handling(
-        Request(target: OriginTarget(path: "/json", query: Maybe<string>.none), headers: only_br),
+        Request(target: RequestTarget("/json"), headers: only_br),
         context
     )).response();
     if brotli {
         test.is(streamed::Head::headers.text("Content-Encoding"), "br");
-        test.ok(!streamed::Head::headers.membership(HeaderName("Content-Length")));
+        test.ok(!streamed::Head::headers.has("Content-Length"));
         let reading = streamed.body().reading();
         let empty is @byte = [];
         let gathered = Atomic(empty);
@@ -871,12 +835,11 @@ async test "replies are compressed for clients that accept it" {
             gathered.replace(gathered.value() + chunk);
         }
         test.is(
-            Utf8Decoded(BrotliDecompressed(origin: gathered.value(), limit: 10000).bytes())
-                .string(),
+            BrotliDecompressed(gathered.value()).text(),
             "{\"tea\": 1}".repeat(300)
         );
     }
     else {
-        test.ok(!streamed::Head::headers.membership(HeaderName("Content-Encoding")));
+        test.ok(!streamed::Head::headers.has("Content-Encoding"));
     }
 }

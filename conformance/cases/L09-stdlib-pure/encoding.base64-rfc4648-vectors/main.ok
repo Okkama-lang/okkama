@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "encoding/base64" take Base64Encoded, Base64Decoded, Base64Alphabet, InvalidBase64;
+import "encoding/base64" take Base64Alphabet, Base64Encoded, Base64Decoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
 main() is int {

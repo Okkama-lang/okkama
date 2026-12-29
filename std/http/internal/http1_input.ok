@@ -1,0 +1,241 @@
+module http/internal/http1_input v1.0.0;
+
+// What an HTTP/1.1 connection reads: its messages one after another, from one buffer. Bytes that came with a message and
+// belong to the next one stay here.
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "error" take InvalidArgument;
+import "http" take ByteBodyInput, HttpError;
+import "io/stream" take AsyncReading, IoError;
+
+// The reading side of a connection. After a read that failed or was cancelled only closing the connection is right.
+object Http1Input does AsyncReading {
+    has origin is AsyncReading;
+    has step is int;
+    has kept is Atomic<@byte>;
+    has touched is Atomic<bool>;
+
+    // Over origin, which is asked for step bytes at a time while a head or a line is read. A step of 1 takes nothing past it.
+    Http1Input(origin is AsyncReading, step is int = 4096) {
+        self.origin = origin;
+        self.step = step;
+        let empty is @byte = [];
+        kept = Atomic(empty);
+        touched = Atomic(false);
+    }
+
+    // The next message is about to be read.
+    begin() is void {
+        touched.replace(kept.value().size() > 0);
+    }
+
+    // Whether a byte of the message has come.
+    begun() is bool {
+        touched.value();
+    }
+
+    // The bytes that were read and not taken.
+    kept() is @byte {
+        kept.value();
+    }
+
+    // The next size bytes when they are here already.
+    ready(size is int) is Maybe<@byte> {
+        let here = kept.value();
+        if here.size() < size {
+            return Maybe<@byte>.none;
+        }
+        kept.replace(here.slice(size, here.size()));
+        Maybe.some(here.slice(0, size));
+    }
+
+    // Reads once more; false at the end of the connection.
+    async more() is bool {
+        let chunk = await self.read(step);
+        if chunk.size() == 0 {
+            return false;
+        }
+        let here = kept.value();
+        kept.replace(if here.size() == 0: chunk else: here + chunk);
+        true;
+    }
+
+    // At most limit bytes: those that are here, or what the connection gives next.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let here = kept.value();
+        if here.size() == 0 {
+            return await self.read(if limit < 65536: limit else: 65536);
+        }
+        let size = if here.size() < limit: here.size() else: limit;
+        kept.replace(here.slice(size, here.size()));
+        here.slice(0, size);
+    }
+
+    // The text up to the empty line that ends a head, with it. HttpError.too_many beyond limit bytes, HttpError.message when
+    // the connection ends first.
+    async head(limit is int) is string {
+        let here = kept.value();
+        let text = Latin1Decoded(here).string();
+        let found = text.find("\r\n\r\n") else -1;
+        if found >= 0 {
+            confirm found + 4 <= limit else throw HttpError.too_many("bytes of a head");
+            kept.replace(here.slice(found + 4, here.size()));
+            return text.slice(0, found + 4);
+        }
+        // The pieces are joined once, and the end is looked for in the new piece and the three characters before it: a peer
+        // that sends a head byte by byte costs its length, not the square of it.
+        let pieces is Atomic<@string> = Atomic([text]);
+        let used = Atomic(text.length());
+        let tail = Atomic(Http1Tail(text).string());
+        loop {
+            confirm used.value() < limit else throw HttpError.too_many("bytes of a head");
+            let chunk = await self.read(step);
+            confirm chunk.size() > 0
+                else throw HttpError.message("the connection ended inside a head");
+            let before = tail.value();
+            let piece = Latin1Decoded(chunk).string();
+            let joined = before + piece;
+            let at = joined.find("\r\n\r\n") else -1;
+            if at >= 0 {
+                let end = at + 4 - before.length();
+                confirm used.value() + end <= limit
+                    else throw HttpError.too_many("bytes of a head");
+                kept.replace(chunk.slice(end, chunk.size()));
+                return (pieces.value() + [piece.slice(0, end)]).join("");
+            }
+            pieces.replace(pieces.value() + [piece]);
+            used.replace(used.value() + piece.length());
+            tail.replace(Http1Tail(joined).string());
+        }
+    }
+
+    // The next line without its CRLF, which has at most limit characters. HttpError.message when the connection ends first.
+    async line(limit is int) is string {
+        let from = Atomic(0);
+        loop {
+            let here = kept.value();
+            let end = self.feed(here, from.value());
+            if end < here.size() {
+                confirm end > 0 && here[end - 1].int() == 13
+                    else throw HttpError.message("a line ends with CRLF");
+                confirm end - 1 <= limit else throw HttpError.too_many("bytes of a line");
+                kept.replace(here.slice(end + 1, here.size()));
+                return Latin1Decoded(here.slice(0, end - 1)).string();
+            }
+            confirm here.size() <= limit + 1 else throw HttpError.too_many("bytes of a line");
+            from.replace(here.size());
+            confirm await self.more()
+                else throw HttpError.message("the connection ended inside a line");
+        }
+    }
+
+    // Where the first LF of bytes is, from start on, or its size.
+    hidden feed(bytes is @byte, start is int) is int {
+        for start..bytes.size() -> index {
+            if bytes[index].int() == 10 {
+                return index;
+            }
+        }
+        bytes.size();
+    }
+
+    hidden async read(limit is int) is @byte {
+        let chunk = await origin.bytes(limit);
+        confirm chunk.size() <= limit
+            else throw IoError.excess(limit, chunk.size());
+        if chunk.size() > 0 {
+            touched.replace(true);
+        }
+        chunk;
+    }
+}
+
+// The last three characters of text, where the end of a head may begin.
+hidden object Http1Tail {
+    has text is string;
+
+    Http1Tail(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        if text.length() <= 3: text else: text.slice(text.length() - 3, text.length());
+    }
+}
+
+// Gives its bytes at most size at a time.
+hidden object Http1TestDrip does AsyncReading {
+    has origin is ByteBodyInput;
+    has size is int;
+
+    Http1TestDrip(text is string, size is int) {
+        origin = ByteBodyInput(Latin1Encoded(text).bytes());
+        self.size = size;
+    }
+
+    async bytes(limit is int) is @byte {
+        await origin.bytes(if limit < size: limit else: size);
+    }
+}
+
+async test "a head is read whole however it comes, and what follows stays" {
+    let head = "HTTP/1.1 200 OK\r\nX-Value: kept\r\n\r\n";
+    for [1, 2, 3, 7, 64] -> size {
+        let input = Http1Input(Http1TestDrip(head + "TLS", size));
+        input.begin();
+        test.ok(!input.begun());
+        test.is(await input.head(1024), head);
+        test.ok(input.begun());
+        let rest = input.kept() + await input.bytes(16) + await input.bytes(16) + await input.bytes(
+            16
+        );
+        test.ok(Latin1Decoded(rest).string().contains("T"));
+    }
+    let exact = Http1Input(origin: Http1TestDrip(head + "TLS", 64), step: 1);
+    test.is(await exact.head(1024), head);
+    test.is(exact.kept().size(), 0);
+}
+
+async test "messages follow one another in one buffer" {
+    let input = Http1Input(Http1TestDrip("A: 1\r\n\r\nB: 2\r\n\r\nrest", 64));
+    test.is(await input.head(64), "A: 1\r\n\r\n");
+    input.begin();
+    test.ok(input.begun());
+    test.is(await input.head(64), "B: 2\r\n\r\n");
+    test.is(Latin1Decoded(input.ready(2) else []).string(), "re");
+    test.is(input.ready(3), Maybe<@byte>.none);
+    test.is(Latin1Decoded(await input.bytes(9)).string(), "st");
+    test.is(await input.bytes(9), []);
+}
+
+async test "a head has a limit and an end" {
+    for [1, 5, 64] -> size {
+        test.throws(HttpError) {
+            await Http1Input(Http1TestDrip("A: 1\r\n\r\n", size)).head(7);
+        };
+        test.is(await Http1Input(Http1TestDrip("A: 1\r\n\r\n", size)).head(8), "A: 1\r\n\r\n");
+        test.throws(HttpError) {
+            await Http1Input(Http1TestDrip("A: 1\r\n", size)).head(64);
+        };
+    }
+}
+
+async test "a line ends with CRLF, within its limit" {
+    for [1, 2, 64] -> size {
+        let input = Http1Input(Http1TestDrip("1a;x\r\n\r\nrest\r\n", size));
+        test.is(await input.line(4), "1a;x");
+        test.is(await input.line(4), "");
+        test.throws(HttpError) {
+            await input.line(3);
+        };
+        for ["a\n", "\n", "a", "a\r"] -> bad {
+            test.throws(HttpError) {
+                await Http1Input(Http1TestDrip(bad, size)).line(8);
+            };
+        }
+    }
+}

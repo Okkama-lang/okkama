@@ -9,7 +9,7 @@ import "web/app" take WebApplication;
 import "web/routing" take WebRoutes, Get;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
-import "http/message" take Responding;
+import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
 import "time/clock" take SystemClock;

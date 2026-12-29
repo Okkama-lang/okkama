@@ -1,38 +1,45 @@
 module runtime/x509 v1.0.0;
 
-// The native layer under crypto/x509/certificate, crypto/x509/trust: the calls
-// those modules make into the host runtime. Programs use those modules instead;
-// these declarations may change with the runtime.
+// The native layer under crypto/x509: the calls that module makes into the host
+// runtime. Programs use crypto/x509 instead; these declarations may change with
+// the runtime.
+//
+// Every question takes the certificate's DER and reads it anew: a certificate is
+// its bytes, and no decoded record travels between the calls.
 
-// Private immutable snapshot ABI. Parsing is deterministic; system_certificates
-// explicitly reads host CA sources. No live certificate/key pointers escape.
-native certificate_facts(origin is @byte) is string;
-
-// notBefore and notAfter of the decoded facts.
-native certificate_times(facts is string) is @string;
+// Checks a certificate and its public key; its notBefore and notAfter, in
+// seconds since 1970.
+native certificate_period(der is @byte) is @int;
 
 // The SubjectPublicKeyInfo DER.
-native certificate_spki(facts is string) is @byte;
+native certificate_key(der is @byte) is @byte;
 
-// The subject's or issuer's RDNs and attributes.
-native certificate_names(facts is string, issuer is bool) is @@@string;
+// The groups of the subject's or the issuer's name; an attribute is its OID and
+// its text.
+native certificate_name(der is @byte, issuer is bool) is @@@string;
 
-// The subjectAltName DNS names and addresses.
-native certificate_san(facts is string) is @@string;
+// The names of subjectAltName of one kind: "DNS" or "IP".
+native certificate_alternative_names(der is @byte, kind is string) is @string;
 
-// basicConstraints.
-native certificate_constraints(facts is string) is @string;
+// basicConstraints: 1 for an authority, 0 otherwise, then its path limit if any.
+native certificate_authority(der is @byte) is @int;
 
-// keyUsage bits.
-native certificate_key_usages(facts is string) is @int;
+// The bits of keyUsage that are set.
+native certificate_usages(der is @byte) is @int;
 
-// extendedKeyUsage OIDs.
-native certificate_purposes(facts is string) is @string;
+// The OIDs of extendedKeyUsage.
+native certificate_extended_usages(der is @byte) is @string;
 
-// Every extension: OID, critical, DER value.
-native certificate_extensions(facts is string) is @@string;
+// Every extension: its OID, then "1" for a critical one and "0" otherwise.
+native certificate_extension_marks(der is @byte) is @@string;
 
-// The system's trusted roots, as DER.
+// The DER value of every extension, in the same order.
+native certificate_extension_values(der is @byte) is @@byte;
+
+// The DER of every certificate of a strict PEM text that holds only those.
+native pem_certificates(source is string) is @@byte;
+
+// The system's trusted roots, as DER, unchecked.
 native system_certificates() is @@byte;
 
 // The verified path of chain to roots for the identity, time and purpose; it
@@ -48,7 +55,7 @@ native verify_chain(
 
 test "certificate parsing rejects trailing or incomplete envelopes" {
     test.ok(try {
-        certificate_facts([48.byte(), 0.byte(), 0.byte()]);
+        certificate_period([48.byte(), 0.byte(), 0.byte()]);
         false;
     }
     catch e is NativeFailure {

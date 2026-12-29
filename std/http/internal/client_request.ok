@@ -1,0 +1,147 @@
+module http/internal/client_request v1.0.0;
+
+// A request checked before it leaves: an absolute http or https URL and at most
+// one Host, matching it. HttpClient uses it. A body its fields do not frame is
+// framed for HTTP/1.1 here: Content-Length when its length is known and not 0,
+// Transfer-Encoding: chunked when it is not known; it is never read for that.
+
+import "http" take BodyOpening, ByteBody, ByteBodyInput, Header, Headers, HttpVersion, Method,
+    OneShotBody, Request, RequestTarget, RequestTargetKind, StreamBodyReading;
+import "http/exchange" take ClientError;
+import "url/value" take ParsedUrl, UrlParts;
+
+// Prepare an ordinary direct request before DNS or socket effects. CONNECT and
+// OPTIONS * require separate explicitly routed consumers.
+object HttpDirectRequest {
+    has url is UrlParts;
+    has request is Request;
+
+    // origin to send directly.
+    HttpDirectRequest(origin is Request) {
+        confirm origin::Head::target.kind() == RequestTargetKind.absolute
+            else throw ClientError.request("an absolute http or https URL is required");
+        confirm origin::Head::version != HttpVersion.http_1_0
+            else throw ClientError.request("HTTP/1.0");
+        let destination = origin::Head::target.url();
+        let parts = destination;
+        let authority = parts.authority();
+        let supplied = origin::Head::headers.values("Host");
+        confirm supplied.size() <= 1 else throw ClientError.request("two Host fields");
+        if supplied.size() == 1 {
+            confirm supplied.item(0) == authority
+                else throw ClientError.request("the Host field is not the host of the URL");
+        }
+        let fields = if supplied.size() == 1 {
+            origin::Head::headers;
+        }
+        else {
+            origin::Head::headers + Header(name: "Host", value: authority);
+        };
+        let framed = Http1OutgoingFraming(origin: fields, body: origin.body()).headers();
+        let path = if parts::Parts::path == "" {
+            "/";
+        }
+        else {
+            parts::Parts::path;
+        };
+        let target = RequestTarget(path: path, query: parts::Parts::query);
+        request = Request(
+            method: origin::Head::method,
+            target: target,
+            headers: framed,
+            body: origin.body()
+        );
+        url = destination;
+    }
+
+    // The URL it goes to.
+    url() is UrlParts {
+        url;
+    }
+
+    // The request with its Host; ClientError.request when it is not a direct
+    // HTTP/1.1 request.
+    request() is Request {
+        request;
+    }
+}
+
+// The fields with framing for a body they leave unframed.
+hidden object Http1OutgoingFraming {
+    has origin is Headers;
+    has body is BodyOpening;
+
+    Http1OutgoingFraming(origin is Headers, body is BodyOpening) {
+        self.origin = origin;
+        self.body = body;
+    }
+
+    headers() is Headers {
+        if origin.has("Content-Length")
+            || origin.has("Transfer-Encoding") {
+            return origin;
+        }
+        match body.length() {
+            case Maybe.some(0) {
+                origin;
+            }
+            case Maybe.some(length) {
+                origin + Header(name: "Content-Length", value: length.string());
+            }
+            else {
+                origin + Header(name: "Transfer-Encoding", value: "chunked");
+            }
+        };
+    }
+}
+
+test "direct route adds Host and a slash without adding optional client features" {
+    let request = Request(
+        method: Method.get,
+        target: RequestTarget(url: ParsedUrl("http://example.test").parts())
+    );
+    let wire = HttpDirectRequest(request).request();
+    test.ok(
+        wire::Head::target.string() == "/"
+            && wire::Head::headers.text("Host") == "example.test"
+    );
+    test.ok(!wire::Head::headers.has("User-Agent"));
+}
+
+test "an unframed body is framed for HTTP/1.1: a known length, chunked when unknown, nothing when empty" {
+    let url = "http://example.test/upload";
+    let sized = HttpDirectRequest(
+        Request(url: url, method: Method.post, body: ByteBody([byte(1), byte(2), byte(3)]))
+    ).request();
+    test.is(sized::Head::headers.text("Content-Length"), "3");
+    test.ok(!sized::Head::headers.has("Transfer-Encoding"));
+    let stream = ByteBodyInput([byte(1)]);
+    let unknown = HttpDirectRequest(
+        Request(
+            url: url,
+            method: Method.post,
+            body: OneShotBody(StreamBodyReading(input: stream, owner: stream, trailers: Headers()))
+        )
+    ).request();
+    test.is(unknown::Head::headers.text("Transfer-Encoding"), "chunked");
+    test.ok(!unknown::Head::headers.has("Content-Length"));
+    let empty = HttpDirectRequest(Request(url: url)).request();
+    test.ok(
+        !empty::Head::headers.has("Content-Length")
+            && !empty::Head::headers.has("Transfer-Encoding")
+    );
+    let declared = HttpDirectRequest(
+        Request(
+            url: url,
+            method: Method.post,
+            headers: Headers(
+                Header(name: "Transfer-Encoding", value: "chunked"),
+                Header(name: "Authorization", value: "Bearer token")
+            ),
+            body: ByteBody([byte(1)])
+        )
+    ).request();
+    test.ok(!declared::Head::headers.has("Content-Length"));
+    test.is(declared::Head::headers.values("Transfer-Encoding").size(), 1);
+    test.is(declared::Head::headers.text("Authorization"), "Bearer token");
+}

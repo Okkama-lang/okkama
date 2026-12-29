@@ -1,0 +1,44 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "db" take DbInteger, Statement, TransactionOptions;
+import "db/sqlite" take SqliteMemory, SqliteTransactionMode;
+
+// A transaction of every action, one rolled back and one left open to its scope.
+object Bench {
+    Bench();
+    async run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let v = i % 9 + 1;
+        let db = await SqliteMemory().connection();
+        await db.execution("CREATE TABLE t(x INTEGER)");
+        let first = await db.transaction(TransactionOptions(), SqliteTransactionMode.immediate);
+        await first.execution(Statement("INSERT INTO t VALUES (?)", DbInteger(v)));
+        await first.script("INSERT INTO t VALUES (2); INSERT INTO t VALUES (3);");
+        let insert = await first.prepared("INSERT INTO t VALUES (?)");
+        await insert.execution(DbInteger(10));
+        let sum = (await first.query("SELECT sum(x) AS s FROM t WHERE x > ?", DbInteger(1)).one()).int("s");
+        await first.commit();
+        let over = if first.active() { 0; } else { 1; };
+        let second = await db.transaction();
+        await second.execution("DELETE FROM t");
+        await second.rollback();
+        if true { let dropped = await db.transaction(); await dropped.execution("DELETE FROM t"); }
+        let left = (await db.query("SELECT count(*) AS n FROM t").one()).int("n");
+        db.close();
+        let total = sum + over + left + (if insert.closed() { 2; } else { 0; });
+        await self.run(i + 1, n, acc + total % 7);
+    }
+}
+
+async main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = await bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = await bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

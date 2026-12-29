@@ -28,7 +28,7 @@ object Bench {
         let seen = Seen();
         let total = (if root.maybe("inner").object() == Maybe.none { 0; } else { 1; }) + (if root.maybe("absent").present() { 1; } else { 0; })
             + (root.maybe("name").text() else "").length()
-            + seen.of(root.presence("id").int()) + seen.of(root.presence("none").integer()) + seen.of(root.presence("absent").int())
+            + seen.of(root.presence("id").int()) + seen.of(root.presence("none").int()) + seen.of(root.presence("absent").int())
             + (match root.presence("ok").boolean() { case Presence.some(flag) { 1; } else { 0; } });
         self.run(i + 1, n, acc + total % 7);
     }

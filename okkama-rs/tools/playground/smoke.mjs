@@ -36,7 +36,7 @@ import "time/clock" take SystemClock;
 import "time/duration" take Duration;
 
 async main() is int {
-    Stdout().writeln("hello " + Stdin().line());
+    Stdout().writeln("hello " + (Stdin().line() else ""));
     await SystemClock().wait(Duration(seconds: 2.rat()));
     Stderr().writeln("after");
     3;
@@ -89,13 +89,10 @@ Stack trace (most recent call first):
 
 const files = `module smoke v1.0.0;
 
-import "fs/file" take File;
-import "fs/path" take Path;
+import "fs" take File;
 
 main() is int {
-    let file = File(path: Path("notes.txt"));
-    defer file.close();
-    file.text().content().length();
+    File("notes.txt").text().length();
 }
 `;
 const needs = JSON.parse(runtime.requirements(build(files)));

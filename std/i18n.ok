@@ -1,0 +1,390 @@
+module i18n v1.0.0;
+
+// What a program says in the languages of those who use it.
+//
+//     let english = Translations("en",
+//         Message("unread", PluralForms(one: "letter", other: "letters"))
+//     );
+//     let russian = Translations("ru",
+//         Message("Open", "Открыть", "menu"),
+//         Message("Open", "Отпереть", "door"),
+//         Message("unread", PluralForms(one: "письмо", few: "письма", many: "писем", other: "письма"))
+//     );
+//     russian.text("Open", "menu");                  // Открыть
+//     russian.text("unread", 21);                    // письмо
+//     russian.maybe("Save") else "Save";             // Save: nobody has translated it
+//
+// Of several translations the later wins, so what stands first is the language for texts that a translator has not reached:
+//
+//     let texts = Translations(english, GettextCatalog(File("ru.po").bytes()));
+//
+// The words around a number belong to its message, because languages put them in different places. GettextCatalog of
+// i18n/gettext has the messages of a file, and a source of one's own does Translating.
+
+import "error" take InvalidArgument;
+import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
+import "locale" take Locale;
+
+// A text that is not to be had.
+enum TranslationError is Error = (
+    // There is no such message.
+    missing(id is string, context is string),
+    // The message has a form for each count, and none was given.
+    uncounted(id is string, context is string)
+);
+
+// Where messages come from. A context tells apart messages with one id; an empty one is none.
+role Translating {
+    // Whether it has the message.
+    has(id is string, context is string) is bool;
+    // Its text, in the form for count when it has several; none without the message. TranslationError.uncounted when it has
+    // several and no count is given.
+    translation(id is string, context is string, count is Maybe<PluralNumber>) is Maybe<string>;
+}
+
+// The texts of a program in one language, or in several of which the later wins.
+object Translations does Translating {
+    has layers is @Translating;
+
+    // Those of layers.
+    Translations(layers is ...Translating) {
+        self.layers = layers...;
+    }
+
+    // Messages of locale. InvalidArgument when one is there twice.
+    Translations(locale is Locale, messages is ...Message) {
+        let all is @Message = messages...;
+        layers = [TranslatedMessages(locale, all)];
+    }
+
+    // The same, by the tag of the locale, such as "pt-BR".
+    Translations(locale is string, messages is ...Message) {
+        let all is @Message = messages...;
+        layers = [TranslatedMessages(Locale(locale), all)];
+    }
+
+    // Whether there is a message id in context.
+    has(id is string, context is string = "") is bool {
+        for layers -> layer {
+            if layer.has(id, context) {
+                return true;
+            }
+        }
+        false;
+    }
+
+    // The text of the message id in context. TranslationError.missing without one, TranslationError.uncounted for one that
+    // needs a count.
+    text(id is string, context is string = "") is string {
+        self.found(id, context, self.translation(id, context, Maybe<PluralNumber>.none));
+    }
+
+    // Its text for count: the form of its language when it has several.
+    text(id is string, count is int, context is string = "") is string {
+        self.found(id, context, self.translation(id, context, Maybe.some(PluralNumber(count))));
+    }
+
+    // The same for a count with a fraction.
+    text(id is string, count is PluralNumber, context is string = "") is string {
+        self.found(id, context, self.translation(id, context, Maybe.some(count)));
+    }
+
+    // The text of the message id in context, or none.
+    maybe(id is string, context is string = "") is Maybe<string> {
+        self.translation(id, context, Maybe<PluralNumber>.none);
+    }
+
+    // Its text for count, or none.
+    maybe(id is string, count is int, context is string = "") is Maybe<string> {
+        self.translation(id, context, Maybe.some(PluralNumber(count)));
+    }
+
+    // The same for a count with a fraction.
+    maybe(id is string, count is PluralNumber, context is string = "") is Maybe<string> {
+        self.translation(id, context, Maybe.some(count));
+    }
+
+    // What the last layer that has the message says.
+    translation(id is string, context is string, count is Maybe<PluralNumber>) is Maybe<string> {
+        for layers.reversed() -> layer {
+            match layer.translation(id, context, count) {
+                case Maybe.some(text) {
+                    return Maybe.some(text);
+                }
+                case _ {}
+            }
+        }
+        Maybe<string>.none;
+    }
+
+    hidden found(id is string, context is string, text is Maybe<string>) is string {
+        match text {
+            case Maybe.some(known): known;
+            case _ {
+                throw TranslationError.missing(id, context);
+            }
+        }
+    }
+}
+
+// A message: what a program asks for and what it says then.
+object Message {
+    has id, context is string;
+    has forms is PluralForms;
+    has plural is bool;
+
+    // The message id with one text. A context tells it from another one with this id: Open of a menu and of a door.
+    Message(id is string, text is string, context is string = "") {
+        confirm id != "" else throw InvalidArgument.because("a message has an id");
+        self.id = id;
+        self.context = context;
+        forms = PluralForms([PluralCategory.other: text]);
+        plural = false;
+    }
+
+    // The message id with a form for each kind of count.
+    Message(id is string, forms is PluralForms, context is string = "") {
+        confirm id != "" else throw InvalidArgument.because("a message has an id");
+        self.id = id;
+        self.context = context;
+        self.forms = forms;
+        plural = true;
+    }
+
+    // What it is looked up by.
+    shows Key {
+        id is string {
+            id;
+        }
+
+        context is string {
+            context;
+        }
+    }
+
+    // Its text for count by rules. TranslationError.uncounted when it has several and no count is given.
+    text(count is Maybe<PluralNumber>, rules is PluralRules) is string {
+        match count {
+            case Maybe.some(number): forms.text(number, rules);
+            case _ {
+                confirm !plural else throw TranslationError.uncounted(id, context);
+                forms.text(PluralCategory.other);
+            }
+        }
+    }
+}
+
+// A text for each category of plurals that its language has.
+object PluralForms {
+    has forms is %PluralCategory:string;
+    has ordinal is bool;
+
+    // Texts by the names of the categories. One that is empty or not given is the text of other. ordinal is for places, 1st and
+    // 2nd, which have rules of their own.
+    PluralForms(
+        other is string,
+        one is string = "",
+        two is string = "",
+        few is string = "",
+        many is string = "",
+        zero is string = "",
+        ordinal is bool = false
+    ) {
+        forms = [
+            PluralCategory.zero: zero,
+            PluralCategory.one: one,
+            PluralCategory.two: two,
+            PluralCategory.few: few,
+            PluralCategory.many: many
+        ].filter() -> _category, text {
+            text != "";
+        } + [PluralCategory.other: other];
+        self.ordinal = ordinal;
+    }
+
+    // The same from a map. InvalidArgument without other.
+    PluralForms(forms is %PluralCategory:string, ordinal is bool = false) {
+        confirm forms.has(PluralCategory.other)
+            else throw InvalidArgument.because("plural forms have one for other");
+        self.forms = forms;
+        self.ordinal = ordinal;
+    }
+
+    // The text for category, or that of other.
+    text(category is PluralCategory) is string {
+        forms[category] else forms[PluralCategory.other];
+    }
+
+    // The text for count by rules.
+    text(count is PluralNumber, rules is PluralRules) is string {
+        self.text(if ordinal: rules.ordinal(count) else: rules.category(count));
+    }
+}
+
+// The messages of one language.
+hidden object TranslatedMessages does Translating {
+    has rules is PluralRules;
+    has messages is %string:Message;
+
+    TranslatedMessages(locale is Locale, messages is @Message) {
+        rules = PluralRules(locale);
+        let none_yet is %string:Message = [:];
+        self.messages = messages.reduce(none_yet) -> known, message {
+            let key = message::Key::context + "\u{4}" + message::Key::id;
+            confirm !known.has(key)
+                else throw InvalidArgument.because("a message is there twice: " + message::Key::id);
+            known + [key: message];
+        };
+    }
+
+    has(id is string, context is string) is bool {
+        messages.has(context + "\u{4}" + id);
+    }
+
+    translation(id is string, context is string, count is Maybe<PluralNumber>) is Maybe<string> {
+        let key = context + "\u{4}" + id;
+        if messages.has(key) {
+            Maybe.some(messages[key].text(count, rules));
+        }
+        else {
+            Maybe<string>.none;
+        }
+    }
+}
+
+// A source of one's own: the text of a message is its id in capitals.
+hidden object LoudMessages does Translating {
+    LoudMessages();
+
+    has(id is string, _context is string) is bool {
+        id != "";
+    }
+
+    translation(
+        id is string,
+        _context is string,
+        _count is Maybe<PluralNumber>
+    ) is Maybe<string> {
+        if id == "": Maybe<string>.none else: Maybe.some(id.upper());
+    }
+}
+
+hidden object TranslationsTesting {
+    TranslationsTesting();
+
+    russian() is Translations {
+        Translations(
+            "ru",
+            Message("Open", "Открыть", "menu"),
+            Message("Open", "Отпереть", "door"),
+            Message("empty", ""),
+            Message(
+                "unread",
+                PluralForms(one: "письмо", few: "письма", many: "писем", other: "письма (дробь)")
+            )
+        );
+    }
+
+    english() is Translations {
+        Translations(
+            Locale("en"),
+            Message("Save", "Save!"),
+            Message("empty", "not empty"),
+            Message("unread", PluralForms(one: "letter", other: "letters"))
+        );
+    }
+}
+
+test "a message is found by its id and its context" {
+    let russian = TranslationsTesting().russian();
+    test.is(russian.text("Open", "menu"), "Открыть");
+    test.is(russian.text("Open", "door"), "Отпереть");
+    test.is(russian.text("empty"), "");
+    test.ok(russian.has("Open", "door"));
+    test.ok(!russian.has("Open"));
+    test.is(russian.maybe("Open"), Maybe<string>.none);
+    test.is(russian.maybe("Open") else "Open", "Open");
+    test.is(
+        try {
+            russian.text("Open", "window");
+        }
+        catch TranslationError.missing(id, context) {
+            id + " of " + context;
+        },
+        "Open of window"
+    );
+}
+
+test "a count chooses the form of the language" {
+    let russian = TranslationsTesting().russian();
+    let texts is @string = [1, 3, 5, 21, 112].map() -> count {
+        russian.text("unread", count);
+    };
+    test.is(texts, ["письмо", "письма", "писем", "письмо", "писем"]);
+    test.is(russian.text("unread", PluralNumber("1.5")), "письма (дробь)");
+    test.is(russian.maybe("unread", 2), Maybe.some("письма"));
+    test.is(russian.text("Open", 5, "menu"), "Открыть");
+    test.is(
+        try {
+            russian.text("unread");
+        }
+        catch TranslationError.uncounted(id, _) {
+            id;
+        },
+        "unread"
+    );
+}
+
+test "of several translations the later wins" {
+    let testing = TranslationsTesting();
+    let texts = Translations(testing.english(), testing.russian());
+    test.is(texts.text("unread", 5), "писем");
+    test.is(texts.text("Save"), "Save!");
+    test.is(texts.text("empty"), "");
+    test.ok(texts.has("Save") && texts.has("Open", "menu") && !texts.has("Close"));
+    test.is(
+        Translations(texts, Translations("de", Message("Save", "Sichern"))).text("Save"),
+        "Sichern"
+    );
+    test.is(Translations().maybe("Save"), Maybe<string>.none);
+}
+
+test "a source of one's own is a layer as well" {
+    let loud is Translating = LoudMessages();
+    let texts = Translations(loud, TranslationsTesting().russian());
+    test.is(texts.text("Open", "menu"), "Открыть");
+    test.is(texts.text("Close"), "CLOSE");
+    test.is(texts.text("letters", 2), "LETTERS");
+    test.ok(texts.has("Close") && !texts.has(""));
+}
+
+test "places have forms of their own" {
+    let english = Translations(
+        "en",
+        Message("place", PluralForms(one: "st", two: "nd", few: "rd", other: "th", ordinal: true))
+    );
+    let texts is @string = [1, 2, 3, 4, 11, 21].map() -> place {
+        place.string() + english.text("place", place);
+    };
+    test.is(texts, ["1st", "2nd", "3rd", "4th", "11th", "21st"]);
+}
+
+test "a form that is not given is other" {
+    let forms = PluralForms([PluralCategory.one: "", PluralCategory.other: "many"]);
+    test.is(forms.text(PluralCategory.one), "");
+    test.is(forms.text(PluralCategory.few), "many");
+    test.is(PluralForms(one: "", other: "many").text(PluralCategory.one), "many");
+    test.throws(InvalidArgument) {
+        PluralForms([PluralCategory.one: "a"]);
+    };
+}
+
+test "messages without an id, and those that are there twice, are refused" {
+    test.throws(InvalidArgument) {
+        Message("", "a");
+    };
+    test.throws(InvalidArgument) {
+        Translations("en", Message("a", "1"), Message("a", PluralForms(other: "2")));
+    };
+    test.is(Translations("en", Message("a", "1"), Message("a", "2", "b")).text("a", "b"), "2");
+}

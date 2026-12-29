@@ -110,6 +110,14 @@ impl Map {
         }
         self.indexed(&encode(key, true))
     }
+    /// The position of the integer key `key`, inside the range of major types 0 and 1.
+    pub fn int_position(&self, key: i64) -> Option<usize> {
+        let key = i128::from(key);
+        if self.keys.len() < INDEXED_MAP {
+            return self.keys.iter().position(|k| matches!(**k, Value::Integer(n) if n == key));
+        }
+        self.position(&Value::Integer(key))
+    }
     /// The position of the text key `key`.
     pub fn text_position(&self, key: &str) -> Option<usize> {
         if self.keys.len() < INDEXED_MAP {
@@ -573,6 +581,57 @@ pub fn tag(number: u64, content: Rc<Value>) -> Result<Value, Failure> {
             Ok(rational(numerator, denominator).expect("a positive denominator"))
         }
         _ => Ok(Value::Tag(number, content)),
+    }
+}
+
+/// Where `node` is inside `root`, in the notation of an RFC 6901 pointer ("" is the root): array items by index, map
+/// values by key, a text key as it is and any other in diagnostic notation; a tag is no step. A value that is there
+/// twice is at its first place (#1689). None when it is not there.
+pub fn pointer(root: &Rc<Value>, node: &Rc<Value>) -> Option<String> {
+    if Rc::ptr_eq(root, node) {
+        return Some(String::new());
+    }
+    // The containers on the way down, each with its next child: not a recursion, a tree may be deep.
+    let mut way: Vec<(&Value, usize)> = vec![(root, 0)];
+    while let Some((value, next)) = way.last_mut() {
+        let at = *next;
+        *next += 1;
+        let child = match value {
+            Value::Array(items) => items.get(at),
+            Value::Map(map) => map.values().get(at),
+            Value::Tag(_, content) if at == 0 => Some(content),
+            _ => None,
+        };
+        let Some(child) = child else {
+            way.pop();
+            continue;
+        };
+        if Rc::ptr_eq(child, node) {
+            let mut path = String::new();
+            for (value, next) in &way {
+                match value {
+                    Value::Array(_) => path.push_str(&format!("/{}", next - 1)),
+                    Value::Map(map) => {
+                        path.push('/');
+                        path.push_str(&key_step(&map.keys()[next - 1]));
+                    }
+                    _ => {}
+                }
+            }
+            return Some(path);
+        }
+        if matches!(**child, Value::Array(_) | Value::Map(_) | Value::Tag(..)) {
+            way.push((child, 0));
+        }
+    }
+    None
+}
+
+/// A map key as one step of a pointer.
+pub fn key_step(key: &Value) -> String {
+    match key {
+        Value::Text(text) => text.replace('~', "~0").replace('/', "~1"),
+        key => diagnostic(key).replace('~', "~0").replace('/', "~1"),
     }
 }
 

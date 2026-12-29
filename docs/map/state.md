@@ -7,8 +7,16 @@ No identifier collisions in the checked-in Okkama sources on the release or deve
 
 ## [0.13 language work](language-013.md) (2026-12-29)
 
-All seven features are on batch/013-language. Focused checks passed on the feature branches.
-See language-013.md for the combined release and develop checks.
+All seven changes passed the release and integration checks. The release branch started at main
+465d9f5b1. The develop integration includes the newer std and keyed actions. See the linked record
+for checks, performance measurements and the known locale test on the older branch.
+
+## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
+
+`docs/agents/{design,layout,evaluate}.md` have the SHA-256 the ticket gives; no code of the command changed. Tests in
+`okkama-cli/tests/agents.rs`: what the short views say, and the contrasts compiled and run. When #1676 lands, look again at the
+sentences about `blade test` in `workflow.md` 6-7, in `design.md` section 9 and in `layout.md` section 7. Experiments with models
+are the owner's.
 
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
 
@@ -18,6 +26,11 @@ Branch `release/0126` from main; the defects were found by the std revision in d
 - #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770: `std/http/{form,static,websocket_server,sse,robots,redirect,xmlrpc}.ok`.
   In develop these modules are rewritten (#1757–#1768) and have the fixes: a merge keeps develop's files.
 - #1772: `std/http/http1_body.ok` and `http1_body_writing.ok`. Develop has the same two files: a merge takes the fix.
+
+## 0.12.5: fix release (2026-12-27; #1738, #1740, #1743, #1744, #1746, #1748–#1752)
+
+Branch `release/0125` from main; the defects were found by the std revision of `http`, and `std/http` of develop is another
+module: a merge keeps develop's files. #1752 is in the compiler: a `defer` and a returned value with `destroy`.
 
 ## 0.12.4: fix release (2026-12-26; #1710, #1713, #1716, #1718, #1722–#1724, #1726–#1729)
 
@@ -50,6 +63,171 @@ Branch `release/0123` from main: the seven fix branches of milestone v0.12.3 and
 - #1697: `reduce` takes the in-place path for a map literal only when its keys cannot repeat one another.
 - #1700, #1704: a view of `collections/views` takes every position of its source once and none past its end.
 
+## Hotfix for 0.12.3: arguments that are not UTF-8 (2026-12-25; #1692)
+
+`okkama`, `sparrow` and `blade` read their arguments with `std::env::args()`, which panics on a byte that is not
+UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own options and file names (lossy),
+`bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
+`okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
+
+## #1736 — `okkama agents`: long guides in steps, read-only reviews, the accessor question, evaluate 0.2.1 (2026-12-26)
+
+Done, by the owner's comment in the ticket. `okkama-cli/src/agents/reading.rs` derives an index, numbered selectors
+(`3`, `3.5`, `3-3.5`) and a route of steps of at most 24 KiB from each guide's headings; std goes by groups. Tests: the steps
+joined are the source byte for byte, every size in the index is what its command prints, and a reader whose tool shows
+30 000 bytes gets from `okkama --help` to every guide. The number of KB and the first step at the start of each long guide
+are text in `docs/agents/*.md`: after an edit that changes them `a_reader_with_a_clipping_tool_reaches_every_guide` names
+the right ones. The rerun with four agents is the owner's.
+
+## #1730, #1732–#1734 — `okkama agents`: idioms, design v0.6, layout v0.4, evaluate v0.2 (2026-12-26)
+
+- `docs/agents/idioms/OI-NNN.md`: our guidance, a marker line, the accepted text byte for byte; `manifest.json` pins the
+  revision and the SHA-256; `snapshot.py --check`, `--refresh DIR`; the procedure is in its `README.md`.
+  `okkama-cli/src/agents/idioms.rs` makes every view from the records.
+- `design.md` and `layout.md` are ports of the owner's Russian texts v0.6 and v0.4. Tests: `okkama-cli/tests/agents.rs`;
+  examples: `docs/agents/check.py`.
+- `evaluate.md` is the port of Design Evaluation v0.2; `okkama-cli/src/agents/evaluate.rs` cuts every view out of it.
+
+## #1680 — `okkama agents`: audit, `design`, `layout` (2026-12-25)
+
+Branch `feature/1680-agents-guides`. `docs/agents/{design,layout}.md`; `okkama-cli/src/agents.rs` reads the
+checklists out of the Markdown; `man.rs` `std_public_index`. Tests: `okkama-cli/tests/agents.rs`,
+`docs/agents/check.py`. Idiom catalogue audited: okkama-idioms `def8999`.
+
+## Std revision, module by module (since 2026-12-25)
+
+The owner's main task now. How it goes and where it stands: [std-revision-protocol.md](../std-revision-protocol.md);
+what changed in each module, with every renamed action: [std-revision-log.md](../std-revision-log.md).
+
+- `archive` (#1675): `std/archive.ok`, `std/archive/tar.ok`, `std/archive/zip.ok`. Both TAR readers share one state machine,
+  `TarWalk`.
+- `async` (#1679): `sparrow-core/src/primitives.rs` `Group.index`, `EventWaiters`; `intrinsics.rs` `refused` (a std error
+  with a reason); `contracts.rs` (`AllFutures.results` returns an array); `lowering/intrinsics.rs` `related`. Tests:
+  `group_tests`, `selection_tests`, `tests/all_futures.spa`.
+- `calendar` (#1685): only `std/calendar.ok`; `SevenDates` makes the dates of a week from the length of the month.
+- `cbor` (#1689): `sparrow-core/src/cbor.rs` `pointer`, `int_position`; `host/native_cbor.rs` `CborCborMember*`. Benchmark
+  `cbor-round-trip`.
+- `cell` (#1690): shared bytes in `sparrow-core`: `heap.rs` "byte buffers", `ops.rs` `concat_bytes`, `slice_bytes`; reads in
+  `jit.rs` and `interp.rs` `element`. Tests: `bytes_1690_tests.rs`, `t/lang/byte_chains.ok`. Benchmark `bytes-append`.
+- `checksum` (#1691): `std/checksum.ok`; `okkama-runtime-core/src/checksum.rs` (gzip uses it too); called in
+  `sparrow-core/src/natives.rs` on the bytes where they are.
+- `cli` (#1695): `std/cli.ok`: `CliReader` is a fold over the arguments, `CliPath` writes every report, `CliUsage` the
+  text. `std/cli/arguments.ok` for raw arguments. Benchmarks `cli-*`, `bench/startup/cli.ok`.
+- `collections` (#1702, #1704): `std/collections/*.ok`. Views share `Place`, `Search`, `Ahead`, `Gathered`; combinatorics
+  one `SelectionCursor` and a rule for each kind. `SortedBy` natively: `sparrow-core/src/intrinsics.rs` `ranked_order`,
+  `sort_ranked`. Tests: `t/op/sort-keys.ok`.
+- `compare` (#1707): `std/compare.ok` `Descending`, `Keys`; sorted natively: `sparrow-core/src/intrinsics.rs` `key_parts`,
+  `sort_keyed`, which know both by name and field names. Tests: `t/op/sort-keys.ok`. Benchmark `compare-keys`.
+- `compression` (#1708): `std/compression.ok` (`Coding`, `CodedReading`, `CodedWriting`, `CompressionError`) and the five
+  formats over `std/compression/internal/codec.ok`; `okkama-runtime-core/src/native/compression.rs` (zlib-rs inflates,
+  miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.
+- `crypto` (#1711): `std/crypto.ok` (`SecretBytes`, `Entropy`, `CryptoError`), `crypto/cipher.ok`, `crypto/key.ok` (Ed25519,
+  ECDSA, RSA, PEM), `hmac`, `kdf`, `password`, `x25519`, `jwt`; the host behind `crypto/internal/host.ok`; the nonce in front is
+  the host operation `aead-seal-front:` of okkama-native.
+- `csv` (#1714): `std/csv.ok` over `runtime/csv`: `sparrow-core/src/csv.rs` (parser for whole texts and streams, writer) and
+  `sparrow-core/src/host/native_csv.rs` (handles). Tests of the parser: `sparrow-core/tests/csv.rs`, every text also cut at
+  every byte.
+- `db` (#1715): `std/db.ok` (values, `Row`, `Query`, `DbRows`, `Committed`, the roles, `DbError`), `db/pool.ok`,
+  `db/sqlite.ok`, `db/postgres.ok`; inside, `db/internal/page.ok` (a batch of rows as flat columns), `sqlite.ok` (`SqliteSession`
+  over the worker thread of `native_sqlite.rs`, whose first eight rows come with the cursor) and `postgres*.ok` (`PgSession`,
+  the wire, the login). 24 natives of `runtime/db` and `runtime/database` are gone. Benchmarks `db-*`, `sqlite-*`.
+- `debug` (#1717): `std/debug.ok` `Dump` over `runtime/debug`; the text is written by `sparrow-core/src/dump.rs` (`Values`
+  says what a word is, `Writer` lays it out) in one walk over the heap, `host/native_debug.rs` is the provider. The origin's
+  `inspect.rs` and its `Context` are gone. The REPL shows results with it. Benchmarks `dumper-shape`, `debug-dumper-work`.
+- `diff` (#1719): `std/diff.ok` over `runtime/diff`; the comparison and both texts are `okkama-runtime-core/src/lines.rs`,
+  which `okkama fmt --check` uses too; handle in `sparrow-core/src/host/native_diff.rs`.
+- `digest` (#1720): `std/digest.ok`, `std/crypto/blake2.ok` and `std/crypto/hmac.ok` over `runtime/digest`; the states are
+  `Hasher` of `okkama-native/src/ops.rs`, the handle is in `sparrow-core/src/host/native_crypto.rs`. Benchmarks `digest-*`.
+- `encoding` (#1721): `std/encoding/*.ok` over `runtime/{hex,base64,base32,base85,quoted_printable,utf,single_byte,pem,binary,
+  bytes}`; the codecs are `okkama-runtime-core/src/codec.rs`, the providers `sparrow-core/src/host/native_encoding.rs` and
+  `native_binary.rs`, the hot ones in `sparrow-core/src/natives.rs`. Benchmarks `encoding-*`, `utf16-encode`, `binary-*`.
+- `http` (#1739): `std/http.ok` holds the messages (fields, methods, statuses, targets, versions, bodies, `HttpError`); every
+  other module of `std/http/` and `std/web/` takes them from it. Part 2 (#1741): `MediaType` and `HttpToken` are there too,
+  `http/negotiation`, `http/coding` and `http/date` speak in strings. Part 3 (#1742): the client.
+  `http/client` (`HttpClient`, `HttpTransport` with the retry), `http/client_policy`, `http/exchange` (`ClientError`); the one pool
+  is `http/internal/client_pool`, the opening `http/internal/selected_connection`. Part 4 (#1745): `http/auth` (`Authorizing`,
+  challenges), `http/digest` over `http/internal/digest_answer`, `http/proxy`; `HttpClient(proxy:)`. Part 5 (#1747):
+  `http/cookie` (what is written and read by name), `http/cookie_context`, `http/cookie_jar` over
+  `http/internal/{cookie_shelves,kept_cookie,cookie_date}`. Part 6 (#1755): `http/conditional`
+  (`EntityTag`, `EntityTags`, `ByteRanges`, `Preconditions`), which `http/static` uses. Part 7 (#1756): `http/cache`
+  (`Caching`, `MemoryCache`, `CachedResponse`), `http/cache_control`, over `http/internal/cache_rules`. Part 8
+  (#1757): `http/handler` (`Handling` answers with `Answering` of `http`: a `Response` or a `WebSocketUpgrade`),
+  `http/server_policy`, `http/server`. Part 9 (#1759): `http/form` (`MultipartForm`, `FormPart`; `Request.form()`),
+  `http/routing` (`Routes`, `Route`, `RoutePattern`), `http/static` (`StaticFiles`, `StaticPolicy`). Part 10 (#1761): `http/websocket`
+  (`WebSocketMessage`, `WebSocketError`, `WebSocketConnection`), `http/websocket_client`, `http/websocket_server`,
+  `http/websocket_origin`, over `http/internal/websocket_*`. Part 11 (#1764): `http/sse` (`EventStream`, `ServerEvents`,
+  `ServerEvent`). Part 12 (#1767): `http/robots` (`RobotsPolicy`, `FetchedRobots`), `http/redirect`.
+  Part 13 (#1768): `http/xmlrpc` (`XmlRpcValue`, `XmlRpcCall`, `XmlRpcClient`, `XmlRpcHandling`).
+  Part 14 (#1771): HTTP/1.1 is `http/internal/http1_{input,head,framing,body,output,conversation}`, for the client
+  (`Http1Conversation`) and the server (`http/server` over `Http1Input` and `Http1Body`).
+  Part 15 (#1775): HTTP/2 is `http/internal/http2_{frame,settings,head,stream,output,connection,body,conversation,server}` with
+  `hpack` and `hpack_static` (`tools/generate-hpack-static.py`); `Http2Connection` serves both sides, `Http2Conversation` is the
+  client's and `Http2ServerSession` the server's. `http` is done.
+- `locale`, part 1 (#1780): `std/locale.ok` (`Locale`, `Locales`, `LocaleError`, `LocaleDataVersion`; hidden `LanguageTagText` reads a tag with
+  one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
+  `NumberReader`, `MoneyWriting`). Part 3 (#1783): `locale/date` (`LocaleDates`; hidden `DateData`, `DatePattern`, `ZoneNames`); both take the
+  digits from `locale/internal/digits`. Part 4 (#1784): `locale/list`, `locale/case`, `locale/sorting` (`LocaleSorting`, `SortKey`). Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
+- `logging` (#1785): `std/logging/{level,error,record,write,filter,redact,stream,queue,file,syslog,logger}.ok`; lines by `log_line` of
+  `runtime/json` (`sparrow-core/src/host/native_json/mod.rs`); rotation is hidden `LogRotation` of `logging/file`. Benchmarks `log-*`,
+  `logger-*`, `logging-*`.
+- `json` (#1778): `std/json.ok` over `runtime/json`; the parser is `sparrow-core/src/host/native_json/parser.rs`, the cutter of streams
+  `okkama-runtime-core/src/native/json_split.rs`.
+- `io` (#1777): `std/io/stream.ok` (roles, `IoError`), `std/io.ok` (`ByteBuffer`, `TextInput`, `TextOutput`, `BufferedReading`,
+  `LimitedReading`, `ChainedReading`, `Chunks`, `TeeWriting`, `ReadUntilEnd`, `Copy`, the asynchronous wrappers, `ByteInput`),
+  `io/stdin`, `io/stdout`. The natives `runtime/input_state` and `runtime/io_decorators` are gone. Benchmarks `io-*`,
+  `byte-input-lines`, `read-until-end`.
+- `i18n` (#1776): `std/i18n.ok` (`Translations`, `Message`, `PluralForms`, role `Translating`, `TranslationError`), `i18n/plural`
+  (`PluralRules`, `PluralNumber`) over `locale/internal/plurals` (`tools/generate-cldr.py`), `i18n/gettext` (`GettextCatalog`,
+  `GettextEntry`, `GettextPluralRule`; hidden `PoReading`, `MoFile`, `MoBytes`). `locale/number` uses `PluralRules`.
+  Benchmarks `i18n-*`, `gettext-catalog`, `message-catalog`, `plural-ru`.
+- `html` (#1737): `std/html.ok`: `EscapedHtml` over `runtime/html` (`html_escaped`, `sparrow-core/src/host/native_text.rs`),
+  `UnescapedHtml`, `ParsedHtml` with the hidden `HtmlReader` (the tokenizer) and `HtmlReferences` (the names, one text for each
+  first letter, generated from the list of the standard). Benchmarks `html-*`; OCS `L09.html.*`.
+- `fs` (#1725): `std/fs.ok` (`File`, `OpenFile`, `Directory`, `FileStat`, locks, temporary files, `FileError`) over `runtime/fs`:
+  `path_kind`, `path_facts` (nine integers, times in nanoseconds), `file_text`, `file_put`, `directory_kinds`;
+  `sparrow-core/src/host/native_file_state.rs` holds the open file and what waits to be written, `native_directory.rs` the
+  whole-file calls, `file_lock.rs` the locks (it counts the sharers of one process). Benchmarks `fs-*`; OCS `L10.fs.*`; a file
+  left open at the end: `okkama-cli/tests/fs_faults.rs`.
+- `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
+  time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
+  through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,
+  `verified-chain`.
+- `config` (#1709): `std/config.ok` (`Setting`, `Settings`, role `SettingSource`, `SettingError`; `SettingMerge` reads the
+  sources once), `config/document.ok`, `config/environment.ok`, `config/ini.ok`; `cli` gives its settings as such a source.
+  Conformance `ini.native-equivalence`. Benchmarks `config-*`, `layered-settings`, `ini-parse`.
+- #1698: a map accumulator read by its `reduce` block stays a builder: `analysis/thir.rs` `Mentions`, `lowering/body/`
+  `collections.rs` `linear_accumulator`, `matching.rs` `grow_builder`, `ir/verify.rs` `check_builders` (reads apart). Tests:
+  `t/op/map-accumulator.ok`, `reduce_accumulators_grow_in_place_when_nothing_else_sees_them`.
+- #1703: a slice of an array in a buffer is a view from a quarter of the buffer's room: `ops.rs` `slice_shared`,
+  `slice_bytes`. Tests: `queue_1703_tests.rs`.
+- #1686: `lowering/body/calls.rs` `whole_division`; `int.div` (opcode 166, SPB 22), beside `int.mod` in the interpreter
+  and the JIT. Tests: `t/lang/whole_division.ok`, `whole_division_truncates_toward_zero_for_every_size`.
+- #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,
+  `byte_array`; `sparrow-core/src/host/native_origin.rs` `to_origin`, `from_origin`. CRC-32 is `crc32fast`. Tests:
+  `packed_bytes_are_the_same_array`, `checksum::tests::checksums_are_their_definitions_at_every_length_and_offset`.
+
+## v0.13 wave: lint, generators, limits, quota (2026-12-25)
+
+- #1640, #1641, #1642: `ide/lint.rs` (`lint_with`, `lint_intact`, `Damage`), `lowering/mod.rs` (`pruned`,
+  `intact_findings`, `inspect_checked`), THIR `defaulted`, `okkama-cli/src/lsp/source_set.rs` (`beside`, `neighbours`).
+  Tests: `ide/tests.rs`, `ide/module_files.rs`, `okkama-cli/tests/cli.rs`.
+- #1625: `blade/src/generate.rs` (`program`, `read_from`), `project.rs` `read_by_map_in`. Test: `blade/tests/generate.rs`.
+- #1630: `codegen/sparrow/mod.rs` `fits`, `check_limits`. The limits are tested on the check, not with such a program.
+- #1672: `sparrow-core/src/spin.rs`. Tests: `spin::tests`; the quota itself was only measured (decisions.md).
+- #1673: the std inventory after #1670.
+
+## #1670 — a server in several processes: `Prefork` of `std/web/app` (2026-12-25)
+
+`std/web/app` `Prefork`, `AppStopping.supervise`; natives `prefork_worker`, `prefork_supervise`, `prefork_stop` in
+`runtime/process`; `sparrow-core/src/prefork.rs`: `enter` (the commands call it), `supervise`, `listener` (a worker;
+`host/native_network.rs` `Acceptor::Shared`). Tests: `prefork::tests`, `std/web/app`, `okkama-cli/tests/prefork.rs`. Not
+done (#1671): Unix-domain listeners, rolling restart, Windows.
+
+## #1669 — a spin offers its CPU (2026-12-24)
+
+`sparrow-core/src/spin.rs` `Spin` (in `io.rs` until #1672), used by `wait_tokio` and `host/native_sqlite.rs` (decisions.md). Tests: `io::woken_tests`
+and, on Linux, `okkama-cli/tests/db_pool.rs` (`a_spin_gives_way_to_the_thread_that_has_work`: one CPU, spinning forced).
+
 ## #1667 — ready tasks no longer starve sockets and timers (2026-12-24)
 
 `sparrow-core/src/io.rs` `Looks` and `Runtime::look`, called by `tasks.rs` `schedule_until` (decisions.md). Statistics:
@@ -59,7 +237,7 @@ keep each other ready), `io::woken_tests`.
 ## #1665, #1666 — a pool owns its connections; no spin with one CPU (2026-12-24)
 
 `std/db/pool.ok`: a `DbKeeper` task per connection replaces `DbRetirement` and the `Atomic` lists that owned nothing
-(decisions.md). `sparrow-core/src/io.rs` `spins()` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
+(decisions.md). `sparrow-core/src/spin.rs` `Mode` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
 (a probe driver counts connections), `okkama-cli/tests/db_pool.rs` (nothing detached to the root; spins under
 `SPARROW_CORE_SPIN` and, on Linux, `taskset`). `bench/micro` pool actions follow.
 
@@ -69,28 +247,111 @@ keep each other ready), `io::woken_tests`.
 `STACK_BYTES` halved down to 16 MiB; `stack_bytes()` is the limit of every run (decisions.md). Tests: `vm_thread::tests`
 and, on Linux, `okkama-cli/tests/small_stack.rs` (`ulimit -d` refuses the stack as a small machine does).
 
-## #1677 — TAR archives of macOS and of `tar -C dir -c .` (2026-12-25, for 0.12.3)
+- 2026-12-24: #1661 uses bracketed prefix collection metaoperators (PR #1663). The Wave Bible fixture for #1662 now matches the specialization diagnostic on develop after #1643.
 
-`std/archive/tar.ok`: `TarPaxPayload.known`, `TarRelativeName`, `TarMemberName`. Develop has a new `archive` (#1675) that
-does the same: on the merge of main into develop its files win.
+## #1661 — collection metaoperators in brackets: `[+] xs` replaces `@+ xs` (2026-12-24)
 
-## #1681 — inference with a left-out default (2026-12-25, for 0.12.3)
+PR #1663, targeting develop. Syntax only:
+parser (`metaoperator_follows`, `metaoperator`, `obsolete_prefix_metaoperator`, `obsolete_postfix_metaoperator` in
+syntax/parser/expr.rs), formatter, analysis messages; lowering, OIR, codegen and runtime untouched. Both old spellings
+are errors with a quick fix (decisions.md). VS Code 0.15.3; OCS COLL.METAOPERATORS, ledger D-049, new cases
+L05.collections.metaop-{brackets,error-propagates,prefix-rejected,operand-rejected}; t/op/metaop-brackets.ok and the
+migrated t/op, t/cross; Book 11.7, Bible 9.3 and A.4, docs/agents, README, examples. std and bench had no
+metaoperators. Open, outside this repository: the website (Book, playground build) at the next stable release.
 
-`check/generics.rs`: `ctor_patterns` accepts a constructor whose left-out parameters have defaults, and
-`infer_specialization` tries constructors in the tiers of `ctor_candidates` (all given, left-out defaults, tail).
+## #1647, #1653 — template becomes EPL-lite; template2 filters, no context refusals (2026-12-23)
 
-## Hotfix for 0.12.3: arguments that are not UTF-8 (2026-12-25; #1692)
+`std/template.ok` (TextTemplate, HtmlTemplate; `%string:string` values; includes; TemplatePosition with a
+readable include trace) replaces the 11 Mustache modules. Shared syntax in `std/template/internal/syntax.ok`
+(FilterChain, FilterCode scanning Okkama lexical islands like the lexer: non-nesting block comments, qw,
+regexes with spaces between parts). Filters in `std/template/filter.ok` (role TemplateFilter; html, url, json,
+js, safe_url). template2: pipe filters, `% filter`, FilterInput/FilterCall in template2/html, uniform
+`EscapedHtml quotes:true`; context refusals and the runtime URL check are gone with `template/html_state`.
+LSP maps diagnostics on generated calls to the expression (`Template::diagnostic_range`). #1653 generator
+fixes (multi-line literals, positioned errors for malformed params and stray braces, wrapper calls without
+arguments). Tag-level errors point after the opening delimiter, include errors at the directive. OCS
+L09.template.{epl-runtime,shipped-filters,filter-syntax}; t/template/epl.ok; Bible 22.18 and the Book
+rewritten; VS Code 0.15.2 highlights `% filter`. Open: okkama-templates#4 (package still refuses href values).
 
-`okkama`, `sparrow` and `blade` read their arguments with `std::env::args()`, which panics on a byte that is not
-UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own options and file names (lossy),
-`bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
-`okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
+## Behavioral representation library (2026-12-22)
 
-## Hotfix for 0.12.3: more than 1024 arguments (2026-12-25; #1694)
+PR #1644, retargeted to develop by the owner (#1646; the release/0140 branch from main and #1645 were dropped).
+New std `representation` roles/adapters, `representation/checked` and the direct JSON adapter
+`representation/json`; `JsonReply(value is Representation)` in `web/reply`. No parser, compiler or runtime
+changes. Review fixes: `Record`/`Rows` rows refuse repeated names; `checked` refuses entering a value, record or
+sequence from inside its own delivery, a callback that threw leaves the delivery failed, closed stays closed;
+`InvalidRepresentation` lives in `representation`; Json arrays are walked by index and text that cannot fit is
+refused before escaping. Tests pin the exact error case. The package `Okkama-lang/okkama-templates` consumes the
+protocol (its PR #3 still pins the pre-review std commit and imports `InvalidRepresentation` from `checked`).
 
-`cli/command` keeps what it read as `SettingEntry` values, and an entry held at most 1024: `tool *` over 1025 files
-ended in `SettingLimitExceeded`. The entry holds 4096 now, the default limit of `ProcessArguments()`. Test in
-`std/cli/command.ok`. In 0.13 the limits on the process's own arguments go away with the revision of `cli` (#1695).
+## #1643 — keyed actions named as declared in traces and lowering diagnostics (2026-12-20)
+
+A keyed variant's internal name carries its key as written: `failure::keyed_symbol` gives `at$key$N$KEY` (bytes
+other than ASCII letters, digits and `_` as `$hh`), and `failure::frame_name` reads it back as `at(=> KEY)` for
+every stack renderer and for the recursion, specialization and pending-construction messages. Without the
+module's source (tests' `lower_program`) the key reads `…`. No bytecode format change.
+
+## #1634, #1633, #1635 — idiom lint: keyed names, CLI/LSP parity, keyed-forwarding (epic #1632, 2026-12-20)
+
+Lint names keyed actions as declared (`get(=> "email")`) in accessor, unused-hidden and hidden-error;
+compiler errors use `Registry::action_display`. `ide::rule_doc` maps a rule to its idiom (accessor OI-002,
+hidden-error OI-038, non-exhaustive-match OI-028, keyed-forwarding OI-060): `okkama lint` prints
+`    = idiom …: URL`, the language server sets `codeDescription`. A generated file (`// Generated by G from I. Do
+not edit.`, `ide::is_generated`) gets no lint finding, errors stay. New note `keyed-forwarding`
+(ide/lint.rs `keyed_forwarders`): 0 findings over 4190 corpus files (13 declare keyed actions, none forward).
+`thir::Local.module`: locals of a default expanded from another module are not linted (crash fixed).
+Open: #1640 (lint analyses files alone, editor the module), #1641 (syntax error hides notes), #1642 (findings
+inside defaults expanded from another module), #1636, #1637.
+
+## #1629, #1627 — keyed actions; template2 `render(=> "path", …)`; HtmlReply(page) (2026-12-20)
+
+Language: `name(=> KEY [as b], params) is R` and calls `recv.name(=> KEY, args)`. Keys are string, int, char,
+bool, payload-free enum, or a const of those. The variant is chosen statically and lowered to a direct call.
+Checks and lowering are in analysis/check/keyed.rs, with the family index in the registry. The language server
+gives key completion, signature help, "Add key", and a missing-arrow fix. OCS cases are `calls.static-key-*`
+and `args.*`; t/ has lang/keyed-*.ok.
+
+template2: one keyed `render` per `.tok` in target/generated/template2.ok. Examples blog-template2 and
+feedback-service use it; feedback-service has a server check, examples/feedback-service/check.py.
+
+std/web/reply has `HtmlReply(page is HtmlRendering | markup is Html, …)`.
+
+Also: #1631 (linear compile for objects with many actions; 100k actions build in 0.8 s) and #1638 (cyclic
+default → error). bench/template2 is the render benchmark: keyed ≈ direct, Mustache ×4.1.
+Open: #1630 (unchecked `as u32` index narrowing in Sparrow codegen), #1625.
+
+## #1626, #1628 — template2 Mojolicious forms; generated modules in target/generated (2026-12-20)
+
+#1626: `%=`/`%==` lines, `<%==` raw (text only), `%%`/`<%%`, `=%>`, `\` continuation, `% end`; vscode-okkama 0.15.1.
+#1628: Blade writes `target/generated/<path>.ok`; the loader resolves it like `pkg/` (cached package roots and
+canonical paths: check of examples/web/notes.ok 0.37 s → 0.22 s); a real sibling `.ok` is a conflict.
+
+## #1622 — std template2: typed `.tok` templates (2026-12-20)
+
+`std:template2/generate` (Okkama) turns `.tok` into an object that does `HtmlRendering`; runtime `template2/html`
+(`Html`, `Html.trusted`, `HtmlOut` overloads by place and type). HTML state machine shared with `template` in
+`template/html_state`. `% template`, `% layout`, `begin … end` wrappers, `% import`; generated names use the
+reserved `template2_` prefix; a source map closes each module. Example `examples/blog-template2` (Blade project),
+checked in CI by blade's `template2_example` test (runs tools/std/test_template2.py). Render ~7 µs per blog page.
+Editor support #1624 merged: vscode-okkama 0.15.0 grammar; `okkama lsp` serves `.tok` through the generated
+module (worker thread, 10 s deadline, strict source maps, versioned snapshots).
+
+## #1621 — Blade build hooks `[[generate]]` (2026-12-20)
+
+`[[generate]] inputs = [globs] generator = "std:MODULE" | "path.ok"`; outputs beside inputs (`.ok`), header
+`// Generated by GENERATOR from INPUT. Do not edit.`; run by `blade generate` and before build/run/test/check
+(`blade test`, `blade check` are new). One project record `target/blade-generate.json` (all steps and apps,
+atomic); outputs claimed by a current step are never deleted; symlinks refused; collisions found without case.
+Open: #1625 (a local generator's imports are not in the stamp). Next: #1622 template2 (`.tok`) + #1624 editor.
+
+## #1623 — Mustache `template` fixed for ordinary pages (2026-12-20)
+
+`std/template` HTML mode: quoted URL attributes (`href`, `src`, `action`, `formaction`, `poster`, `cite`) allow
+http, https, mailto and relative references, checked only where the scheme is not settled by static text; sections
+and partials in an unsettled scheme position are refused at compile time. `title`/`textarea` take escaped text;
+common form attributes accepted. Names search enclosing contexts (first segment only, null shadows).
+`HtmlTemplate` takes `TemplatePartials` for layouts. Render cost on a 40 KB page: develop 1.161 ms, #1623
+1.170 ms (+0.8%); first use costs ~10 ms more once per process (more engine code to load), not per template.
 
 ## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
@@ -110,6 +371,18 @@ Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[
 out of line), the bracket form refused with a fix, formatter, analysis messages, VS Code 0.14.1, OCS COLL.METAOPERATORS
 (the postfix cases renamed, ledger D-048, five new cases), t/op/metaop-reduce.ok and metaoperators.ok, t/cross,
 Bible, Book, README, examples. okkama-compiler 1127 and okkama-cli 723 tests pass; t/ 595 checks on both engines.
+Published 2026-12-19: v0.12.1 = b650538b5 (PR #1620), 30 assets, Marketplace okkama-vscode 0.14.1, image 0.12.1
+(amd64, arm64), /man/ and the site on 0.12.1 (site PR #34: the "Short syntax" home tab, playground from the tag).
+The GitHub release 0.12.0 says it is replaced. Merged into develop (f04a0758d), which stays 0.13.0-dev.
+
+## Release 0.12.0 published; develop is 0.13.0-dev (2026-12-19; PR #1617)
+
+v0.12.0 = c6aa9e49f, the merge of release/0120 into main; the third stable line. The release branch added the
+version, CHANGELOG ("What to check when you upgrade from 0.10"), the README section "Say it the short way" with
+examples/syntax/requests.ok, the Book and Bible editions for 0.12.0 (md, html, pdf; EN and RU) and the conformance
+badge (2114 cases). Micro A/B v0.10.0 against the 0.12.0 code: 68 cells, geomean -1.8%, no regressions; map-miss
+moves only with stack depth (#1565). develop fast-forwarded to main and became 0.13.0-dev (16e9c8daa).
+Milestones: v0.11 closed; v0.13 (freeze 2027-01-31) and v0.14.0 (2027-02-07) opened.
 
 ## Tests pin every 0.11 language change; cross-feature programs (2026-12-19; #1615, #1616)
 
@@ -377,7 +650,7 @@ cursor). The search is a `loop` with the successor `SplitWhileScan.accepted(item
 
 New module `std/strings/split.ok`: `left() is string`, `right() is Maybe<string>`; the position comes from `find` /
 `find_last` once per object (`once let` in a hidden `position()`); an empty separator is `InvalidArgument`
-("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs) use `SplitFirst`.
+("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs, until #1747) use `SplitFirst`.
 Tests: std tests, `t/op/split-first-last.ok` (14), new query tests in `http/target`, OCS `L09.strings.split-first-last`
 (contract `STD.STRINGS.SPLIT`). Cost equals manual find + slice on 100,000-character texts.
 
@@ -2164,10 +2437,8 @@ Std inventory: all 506 production modules statically analyzed in one import grap
 and eprintln instrumentation were removed. With #1352 role refusal these instantiations
 would exclude role arguments, even when their comparing action is unused:
 
-- collections/frequencies: Frequencies; hidden FrequencyTally, FrequencyBuilding,
-  FrequencyRevision.
-- collections/set: OrderedSet, Union, Intersection, Difference, SymmetricDifference,
-  SetWith, SetWithout, DifferentFrom, DistinctList.
+- collections/frequencies: LinearFrequencies (since #1702).
+- collections/set: LinearSet (since #1702).
 - testing/check: SequenceEquals.
 - statistics: Modes; hidden ModeValues.
 
@@ -4075,7 +4346,7 @@ CompressionLimitExceeded; identity chunked → Http1LimitExceeded after 1048576 
 Http1LimitExceeded at the head. So the limit is cumulative for every body (contract), not only compressed ones (the
 issue's "uncompressed reads to the end" does not hold on 0.7.3 HTTP/1.1). Behaviour options wait for the owner.
 #1299: native x509 refusals carry the rule (`invalid_chain: the leaf has no authorityKeyIdentifier …`), shown under
-"Caused by"; trust.ok documents the strict profile, CertificateFailureCode reads the code before ':'. Fixtures
+"Caused by" (since #1712 in `CertificateError.invalid_chain(rule)`); std/crypto/x509.ok documents the strict profile. Fixtures
 okkama-runtime-core/tests/x509-search/strict (gen.sh). Tests: x509 `a_strict_refusal_names_the_rule_it_broke`
 (+ 5 module tests), trust.ok `a verifier's code is read …`; conformance L12.x509-path-search-budget output identical.
 Mutants caught: AKI check off, plain message, no prefix parsing. Verification policy unchanged (owner).

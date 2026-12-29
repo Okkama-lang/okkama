@@ -1,0 +1,714 @@
+module http/internal/websocket_session v1.0.0;
+
+// An open WebSocket connection over a stream: one task reads it, another writes what is sent, in turn.
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "async/channel" take Channel, ChannelClosed;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "async/timeout" take TimedOut, Within;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
+import "http" take ByteBodyInput;
+import "http/internal/websocket_frame" take WebSocketFrame;
+import "http/internal/websocket_messages" take ParsedWebSocketClose, WebSocketClose,
+    WebSocketMessageAssembly;
+import "http/internal/websocket_reading" take WebSocketFrameReading;
+import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimits, WebSocketMessage,
+    WebSocketMessageKind;
+import "io" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "json" take Json, JsonField;
+import "random/source" take PcgRandom, Randomizing, SecureRandom;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
+
+// An open connection. The transport closes with it, and with the object.
+object WebSocketSession does WebSocketConnection {
+    has state is WebSocketSessionState;
+    has protocol is Maybe<string>;
+
+    // A connection after its handshake, as the client or as the server. random masks what a client sends; closing is how long
+    // close() waits for the other side.
+    WebSocketSession(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        client is bool,
+        protocol is Maybe<string> = Maybe<string>.none,
+        limits is WebSocketLimits = WebSocketLimits(),
+        closing is Duration = Duration(seconds: 5.rat()),
+        random is Randomizing = SecureRandom(),
+        clock is Timing = SystemClock()
+    ) {
+        self.protocol = protocol;
+        state = WebSocketSessionState(
+            input: input,
+            output: output,
+            owner: owner,
+            client: client,
+            limits: limits,
+            patience: closing,
+            random: random,
+            clock: clock
+        );
+    }
+
+    // Begins to read. WebSocketError.closed when the transport is closed already.
+    start() is void {
+        state.start();
+    }
+
+    protocol() is Maybe<string> {
+        protocol;
+    }
+
+    closed() is bool {
+        state.closed();
+    }
+
+    // Closes the transport at once, without a word to the other side.
+    abort() is void {
+        state.abort();
+    }
+
+    // Waits until the tasks of the connection have ended.
+    async settled() is void {
+        await state.settled();
+    }
+
+    async message() is WebSocketMessage {
+        await state.message();
+    }
+
+    async next() is Maybe<WebSocketMessage> {
+        try {
+            Maybe.some(await state.message());
+        }
+        catch WebSocketError.closed(_, _) {
+            Maybe<WebSocketMessage>.none;
+        };
+    }
+
+    async send(text is string) is void {
+        await state.send(1, Utf8Encoded(text).bytes());
+    }
+
+    async send(bytes is @byte) is void {
+        await state.send(2, bytes);
+    }
+
+    async send(value is Json) is void {
+        await state.send(1, Utf8Encoded(value.string()).bytes());
+    }
+
+    async send(message is WebSocketMessage) is void {
+        await state.send(
+            if message::Message::kind == WebSocketMessageKind.text: 1 else: 2,
+            message.bytes()
+        );
+    }
+
+    async ping() is void {
+        await state.send(9, []);
+    }
+
+    async ping(payload is @byte) is void {
+        confirm payload.size() <= 125
+            else throw InvalidArgument.because("a ping has at most 125 bytes");
+        await state.send(9, payload);
+    }
+
+    async close() is void {
+        await self.close(1000, "");
+    }
+
+    async close(code is int, reason is string) is void {
+        await state.finish(WebSocketClose(code: code, reason: reason));
+    }
+
+    destroy {
+        state.abort();
+    }
+}
+
+hidden object WebSocketSessionState {
+    has output is AsyncWriting;
+    has owner is Closing;
+    has client is bool;
+    has limits is WebSocketLimits;
+    has patience is Duration;
+    has random is Randomizing;
+    has clock is Timing;
+    has reading is WebSocketFrameReading;
+    has incoming is Channel<WebSocketMessage>;
+    // Why the connection is over, for those who come later.
+    has failure is Atomic<Error>;
+    has outgoing is Channel<WebSocketSending>;
+    // The two tasks. That a message goes out whole is why its writer is not the one who sends it and may be cancelled.
+    has work, disposal is FutureGroup<bool>;
+    // closing: a closing frame came or is about to go; after it nothing else is sent. said: ours was written. heard: theirs came, or none will.
+    has started, closing, said, heard, stopped is Event;
+
+    WebSocketSessionState(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        client is bool,
+        limits is WebSocketLimits,
+        patience is Duration,
+        random is Randomizing,
+        clock is Timing
+    ) {
+        self.output = output;
+        self.owner = owner;
+        self.client = client;
+        self.limits = limits;
+        self.patience = patience;
+        self.random = random;
+        self.clock = clock;
+        reading = WebSocketFrameReading(
+            origin: input,
+            masked: !client,
+            maximum: limits::Limits::frame_bytes
+        );
+        incoming = Channel(limits::Limits::queue);
+        let broken is Error = WebSocketError.closed(1006, "");
+        failure = Atomic(broken);
+        outgoing = Channel(limits::Limits::queue);
+        work = FutureGroup();
+        disposal = FutureGroup();
+        started = Event();
+        closing = Event();
+        said = Event();
+        heard = Event();
+        stopped = Event();
+    }
+
+    closed() is bool {
+        stopped.ready() || owner.closed();
+    }
+
+    start() is void {
+        if !started.ready() {
+            confirm !self.closed() else throw failure.value();
+            started.set();
+            // The writer first: a reader that ends at once closes the group to new tasks.
+            work.start(self.writing());
+            work.start(self.receiving());
+        }
+    }
+
+    abort() is void {
+        self.stop(WebSocketError.closed(1006, ""));
+    }
+
+    // Ends the connection for the reason given; the first one counts.
+    stop(reason is Error) is void {
+        if !stopped.ready() {
+            stopped.set();
+            heard.set();
+            failure.replace(reason);
+            incoming.sending().close();
+            outgoing.sending().close();
+            work.cancel();
+            disposal.start(self.disposing());
+        }
+    }
+
+    async disposing() is bool {
+        defer owner.close();
+        if work.active() > 0 {
+            await work.wait();
+        }
+        // Those whose turn did not come.
+        for await outgoing.receiving() -> sending {
+            sending.leave();
+        }
+        true;
+    }
+
+    async settled() is void {
+        if started.ready() {
+            await stopped.wait();
+        }
+        if disposal.active() > 0 {
+            await disposal.wait();
+        }
+    }
+
+    async message() is WebSocketMessage {
+        self.start();
+        try {
+            await incoming.receiving().item();
+        }
+        catch _over is ChannelClosed {
+            throw failure.value();
+        };
+    }
+
+    // Sends a message or a ping, and is done when it is written.
+    async send(opcode is int, payload is @byte) is void {
+        confirm payload.size() <= limits::Limits::message_bytes
+            else throw InvalidArgument.because(
+                "a message has at most " + limits::Limits::message_bytes.string() + " bytes"
+            );
+        self.start();
+        confirm await self.written(opcode, payload) else throw failure.value();
+    }
+
+    // Whether the frames of payload were written. One who stops waiting before its turn sends nothing; a message begun goes out
+    // to its end.
+    async written(opcode is int, payload is @byte) is bool {
+        if self.closed() || self.late(opcode) {
+            return false;
+        }
+        let sending = WebSocketSending(opcode: opcode, payload: payload);
+        defer sending.leave();
+        try {
+            await outgoing.sending().send(sending);
+        }
+        catch _over is ChannelClosed {
+            return false;
+        }
+        await sending.settled();
+        sending.written();
+    }
+
+    // Whether a frame may not go out any more: after the closing one there are only answers to pings.
+    hidden late(opcode is int) is bool {
+        closing.ready() && opcode != 8 && opcode != 10;
+    }
+
+    // Writes until the connection ends.
+    async writing() is bool {
+        try {
+            for await outgoing.receiving() -> sending {
+                await self.sent(sending);
+            }
+        }
+        catch _broken is Error {
+            self.abort();
+        }
+        catch _broken is NativeFailure {
+            self.abort();
+        }
+        true;
+    }
+
+    hidden async sent(sending is WebSocketSending) is void {
+        defer sending.leave();
+        let opcode = sending.opcode();
+        let payload = sending.payload();
+        if sending.left() || self.late(opcode) {
+            return;
+        }
+        let most = limits::Limits::frame_bytes;
+        let start = Atomic(0);
+        loop {
+            let from = start.value();
+            let final = payload.size() - from <= most || opcode >= 8;
+            let end = if final: payload.size() else: from + most;
+            await self.frame(WebSocketFrame(
+                opcode: if from == 0: opcode else: 0,
+                final: final,
+                payload: if final && from == 0: payload else: payload.slice(from, end)
+            ));
+            last if final;
+            start.replace(end);
+        }
+        sending.complete();
+    }
+
+    async frame(frame is WebSocketFrame) is void {
+        let mask is @byte = if client: random.bytes(4) else: [];
+        await output.write(frame.bytes(mask));
+    }
+
+    // Reads until the connection ends.
+    async receiving() is bool {
+        let assembly = WebSocketMessageAssembly(limits::Limits::message_bytes);
+        defer assembly.close();
+        try {
+            loop {
+                let frame = await reading.frame();
+                match frame::Frame::opcode {
+                    case 8 {
+                        await self.answered(frame::Frame::payload);
+                        return true;
+                    }
+                    case 9 {
+                        await self.written(10, frame::Frame::payload);
+                    }
+                    case 10 {}
+                    case _ {
+                        // What still comes after our closing frame has no reader.
+                        if !closing.ready() {
+                            await self.kept(assembly.completed(frame));
+                        }
+                    }
+                }
+            }
+        }
+        catch WebSocketError.violation(code, reason) {
+            let failure is Error = WebSocketError.violation(code, reason);
+            await self.farewell(WebSocketClose(code: code, reason: reason).bytes());
+            self.stop(failure);
+        }
+        catch _broken is Error {
+            self.abort();
+        }
+        catch _broken is NativeFailure {
+            self.abort();
+        }
+        true;
+    }
+
+    hidden async kept(completed is Maybe<WebSocketMessage>) is void {
+        match completed {
+            case Maybe.some(message) {
+                try {
+                    await incoming.sending().send(message);
+                }
+                catch _over is ChannelClosed {
+                    // close() was called while the message waited for room.
+                }
+            }
+            case _ {}
+        }
+    }
+
+    // The other side closes: says so to those who read, and answers with the same.
+    hidden async answered(payload is @byte) is void {
+        let reason = ParsedWebSocketClose(payload).error();
+        if closing.ready() {
+            // Ours is on its way: it goes out before the transport closes.
+            await said.wait();
+        }
+        else {
+            failure.replace(reason);
+            incoming.sending().close();
+            await self.farewell(payload);
+        }
+        heard.set();
+        self.stop(reason);
+    }
+
+    // Sends the last frame, unless one went before; waits for it no longer than patience.
+    hidden async farewell(payload is @byte) is void {
+        if closing.ready() {
+            return;
+        }
+        closing.set();
+        let sending is Within<bool> = Within(
+            origin: self.written(8, payload),
+            limit: patience,
+            clock: clock
+        );
+        try {
+            await sending.outcome();
+        }
+        catch _late is TimedOut {}
+        said.set();
+    }
+
+    // Says goodbye, waits for the other side to do the same, and closes the transport in any case.
+    async finish(reason is WebSocketClose) is void {
+        let end = WebSocketSessionEnd(self);
+        defer await end.close();
+        if self.closed() {
+            return;
+        }
+        self.start();
+        let goodbye is Within<bool> = Within(
+            origin: self.goodbye(reason),
+            limit: patience,
+            clock: clock
+        );
+        try {
+            await goodbye.outcome();
+        }
+        catch _late is TimedOut {}
+    }
+
+    hidden async goodbye(reason is WebSocketClose) is bool {
+        if !closing.ready() {
+            closing.set();
+            failure.replace(reason.error());
+            incoming.sending().close();
+            await self.written(8, reason.bytes());
+            said.set();
+        }
+        await heard.wait();
+        true;
+    }
+}
+
+// A message on its way: somebody waits until it is written, or leaves.
+hidden object WebSocketSending {
+    has opcode is int;
+    has payload is @byte;
+    has done is Event;
+    has whole is Atomic<bool>;
+
+    WebSocketSending(opcode is int, payload is @byte) {
+        self.opcode = opcode;
+        self.payload = payload;
+        done = Event();
+        whole = Atomic(false);
+    }
+
+    opcode() is int {
+        opcode;
+    }
+
+    payload() is @byte {
+        payload;
+    }
+
+    complete() is void {
+        whole.replace(true);
+    }
+
+    written() is bool {
+        whole.value();
+    }
+
+    // The one who waits went away, or the writer is done with it.
+    leave() is void {
+        done.set();
+    }
+
+    left() is bool {
+        done.ready();
+    }
+
+    async settled() is void {
+        await done.wait();
+    }
+}
+
+hidden object WebSocketSessionEnd {
+    has state is WebSocketSessionState;
+
+    WebSocketSessionEnd(state is WebSocketSessionState) {
+        self.state = state;
+    }
+
+    async close() is void {
+        state.abort();
+        await state.settled();
+    }
+}
+
+// One direction of a connection in memory.
+hidden object TestWire does AsyncReading, AsyncWriting, Closing {
+    has buffer is ByteBuffer;
+    has arrived is Atomic<Event>;
+    has over is Event;
+
+    TestWire() {
+        buffer = ByteBuffer();
+        arrived = Atomic(Event());
+        over = Event();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        confirm !over.ready() else throw WebSocketError.closed(1006, "");
+        buffer.write(bytes);
+        arrived.value().set();
+        self;
+    }
+
+    async bytes(limit is int) is @byte {
+        loop {
+            if buffer.size() > 0 {
+                return buffer.bytes(limit);
+            }
+            if over.ready() {
+                return [];
+            }
+            arrived.replace(Event());
+            await arrived.value().wait();
+        }
+    }
+
+    closed() is bool {
+        over.ready();
+    }
+
+    close() is void {
+        over.set();
+        arrived.value().set();
+    }
+}
+
+// Both directions; closing one side closes the other.
+hidden object TestConnection does Closing {
+    has there, back is TestWire;
+
+    TestConnection() {
+        there = TestWire();
+        back = TestWire();
+    }
+
+    there() is TestWire {
+        there;
+    }
+
+    back() is TestWire {
+        back;
+    }
+
+    client(limits is WebSocketLimits = WebSocketLimits()) is WebSocketSession {
+        WebSocketSession(
+            input: back,
+            output: there,
+            owner: self,
+            client: true,
+            limits: limits,
+            closing: Duration(seconds: rat(1, 10)),
+            random: PcgRandom(seed: 1)
+        );
+    }
+
+    server(limits is WebSocketLimits = WebSocketLimits()) is WebSocketSession {
+        WebSocketSession(
+            input: there,
+            output: back,
+            owner: self,
+            client: false,
+            protocol: Maybe.some("chat"),
+            limits: limits,
+            closing: Duration(seconds: rat(1, 10))
+        );
+    }
+
+    closed() is bool {
+        there.closed();
+    }
+
+    close() is void {
+        there.close();
+        back.close();
+    }
+}
+
+async test "two sides exchange messages and close" {
+    let connection = TestConnection();
+    let client = connection.client();
+    let server = connection.server();
+    test.is(server.protocol() else "", "chat");
+    test.is(client.protocol() else "none", "none");
+    await client.send("hi");
+    await client.send([7.byte()]);
+    await client.send(Json(JsonField("n", 1)));
+    test.is((await server.message()).text(), "hi");
+    test.is((await server.message()).bytes(), [7.byte()]);
+    let third = await server.message();
+    test.is(third.json().int("n"), 1);
+    await server.send(third);
+    test.is((await client.message()).text(), "{\"n\":1}");
+    await server.ping();
+    await server.ping([9.byte()]);
+    test.ok(!client.closed());
+    await client.close(4000, "enough");
+    test.ok(client.closed());
+    test.ok(connection.closed());
+    test.is(
+        match await server.next() {
+            case Maybe.some(_): "message";
+            case _: "none";
+        },
+        "none"
+    );
+    let reason = try {
+        await server.message();
+        "message";
+    }
+    catch WebSocketError.closed(code, text) {
+        code.string() + " " + text;
+    };
+    test.is(reason, "4000 enough");
+    test.throws(WebSocketError) {
+        await server.send("late");
+    };
+    await client.close();
+    await server.close();
+}
+
+async test "a long message goes in frames, and messages sent at once do not mix" {
+    let connection = TestConnection();
+    let client = connection.client(WebSocketLimits(frame_bytes: 1000));
+    let server = connection.server(WebSocketLimits(frame_bytes: 1000));
+    let long = (0..700).map() -> index {
+        index.string();
+    }.join(" ");
+    let first = client.send(long);
+    let second = client.send("short");
+    let third = client.send(long);
+    await first;
+    await second;
+    await third;
+    test.is((await server.message()).text(), long);
+    test.is((await server.message()).text(), "short");
+    test.is((await server.message()).text(), long);
+    test.throws(InvalidArgument) {
+        await connection.client(WebSocketLimits(message_bytes: 3)).send("four");
+    };
+    server.abort();
+}
+
+async test "a side that breaks the protocol is told why" {
+    let connection = TestConnection();
+    let server = connection.server(WebSocketLimits(message_bytes: 4));
+    let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
+    await connection.there().write(
+        WebSocketFrame(1, true, Utf8Encoded("long!").bytes()).bytes(mask)
+    );
+    let code = try {
+        await server.message();
+        0;
+    }
+    catch WebSocketError.violation(code, _) {
+        code;
+    };
+    test.is(code, 1009);
+    await server.settled();
+    test.ok(connection.closed());
+    let sent = await connection.back().bytes(4);
+    test.is(sent[0].int(), 136);
+    test.is(sent[2].int() * 256 + sent[3].int(), 1009);
+}
+
+async test "a connection that breaks ends the walk, and a silent one is not waited for" {
+    let connection = TestConnection();
+    let server = connection.server();
+    server.start();
+    connection.close();
+    test.ok(match await server.next() {
+        case Maybe.some(_): false;
+        case _: true;
+    });
+    test.throws(WebSocketError) {
+        await server.send("late");
+    };
+    let silent = TestConnection();
+    await silent.client().close();
+    test.ok(silent.closed());
+    let dropped = WebSocketSession(
+        input: ByteBodyInput([]),
+        output: TestWire(),
+        owner: silent,
+        client: false
+    );
+    test.throws(WebSocketError) {
+        dropped.start();
+    };
+}

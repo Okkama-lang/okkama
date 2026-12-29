@@ -1,0 +1,41 @@
+; `int.div` on both engines (#1686): truncation toward zero, inline and big operands.
+sparrow 22
+module "mnemonics-whole-division" "1.0.0"
+type t0 int
+type t1 str
+type t2 byte
+type t3 array t2
+function f0 "write" native "runtime/stdio@1::stdout_write/1" {
+    registers [t3]
+    params [r0]
+    result t0
+}
+function f1 "print" {
+    registers [t0, t1, t1, t1, t3]
+    params [r0]
+    result void
+    0: cvt r1, r0
+    1: const r2, str "\n"
+    2: str.concat r3, r1, r2
+    3: str.utf8 r4, r3
+    4: call _, f0, [r4]
+    5: ret _
+}
+function f2 "main" {
+    registers [t0, t0, t0]
+    params []
+    result t0
+    0: const r0, int -7
+    1: const r1, int 2
+    2: int.div r2, r0, r1
+    3: call _, f1, [r2]
+    4: const r0, int 100000000000000000000
+    5: int.div r2, r0, r1
+    6: call _, f1, [r2]
+    7: const r1, int -1
+    8: int.div r2, r0, r1
+    9: call _, f1, [r2]
+    10: const r0, int 0
+    11: ret r0
+}
+entry f2

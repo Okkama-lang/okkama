@@ -1,201 +1,599 @@
 module http/cache v1.0.0;
 
-// A private HTTP cache around a client (RFC 9111).
+// A private cache for the responses of a client (RFC 9111).
 //
-//     let cache = MemoryHttpCache(clock: SystemClock(), maximum: 67108864);
-//     let client = Caching(origin: HttpClient(), cache: cache, clock: SystemClock());
-//     await client.response(Request(url: "https://example.com/logo.png"));
+//     let client = HttpClient(Caching(HttpClient()));
+//     await client.get("https://example.com/logo.png");       // from the server
+//     await client.get("https://example.com/logo.png");       // from the cache, as long as max-age or Expires says
 //
-// Only GET is answered from the cache. A fresh entry is served; a stale one is
-// revalidated with If-None-Match or If-Modified-Since, and a 304 refreshes it.
-// Freshness comes from max-age or Expires; there is no heuristic freshness.
-// Other methods that succeed invalidate the entry for their URL. A body is kept
-// only after it was read to the end.
+//     let store = MemoryCache(maximum: 8 * 1048576);
+//     let caching = Caching(origin: HttpClient(), store: store);
+//     store.forget("https://example.com/logo.png");
+//
+// Only GET is answered from the cache. A response that has gone stale is asked about with If-None-Match and
+// If-Modified-Since, and a 304 makes it fresh again. Nothing is guessed: a response lasts as long as its fields say. A POST, PUT
+// or another method that succeeds makes the cache forget its URL. A response is kept when its body was read to the end, and
+// requests like one that is on its way wait for its answer. Cache-Control of a request works too: `no-cache`, `max-age`,
+// `min-fresh`, `max-stale`, `only-if-cached`.
 
-import "http/status" take StatusCode, Status, StatusClass;
-import "http/method" take Method;
-import "http/cache_validation" take CacheValidation, CacheRequestFreshness,
-    InvalidCacheRevalidation;
-import "http/cache_memory" take ResponseCaching, CachedHttpEntry, MissingCachedResponse,
-    CacheClosed, MemoryHttpCache;
-import "http/cache_control" take CacheControl;
-import "http/cache_freshness" take CacheResponseTiming;
-import "http/body" take BodyReading, OneShotBody, BodyClosed, EmptyBody, TrailersUnavailable,
-    TextBody;
-import "http/message" take Request, Response;
-import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
-import "http/header" take Headers, HeaderName, Header;
-import "http/target" take RequestTargetKind;
-import "time/clock" take Timing, SystemClock;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take InvalidReading;
-import "io/stream" take InvalidReadLimit;
-import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
-import "http/request_context" take HttpRequestContext;
+import "async/scope" take FutureGroup;
+import "collections/ordering" take Sorted;
+import "compare" take Comparing, Order;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "http" take Answering, BodyOpening, BodyReading, ByteBody, ByteBodyInput, EmptyBody, Header,
+    Headers, HttpError, HttpVersion, Method, OneShotBody, Request, RequestTargetKind, Response,
+    Status, StatusClass, StreamBodyReading, TextBody;
+import "http/cache_control" take CacheControl;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
-import "async/scope" take FutureGroup;
-import "encoding/utf" take Utf8Encoded;
-import "http/version" take HttpVersion;
+import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
+import "http/handler" take Handling;
+import "http/internal/cache_rules" take KeptFields, ResponseLife, Revalidation;
+import "http/request_context" take HttpRequestContext;
+import "http/server" take HttpServer;
+import "io" take ByteBuffer;
+import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
+import "net/tcp" take TcpListening;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
 
-// Private cache decorator; returned live bodies remain lazy. Publication needs
-// clean EOF and validated trailers, with bounded capture and no retained socket.
-// Requests like one that is on its way wait for its answer instead of repeating
-// it, and never for the program that asked: whoever needs the body reads it on.
+// Where Caching keeps responses. A store decides how much it holds and what it drops; which response may answer a request is
+// for Caching to say. An error of store() means only that the response is not kept.
+role CacheStoring {
+    // What is kept for a URL, the newest last: a response for each kind of request that its Vary tells apart.
+    kept(url is string) is @CachedResponse;
+    // Keeps response, in the place of those that suit its request.
+    store(response is CachedResponse) is void;
+    // Drops what is kept for a URL.
+    forget(url is string) is void;
+}
+
+// A response with its whole body, as a cache keeps it.
+object CachedResponse {
+    has origin is ClientResponse;
+    has headers is Headers;
+    has body is @byte;
+    has trailers is Headers;
+    has vary is @string;
+    has life is ResponseLife;
+
+    // response, received at received, delay after it was asked for, without its body: `holding` gives it one.
+    CachedResponse(
+        response is ClientResponse,
+        received is Instant,
+        delay is Duration = Duration(seconds: 0.rat())
+    ) {
+        let fields = response::Head::headers;
+        origin = response;
+        headers = KeptFields(fields, received).headers();
+        life = ResponseLife(fields, received, delay);
+        vary = fields.list("Vary");
+        body = [];
+        trailers = Headers();
+    }
+
+    // This response with a body and what came after it.
+    holding(body is @byte, trailers is Headers = Headers()) is ^CachedResponse {
+        ^body = body;
+        ^trailers = trailers;
+    }
+
+    // The URL it came from, and its status and fields without those of the connection.
+    shows Head {
+        url is string {
+            origin::Exchange::request::Head::target.string();
+        }
+
+        status is Status {
+            origin::Head::status;
+        }
+
+        headers is Headers {
+            headers;
+        }
+    }
+
+    // The request it answered.
+    request() is Request {
+        origin::Exchange::request;
+    }
+
+    // The body.
+    bytes() is @byte {
+        body;
+    }
+
+    // The fields after the body.
+    trailers() is Headers {
+        trailers;
+    }
+
+    // How many bytes it takes, about.
+    size() is int {
+        let fields = headers.items().reduce(256 + body.size()) -> total, field {
+            total + field.name().length() + field.value().length() + 32;
+        };
+        trailers.items().reduce(fields) -> total, field {
+            total + field.name().length() + field.value().length() + 32;
+        };
+    }
+
+    // Whether a private cache may keep it: it is a whole 200 without `no-store` and without `Vary: *`.
+    storable() is bool {
+        origin::Head::status == Status.ok
+            && life.storable()
+            && !headers.has("Content-Range")
+            && !vary.contains("*");
+    }
+
+    // Whether there is a use in keeping it: it lasts for some time, or can be asked about.
+    useful() is bool {
+        life.lasting() || Revalidation(headers).possible();
+    }
+
+    // Whether it may answer requests without a question to the server, as long as it is fresh: it has no `no-cache`.
+    reusable() is bool {
+        life.reusable();
+    }
+
+    // Whether it is for a request like this one for the same URL: Authorization, Cookie and the fields that its Vary names are
+    // the same.
+    suits(request is Request) is bool {
+        let mine = origin::Exchange::request::Head::headers;
+        let other = request::Head::headers;
+        for ["Authorization", "Cookie"] + vary -> name {
+            if mine.values(name) != other.values(name) {
+                return false;
+            }
+        }
+        true;
+    }
+
+    // Whether it may answer request at now as it is: it is fresh, or as stale as the request allows.
+    answers(request is Request, now is Instant) is bool {
+        life.answers(request::Head::headers, now);
+    }
+
+    // The response to request at now, with its Age.
+    response(request is Request, now is Instant) is ClientResponse {
+        let opening is BodyOpening = if trailers.items().size() == 0 {
+            ByteBody(body);
+        }
+        else {
+            KeptBody(body, trailers);
+        };
+        ClientResponse(
+            request: request,
+            response: Response(
+                status: origin::Head::status,
+                headers: headers.replaced(Header("Age", life.seconds(now).string())),
+                body: opening,
+                version: origin::Head::version
+            ),
+            details: origin::Exchange::details
+        );
+    }
+
+    // This response after a 304 about it, or none when the 304 is about another one.
+    refreshed(
+        answer is ClientResponse,
+        received is Instant,
+        delay is Duration = Duration(seconds: 0.rat())
+    ) is Maybe<CachedResponse> {
+        if !Revalidation(headers).confirmed(answer::Head::headers) {
+            return Maybe<CachedResponse>.none;
+        }
+        let renewed = CachedResponse(
+            response: ClientResponse(
+                request: origin::Exchange::request,
+                response: Response(
+                    status: origin::Head::status,
+                    headers: KeptFields(headers, received).refreshed(answer::Head::headers),
+                    version: origin::Head::version
+                ),
+                details: answer::Exchange::details
+            ),
+            received: received,
+            delay: delay
+        );
+        Maybe.some(renewed.holding(body, trailers));
+    }
+}
+
+// A body with trailers.
+hidden object KeptBody does BodyOpening {
+    has bytes is @byte;
+    has trailers is Headers;
+
+    KeptBody(bytes is @byte, trailers is Headers) {
+        self.bytes = bytes;
+        self.trailers = trailers;
+    }
+
+    length() is Maybe<int> {
+        Maybe.some(bytes.size());
+    }
+
+    replayable() is bool {
+        true;
+    }
+
+    contained() is Maybe<@byte> {
+        Maybe<@byte>.none;
+    }
+
+    reading() is BodyReading {
+        let input = ByteBodyInput(bytes);
+        StreamBodyReading(input: input, owner: input, trailers: trailers);
+    }
+}
+
+// Responses in memory, up to a number of bytes. When there is no room, the responses that were not asked for the longest time go,
+// an eighth of the store at a time.
+object MemoryCache does CacheStoring, Closing {
+    has maximum is int;
+    has shelves is Atomic<%string:@ShelvedResponse>;
+    has bytes, bare, turns is Atomic<int>;
+    has ended is Event;
+
+    // An empty store for at most maximum bytes, 64 MiB unless told.
+    MemoryCache(maximum is int = 67108864) {
+        confirm maximum >= 0 else throw InvalidArgument.because("a store holds 0 bytes or more");
+        self.maximum = maximum;
+        let empty is %string:@ShelvedResponse = [:];
+        shelves = Atomic(empty);
+        bytes = Atomic(0);
+        bare = Atomic(0);
+        turns = Atomic(0);
+        ended = Event();
+    }
+
+    // How many responses it holds, and how many bytes they take.
+    shows Usage {
+        responses is int {
+            shelves.value().values().reduce(0) -> total, shelf {
+                total + shelf.size();
+            };
+        }
+
+        bytes is int {
+            bytes.value();
+        }
+    }
+
+    // What is kept for a URL; InvalidState after close().
+    kept(url is string) is @CachedResponse {
+        self.confirm_open();
+        let shelf = self.shelf(url);
+        if shelf.size() > 0 {
+            turns.replace(turns.value() + 1);
+        }
+        shelf.map() -> row {
+            row.used(turns.value());
+        };
+    }
+
+    // Keeps response unless it is larger than the store; InvalidState after close().
+    store(response is CachedResponse) is void {
+        self.confirm_open();
+        let url = response::Head::url;
+        let request = response.request();
+        let others is @ShelvedResponse = self.shelf(url).filter() -> row {
+            !row.response().suits(request);
+        };
+        let row = ShelvedResponse(response, turns.value());
+        self.place(url, if row.size() > maximum: others else: others + [row]);
+        if bytes.value() > maximum {
+            self.shrink(maximum - (maximum / 8).int());
+        }
+    }
+
+    // Drops what is kept for a URL; InvalidState after close().
+    forget(url is string) is void {
+        self.confirm_open();
+        let empty is @ShelvedResponse = [];
+        self.place(url, empty);
+    }
+
+    // Drops everything.
+    clear() is void {
+        self.refill([]);
+    }
+
+    // Drops everything for good.
+    close() is void {
+        self.clear();
+        if !ended.ready() {
+            ended.set();
+        }
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        ended.ready();
+    }
+
+    hidden confirm_open() is void {
+        confirm !ended.ready() else throw InvalidState.because("the store is closed");
+    }
+
+    hidden shelf(url is string) is @ShelvedResponse {
+        let empty is @ShelvedResponse = [];
+        shelves.value()[url] else empty;
+    }
+
+    // Puts shelf in the place of the one for url. A shelf that is empty stays bare until there are too many of them.
+    hidden place(url is string, shelf is @ShelvedResponse) is void {
+        let before = self.shelf(url);
+        if shelf.size() == 0 && before.size() == 0 {
+            return;
+        }
+        bytes.replace(bytes.value() + ShelfSize(shelf).bytes() - ShelfSize(before).bytes());
+        if shelf.size() == 0 {
+            bare.replace(bare.value() + 1);
+        }
+        shelves.replace(shelves.value() + [url: shelf]);
+        if bare.value() > 64 && bare.value() * 2 > shelves.value().size() {
+            self.refill(self.rows());
+        }
+    }
+
+    // Keeps the responses that were asked for last, as many as fit into room.
+    hidden shrink(room is int) is void {
+        let rows = self.rows();
+        let recent is Sorted<Recency> = Sorted((0..rows.size()).map() -> index {
+            Recency(index, rows[index].turn());
+        });
+        let left = Atomic(room);
+        let staying is @Recency = recent.filter() -> each {
+            left.replace(left.value() - rows[each.index()].size());
+            left.value() >= 0;
+        };
+        self.refill(staying.map() -> each {
+            rows[each.index()];
+        });
+    }
+
+    hidden rows() is @ShelvedResponse {
+        let empty is @ShelvedResponse = [];
+        shelves.value().values().reduce(empty) -> all, shelf {
+            all + shelf;
+        };
+    }
+
+    hidden refill(rows is @ShelvedResponse) is void {
+        let empty is @ShelvedResponse = [];
+        let none_yet is %string:@ShelvedResponse = [:];
+        shelves.replace(rows.reduce(none_yet) -> all, row {
+            let url = row.response()::Head::url;
+            all + [url: (all[url] else empty) + [row]];
+        });
+        bytes.replace(ShelfSize(rows).bytes());
+        bare.replace(0);
+    }
+}
+
+// A response in a store, with the turn it was asked for last.
+hidden object ShelvedResponse {
+    has response is CachedResponse;
+    has size is int;
+    has turn is Atomic<int>;
+
+    ShelvedResponse(response is CachedResponse, turn is int) {
+        self.response = response;
+        size = response.size();
+        self.turn = Atomic(turn);
+    }
+
+    response() is CachedResponse {
+        response;
+    }
+
+    used(turn is int) is CachedResponse {
+        self.turn.replace(turn);
+        response;
+    }
+
+    turn() is int {
+        turn.value();
+    }
+
+    size() is int {
+        size;
+    }
+}
+
+// The place of a response in a store, those asked for last first.
+hidden object Recency does Comparing<Recency> {
+    has index, turn is int;
+
+    Recency(index is int, turn is int) {
+        self.index = index;
+        self.turn = turn;
+    }
+
+    index() is int {
+        index;
+    }
+
+    turn() is int {
+        turn;
+    }
+
+    order(other is Recency) is Order {
+        other.turn().order(turn);
+    }
+}
+
+hidden object ShelfSize {
+    has rows is @ShelvedResponse;
+
+    ShelfSize(rows is @ShelvedResponse) {
+        self.rows = rows;
+    }
+
+    bytes() is int {
+        rows.reduce(0) -> total, row {
+            total + row.size();
+        };
+    }
+}
+
+// A client that answers from a cache what it can. The body of a response is not waited for: it goes to the program as it comes,
+// and is kept at its end. Whoever needs it reads it on, the program that asked first or a request that waits for the same.
 object Caching does Exchanging {
     has origin is Exchanging;
-    has cache is ResponseCaching;
+    has cache is CacheStoring;
+    has largest is int;
+    has authorized is bool;
     has clock is Timing;
     has flights is Atomic<@CacheFlight>;
 
-    // Sends through origin, keeping responses in cache; clock measures age.
-    Caching(origin is Exchanging, cache is ResponseCaching, clock is Timing) {
+    // origin with a cache. A body longer than largest bytes is not kept. Requests with Authorization go past the cache unless
+    // authorized; with it, a response is for requests with the same Authorization only.
+    Caching(
+        origin is Exchanging,
+        store is CacheStoring = MemoryCache(),
+        largest is int = 8388608,
+        authorized is bool = false,
+        clock is Timing = SystemClock()
+    ) {
+        confirm largest >= 0 else throw InvalidArgument.because("largest is 0 or more bytes");
         self.origin = origin;
-        self.cache = cache;
+        cache = store;
+        self.largest = largest;
+        self.authorized = authorized;
         self.clock = clock;
         let empty is @CacheFlight = [];
         flights = Atomic(empty);
     }
 
-    // A fresh cached response, a revalidated one, or origin's.
+    // The response to request: a kept one that is fresh, one that the server confirms, or the server's. ClientError.uncached when
+    // the request says `only-if-cached` and nothing is kept that may answer it.
     async response(request is Request) is ClientResponse {
-        if !CacheRequestSelection(request).allowed() {
+        if !CacheableRequest(request, authorized).valid() {
             self.confirm_reachable(request);
-            return await self.passed(request, await origin.response(request));
+            return self.passed(request, await origin.response(request));
         }
-        let selected = self.selected(request);
-        for selected -> entry {
-            let now = clock.monotonic_instant();
-            if CacheRequestFreshness(request: request, entry: entry).usable(now) {
-                return entry.response(request, now);
+        let url = request::Head::target.string();
+        let kept = self.kept(request, url);
+        for kept -> response {
+            let now = clock.instant();
+            if response.answers(request, now) {
+                return response.response(request, now);
             }
         }
-        for self.like(request) -> flight {
+        for self.like(request, url) -> flight {
             await flight.landing();
-            let now = clock.monotonic_instant();
-            for flight.entries() -> entry {
-                if flight.revision() == cache.revision() && entry.matches(request) {
-                    return entry.response(request, now);
-                }
+            for flight.landed() -> response {
+                return response.response(request, clock.instant());
             }
             // Nothing to share: everyone who waited asks at once, and nobody waits again.
-            return await self.answered(request, CacheFlight(request, flights));
+            return await self.answered(request, CacheFlight(request, url, false, flights));
         }
-        let flight = CacheFlight(request, flights);
-        flights.replace(flights.value() + [flight]);
-        let departure = CacheDeparture(flight);
-        defer departure.close();
-        await self.answered(request, flight);
+        await self.answered(request, CacheFlight(request, url, true, flights));
     }
 
     // The flight on its way for a request like this one, if there is one.
-    hidden like(request is Request) is @CacheFlight {
-        let url = request::Head::target.string();
+    hidden like(request is Request, url is string) is @CacheFlight {
         flights.value().filter() -> flight {
             flight.serves(request, url);
         };
     }
 
-    hidden selected(request is Request) is @CachedHttpEntry {
-        try {
-            [cache.entry(request)];
-        }
-        catch e is MissingCachedResponse {
-            let empty is @CachedHttpEntry = [];
-            empty;
-        }
+    // The kept response for request, if there is one.
+    hidden kept(request is Request, url is string) is @CachedResponse {
+        let suited is @CachedResponse = cache.kept(url).filter() -> response {
+            response.suits(request);
+        };
+        if suited.size() < 2: suited else: [suited[suited.size() - 1]];
     }
 
-    // MissingCachedResponse when the request asks for a cached response only.
     hidden confirm_reachable(request is Request) is void {
-        let only_cached = try {
-            CacheControl(request::Head::headers).present("only-if-cached");
+        if !request::Head::headers.has("Cache-Control") {
+            return;
         }
-        catch e is Error {
+        let only_cached = try {
+            CacheControl(request::Head::headers).has("only-if-cached");
+        }
+        catch HttpError.field(_, _) {
             false;
         };
-        confirm !only_cached else throw MissingCachedResponse.missing;
+        confirm !only_cached else throw ClientError.uncached(request::Head::target.string());
     }
 
-    // The answer to a request that may be cached: from the cache, or from the origin through flight.
+    // The answer to a request that may be cached: from the cache, or from the server through flight.
     hidden async answered(request is Request, flight is CacheFlight) is ClientResponse {
-        let selected = self.selected(request);
-        for selected -> entry {
-            let now = clock.monotonic_instant();
-            if CacheRequestFreshness(request: request, entry: entry).usable(now) {
-                return entry.response(request, now);
+        flight.depart();
+        let departure = CacheDeparture(flight);
+        defer departure.close();
+        let kept = self.kept(request, flight.url());
+        for kept -> response {
+            let now = clock.instant();
+            if response.answers(request, now) {
+                return response.response(request, now);
             }
         }
         self.confirm_reachable(request);
-        for selected -> entry {
-            let validation = CacheValidation(original: request, entry: entry);
-            if validation.conditional() {
-                return await self.revalidated(request, flight, validation);
+        for kept -> response {
+            let question = Revalidation(response::Head::headers);
+            if question.possible() {
+                return await self.revalidated(request, flight, response, question);
             }
         }
-        await self.fetched(request, flight, selected.size() == 1);
+        await self.fetched(request, flight, kept.size() > 0);
     }
 
     hidden async revalidated(
         request is Request,
         flight is CacheFlight,
-        validation is CacheValidation
+        kept is CachedResponse,
+        question is Revalidation
     ) is ClientResponse {
-        let revision = cache.revision();
-        let started = clock.monotonic_instant();
-        let result = await origin.response(validation.request());
-        let timing = CacheResponseTiming(
-            received: clock.instant(),
-            started: started,
-            finished: clock.monotonic_instant()
+        let started = clock.instant();
+        let result = await origin.response(
+            Request(
+                method: request::Head::method,
+                target: request::Head::target,
+                headers: question.asked(request::Head::headers),
+                body: request.body(),
+                version: request::Head::version
+            )
         );
+        let received = clock.instant();
+        let delay = received.minus(started);
         if result::Head::status != Status.not_modified {
-            return self.captured(
-                request: request,
-                flight: flight,
-                result: result,
-                timing: timing,
-                revision: revision,
-                replaces: true
-            );
+            return self.captured(request, flight, result, received, delay, true);
         }
-        let refreshed is @CachedHttpEntry = try {
-            [validation.refreshed(await CacheEmptyAnswer(result).checked(), timing)];
+        let refreshed = if await CacheEmptyAnswer(result).valid() {
+            kept.refreshed(result, received, delay);
         }
-        catch e is Error {
-            [];
+        else {
+            Maybe<CachedResponse>.none;
         };
-        for refreshed -> entry {
-            let keepable = CacheResponseSelection(entry.response()::Head::headers).allowed()
-                && entry.storable();
-            if !keepable {
-                cache.invalidate(request);
+        match refreshed {
+            case Maybe.some(response) {
+                if response.storable() {
+                    flight.keep(response, cache);
+                }
+                else {
+                    cache.forget(flight.url());
+                }
+                response.response(request, clock.instant());
             }
-            else if cache.revision() == revision {
-                cache.conditional_store(entry, revision);
-                CacheVerifiedPublication(
-                    cache: cache,
-                    request: request,
-                    entry: entry,
-                    revision: revision,
-                    flight: flight
-                ).publish();
+            else {
+                // The 304 is not about what is kept (RFC 9111 4.3.4), so that is of no use.
+                cache.forget(flight.url());
+                await self.fetched(request, flight, false);
             }
-            return entry.response(request, clock.monotonic_instant());
         }
-        // The 304 is not about what is stored (RFC 9111 4.3.4), so that is of no use.
-        cache.invalidate(request);
-        await self.fetched(request, flight, false);
     }
 
     hidden async fetched(
@@ -203,65 +601,39 @@ object Caching does Exchanging {
         flight is CacheFlight,
         replaces is bool
     ) is ClientResponse {
-        let revision = cache.revision();
-        let started = clock.monotonic_instant();
+        let started = clock.instant();
         let result = await origin.response(request);
-        self.captured(
-            request: request,
-            flight: flight,
-            result: result,
-            timing: CacheResponseTiming(
-                received: clock.instant(),
-                started: started,
-                finished: clock.monotonic_instant()
-            ),
-            revision: revision,
-            replaces: replaces
-        );
+        let received = clock.instant();
+        self.captured(request, flight, result, received, received.minus(started), replaces);
     }
 
-    // The response of the origin, with a body that is kept as it is read when it may be cached. replaces says that the
-    // cache holds an older one.
+    // The response of the server, with a body that is kept as it is read when it may be cached. replaces says that the cache
+    // holds an older one.
     hidden captured(
         request is Request,
         flight is CacheFlight,
         result is ClientResponse,
-        timing is CacheResponseTiming,
-        revision is int,
+        received is Instant,
+        delay is Duration,
         replaces is bool
     ) is ClientResponse {
-        let class = StatusCode(result::Head::status).class();
+        let sent = result::Exchange::request::Head::target.string();
         let direct = result::Exchange::history.size() == 0
-            && result::Exchange::request::Head::target.kind() == RequestTargetKind.absolute
-            && result::Exchange::request::Head::target.string() == request::Head::target.string()
-            && result::Exchange::request::Head::method == request::Head::method;
-        let publication = if replaces
-            && direct
-            && class != StatusClass.informational
-            && class != StatusClass.server_error
-            && cache.revision() == revision {
-            cache.invalidate(request);
-            cache.revision();
+            && sent == flight.url()
+            && result::Exchange::request::Head::method == Method.get;
+        if !direct {
+            return result;
         }
-        else {
-            revision;
-        };
         // A conditional request is the cache's own; the program sees the one it made.
         let original = result::Exchange::response;
-        let kept = result::Head::status == Status.ok
-            && direct
-            && CacheResponseSelection(result::Head::headers).allowed();
-        if !kept {
-            return if direct {
-                ClientResponse(
-                    request: request,
-                    response: original,
-                    details: result::Exchange::details
-                );
+        let details = result::Exchange::details;
+        let own = ClientResponse(request: request, response: original, details: details);
+        let kept = CachedResponse(own, received, delay);
+        if !kept.storable() {
+            if replaces && result::Head::class != StatusClass.server_error {
+                cache.forget(flight.url());
             }
-            else {
-                result;
-            };
+            return own;
         }
         let reader = original.body().reading();
         let retained = Event();
@@ -270,10 +642,8 @@ object Caching does Exchanging {
         let capturing = CacheBodyReading(
             origin: reader,
             cache: cache,
-            request: request,
-            result: result,
-            timing: timing,
-            revision: publication,
+            response: kept,
+            largest: largest,
             flight: flight
         );
         let returned = ClientResponse(
@@ -284,23 +654,29 @@ object Caching does Exchanging {
                 body: OneShotBody(capturing),
                 version: original::Head::version
             ),
-            details: result::Exchange::details
+            details: details
         );
         retained.set();
         flight.fill(capturing);
         returned;
     }
 
-    // The answer to a request that is not cached; one that changed something forgets its URL.
-    hidden async passed(request is Request, result is ClientResponse) is ClientResponse {
-        let class = StatusCode(result::Head::status).class();
+    // The answer to a request that is not cached. One that changed something makes the cache forget its URL, and what is on its
+    // way from there is not kept.
+    hidden passed(request is Request, result is ClientResponse) is ClientResponse {
+        let class = result::Head::class;
+        let method = request::Head::method;
         if request::Head::target.kind() == RequestTargetKind.absolute
-            && request::Head::method != Method.get
-            && request::Head::method != Method.head
-            && request::Head::method != Method.options
-            && request::Head::method != Method.trace
+            && method != Method.get
+            && method != Method.head
+            && method != Method.options
+            && method != Method.trace
             && (class == StatusClass.successful || class == StatusClass.redirection) {
-            cache.invalidate(request);
+            let url = request::Head::target.string();
+            cache.forget(url);
+            for flights.value() -> flight {
+                flight.outdate(url);
+            }
         }
         result;
     }
@@ -310,32 +686,54 @@ object Caching does Exchanging {
 hidden object CacheFlight {
     has request is Request;
     has url is string;
+    has shared is bool;
     has flights is Atomic<@CacheFlight>;
-    has moved, over is Event;
+    has moved, over, outdated is Event;
     has filling is Atomic<@CacheBodyReading>;
-    has published is Atomic<@CachedHttpEntry>;
-    has revision is Atomic<int>;
+    has published is Atomic<@CachedResponse>;
 
-    // For request; it leaves flights when it is over.
-    CacheFlight(request is Request, flights is Atomic<@CacheFlight>) {
+    // For request, which goes to url; shared says whether others may wait for it. It is in flights from depart() to land().
+    CacheFlight(
+        request is Request,
+        url is string,
+        shared is bool,
+        flights is Atomic<@CacheFlight>
+    ) {
         self.request = request;
-        url = request::Head::target.string();
+        self.url = url;
+        self.shared = shared;
         self.flights = flights;
         moved = Event();
         over = Event();
+        outdated = Event();
         let unread is @CacheBodyReading = [];
         filling = Atomic(unread);
-        let empty is @CachedHttpEntry = [];
+        let empty is @CachedResponse = [];
         published = Atomic(empty);
-        revision = Atomic(0);
     }
 
     // Whether its answer may be the answer to other, a request for url: the same method, URL and fields.
     serves(other is Request, url is string) is bool {
-        self.url == url
+        shared
+            && self.url == url
             && !over.ready()
             && request::Head::method == other::Head::method
             && request::Head::headers == other::Head::headers;
+    }
+
+    url() is string {
+        url;
+    }
+
+    depart() is void {
+        flights.replace(flights.value() + [self]);
+    }
+
+    // The content at url has changed: what this flight brings is old.
+    outdate(url is string) is void {
+        if self.url == url && !outdated.ready() {
+            outdated.set();
+        }
     }
 
     // Until it is known what others may take. A body that is being kept is read on here, so that nobody waits for the
@@ -358,13 +756,23 @@ hidden object CacheFlight {
         }
     }
 
-    // entry, stored at revision, is for everyone who waits.
-    publish(entry is CachedHttpEntry, revision is int) is void {
-        self.revision.replace(revision);
-        published.replace([entry]);
+    // Keeps response in cache and gives it to everyone who waits.
+    keep(response is CachedResponse, cache is CacheStoring) is void {
+        if outdated.ready() {
+            return;
+        }
+        if response.reusable() {
+            published.replace([response]);
+        }
+        if response.useful() {
+            try {
+                cache.store(response);
+            }
+            catch e is Error {}
+        }
     }
 
-    // It is over, with an entry published or without one.
+    // It is over, with a response for others or without one.
     land() is void {
         if !over.ready() {
             over.set();
@@ -387,12 +795,9 @@ hidden object CacheFlight {
         filling.value().size() > 0;
     }
 
-    entries() is @CachedHttpEntry {
+    // What everyone who waited may take, if anything.
+    landed() is @CachedResponse {
         published.value();
-    }
-
-    revision() is int {
-        revision.value();
     }
 }
 
@@ -419,29 +824,31 @@ hidden object CacheEmptyAnswer {
         self.result = result;
     }
 
-    async checked() is ClientResponse {
+    async valid() is bool {
         let body = result.reading();
         defer body.close();
-        let bytes = await body.bytes(1);
-        confirm bytes.size() == 0 else throw InvalidCacheRevalidation.invalid;
-        body.trailers();
-        result;
+        (await body.bytes(1)).size() == 0;
     }
 }
 
-hidden object CacheRequestSelection {
+// A request that a cache may answer: a GET without a body, conditions of its own, a range or `no-store`.
+hidden object CacheableRequest {
     has request is Request;
+    has authorized is bool;
 
-    CacheRequestSelection(request is Request) {
+    CacheableRequest(request is Request, authorized is bool) {
         self.request = request;
+        self.authorized = authorized;
     }
 
-    allowed() is bool {
+    valid() is bool {
         if request::Head::method != Method.get
-            || request::Head::target.kind() != RequestTargetKind.absolute {
+            || request::Head::target.kind() != RequestTargetKind.absolute
+            || request.body().length() != Maybe.some(0) {
             return false;
         }
-        let excluded is @string = [
+        let headers = request::Head::headers;
+        let own is @string = [
             "Range",
             "If-Range",
             "If-Match",
@@ -449,48 +856,23 @@ hidden object CacheRequestSelection {
             "If-Modified-Since",
             "If-Unmodified-Since"
         ];
-        for excluded -> name {
-            if request::Head::headers.membership(HeaderName(name)) {
+        for own -> name {
+            if headers.has(name) {
                 return false;
             }
         }
-        let empty = try {
-            request.body().length().string() == "0";
-        }
-        catch e is Error {
-            false;
-        };
-        if !empty {
+        if headers.has("Authorization") && !authorized {
             return false;
         }
-        let valid = try {
-            !CacheControl(request::Head::headers).present("no-store");
+        if !headers.has("Cache-Control") {
+            return true;
         }
-        catch e is Error {
+        try {
+            !CacheControl(headers).has("no-store");
+        }
+        catch HttpError.field(_, _) {
             false;
-        };
-        valid;
-    }
-}
-
-hidden object CacheResponseSelection {
-    has headers is Headers;
-
-    CacheResponseSelection(headers is Headers) {
-        self.headers = headers;
-    }
-
-    allowed() is bool {
-        if headers.membership(HeaderName("Content-Range")) {
-            return false;
         }
-        let valid = try {
-            !CacheControl(headers).present("no-store");
-        }
-        catch e is Error {
-            false;
-        };
-        valid;
     }
 }
 
@@ -498,11 +880,9 @@ hidden object CacheResponseSelection {
 // that wait for it; the program gets every byte in order from what was read ahead.
 hidden object CacheBodyReading does BodyReading {
     has origin is BodyReading;
-    has cache is ResponseCaching;
-    has request is Request;
-    has result is ClientResponse;
-    has timing is CacheResponseTiming;
-    has revision, budget is int;
+    has cache is CacheStoring;
+    has response is CachedResponse;
+    has largest is int;
     has kept, ahead is ByteBuffer;
     has stopped, finished, overflow is Event;
     has trailers is Atomic<@Headers>;
@@ -514,21 +894,16 @@ hidden object CacheBodyReading does BodyReading {
 
     CacheBodyReading(
         origin is BodyReading,
-        cache is ResponseCaching,
-        request is Request,
-        result is ClientResponse,
-        timing is CacheResponseTiming,
-        revision is int,
+        cache is CacheStoring,
+        response is CachedResponse,
+        largest is int,
         flight is CacheFlight
     ) {
         self.origin = origin;
         self.cache = cache;
-        self.request = request;
-        self.result = result;
-        self.timing = timing;
-        self.revision = revision;
+        self.response = response;
+        self.largest = largest;
         self.flight = flight;
-        budget = cache.budget();
         kept = ByteBuffer();
         ahead = ByteBuffer();
         stopped = Event();
@@ -546,14 +921,14 @@ hidden object CacheBodyReading does BodyReading {
     }
 
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        confirm !stopped.ready() else throw BodyClosed.closed;
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !stopped.ready() else throw InvalidState.because("the body is closed");
         let guard = await lock.guard();
         defer guard.close();
         loop {
-            confirm !stopped.ready() else throw BodyClosed.closed;
-            if ahead.content().size() > 0 {
-                return ahead.reading().bytes(limit);
+            confirm !stopped.ready() else throw InvalidState.because("the body is closed");
+            if ahead.size() > 0 {
+                return ahead.bytes(limit);
             }
             if finished.ready() {
                 return [];
@@ -584,7 +959,7 @@ hidden object CacheBodyReading does BodyReading {
             pending.replace([waiting]);
             let chunk = await waiting;
             confirm chunk.size() <= limit
-                else throw InvalidReading.because("cache body source exceeded requested limit");
+                else throw IoError.excess(limit, chunk.size());
             if !stopped.ready() {
                 self.take(chunk);
             }
@@ -596,7 +971,7 @@ hidden object CacheBodyReading does BodyReading {
             self.fail(e);
         }
         catch e is Cancelled {
-            self.fail(BodyClosed.closed);
+            self.fail(InvalidState.because("the body is closed"));
         }
         let read is @Future<@byte> = [];
         pending.replace(read);
@@ -614,15 +989,15 @@ hidden object CacheBodyReading does BodyReading {
             self.finish();
             return;
         }
-        ahead.writing().write(chunk);
+        ahead.write(chunk);
         if !overflow.ready() {
-            if chunk.size() <= budget - kept.content().size() {
-                kept.writing().write(chunk);
+            if chunk.size() <= largest - kept.size() {
+                kept.write(chunk);
             }
             else {
                 // Too large to keep: the rest is for the program alone, at its own pace.
                 overflow.set();
-                kept.closing().close();
+                kept.close();
                 flight.land();
             }
         }
@@ -632,36 +1007,9 @@ hidden object CacheBodyReading does BodyReading {
         let ending = origin.trailers();
         trailers.replace([ending]);
         if !overflow.ready() {
-            let entry is @CachedHttpEntry = try {
-                [
-                    CachedHttpEntry(
-                        request: request,
-                        result: result,
-                        timing: timing,
-                        bytes: kept.content().bytes(),
-                        trailers: ending
-                    )
-                ];
-            }
-            catch e is Error {
-                let empty is @CachedHttpEntry = [];
-                empty;
-            };
-            if entry.size() == 1 {
-                try {
-                    cache.conditional_store(entry[0], revision);
-                    CacheVerifiedPublication(
-                        cache: cache,
-                        request: request,
-                        entry: entry[0],
-                        revision: revision,
-                        flight: flight
-                    ).publish();
-                }
-                catch e is CacheClosed {}
-            }
+            flight.keep(response.holding(kept.content(), ending), cache);
         }
-        kept.closing().close();
+        kept.close();
         origin.close();
         finished.set();
         flight.land();
@@ -676,8 +1024,8 @@ hidden object CacheBodyReading does BodyReading {
     }
 
     trailers() is Headers {
-        confirm finished.ready() && (stopped.ready() || ahead.content().size() == 0)
-            else throw TrailersUnavailable.unavailable;
+        confirm finished.ready() && (stopped.ready() || ahead.size() == 0)
+            else throw InvalidState.because("trailers are known at the end of the body");
         trailers.value()[0];
     }
 
@@ -693,8 +1041,8 @@ hidden object CacheBodyReading does BodyReading {
                 waiting.cancel();
             }
             origin.close();
-            kept.closing().close();
-            ahead.closing().close();
+            kept.close();
+            ahead.close();
         }
     }
 
@@ -723,48 +1071,6 @@ hidden object CacheReaderAnchor {
     }
 }
 
-hidden object CacheVerifiedPublication {
-    has cache is ResponseCaching;
-    has request is Request;
-    has entry is CachedHttpEntry;
-    has revision is int;
-    has flight is CacheFlight;
-
-    CacheVerifiedPublication(
-        cache is ResponseCaching,
-        request is Request,
-        entry is CachedHttpEntry,
-        revision is int,
-        flight is CacheFlight
-    ) {
-        self.cache = cache;
-        self.request = request;
-        self.entry = entry;
-        self.revision = revision;
-        self.flight = flight;
-    }
-
-    publish() is void {
-        if cache.revision() != revision || !entry.storable() {
-            return;
-        }
-        let stored is @CachedHttpEntry = try {
-            [cache.entry(request)];
-        }
-        catch e is MissingCachedResponse {
-            let empty is @CachedHttpEntry = [];
-            empty;
-        };
-        if stored.size() == 1
-            && stored[0].bytes() == entry.bytes()
-            && stored[0].response()::Head::headers == entry.response()::Head::headers
-            && stored[0].timing().finished().reading()::Span::seconds ==
-            entry.timing().finished().reading()::Span::seconds {
-            flight.publish(entry, revision);
-        }
-    }
-}
-
 hidden object CountedOrigin does Handling {
     has served is Atomic<int>;
 
@@ -772,17 +1078,17 @@ hidden object CountedOrigin does Handling {
         served = Atomic(0);
     }
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         served.replace(served.value() + 1);
         let text = TextBody(text: "copy " + served.value().string());
-        ResponseHandling(Response(
+        Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: text.media_type()),
-                Header(name: HeaderName("Cache-Control"), value: "max-age=60"),
+                Header(name: "Content-Type", value: text.media_type()),
+                Header(name: "Cache-Control", value: "max-age=60"),
             ),
             body: text.opening(),
-        ));
+        );
     }
 
     served() is int {
@@ -797,18 +1103,17 @@ async test "a fresh response is served from memory without reaching the origin" 
     let server = HttpServer(
         listener: listener,
         handling: origin,
-        policy: ServerPolicy(),
         clock: clock
     ).started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
-    let memory = MemoryHttpCache(clock: clock, maximum: 1048576);
-    let cached = Caching(origin: client, cache: memory, clock: clock);
-    test.is(await (await cached.response(Request(url: base + "/page"))).text(), "copy 1");
-    test.is(await (await cached.response(Request(url: base + "/page"))).text(), "copy 1");
+    let memory = MemoryCache(maximum: 1048576);
+    let cached = HttpClient(Caching(origin: client, store: memory));
+    test.is(await (await cached.get(base + "/page")).text(), "copy 1");
+    test.is(await (await cached.get(base + "/page")).text(), "copy 1");
     test.is(origin.served(), 1);
-    test.is(memory.size(), 1);
-    test.is(await (await cached.response(Request(url: base + "/other"))).text(), "copy 2");
+    test.is(memory::Usage::responses, 1);
+    test.is(await (await cached.get(base + "/other")).text(), "copy 2");
     test.is(origin.served(), 2);
     memory.close();
     client.close();
@@ -840,7 +1145,7 @@ hidden object MemoryOrigin does Exchanging {
     async response(request is Request) is ClientResponse {
         served.replace(served.value() + 1);
         let path = request::Head::target.string();
-        if request::Head::headers.membership(HeaderName("If-None-Match")) {
+        if request::Head::headers.has("If-None-Match") {
             if path.contains("gate") {
                 await gate.wait();
             }
@@ -858,7 +1163,7 @@ hidden object MemoryOrigin does Exchanging {
             ));
         }
         let head = if path.contains("tagged") {
-            self.head("max-age=0").addition(Header(name: HeaderName("ETag"), value: "\"v1\""));
+            self.head("max-age=0") + Header(name: "ETag", value: "\"v1\"");
         }
         else if path.contains("forbidden") {
             await gate.wait();
@@ -875,10 +1180,11 @@ hidden object MemoryOrigin does Exchanging {
     }
 
     hidden head(control is string) is Headers {
-        Headers(Header(name: HeaderName("Cache-Control"), value: control));
+        Headers(Header(name: "Cache-Control", value: control));
     }
 
-    hidden answer(request is Request, response is Response) is ClientResponse {
+    // response to request, as it came over the wire.
+    answer(request is Request, response is Response) is ClientResponse {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
             remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
@@ -909,7 +1215,7 @@ hidden object PiecesReading does BodyReading {
         if turn > 0 {
             await gate.wait();
         }
-        confirm turn == 0 || !broken else throw InvalidReading.because("the wire broke");
+        confirm turn == 0 || !broken else throw InvalidState.because("the wire broke");
         given.replace(turn + 1);
         let texts is @string = ["one ", "two ", "three", ""];
         Utf8Encoded(texts[turn]).bytes();
@@ -930,13 +1236,13 @@ hidden object PiecesReading does BodyReading {
 
 hidden object CacheTesting {
     has origin is MemoryOrigin;
-    has memory is MemoryHttpCache;
+    has memory is MemoryCache;
     has client is Caching;
 
-    CacheTesting(again is Headers, maximum is int) {
+    CacheTesting(again is Headers, largest is int) {
         origin = MemoryOrigin(again);
-        memory = MemoryHttpCache(clock: SystemClock(), maximum: maximum);
-        client = Caching(origin: self.origin, cache: self.memory, clock: SystemClock());
+        memory = MemoryCache();
+        client = Caching(origin: self.origin, store: self.memory, largest: largest);
     }
 
     async response(path is string) is ClientResponse {
@@ -947,13 +1253,14 @@ hidden object CacheTesting {
         await (await self.response(path)).text();
     }
 
-    async post(path is string) is string {
+    // The answer to a POST, with its body unread.
+    async posted(path is string) is ClientResponse {
         let request = Request(
             url: "http://example.test/" + path,
             method: Method.post,
             content: TextBody(text: "x")
         );
-        await (await client.response(request)).text();
+        await client.response(request);
     }
 
     origin() is MemoryOrigin {
@@ -962,7 +1269,7 @@ hidden object CacheTesting {
 
     // How many responses are kept.
     size() is int {
-        memory.size();
+        memory::Usage::responses;
     }
 
     // Lets every other task run until it waits for something.
@@ -972,7 +1279,7 @@ hidden object CacheTesting {
 }
 
 async test "a second request for a URL does not wait for the program that has the first body" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     let first = await testing.response("stored");
     test.is(await testing.text("stored"), "copy 1");
     test.is(await first.text(), "copy 1");
@@ -980,7 +1287,7 @@ async test "a second request for a URL does not wait for the program that has th
 }
 
 async test "requests that wait for one body read it on, and each program gets all of it" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     let first = await testing.response("pieces");
     let group is FutureGroup<string> = FutureGroup();
     let second = testing.text("pieces");
@@ -1000,7 +1307,7 @@ async test "requests that wait for one body read it on, and each program gets al
 }
 
 async test "a body the cache cannot keep is read by its program, and the others ask for their own" {
-    let small = CacheTesting(again: Headers(), maximum: 6);
+    let small = CacheTesting(again: Headers(), largest: 6);
     small.origin().open();
     let first = await small.response("pieces");
     test.is(await small.text("pieces"), "one two three");
@@ -1010,21 +1317,21 @@ async test "a body the cache cannot keep is read by its program, and the others 
 }
 
 async test "a failure in a body comes to its program, and does not stop the others" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     testing.origin().open();
     let first = await testing.response("broken");
     let second = await testing.response("broken");
-    test.throws(InvalidReading) {
+    test.throws(InvalidState) {
         await first.text();
     };
-    test.throws(InvalidReading) {
+    test.throws(InvalidState) {
         await second.text();
     };
     test.is(testing.origin().served(), 2);
 }
 
 async test "a program that drops the first body leaves the others to ask" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     let first = await testing.response("pieces");
     let group is FutureGroup<string> = FutureGroup();
     let second = testing.text("pieces");
@@ -1037,7 +1344,7 @@ async test "a program that drops the first body leaves the others to ask" {
 }
 
 async test "requests that waited for an answer nobody may keep go together" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     let group is FutureGroup<string> = FutureGroup();
     for (0..5) -> _index {
         group.start(testing.text("forbidden"));
@@ -1050,7 +1357,7 @@ async test "requests that waited for an answer nobody may keep go together" {
 }
 
 async test "a cache refuses no number of requests at once" {
-    let testing = CacheTesting(again: Headers(), maximum: 4096);
+    let testing = CacheTesting(again: Headers(), largest: 4096);
     let group is FutureGroup<string> = FutureGroup();
     for (0..260) -> index {
         group.start(testing.text("forbidden/" + index.string()));
@@ -1063,16 +1370,16 @@ async test "a cache refuses no number of requests at once" {
 
 async test "a 304 without an ETag refreshes what was asked about, and one with another ETag asks again" {
     let plain = CacheTesting(
-        again: Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60")),
-        maximum: 4096
+        again: Headers(Header(name: "Cache-Control", value: "max-age=60")),
+        largest: 4096
     );
     test.is(await plain.text("tagged"), "copy 1");
     test.is(await plain.text("tagged"), "copy 1");
     test.is(await plain.text("tagged"), "copy 1");
     test.is(plain.origin().served(), 2);
     let other = CacheTesting(
-        again: Headers(Header(name: HeaderName("ETag"), value: "\"v2\"")),
-        maximum: 4096
+        again: Headers(Header(name: "ETag", value: "\"v2\"")),
+        largest: 4096
     );
     test.is(await other.text("tagged"), "copy 1");
     test.is(await other.text("tagged"), "copy 3");
@@ -1081,15 +1388,170 @@ async test "a 304 without an ETag refreshes what was asked about, and one with a
 
 async test "a change of another URL does not fail a request that is being revalidated" {
     let testing = CacheTesting(
-        again: Headers(Header(name: HeaderName("ETag"), value: "\"v1\"")),
-        maximum: 4096
+        again: Headers(Header(name: "ETag", value: "\"v1\"")),
+        largest: 4096
     );
     test.is(await testing.text("tagged/gate"), "copy 1");
     let group is FutureGroup<string> = FutureGroup();
     let again = testing.text("tagged/gate");
     group.start(again);
     await testing.others();
-    test.is(await testing.post("elsewhere"), "copy 3");
+    test.is(await (await testing.posted("elsewhere")).text(), "copy 3");
     testing.origin().open();
     test.is(await again, "copy 1");
+}
+
+// Responses for the tests of a store.
+hidden object KeptTesting {
+    has origin is MemoryOrigin;
+    has now is Instant;
+
+    KeptTesting() {
+        origin = MemoryOrigin(Headers());
+        now = SystemClock().instant();
+    }
+
+    now() is Instant {
+        now;
+    }
+
+    // A response to a request with the fields asked.
+    kept(path is string, fields is Headers, asked is Headers = Headers()) is CachedResponse {
+        let request = Request(url: "http://example.test/" + path, headers: asked);
+        CachedResponse(origin.answer(request, Response(status: Status.ok, headers: fields)), now);
+    }
+
+    // One that lasts a minute, with a body of size bytes.
+    fresh(path is string, size is int, asked is Headers = Headers()) is CachedResponse {
+        self.kept(path, Headers(CacheControl("max-age=60"), Header("Vary", "Accept")), asked)
+            .holding(
+                Utf8Encoded("x".repeat(size)).bytes()
+            );
+    }
+}
+
+test "a store keeps a response for each kind of request, the newest in the place of the older" {
+    let testing = KeptTesting();
+    let store = MemoryCache();
+    let storing is CacheStoring = store;
+    test.is(storing.kept("http://example.test/none").size(), 0);
+    let url = "http://example.test/a";
+    let accept = (type is string) is Headers {
+        Headers(Header("Accept", type));
+    };
+    test.is(store.kept(url).size(), 0);
+    store.store(testing.fresh("a", 10));
+    store.store(testing.fresh("a", 20, accept("text/html")));
+    store.store(testing.fresh("a", 30));
+    let sizes is @int = store.kept(url).map() -> response {
+        response.bytes().size();
+    };
+    test.is(sizes, [20, 30]);
+    test.ok(store.kept(url)[0].suits(Request(url: url, headers: accept("text/html"))));
+    test.ok(!store.kept(url)[0].suits(Request(url: url)));
+    store.store(testing.fresh("b", 10));
+    test.is(store::Usage::responses, 3);
+    store.forget(url);
+    test.is(store::Usage::responses, 1);
+    test.is(store::Usage::bytes, testing.fresh("b", 10).size());
+    store.close();
+    test.ok(store.closed());
+    test.throws(InvalidState) {
+        store.kept(url);
+    };
+    test.throws(InvalidArgument) {
+        MemoryCache(-1);
+    };
+}
+
+test "a full store drops what was not asked for the longest time" {
+    let testing = KeptTesting();
+    let one = testing.fresh("0", 1000).size();
+    let store = MemoryCache(one * 8);
+    for (0..8) -> index {
+        store.store(testing.fresh(index.string(), 1000));
+    }
+    test.is(store::Usage::responses, 8);
+    test.is(store.kept("http://example.test/0").size(), 1);
+    store.store(testing.fresh("8", 1000));
+    test.is(store::Usage::responses, 7);
+    test.is(store.kept("http://example.test/0").size(), 1);
+    test.ok(store::Usage::bytes <= one * 8);
+    // One that is too large for the store takes nobody's place.
+    store.store(testing.fresh("large", one * 8));
+    test.is(store::Usage::responses, 7);
+    // Forgotten URLs take no place in the end.
+    for (0..1000) -> index {
+        store.store(testing.fresh("gone" + index.string(), 1));
+        store.forget("http://example.test/gone" + index.string());
+    }
+    test.is(store.kept("http://example.test/0").size(), 1);
+}
+
+test "only a whole 200 is kept, and only when there is a use for it" {
+    let testing = KeptTesting();
+    let lasting is CachedResponse = testing.kept("a", Headers(CacheControl("max-age=60")));
+    test.ok(lasting.storable() && lasting.useful() && lasting.reusable());
+    test.ok(!testing.kept("a", Headers()).useful());
+    let tagged = testing.kept("a", Headers(CacheControl("no-cache"), Header("ETag", "\"v1\"")));
+    test.ok(tagged.storable() && tagged.useful() && !tagged.reusable());
+    for [
+        Header("Vary", "Accept, *"),
+        Header("Cache-Control", "no-store"),
+        Header("Content-Range", "bytes 0-1/2")
+    ] -> field {
+        test.ok(!testing.kept("a", Headers(field)).storable());
+    }
+    test.is(lasting::Head::url, "http://example.test/a");
+    test.is(lasting::Head::status, Status.ok);
+    test.is(lasting.request()::Head::method, Method.get);
+}
+
+async test "a kept response has its body, its trailers and its age" {
+    let testing = KeptTesting();
+    let kept = testing.kept("a", Headers(CacheControl("max-age=60"))).holding(
+        Utf8Encoded("abc").bytes(),
+        Headers(Header("X-Sum", "1"))
+    );
+    test.is(kept.trailers().text("X-Sum"), "1");
+    let request = Request(url: "http://example.test/a");
+    let later = testing.now() + Duration(seconds: 7.rat());
+    test.ok(kept.answers(request, later));
+    let response = kept.response(request, later);
+    test.is(response::Head::headers.text("Age"), "7");
+    let body = response.reading();
+    test.is(await body.bytes(10), Utf8Encoded("abc").bytes());
+    test.is((await body.bytes(10)).size(), 0);
+    test.is(body.trailers().text("X-Sum"), "1");
+}
+
+async test "a request may ask for a kept response only, and one with credentials goes past the cache" {
+    let origin = MemoryOrigin(Headers());
+    let store = MemoryCache();
+    let client = HttpClient(Caching(origin: origin, store: store));
+    let url = "http://example.test/stored";
+    let only = Headers(CacheControl("only-if-cached"));
+    test.throws(ClientError) {
+        await client.get(url, only);
+    };
+    test.is(await (await client.get(url)).text(), "copy 1");
+    test.is(await (await client.get(url, only)).text(), "copy 1");
+    let secret = Headers(Header("Authorization", "Bearer x"));
+    test.is(await (await client.get(url, secret)).text(), "copy 2");
+    test.is(await (await client.get(url)).text(), "copy 1");
+    let own = HttpClient(Caching(origin: origin, store: store, authorized: true));
+    test.is(await (await own.get(url, secret)).text(), "copy 3");
+    test.is(await (await own.get(url, secret)).text(), "copy 3");
+    test.is(await (await own.get(url)).text(), "copy 1");
+}
+
+async test "a response that was on its way when its URL was changed is not kept" {
+    let testing = CacheTesting(again: Headers(), largest: 4096);
+    let first = await testing.response("pieces");
+    let other = await testing.response("pieces/other");
+    (await testing.posted("pieces")).reading().close();
+    testing.origin().open();
+    test.is(await first.text(), "one two three");
+    test.is(await other.text(), "one two three");
+    test.is(testing.size(), 1);
 }

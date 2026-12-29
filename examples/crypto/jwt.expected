@@ -6,4 +6,4 @@ in 15:20 with 30 s leeway: accepted, sub user-7
 claims swapped under the old signature: bad signature
 orders API: accepted, sub user-7
 billing API: not for this audience
-HS256 token at the orders API: wrong algorithm
+HS256 token at the orders API: wrong algorithm, HS256 for EdDSA

@@ -1,0 +1,964 @@
+module locale v1.0.0;
+
+// Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical.
+//
+//     let locale = Locale("th-TH-u-ca-buddhist");
+//     locale.language();                          // "th"
+//     locale.region();                            // "TH", or "" without one
+//     locale.keyword("ca") else "gregory";        // "buddhist"
+//     Locale(language: "zh", region: "TW").likely();     // zh-Hant-TW
+//
+// Which of the languages of a program suits a reader (RFC 4647):
+//
+//     let supported = Locales("en", "de", "fr");
+//     supported.best("de-CH", "en") else Locale("en");   // de
+//     supported.matching("de", "*");                     // every one that is wanted, best first
+//
+// What the user of the computer wants is in SystemLocales of locale/system; a server reads Accept-Language with http/negotiation. Numbers,
+// money, dates, lists and sorting in a language are in the modules under locale, messages in i18n.
+
+import "collections/ordering" take SortedBy;
+import "compare" take Comparing, Order;
+import "locale/internal/iana" take IanaLanguages;
+import "locale/internal/likely" take CldrLikely;
+import "locale/internal/parents" take CldrParents;
+
+// What is wrong with a locale.
+enum LocaleError is Error = (
+    // The text is no language tag from offset on.
+    tag(text is string, offset is int, reason is string),
+    // The text is no language range.
+    range(text is string),
+    // The text is no number of the locale, or the number is too long to be written.
+    number(text is string, reason is string),
+    // The code is no currency of ISO 4217.
+    currency(code is string),
+    // The system does not tell which languages the user wants.
+    system(reason is string),
+    // The text or the order cannot be sorted by.
+    sorting(reason is string),
+    // The library that sorts is not there.
+    unavailable(reason is string)
+);
+
+// A language, with a script, a region and more when they matter: `de`, `de-CH`, `zh-Hant-TW`.
+object Locale does Comparing<Locale> {
+    has tag is LanguageTag;
+
+    // A whole tag, as in Locale("de-CH"), or its parts by name; an empty part is left out. Letters may be of either case, and
+    // subtags that were replaced get their new form: `iw` is `he`. LocaleError.tag otherwise.
+    Locale(
+        language is string,
+        script is string = "",
+        region is string = "",
+        variants is @string = []
+    ) {
+        let parts = LanguageTagParts(language, script, region, variants);
+        tag = LanguageTagText(parts.string()).tag();
+    }
+
+    // The language, in small letters; empty when the tag is for private use only.
+    language() is string {
+        tag::Parts::language;
+    }
+
+    // The script, such as `Hant`; empty without one.
+    script() is string {
+        tag::Parts::script;
+    }
+
+    // The region, such as `CH` or `419`; empty without one.
+    region() is string {
+        tag::Parts::region;
+    }
+
+    // The variants, such as `1996`.
+    variants() is @string {
+        tag::Parts::variants;
+    }
+
+    // The extended languages that have no language of their own.
+    extlangs() is @string {
+        tag::Parts::extlangs;
+    }
+
+    // The value of a Unicode keyword: `ca` is the calendar, `nu` the digits, `co` the order of sorting. Empty for a keyword
+    // without a value, none without the keyword.
+    keyword(key is string) is Maybe<string> {
+        let found = self.keywords();
+        if found.has(key): Maybe.some(found[key]) else: Maybe.none;
+    }
+
+    // Every Unicode keyword with its value.
+    keywords() is %string:string {
+        UnicodeKeywords(self.extension("u")).values();
+    }
+
+    // The Unicode attributes, which stand before the keywords.
+    attributes() is @string {
+        UnicodeKeywords(self.extension("u")).attributes();
+    }
+
+    // The subtags of the extension key, such as `t` or `u`; empty without it.
+    extension(key is string) is @string {
+        let found = tag::Parts::extensions;
+        if found.has(key): found[key].split("-") else: [];
+    }
+
+    // The keys of the extensions, in their order.
+    extensions() is @string {
+        tag::Parts::extensions.keys();
+    }
+
+    // The subtags for private use, after `x`.
+    private_use() is @string {
+        tag::Parts::private_use;
+    }
+
+    // This locale without extensions and private use.
+    base() is Locale {
+        if tag::Parts::base == tag::Parts::text: self else: Locale(tag::Parts::base);
+    }
+
+    // This locale with the script and the region that its language most likely has (CLDR). What it has stays.
+    likely() is Locale {
+        let language = tag::Parts::language;
+        if language == "" {
+            return self;
+        }
+        let script = if tag::Parts::script == "": "" else: "-" + tag::Parts::script;
+        let region = if tag::Parts::region == "": "" else: "-" + tag::Parts::region;
+        let table = CldrLikely();
+        for [
+            language + script + region,
+            language + script,
+            language + region,
+            language,
+            "und" + script + region,
+            "und" + script,
+            "und" + region,
+            "und"
+        ] -> key {
+            let found = table.lookup(key).split("-");
+            if found.size() == 3 {
+                let named = if language == "und": found[0] else: language;
+                let extended = tag::Parts::extlangs.map() -> extlang {
+                    "-" + extlang;
+                };
+                let marks = tag::Parts::variants.map() -> variant {
+                    "-" + variant;
+                };
+                return Locale(
+                    named + extended.join("") + (if script == "": "-" + found[1] else: script) +
+                        (if region == "": "-" + found[2] else: region) + marks.join("") +
+                        tag::Parts::suffix
+                );
+            }
+        }
+        self;
+    }
+
+    // Where the data of this locale is looked for: its own tag without extensions first, `root` last.
+    fallbacks() is @string {
+        LocaleParents(tag::Parts::base).chain();
+    }
+
+    // Whether a reader who wants range is served: `de` covers `de-CH`, `*` everything. LocaleError.range when it is no range.
+    matches(range is string) is bool {
+        let wanted = LanguageRange(range).string();
+        let mine = tag::Parts::text.lower();
+        wanted == "*" || mine == wanted || mine.starts_with(wanted + "-");
+    }
+
+    // The whole tag.
+    string() is string {
+        tag::Parts::text;
+    }
+
+    // By the tag.
+    order(other is Locale) is Order {
+        tag::Parts::text.order(other.string());
+    }
+}
+
+// The locales that a program has texts or data for.
+object Locales {
+    has all is @Locale;
+
+    // Those of the tags. LocaleError.tag for one that is no tag.
+    Locales(tags is ...string) {
+        let given is @string = tags...;
+        all = given.map() -> tag {
+            Locale(tag);
+        };
+    }
+
+    // The same, made before.
+    Locales(items is @Locale) {
+        all = items;
+    }
+
+    // Them, in the order given.
+    items() is @Locale {
+        all;
+    }
+
+    // The one for a reader who wants ranges, best first; none when none suits. A range is shortened from its end until it is
+    // one of these, so that `de-CH` finds `de`; `*` is no wish. LocaleError.range for what is no range.
+    best(ranges is ...string) is Maybe<Locale> {
+        let wanted is @string = ranges...;
+        self.best(wanted);
+    }
+
+    // The same.
+    best(ranges is @string) is Maybe<Locale> {
+        for ranges -> range {
+            let found = self.nearest(LanguageRange(range).string());
+            if found >= 0 {
+                return Maybe.some(all[found]);
+            }
+        }
+        Maybe<Locale>.none;
+    }
+
+    // The one for a reader who wants these locales, best first.
+    best(wanted is @Locale) is Maybe<Locale> {
+        self.best(wanted.map() -> locale {
+            locale.string();
+        });
+    }
+
+    // All that a range covers, those of the first range first: `de` covers `de-CH` and `*` everything.
+    matching(ranges is ...string) is @Locale {
+        let wanted is @string = ranges...;
+        self.matching(wanted);
+    }
+
+    // The same.
+    matching(ranges is @string) is @Locale {
+        let ranks = LanguageRanks(ranges);
+        let places = self.places();
+        let names = all.map() -> locale {
+            locale.string().lower();
+        };
+        let chosen is @int = (0..all.size()).filter() -> index {
+            (places[names[index]] else -1) == index && ranks.rank(names[index]) >= 0;
+        };
+        let sorted is SortedBy<int, int> = SortedBy(chosen, (index is int) is int {
+            ranks.rank(names[index]);
+        });
+        sorted.map() -> index {
+            all[index];
+        };
+    }
+
+    // The first place of each tag, in small letters.
+    hidden places() is %string:int {
+        once let places is %string:int = (0..all.size()).reduce([:]) -> found, index {
+            let name = all[index].string().lower();
+            if found.has(name): found else: found + [name: index];
+        };
+        places;
+    }
+
+    // The place of the longest beginning of range, or -1. A key of an extension goes with what follows it.
+    hidden nearest(range is string) is int {
+        let places = self.places();
+        let found = places[range] else -1;
+        if found >= 0 || !range.contains("-") {
+            return found;
+        }
+        self.nearest(range =~ s/(?:-[a-z0-9])?-[a-z0-9]+$//);
+    }
+}
+
+// The versions of the data that std has of languages.
+object LocaleDataVersion {
+    // Of the data of this release.
+    LocaleDataVersion();
+
+    // CLDR, the data of locales.
+    cldr() is string {
+        "46.1.0";
+    }
+
+    // Unicode.
+    unicode() is string {
+        "16.0.0";
+    }
+
+    // The date of the IANA language subtag registry.
+    registry() is string {
+        IanaLanguages().version();
+    }
+
+    // The date of the list of currencies, ISO 4217.
+    currencies() is string {
+        "2026-09-17";
+    }
+
+    // CLDR, the rules of sorting.
+    collation_cldr() is string {
+        "46.0";
+    }
+
+    // ICU, which sorts.
+    icu() is string {
+        "76.1";
+    }
+
+    // The Unicode collation algorithm.
+    uca() is string {
+        "16.0.0";
+    }
+}
+
+// The parts of a tag as one text.
+hidden object LanguageTagParts {
+    has language, script, region is string;
+    has variants is @string;
+
+    LanguageTagParts(language is string, script is string, region is string, variants is @string) {
+        self.language = language;
+        self.script = script;
+        self.region = region;
+        self.variants = variants;
+    }
+
+    string() is string {
+        if script == "" && region == "" && variants.size() == 0 {
+            return language;
+        }
+        confirm language =~ m/^[A-Za-z]{2,8}$/
+            else throw LocaleError.tag(language, 0, "a language is 2 to 8 letters");
+        confirm script =~ m/^(?:[A-Za-z]{4})?$/
+            else throw LocaleError.tag(script, 0, "a script is 4 letters");
+        confirm region =~ m/^(?:[A-Za-z]{2}|[0-9]{3})?$/
+            else throw LocaleError.tag(region, 0, "a region is 2 letters or 3 digits");
+        let marks is @string = variants.map() -> variant {
+            confirm variant =~ m/^(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3})$/
+                else throw LocaleError.tag(
+                    variant,
+                    0,
+                    "a variant is 5 to 8 letters and digits, or 4 from a digit on"
+                );
+            "-" + variant;
+        };
+        language + (if script == "": "" else: "-" + script) +
+            (if region == "": "" else: "-" + region) + marks.join("");
+    }
+}
+
+// A tag that was read, in its canonical form.
+hidden object LanguageTag {
+    has language, script, region, base, suffix, text is string;
+    has extlangs, variants, private_use is @string;
+    has extensions is %string:string;
+
+    LanguageTag(
+        language is string,
+        extlangs is @string,
+        script is string,
+        region is string,
+        variants is @string,
+        extensions is %string:string,
+        private_use is @string
+    ) {
+        self.language = language;
+        self.extlangs = extlangs;
+        self.script = script;
+        self.region = region;
+        self.variants = variants;
+        self.extensions = extensions;
+        self.private_use = private_use;
+        let base = language + (if extlangs.size() == 0: "" else: "-" + extlangs.join("-")) +
+            (if script == "": "" else: "-" + script) + (if region == "": "" else: "-" + region) +
+            (if variants.size() == 0: "" else: "-" + variants.join("-"));
+        self.base = base;
+        let written = if extensions.size() == 0 {
+            "";
+        }
+        else {
+            let parts is @string = extensions.keys().map() -> key {
+                "-" + key + "-" + extensions[key];
+            };
+            parts.join("");
+        };
+        let suffix = written + (if private_use.size() == 0: "" else: "-x-" + private_use.join("-"));
+        self.suffix = suffix;
+        text = base + suffix;
+    }
+
+    // A tag without a language: one for private use only, or one that the registry names as a whole.
+    LanguageTag(text is string, private_use is @string) {
+        let without is @string = [];
+        let extended is %string:string = [:];
+        language = "";
+        script = "";
+        region = "";
+        base = "und";
+        suffix = "";
+        self.text = text;
+        extlangs = without;
+        variants = without;
+        self.private_use = private_use;
+        extensions = extended;
+    }
+
+    shows Parts {
+        language is string {
+            language;
+        }
+
+        script is string {
+            script;
+        }
+
+        region is string {
+            region;
+        }
+
+        base is string {
+            base;
+        }
+
+        suffix is string {
+            suffix;
+        }
+
+        text is string {
+            text;
+        }
+
+        extlangs is @string {
+            extlangs;
+        }
+
+        variants is @string {
+            variants;
+        }
+
+        private_use is @string {
+            private_use;
+        }
+
+        extensions is %string:string {
+            extensions;
+        }
+    }
+}
+
+// The text of a tag, read.
+hidden object LanguageTagText {
+    has origin is string;
+
+    LanguageTagText(origin is string) {
+        self.origin = origin;
+    }
+
+    tag() is LanguageTag {
+        confirm origin.length() > 0 && origin.length() <= 255
+            else throw self.refusal(
+                if origin == "": 0 else: 255,
+                "a tag has 1 to 255 characters"
+            );
+        confirm origin =~ m/^[A-Za-z0-9-]+$/
+            else throw self.refusal(
+                (origin =~ s/[^A-Za-z0-9-].*$//s).length(),
+                "a tag has letters, digits and hyphens"
+            );
+        let text = origin.lower();
+        self.read(text) else throw self.refusal(self.wrong(text), "no such subtag belongs here");
+    }
+
+    // The tag that text is, none when its subtags are in no order of a tag.
+    hidden read(text is string) is Maybe<LanguageTag> {
+        let registry = IanaLanguages();
+        let whole = registry.preferred_tag(text);
+        if whole != "" && whole != text {
+            return Maybe.some(LanguageTagText(whole).tag());
+        }
+        if registry.grandfathered(text) {
+            return Maybe.some(LanguageTag(text: text, private_use: []));
+        }
+        if text =~ m/^(?:(?<short>[a-z]{2,3})(?<extended>(?:-[a-z]{3}){0,3})|(?<long>[a-z]{4,8}))(?:-(?<script>[a-z]{4}))?(?:-(?<region>[a-z]{2}|[0-9]{3}))?(?<marks>(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)(?<extensions>(?:-[a-wyz0-9](?:-[a-z0-9]{2,8})+)*)(?<own>(?:-x(?:-[a-z0-9]{1,8})+)?)$/ {
+            let written = short else (long else "");
+            let extlangs = self.subtags(extended else "");
+            // An extended language that belongs to this one is a language itself: zh-yue is yue.
+            let promoted = extlangs.size() > 0 && registry.extlang_prefix(extlangs[0]) == written;
+            let suffixed = text.length() - own.length() - extensions.length();
+            return Maybe.some(LanguageTag(
+                language: if promoted: extlangs[0] else: registry.alias("language", written),
+                extlangs: if promoted: extlangs.drop(1) else: extlangs,
+                script: match script {
+                    case Maybe.some(found): found.slice(0, 1).upper() + found.slice(1, 4);
+                    case Maybe.none: "";
+                },
+                region: match region {
+                    case Maybe.some(found): registry.alias("region", found).upper();
+                    case Maybe.none: "";
+                },
+                variants: self.variants(marks, suffixed - marks.length()),
+                extensions: self.extensions(extensions, suffixed),
+                private_use: self.subtags(own).drop(1)
+            ));
+        }
+        if text =~ m/^x(?<only>(?:-[a-z0-9]{1,8})+)$/ {
+            return Maybe.some(LanguageTag(text: text, private_use: self.subtags(only)));
+        }
+        Maybe<LanguageTag>.none;
+    }
+
+    // The subtags of a text that begins with a hyphen.
+    hidden subtags(text is string) is @string {
+        if text == "": [] else: text.slice(1, text.length()).split("-");
+    }
+
+    hidden refusal(offset is int, reason is string) is LocaleError {
+        LocaleError.tag(origin, offset, reason);
+    }
+
+    // Where the first subtag after the longest beginning that is a tag begins.
+    hidden wrong(text is string) is int {
+        let parts = text.split("-");
+        for 1..parts.size() -> gone {
+            let beginning = parts.take(parts.size() - gone).join("-");
+            let valid = try {
+                self.read(beginning) != Maybe<LanguageTag>.none;
+            }
+            catch failure is LocaleError {
+                false;
+            };
+            if valid {
+                return beginning.length() + 1;
+            }
+        }
+        0;
+    }
+
+    // Each is there once, also after the registry gave it another form.
+    hidden variants(marks is string, start is int) is @string {
+        let written = self.subtags(marks);
+        if written.size() == 0 {
+            return written;
+        }
+        let registry = IanaLanguages();
+        let known is @string = written.map() -> mark {
+            registry.alias("variant", mark);
+        };
+        for 0..known.size() -> index {
+            confirm !known.take(index).contains(known[index])
+                else throw self.refusal(
+                    start + SubtagOffset(written, index).int(),
+                    "a variant is there twice"
+                );
+        }
+        known;
+    }
+
+    // The text of each extension by its key, in the order of the keys.
+    hidden extensions(text is string, start is int) is %string:string {
+        let parts = self.subtags(text);
+        if parts.size() == 0 {
+            return [:];
+        }
+        let heads is @int = (0..parts.size()).filter() -> index {
+            parts[index].length() == 1;
+        };
+        let found is %string:string = (0..heads.size()).reduce([:]) -> read, index {
+            let head = heads[index];
+            let following = index + 1;
+            let end = if following < heads.size(): heads[following] else: parts.size();
+            let key = parts[head];
+            confirm !read.has(key)
+                else throw self.refusal(
+                    start + SubtagOffset(parts, head).int(),
+                    "an extension is there twice"
+                );
+            let inside = parts.slice(head + 1, end);
+            let canonical = try {
+                match key {
+                    case "u": UnicodeKeywords(inside).string();
+                    case "t": TransformedContent(inside).string();
+                    case _: inside.join("-");
+                };
+            }
+            catch LocaleError.tag(_, offset, reason) {
+                throw self.refusal(start + SubtagOffset(parts, head + 1).int() + offset, reason);
+            };
+            read + [key: canonical];
+        };
+        if found.size() == 1 {
+            return found;
+        }
+        let sorted is %string:string = found.keys().ordering().reduce([:]) -> ordered, key {
+            ordered + [key: found[key]];
+        };
+        sorted;
+    }
+}
+
+// Where the subtag at index begins, in a text of them that begins with a hyphen.
+hidden object SubtagOffset {
+    has parts is @string;
+    has index is int;
+
+    SubtagOffset(parts is @string, index is int) {
+        self.parts = parts;
+        self.index = index;
+    }
+
+    int() is int {
+        parts.take(index).reduce(1) -> width, part {
+            width + part.length() + 1;
+        };
+    }
+}
+
+// What the extension u holds: attributes, then keywords of two characters, each with its values.
+hidden object UnicodeKeywords {
+    has parts is @string;
+    has heads is @int;
+
+    UnicodeKeywords(parts is @string) {
+        self.parts = parts;
+        heads = (0..parts.size()).filter() -> index {
+            parts[index].length() == 2;
+        };
+    }
+
+    attributes() is @string {
+        parts.take(if heads.size() == 0: parts.size() else: heads[0]);
+    }
+
+    values() is %string:string {
+        (0..heads.size()).reduce([:]) -> read, index {
+            read + [parts[heads[index]]: self.value(index)];
+        };
+    }
+
+    // In canonical order; LocaleError.tag with the offset in it for what is there twice.
+    string() is string {
+        let attributes = self.attributes();
+        for 0..attributes.size() -> index {
+            confirm !attributes.take(index).contains(attributes[index])
+                else throw self.refusal(index, "an attribute is there twice");
+        }
+        let read is %string:string = (0..heads.size()).reduce([:]) -> read, index {
+            let key = parts[heads[index]];
+            confirm key =~ m/^[a-z0-9][a-z]$/
+                else throw self.refusal(
+                    heads[index],
+                    "a keyword is a letter or digit and a letter"
+                );
+            confirm !read.has(key)
+                else throw self.refusal(heads[index], "a keyword is there twice");
+            read + [key: self.value(index)];
+        };
+        let keywords is @string = read.keys().ordering().map() -> key {
+            let value = read[key];
+            if value == "": key else: key + "-" + value;
+        };
+        (attributes.ordering() + keywords).join("-");
+    }
+
+    hidden value(index is int) is string {
+        let following = index + 1;
+        parts.slice(
+            heads[index] + 1,
+            if following < heads.size(): heads[following] else: parts.size()
+        ).join("-");
+    }
+
+    hidden refusal(index is int, reason is string) is LocaleError {
+        LocaleError.tag("", SubtagOffset(parts, index).int() - 1, reason);
+    }
+}
+
+// What the extension t holds: the tag of a language, then fields of a letter and a digit, each with its values.
+hidden object TransformedContent {
+    has parts is @string;
+
+    TransformedContent(parts is @string) {
+        self.parts = parts;
+    }
+
+    // In canonical order; LocaleError.tag with the offset in it.
+    string() is string {
+        let heads is @int = (0..parts.size()).filter() -> index {
+            parts[index] =~ m/^[a-z][0-9]$/;
+        };
+        let start = if heads.size() == 0: parts.size() else: heads[0];
+        let source is @string = if start == 0: [] else: [self.language(start)];
+        let read is %string:string = (0..heads.size()).reduce([:]) -> read, index {
+            let head = heads[index];
+            let following = index + 1;
+            let end = if following < heads.size(): heads[following] else: parts.size();
+            confirm end > head + 1 else throw self.refusal(head, "a field has a value");
+            confirm !read.has(parts[head]) else throw self.refusal(head, "a field is there twice");
+            for head + 1..end -> at {
+                confirm parts[at].length() >= 3
+                    else throw self.refusal(at, "a value has 3 to 8 letters and digits");
+            }
+            read + [parts[head]: parts.slice(head + 1, end).join("-")];
+        };
+        let fields is @string = read.keys().ordering().map() -> key {
+            key + "-" + read[key];
+        };
+        (source + fields).join("-");
+    }
+
+    hidden language(end is int) is string {
+        let tag = LanguageTagText(parts.take(end).join("-")).tag();
+        confirm tag::Parts::language != "" && tag::Parts::suffix == ""
+            else throw self.refusal(0, "a language is transformed");
+        tag::Parts::text.lower();
+    }
+
+    hidden refusal(index is int, reason is string) is LocaleError {
+        LocaleError.tag("", SubtagOffset(parts, index).int() - 1, reason);
+    }
+}
+
+// A language range: `*`, or the beginning of tags, in small letters.
+hidden object LanguageRange {
+    has text is string;
+
+    LanguageRange(origin is string) {
+        confirm origin.length() <= 255
+            && origin =~ m/^(?:\*|[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*)$/
+            else throw LocaleError.range(origin);
+        text = origin.lower();
+    }
+
+    string() is string {
+        text;
+    }
+}
+
+// The place of each range among those wanted.
+hidden object LanguageRanks {
+    has places is %string:int;
+
+    LanguageRanks(ranges is @string) {
+        places = (0..ranges.size()).reduce([:]) -> found, index {
+            let range = LanguageRange(ranges[index]).string();
+            if found.has(range): found else: found + [range: index];
+        };
+    }
+
+    // The place of the first range that covers a tag in small letters, or -1.
+    rank(tag is string) is int {
+        let parts = tag.split("-");
+        (1..parts.size() + 1).reduce(places["*"] else -1) -> best, width {
+            let found = places[parts.take(width).join("-")] else -1;
+            if found >= 0 && (best < 0 || found < best): found else: best;
+        };
+    }
+}
+
+// Where the data of a locale is looked for after its own tag.
+hidden object LocaleParents {
+    has origin is string;
+
+    LocaleParents(origin is string) {
+        self.origin = origin;
+    }
+
+    chain() is @string {
+        if origin == "root" {
+            return [origin];
+        }
+        let named = CldrParents().parent(origin);
+        let parent = if named != "" {
+            named;
+        }
+        else {
+            if origin.contains("-"): origin =~ s/-[^-]*$// else: "root";
+        };
+        [origin] + LocaleParents(parent).chain();
+    }
+}
+
+test "a locale is a canonical tag" {
+    let forms = [
+        "EN-latn-us": "en-Latn-US",
+        "sR-lATN-rs": "sr-Latn-RS",
+        "iw": "he",
+        "de-dd": "de-DE",
+        "zh-yue-HK": "yue-HK",
+        "zh-min-nan": "nan",
+        "sgn-ase": "ase",
+        "i-klingon": "tlh",
+        "i-default": "i-default",
+        "en-GB-oed": "en-GB-oxendict",
+        "ja-Latn-hepburn-heploc": "ja-Latn-hepburn-alalc97",
+        "es-419": "es-419",
+        "X-Own-1": "x-own-1",
+        "en-x-A": "en-x-a",
+        "en-t-JP-m0-true-d0-ascii": "en-t-jp-d0-ascii-m0-true",
+        "en-u-nu-thai-ca-buddhist-foo-bar": "en-u-ca-buddhist-foo-bar-nu-thai",
+        "en-u-foo-bar-nu-thai": "en-u-bar-foo-nu-thai",
+        "en-u-co-t-de-a-bb": "en-a-bb-t-de-u-co"
+    ];
+    for forms.keys() -> written {
+        test.is(Locale(written).string(), forms[written]);
+    }
+    test.is(Locale(language: "EN", region: "us").string(), "en-US");
+    test.is(Locale(language: "zh", script: "hant", region: "tw").string(), "zh-Hant-TW");
+    test.is(Locale(language: "sl", variants: ["ROZAJ", "BISKE"]).string(), "sl-rozaj-biske");
+}
+
+test "a locale tells its parts, empty when it has none" {
+    let locale = Locale("sl-Latn-IT-rozaj-1994-a-foo-u-attr-ca-buddhist-kn-x-own");
+    test.is(locale.language(), "sl");
+    test.is(locale.script(), "Latn");
+    test.is(locale.region(), "IT");
+    test.is(locale.variants(), ["rozaj", "1994"]);
+    test.is(locale.keyword("ca"), Maybe.some("buddhist"));
+    test.is(locale.keyword("kn"), Maybe.some(""));
+    test.is(locale.keyword("nu") else "latn", "latn");
+    test.is(locale.keywords(), ["ca": "buddhist", "kn": ""]);
+    test.is(locale.attributes(), ["attr"]);
+    test.is(locale.extension("a"), ["foo"]);
+    test.is(locale.extensions(), ["a", "u"]);
+    test.is(locale.private_use(), ["own"]);
+    test.is(locale.base().string(), "sl-Latn-IT-rozaj-1994");
+    test.is(Locale("sgn-abc").extlangs(), ["abc"]);
+
+    let plain = Locale("en");
+    test.is(plain.script() + plain.region(), "");
+    test.is(plain.keywords().size() + plain.attributes().size() + plain.extension("u").size(), 0);
+    test.ok(plain.base() == plain && plain < Locale("fr"));
+    test.is(Locale("x-own").language(), "");
+    test.is(Locale("x-own").base().string(), "und");
+}
+
+test "a tag that is none is refused where it goes wrong" {
+    let refused = (tag is string) is int {
+        try {
+            Locale(tag);
+            -1;
+        }
+        catch LocaleError.tag(text, offset, _) {
+            test.is(text, tag);
+            offset;
+        };
+    };
+    test.is(refused(""), 0);
+    test.is(refused("e"), 0);
+    test.is(refused("en_US"), 2);
+    test.is(refused("de@euro"), 2);
+    test.is(refused("\u{212a}a"), 0);
+    test.is(refused("en--US"), 3);
+    test.is(refused("en-US-"), 6);
+    test.is(refused("en-US-Latn"), 6);
+    test.is(refused("en-u"), 3);
+    test.is(refused("en-x"), 3);
+    test.is(refused("sl-rozaj-ROZAJ"), 9);
+    test.is(refused("ja-heploc-alalc97"), 10);
+    test.is(refused("en-a-bb-a-cc"), 8);
+    test.is(refused("en-u-ca-buddhist-ca-roc"), 17);
+    test.is(refused("en-a-bb-u-foo-foo"), 14);
+    test.is(refused("en-u-c1-foo"), 5);
+    test.is(refused("en-t-de-m0"), 8);
+    test.is(refused("en-t-m0-ab"), 8);
+    test.is(refused("en-t-m0-abc-m0-abc"), 12);
+    test.is(refused("a".repeat(256)), 255);
+    test.throws(LocaleError) {
+        Locale(language: "en-US", region: "US");
+    };
+    test.throws(LocaleError) {
+        Locale(language: "en", script: "US");
+    };
+    test.throws(LocaleError) {
+        Locale(language: "en", region: "Latn");
+    };
+    test.throws(LocaleError) {
+        Locale(language: "en", variants: ["US"]);
+    };
+}
+
+test "likely subtags fill script and region and keep the rest" {
+    let forms = [
+        "ru": "ru-Cyrl-RU",
+        "und": "en-Latn-US",
+        "sr-ME": "sr-Latn-ME",
+        "en-GB": "en-Latn-GB",
+        "und-Cyrl": "ru-Cyrl-RU",
+        "und-JP": "ja-Jpan-JP",
+        "de-CH-1996": "de-Latn-CH-1996",
+        "ja-u-ca-japanese": "ja-Jpan-JP-u-ca-japanese",
+        "zh-Hant": "zh-Hant-TW",
+        "zh-TW": "zh-Hant-TW",
+        "x-private": "x-private"
+    ];
+    for forms.keys() -> written {
+        test.is(Locale(written).likely().string(), forms[written]);
+    }
+}
+
+test "data is looked for from the locale up to the root" {
+    test.is(Locale("de-CH-1996-u-ca-iso8601").fallbacks(), ["de-CH-1996", "de-CH", "de", "root"]);
+    test.is(Locale("en-AU").fallbacks(), ["en-AU", "en-001", "en", "root"]);
+    test.is(Locale("zh-Hant").fallbacks(), ["zh-Hant", "root"]);
+    test.is(Locale("x-own").fallbacks(), ["und", "root"]);
+}
+
+test "a range covers whole subtags" {
+    test.ok(Locale("en-US").matches("EN") && Locale("en-US").matches("en-us"));
+    test.ok(Locale("en-US").matches("*"));
+    test.ok(!Locale("en-GB").matches("en-US") && !Locale("eng").matches("en"));
+    for ["en-*", "en_US", "en--US", "", "e1", "abcdefghi"] -> range {
+        test.throws(LocaleError) {
+            Locale("en").matches(range);
+        };
+    }
+}
+
+test "the best locale is the first range that is one of them after shortening" {
+    let few = Locales("en-US", "en-GB", "de-DE", "de", "fr-CA", "zh-Hant", "DE");
+    let best = (range is string) is string {
+        (few.best(range) else Locale("und")).string();
+    };
+    test.is(best("en"), "und");
+    test.is(best("de"), "de");
+    test.is(best("fr-FR"), "und");
+    test.is(best("de-DE-1996"), "de-DE");
+    test.is(best("EN-gb"), "en-GB");
+    test.is(best("de-CH"), "de");
+    test.is(best("zh-Hant-CN-x-private"), "zh-Hant");
+    test.is(best("*"), "und");
+    test.is((few.best("*", "fr", "de-AT", "en-GB") else Locale("und")).string(), "de");
+    test.is((few.best(["pt", "en-US"]) else Locale("und")).string(), "en-US");
+    test.is((few.best([Locale("fr-CA-u-nu-latn")]) else Locale("und")).string(), "fr-CA");
+    test.ok(few.best([Locale("pt")]) == Maybe<Locale>.none);
+    test.throws(LocaleError) {
+        few.best("en_US");
+    };
+}
+
+test "all that match come by the ranges, then in their own order, each once" {
+    let few = Locales("en-US", "de-CH", "en", "DE-ch", "fr", "de");
+    let matching = (ranges is @string) is string {
+        let found is @string = few.matching(ranges).map() -> locale {
+            locale.string();
+        };
+        found.join(" ");
+    };
+    test.is(matching(["de", "en"]), "de-CH de en-US en");
+    test.is(matching(["en-US", "*"]), "en-US de-CH en fr de");
+    test.is(matching(["*", "de"]), "en-US de-CH en fr de");
+    test.is(matching(["pt"]), "");
+    test.is(matching([]), "");
+    test.is(few.matching("fr", "FR", "en").size(), 3);
+    test.is(Locales([Locale("en"), Locale("de")]).items().size(), 2);
+}
+
+test "the versions of the data are dates and numbers" {
+    let data = LocaleDataVersion();
+    test.ok(data.registry() =~ m/^\d{4}-\d\d-\d\d$/ && data.currencies() =~ m/^\d{4}-\d\d-\d\d$/);
+    for [data.cldr(), data.unicode(), data.collation_cldr(), data.icu(), data.uca()] -> version {
+        test.ok(version =~ m/^\d+\.\d+(?:\.\d+)?$/);
+    }
+}

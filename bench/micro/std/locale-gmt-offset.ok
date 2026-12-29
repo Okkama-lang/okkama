@@ -2,12 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/date_time" take GregorianLocaleData, DateStyle, TimeStyle, DateTimeStyle;
-import "locale/tag" take Locale;
-import "time/date" take Date, Weekday;
-import "time/day" take TimeOfDay;
-import "locale/date_time" take LocalizedGmtOffset;
-import "locale/internal/zone_names" take CldrZoneNames;
+import "locale/date" take LocaleDates, NameWidth;
 import "time/duration" take Duration;
 
 // The sum of the code points of a text.
@@ -23,9 +18,8 @@ object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let data = GregorianLocaleData(Locale(["en", "de", "fr"][i % 3]));
         let offset = Duration(seconds: ((i % 52 - 24) * 1800).rat());
-        let total = Codes().of(LocalizedGmtOffset(offset: offset, data: data, table: CldrZoneNames(), wide: i % 2 == 0).string());
+        let total = Codes().of(LocaleDates(["en", "de", "fr"][i % 3]).offset(offset, if i % 2 == 0: NameWidth.wide else: NameWidth.short));
         self.run(i + 1, n, acc + total % 7);
     }
 }

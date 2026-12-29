@@ -1,8 +1,8 @@
 module runtime/decimal v1.0.0;
 
-// The native layer under i18n/gettext, math/decimal: the calls those modules
-// make into the host runtime. Programs use those modules instead; these
-// declarations may change with the runtime.
+// The native layer under math/decimal: the calls that module makes into the
+// host runtime. Programs use that module instead; these declarations may
+// change with the runtime.
 
 // Backend-neutral exact decimal decomposition. Every runtime provider must
 // implement this contract without a binary floating-point round trip.

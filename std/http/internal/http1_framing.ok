@@ -1,0 +1,224 @@
+module http/internal/http1_framing v1.0.0;
+
+// Where the body of an HTTP/1.1 message ends, and whether the connection carries another message after it (RFC 9112 §6, §9.3).
+//
+// Internal to the http modules; programs do not import it.
+
+import "http" take Headers, HttpError, HttpVersion, Method, RequestHead, ResponseHead, Status,
+    StatusClass;
+import "http/internal/common_fields" take ContentLengthField;
+import "http/internal/http1_head" take Http1HeadText;
+
+// How a body ends: there is none, it has a length, chunks say it, or the connection does. After handed_over the connection
+// speaks another protocol.
+enum Http1Ending = (empty, fixed(length is int), chunked, closing, handed_over);
+
+// The framing of one message.
+object Http1Framing {
+    has ending is Http1Ending;
+    has persistent is bool;
+
+    // Of a request. HttpError.message when its fields contradict each other.
+    Http1Framing(head is RequestHead) {
+        let fields = Http1FramingFields(head::Head::headers, head::Head::version);
+        ending = fields.ending(Http1Ending.empty);
+        persistent = fields.persistent();
+    }
+
+    // Of a response to method. Fields do not give a body to a response that cannot have one.
+    Http1Framing(head is ResponseHead, method is Method) {
+        let status = head::Head::status;
+        let class = head::Head::class;
+        let fields = Http1FramingFields(head::Head::headers, head::Head::version);
+        let found = if status == Status.switching_protocols
+            || (method == Method.connect && class == StatusClass.successful) {
+            Http1Ending.handed_over;
+        }
+        else {
+            if class == StatusClass.informational
+                || status == Status.no_content
+                || status == Status.not_modified
+                || method == Method.head {
+                Http1Ending.empty;
+            }
+            else {
+                fields.ending(Http1Ending.closing);
+            }
+        };
+        ending = found;
+        persistent = found != Http1Ending.closing
+            && found != Http1Ending.handed_over
+            && fields.persistent();
+    }
+
+    // How the body ends.
+    ending() is Http1Ending {
+        ending;
+    }
+
+    // Whether the connection carries another message once the body is over.
+    persistent() is bool {
+        persistent;
+    }
+
+    // The length of the body when the head says it.
+    length() is Maybe<int> {
+        match ending {
+            case Http1Ending.empty: Maybe.some(0);
+            case Http1Ending.fixed(length): Maybe.some(length);
+            case _: Maybe<int>.none;
+        }
+    }
+}
+
+// What the fields of a message say about its framing.
+hidden object Http1FramingFields {
+    has headers is Headers;
+    has version is HttpVersion;
+
+    Http1FramingFields(headers is Headers, version is HttpVersion) {
+        self.headers = headers;
+        self.version = version;
+    }
+
+    // How the body ends; unsaid when the fields do not tell.
+    ending(unsaid is Http1Ending) is Http1Ending {
+        let codings = headers.values("Transfer-Encoding");
+        let lengths = headers.values("Content-Length");
+        if codings.size() > 0 {
+            // Of a message with both, two readers would find two ends (RFC 9112 §6.3).
+            confirm lengths.size() == 0
+                else throw HttpError.message("Transfer-Encoding stands beside Content-Length");
+            confirm version == HttpVersion.http_1_1
+                else throw HttpError.message("Transfer-Encoding in HTTP/1.0");
+            confirm codings.size() == 1 && codings[0].lower() == "chunked"
+                else throw HttpError.message("a transfer coding other than chunked");
+            return Http1Ending.chunked;
+        }
+        if lengths.size() == 0 {
+            return unsaid;
+        }
+        Http1Ending.fixed(ContentLengthField(lengths).length());
+    }
+
+    // Whether the connection stays: in HTTP/1.1 unless a side closes it, in HTTP/1.0 when both keep it.
+    persistent() is bool {
+        let options = headers.list("Connection");
+        if options.size() == 0 {
+            return version == HttpVersion.http_1_1;
+        }
+        let words is @string = options.map() -> option {
+            option.lower();
+        };
+        !words.contains("close")
+            && (version == HttpVersion.http_1_1 || words.contains("keep-alive"));
+    }
+}
+
+hidden object FramingTesting {
+    FramingTesting();
+
+    // Of a request with the fields, each "Name: value".
+    request(fields is ...string) is Http1Framing {
+        let lines is @string = fields...;
+        Http1Framing(
+            Http1HeadText("POST / HTTP/1.1\r\nHost: a\r\n" + self.text(lines) + "\r\n").request()
+        );
+    }
+
+    // Of the response to method that begins with start.
+    response(start is string, method is Method, fields is ...string) is Http1Framing {
+        let lines is @string = fields...;
+        Http1Framing(Http1HeadText(start + "\r\n" + self.text(lines) + "\r\n").response(), method);
+    }
+
+    hidden text(lines is @string) is string {
+        let whole is @string = lines.map() -> line {
+            line + "\r\n";
+        };
+        whole.join("");
+    }
+}
+
+test "the fields of a request say where its body ends" {
+    let testing = FramingTesting();
+    test.is(testing.request().ending(), Http1Ending.empty);
+    test.is(testing.request().length(), Maybe.some(0));
+    test.is(testing.request("Content-Length: 0").ending(), Http1Ending.fixed(0));
+    test.is(
+        testing.request("Content-Length: 5", "Content-Length: 5").ending(),
+        Http1Ending.fixed(5)
+    );
+    test.is(testing.request("Content-Length: 5 , 5").length(), Maybe.some(5));
+    test.is(
+        testing.request("Content-Length: 123456789012345678901234567890").length(),
+        Maybe.some(123456789012345678901234567890)
+    );
+    test.is(testing.request("transfer-encoding: Chunked").ending(), Http1Ending.chunked);
+    test.is(testing.request("Transfer-Encoding: chunked").length(), Maybe<int>.none);
+    for [
+        "Content-Length: -1",
+        "Content-Length: +1",
+        "Content-Length: 1.5",
+        "Content-Length: 1x",
+        "Content-Length:",
+        "Content-Length: 5, 6",
+        "Content-Length: 5,",
+        "Transfer-Encoding: gzip, chunked",
+        "Transfer-Encoding: chunked, chunked",
+        "Transfer-Encoding: identity",
+        "Transfer-Encoding:"
+    ] -> bad {
+        test.throws(HttpError) {
+            testing.request(bad);
+        };
+    }
+    test.throws(HttpError) {
+        testing.request("Content-Length: 5", "Transfer-Encoding: chunked");
+    };
+    test.throws(HttpError) {
+        Http1Framing(
+            Http1HeadText("POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n").request()
+        );
+    };
+}
+
+test "the status and the method decide whether a response has a body" {
+    let testing = FramingTesting();
+    let ok = "HTTP/1.1 200 OK";
+    test.is(testing.response(ok, Method.get).ending(), Http1Ending.closing);
+    test.is(testing.response(ok, Method.get, "Content-Length: 7").ending(), Http1Ending.fixed(7));
+    test.is(
+        testing.response(ok, Method.get, "Transfer-Encoding: chunked").ending(),
+        Http1Ending.chunked
+    );
+    test.is(testing.response(ok, Method.head, "Content-Length: 7").ending(), Http1Ending.empty);
+    test.is(testing.response(ok, Method.connect).ending(), Http1Ending.handed_over);
+    test.is(
+        testing.response("HTTP/1.1 101 Switching Protocols", Method.get).ending(),
+        Http1Ending.handed_over
+    );
+    // Some servers write a length here; the message ends with its head all the same (RFC 9112 §6.3).
+    for [
+        "HTTP/1.1 204 No Content",
+        "HTTP/1.1 304 Not Modified",
+        "HTTP/1.1 103 Early Hints"
+    ] -> start {
+        let framing = testing.response(start, Method.get, "Content-Length: 0");
+        test.is(framing.ending(), Http1Ending.empty);
+        test.ok(framing.persistent());
+    }
+}
+
+test "a connection stays by its version and its options" {
+    let testing = FramingTesting();
+    let length = "Content-Length: 0";
+    test.ok(testing.response("HTTP/1.1 200 OK", Method.get, length).persistent());
+    test.ok(!testing.response("HTTP/1.1 200 OK", Method.get).persistent());
+    test.ok(!testing.response("HTTP/1.1 200 OK", Method.get, length, "Connection: x, Close")
+        .persistent());
+    test.ok(!testing.response("HTTP/1.0 200 OK", Method.get, length).persistent());
+    test.ok(testing.response("HTTP/1.0 200 OK", Method.get, length, "Connection: Keep-Alive")
+        .persistent());
+    test.ok(!testing.response("HTTP/1.1 101 Switching Protocols", Method.get).persistent());
+}

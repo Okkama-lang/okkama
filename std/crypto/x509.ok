@@ -1,0 +1,943 @@
+module crypto/x509 v1.0.0;
+
+// X.509 certificates: who somebody is, signed by somebody whom others trust.
+//
+//     let certificate = Certificate(pem);
+//     certificate.names();                       // ["example.com", "www.example.com"]
+//     certificate.ends();                        // until when it is good
+//     certificate.subject().string();            // "C=US, O=Example, CN=example.com"
+//
+// Reading a certificate checks its form, not who made it. Whether to trust one is a question about a chain, a name and a
+// moment:
+//
+//     let chain = CertificateChain(pem);         // the server's own certificate first
+//     VerifiedCertificateChain(chain, "example.com").leaf();              // CertificateError says why not
+//     VerifiedCertificateChain(chain, "example.com", TrustedCertificates(company_pem)).leaf();
+//
+// The roots are the system's unless told; TrustedCertificates takes your own, and an empty one trusts nobody. The TLS and HTTP
+// clients check the chain of a server this way by themselves.
+//
+// Below the root a chain follows RFC 5280 strictly, as `openssl verify -x509_strict` does: a certificate that is not
+// self-issued names the key of its issuer in authorityKeyIdentifier, and an authority has a critical basicConstraints,
+// keyUsage and subjectKeyIdentifier. A certificate made by `openssl x509 -req` without `authorityKeyIdentifier=keyid` among
+// its extensions is refused, and CertificateError.invalid_chain names the rule.
+
+import "crypto/key" take ParsedPublicKey, KeyAlgorithm;
+import "encoding/pem" take PemEncoded;
+import "net/endpoint" take HostName;
+import "net/ip" take IpAddress, InvalidIpAddress;
+import "runtime/x509" as x509;
+import "time/clock" take Instant, SystemClock;
+import "time/duration" take Duration;
+import "collections/set" take Set, OrderedSet;
+
+// Why a certificate is not read or a chain is not trusted.
+enum CertificateError is Error = (
+    // It is not a certificate, or a part of it is not valid; reason says what.
+    invalid(reason is string),
+    // It uses something that is not read here; reason says what.
+    unsupported(reason is string),
+    // It is larger, or its chain is more tangled, than is taken from a stranger.
+    over_limit(reason is string),
+    // The moment is before its start.
+    not_yet_valid,
+    // The moment is after its end.
+    expired,
+    // It is for other names.
+    wrong_name,
+    // It is not for this use.
+    wrong_purpose,
+    // No trusted root is at the end of the chain.
+    untrusted,
+    // A certificate of the chain is not signed by the one that should have signed it.
+    wrong_signature,
+    // It has a critical extension that is not known here.
+    unknown_critical_extension,
+    // The chain breaks a rule; rule says which.
+    invalid_chain(rule is string),
+    // The roots of the system cannot be read.
+    no_system_roots(reason is string)
+);
+
+// A certificate. CertificateError.invalid when the text or the bytes are not one.
+object Certificate {
+    has der is @byte;
+    has starts, ends is int;
+
+    // From a PEM text with one certificate; CertificateChain reads several.
+    Certificate(pem is string) {
+        let blocks = CertificatePem(pem).blocks();
+        confirm blocks.size() == 1
+            else throw CertificateError.invalid(
+                "the PEM text holds " + blocks.size().string() + " certificates, not one"
+            );
+        let period = CertificatePeriod(blocks[0]).seconds();
+        der = blocks[0];
+        starts = period[0];
+        ends = period[1];
+    }
+
+    // From DER bytes.
+    Certificate(der is @byte) {
+        let period = CertificatePeriod(der).seconds();
+        self.der = der;
+        starts = period[0];
+        ends = period[1];
+    }
+
+    // The certificate as DER.
+    bytes() is @byte {
+        der;
+    }
+
+    // The certificate as a `CERTIFICATE` PEM text.
+    pem() is string {
+        PemEncoded("CERTIFICATE", der).string();
+    }
+
+    // Whose it is.
+    subject() is CertificateName {
+        self.name(false);
+    }
+
+    // Who signed it.
+    issuer() is CertificateName {
+        self.name(true);
+    }
+
+    // From when it is good.
+    starts() is Instant {
+        Instant(Duration(seconds: starts.rat()));
+    }
+
+    // Until when it is good, this second included.
+    ends() is Instant {
+        Instant(Duration(seconds: ends.rat()));
+    }
+
+    // The host names it is for, as it spells them: "example.com", "*.example.com".
+    names() is @string {
+        self.alternatives("DNS");
+    }
+
+    // The IP addresses it is for.
+    addresses() is @IpAddress {
+        self.alternatives("IP").map() -> address {
+            IpAddress(address);
+        };
+    }
+
+    // The public key.
+    public_key() is ParsedPublicKey {
+        ParsedPublicKey(x509.certificate_key(der));
+    }
+
+    // Whether it may sign other certificates.
+    authority() is bool {
+        self.constraints()[0] == 1;
+    }
+
+    // How many authorities may stand between it and the last certificate of a chain; none when it does not say.
+    path_limit() is Maybe<int> {
+        let found = self.constraints();
+        if found.size() == 2 {
+            Maybe.some(found[1]);
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // What its key may do; empty when it does not say.
+    key_usages() is Set<CertificateKeyUsage> {
+        let all = [
+            CertificateKeyUsage.digital_signature,
+            CertificateKeyUsage.content_commitment,
+            CertificateKeyUsage.key_encipherment,
+            CertificateKeyUsage.data_encipherment,
+            CertificateKeyUsage.key_agreement,
+            CertificateKeyUsage.key_cert_sign,
+            CertificateKeyUsage.crl_sign,
+            CertificateKeyUsage.encipher_only,
+            CertificateKeyUsage.decipher_only
+        ];
+        let bits = try {
+            x509.certificate_usages(der);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        };
+        let usages is @CertificateKeyUsage = bits.map() -> bit {
+            all[bit];
+        };
+        OrderedSet(usages);
+    }
+
+    // What it is for; empty when it does not say.
+    purposes() is Set<CertificatePurpose> {
+        let oids = try {
+            x509.certificate_extended_usages(der);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        };
+        let purposes is @CertificatePurpose = oids.map() -> oid {
+            PurposeOid(oid).purpose();
+        };
+        OrderedSet(purposes);
+    }
+
+    // All its extensions, in order.
+    extensions() is @CertificateExtension {
+        let marks = x509.certificate_extension_marks(der);
+        let values = x509.certificate_extension_values(der);
+        (0..marks.size()).map() -> index {
+            CertificateExtension(marks[index][0], marks[index][1] == "1", values[index]);
+        };
+    }
+
+    // The extension with that OID, such as "2.5.29.31"; none when it has no such.
+    extension(oid is string) is Maybe<CertificateExtension> {
+        let marks = x509.certificate_extension_marks(der);
+        for 0..marks.size() -> index {
+            if marks[index][0] == oid {
+                return Maybe.some(
+                    CertificateExtension(
+                        oid,
+                        marks[index][1] == "1",
+                        x509.certificate_extension_values(der)[index]
+                    )
+                );
+            }
+        }
+        Maybe<CertificateExtension>.none;
+    }
+
+    hidden name(issuer is bool) is CertificateName {
+        let groups = try {
+            x509.certificate_name(der, issuer);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        };
+        CertificateName(groups.map() -> group {
+            let attributes is @CertificateNameAttribute = group.map() -> attribute {
+                CertificateNameAttribute(attribute[0], attribute[1]);
+            };
+            attributes;
+        });
+    }
+
+    hidden alternatives(kind is string) is @string {
+        try {
+            x509.certificate_alternative_names(der, kind);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        }
+    }
+
+    hidden constraints() is @int {
+        try {
+            x509.certificate_authority(der);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        }
+    }
+}
+
+// What the key of a certificate may do.
+enum CertificateKeyUsage = (
+    // Sign what is not a certificate: a TLS handshake.
+    digital_signature,
+    // Sign so that the signer cannot deny it, a contract.
+    content_commitment,
+    // Encrypt keys, as RSA does in TLS 1.2.
+    key_encipherment,
+    // Encrypt data itself.
+    data_encipherment,
+    // Agree on a key with another one.
+    key_agreement,
+    // Sign certificates.
+    key_cert_sign,
+    // Sign lists of revoked certificates.
+    crl_sign,
+    // With key_agreement: only encrypt.
+    encipher_only,
+    // With key_agreement: only decrypt.
+    decipher_only
+);
+
+// What a certificate is for.
+enum CertificatePurpose = (
+    // A TLS server.
+    server,
+    // A TLS client.
+    client,
+    // Programs that are signed.
+    code_signing,
+    // Letters, S/MIME.
+    email,
+    // Proofs of when something was.
+    time_stamping,
+    // Answers whether a certificate is revoked.
+    ocsp_signing,
+    // Everything.
+    any,
+    // Something else, by its OID.
+    other(oid is string)
+);
+
+// Who a certificate names, as subject or issuer: "C=US, O=Example, CN=example.com".
+object CertificateName {
+    has groups is @@CertificateNameAttribute;
+
+    // Its groups, in order; nearly always each has one attribute.
+    CertificateName(groups is @@CertificateNameAttribute) {
+        self.groups = groups;
+    }
+
+    // The common name, CN; the last when there are several. Certificates of servers often have none: ask names() of the
+    // certificate for whom it is.
+    common_name() is Maybe<string> {
+        let found = self.values("2.5.4.3");
+        if found.size() == 0 {
+            Maybe<string>.none;
+        }
+        else {
+            Maybe.some(found.last());
+        }
+    }
+
+    // The values of the attribute with that OID, such as "2.5.4.10", the organization.
+    values(oid is string) is @string {
+        groups.reduce([]) -> found, group {
+            let same = group.filter() -> attribute {
+                attribute.oid() == oid;
+            };
+            found + same.map() -> attribute {
+                attribute.value();
+            };
+        };
+    }
+
+    // The groups.
+    groups() is @@CertificateNameAttribute {
+        groups;
+    }
+
+    // The name to read, with the usual short names of attributes and an OID for the others. A sign that separates is written
+    // with a backslash before it.
+    string() is string {
+        let parts is @string = groups.map() -> group {
+            let attributes is @string = group.map() -> attribute {
+                attribute.string();
+            };
+            attributes.join(" + ");
+        };
+        parts.join(", ");
+    }
+}
+
+// An attribute of a name, such as the common name.
+object CertificateNameAttribute {
+    has oid, value is string;
+
+    // An OID, such as "2.5.4.3", and its text.
+    CertificateNameAttribute(oid is string, value is string) {
+        self.oid = oid;
+        self.value = value;
+    }
+
+    // The OID.
+    oid() is string {
+        oid;
+    }
+
+    // The text.
+    value() is string {
+        value;
+    }
+
+    // The attribute to read: "CN=example.com".
+    string() is string {
+        let label = match oid {
+            case "2.5.4.3": "CN";
+            case "2.5.4.5": "serialNumber";
+            case "2.5.4.6": "C";
+            case "2.5.4.7": "L";
+            case "2.5.4.8": "ST";
+            case "2.5.4.9": "street";
+            case "2.5.4.10": "O";
+            case "2.5.4.11": "OU";
+            case "0.9.2342.19200300.100.1.1": "UID";
+            case "0.9.2342.19200300.100.1.25": "DC";
+            case "1.2.840.113549.1.9.1": "emailAddress";
+            else {
+                oid;
+            }
+        };
+        let written = ["\\", ",", "+", "=", "\""].reduce(value) -> text, sign {
+            text.replace(sign, "\\" + sign);
+        };
+        label + "=" + written;
+    }
+}
+
+// An extension of a certificate.
+object CertificateExtension {
+    has oid is string;
+    has critical is bool;
+    has der is @byte;
+
+    // Its OID, whether it is critical, and its value.
+    CertificateExtension(oid is string, critical is bool, der is @byte) {
+        self.oid = oid;
+        self.critical = critical;
+        self.der = der;
+    }
+
+    // The OID, such as "2.5.29.17".
+    oid() is string {
+        oid;
+    }
+
+    // Whether whoever does not know it refuses the certificate.
+    critical() is bool {
+        critical;
+    }
+
+    // The value as DER.
+    bytes() is @byte {
+        der;
+    }
+}
+
+// Certificates as a server sends them: its own first, then those of the authorities. Nobody has checked them yet.
+object CertificateChain {
+    has certificates is @Certificate;
+
+    // From a PEM text, such as the fullchain.pem of Let's Encrypt.
+    CertificateChain(pem is string) {
+        certificates = CertificateList(CertificatePem(pem).certificates()).some();
+    }
+
+    // From certificates, at least one.
+    CertificateChain(certificates is @Certificate) {
+        self.certificates = CertificateList(certificates).some();
+    }
+
+    // The same, listed.
+    CertificateChain(certificates is ...Certificate) {
+        let listed is @Certificate = certificates...;
+        self.certificates = CertificateList(listed).some();
+    }
+
+    // The certificates, in order.
+    certificates() is @Certificate {
+        certificates;
+    }
+
+    // The first: that of the server itself.
+    leaf() is Certificate {
+        certificates[0];
+    }
+}
+
+// The authorities whose word is taken.
+role TrustStore {
+    // Their certificates.
+    certificates() is @Certificate;
+}
+
+// The authorities that the operating system trusts. SSL_CERT_FILE and SSL_CERT_DIR name others.
+object SystemTrustStore does TrustStore {
+    // The system's.
+    SystemTrustStore();
+
+    // Their certificates, read from the system now; CertificateError.no_system_roots when that fails.
+    certificates() is @Certificate {
+        let found = try {
+            x509.system_certificates();
+        }
+        catch failure is NativeFailure {
+            throw CertificateError.no_system_roots(failure.message());
+        };
+        found.map() -> der {
+            Certificate(der);
+        };
+    }
+}
+
+// The authorities that you name: a company's own, or a test's. None at all trusts nobody.
+object TrustedCertificates does TrustStore {
+    has certificates is @Certificate;
+
+    // From a PEM text with any number of certificates.
+    TrustedCertificates(pem is string) {
+        certificates = CertificatePem(pem).certificates();
+    }
+
+    // From certificates.
+    TrustedCertificates(certificates is @Certificate) {
+        self.certificates = certificates;
+    }
+
+    // The same, listed.
+    TrustedCertificates(certificates is ...Certificate) {
+        self.certificates = certificates...;
+    }
+
+    // The certificates.
+    certificates() is @Certificate {
+        certificates;
+    }
+}
+
+// Whom a certificate must name: a host or an address.
+object CertificateIdentity {
+    has kind is CertificateIdentityKind;
+    has name is string;
+
+    // From a text: an IP address when it is one, a host name otherwise.
+    CertificateIdentity(name is string) {
+        let address = try {
+            Maybe.some(IpAddress(name));
+        }
+        catch failure is InvalidIpAddress {
+            Maybe<IpAddress>.none;
+        };
+        kind = match address {
+            case Maybe.some(_found): CertificateIdentityKind.ip;
+            case Maybe.none: CertificateIdentityKind.dns;
+        };
+        self.name = match address {
+            case Maybe.some(found): found.string();
+            case Maybe.none: HostName(name).ascii();
+        };
+    }
+
+    // A host.
+    CertificateIdentity(host is HostName) {
+        kind = CertificateIdentityKind.dns;
+        name = host.ascii();
+    }
+
+    // An address.
+    CertificateIdentity(address is IpAddress) {
+        kind = CertificateIdentityKind.ip;
+        name = address.string();
+    }
+
+    // Which of the two it is.
+    kind() is CertificateIdentityKind {
+        kind;
+    }
+
+    // The host name in ASCII, or the address.
+    string() is string {
+        name;
+    }
+}
+
+// What a certificate names.
+enum CertificateIdentityKind = (
+    // A host name.
+    dns,
+    // An IP address.
+    ip
+);
+
+// A chain that is trusted for a host. The first question checks it, and throws CertificateError when it is not.
+object VerifiedCertificateChain {
+    has chain is CertificateChain;
+    has identity is CertificateIdentity;
+    has trust is TrustStore;
+    has purpose is CertificatePurpose;
+    has at is Instant;
+
+    // The chain that somebody presented as host, a host name or an IP address, at a moment, now unless told. It is checked for
+    // a TLS server, or for CertificatePurpose.client; CertificateError.unsupported for another purpose.
+    VerifiedCertificateChain(
+        chain is CertificateChain,
+        host is string,
+        trust is TrustStore = SystemTrustStore(),
+        purpose is CertificatePurpose = CertificatePurpose.server,
+        at is Instant = SystemClock().instant()
+    ) {
+        self.chain = chain;
+        identity = CertificateIdentity(host);
+        self.trust = trust;
+        self.purpose = purpose;
+        self.at = at;
+    }
+
+    // The same with a host or an address that is known to be one.
+    VerifiedCertificateChain(
+        chain is CertificateChain,
+        host is CertificateIdentity,
+        trust is TrustStore = SystemTrustStore(),
+        purpose is CertificatePurpose = CertificatePurpose.server,
+        at is Instant = SystemClock().instant()
+    ) {
+        self.chain = chain;
+        identity = host;
+        self.trust = trust;
+        self.purpose = purpose;
+        self.at = at;
+    }
+
+    // The certificates from the first of the chain to the trusted root.
+    certificates() is @Certificate {
+        once let path is @Certificate = self.path();
+        path;
+    }
+
+    // The first: that of the host itself.
+    leaf() is Certificate {
+        self.certificates()[0];
+    }
+
+    hidden path() is @Certificate {
+        let supplied is @@byte = chain.certificates().map() -> certificate {
+            certificate.bytes();
+        };
+        let roots is @@byte = trust.certificates().map() -> certificate {
+            certificate.bytes();
+        };
+        let verified = try {
+            x509.verify_chain(
+                supplied,
+                roots,
+                if identity.kind() == CertificateIdentityKind.dns: "DNS" else: "IP",
+                identity.string(),
+                at.unix_duration()::Span::seconds.string(),
+                PurposeName(purpose).oid()
+            );
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        };
+        verified.map() -> der {
+            Certificate(der);
+        };
+    }
+}
+
+// Why the runtime refused a certificate, as a CertificateError; net/tls, which has a server's chain checked there, asks too.
+object CertificateRefusal {
+    has failure is NativeFailure;
+
+    // The failure of the runtime.
+    CertificateRefusal(failure is NativeFailure) {
+        self.failure = failure;
+    }
+
+    // The error to throw.
+    error() is CertificateError {
+        let message = failure.message();
+        match failure.code() {
+            case "resource_exhausted": CertificateError.over_limit(message);
+            case "unsupported": CertificateError.unsupported(message);
+            case "permission_denied": CertificateVerdict(message).error();
+            else {
+                CertificateError.invalid(message);
+            }
+        };
+    }
+}
+
+// The verdict of a check: a word, and for a broken rule ": " and the rule.
+hidden object CertificateVerdict {
+    has text is string;
+
+    CertificateVerdict(text is string) {
+        self.text = text;
+    }
+
+    error() is CertificateError {
+        match text {
+            case "not_yet_valid": CertificateError.not_yet_valid;
+            case "expired": CertificateError.expired;
+            case "invalid_name": CertificateError.wrong_name;
+            case "invalid_purpose": CertificateError.wrong_purpose;
+            case "untrusted": CertificateError.untrusted;
+            case "invalid_signature": CertificateError.wrong_signature;
+            case "unknown_critical_extension": CertificateError.unknown_critical_extension;
+            else {
+                CertificateError.invalid_chain(text.replace("invalid_chain: ", ""));
+            }
+        };
+    }
+}
+
+// The times of a certificate, whose form the runtime checks on the way.
+hidden object CertificatePeriod {
+    has der is @byte;
+
+    CertificatePeriod(der is @byte) {
+        self.der = der;
+    }
+
+    seconds() is @int {
+        try {
+            x509.certificate_period(der);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        }
+    }
+}
+
+// The certificates of a PEM text, which holds nothing else.
+hidden object CertificatePem {
+    has text is string;
+
+    CertificatePem(text is string) {
+        self.text = text;
+    }
+
+    blocks() is @@byte {
+        try {
+            x509.pem_certificates(text);
+        }
+        catch failure is NativeFailure {
+            throw CertificateRefusal(failure).error();
+        }
+    }
+
+    certificates() is @Certificate {
+        self.blocks().map() -> der {
+            Certificate(der);
+        };
+    }
+}
+
+hidden object CertificateList {
+    has certificates is @Certificate;
+
+    CertificateList(certificates is @Certificate) {
+        self.certificates = certificates;
+    }
+
+    some() is @Certificate {
+        confirm certificates.size() > 0
+            else throw CertificateError.invalid("a chain has at least one certificate");
+        certificates;
+    }
+}
+
+hidden object PurposeOid {
+    has oid is string;
+
+    PurposeOid(oid is string) {
+        self.oid = oid;
+    }
+
+    purpose() is CertificatePurpose {
+        match oid {
+            case "1.3.6.1.5.5.7.3.1": CertificatePurpose.server;
+            case "1.3.6.1.5.5.7.3.2": CertificatePurpose.client;
+            case "1.3.6.1.5.5.7.3.3": CertificatePurpose.code_signing;
+            case "1.3.6.1.5.5.7.3.4": CertificatePurpose.email;
+            case "1.3.6.1.5.5.7.3.8": CertificatePurpose.time_stamping;
+            case "1.3.6.1.5.5.7.3.9": CertificatePurpose.ocsp_signing;
+            case "2.5.29.37.0": CertificatePurpose.any;
+            else {
+                CertificatePurpose.other(oid);
+            }
+        };
+    }
+}
+
+hidden object PurposeName {
+    has purpose is CertificatePurpose;
+
+    PurposeName(purpose is CertificatePurpose) {
+        self.purpose = purpose;
+    }
+
+    oid() is string {
+        match purpose {
+            case CertificatePurpose.server: "1.3.6.1.5.5.7.3.1";
+            case CertificatePurpose.client: "1.3.6.1.5.5.7.3.2";
+            else {
+                throw CertificateError.unsupported("a chain is checked for a TLS server or client");
+            }
+        };
+    }
+}
+
+// An authority and a certificate of 127.0.0.1 and localhost that it signed, P-256, until 2048.
+hidden const X509_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const X509_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+test "a certificate says whose it is, for what and until when" {
+    let certificate = Certificate(X509_TEST_CERTIFICATE);
+    test.is(certificate.subject().string(), "CN=localhost");
+    test.is(certificate.issuer().common_name(), Maybe.some("Okkama Test CA"));
+    test.is(certificate.names(), ["localhost"]);
+    test.is(
+        certificate.addresses().map() -> address {
+            address.string();
+        },
+        ["127.0.0.1"]
+    );
+    test.is(certificate.starts().string(), "2026-11-12T11:42:04Z");
+    test.is(certificate.ends().string(), "2048-10-07T11:42:04Z");
+    test.is(certificate.public_key().algorithm(), KeyAlgorithm.ecdsa_p256);
+    test.is(certificate.pem(), X509_TEST_CERTIFICATE);
+    test.is(Certificate(certificate.bytes()).pem(), X509_TEST_CERTIFICATE);
+}
+
+test "extensions, usages and the authority" {
+    let authority = Certificate(X509_TEST_CA);
+    test.ok(authority.authority());
+    test.is(authority.path_limit(), Maybe<int>.none);
+    test.ok(authority.key_usages().membership(CertificateKeyUsage.key_cert_sign));
+    let certificate = Certificate(X509_TEST_CERTIFICATE);
+    test.ok(!certificate.authority());
+    test.ok(certificate.purposes().membership(CertificatePurpose.server));
+    match certificate.extension("2.5.29.17") {
+        case Maybe.some(extension) {
+            test.is(extension.oid(), "2.5.29.17");
+            test.ok(!extension.critical() && extension.bytes()[0] == 48.byte());
+        }
+        case Maybe.none: test.ok(false);
+    }
+    test.ok(match certificate.extension("1.2.3") {
+        case Maybe.some(_extension): false;
+        case Maybe.none: true;
+    });
+    let oids is @string = certificate.extensions().map() -> extension {
+        extension.oid();
+    };
+    test.ok(oids.size() > 0 && oids.contains("2.5.29.17"));
+}
+
+test "an extension is what it was made of" {
+    let extension = CertificateExtension("2.5.29.19", true, [48.byte(), 0.byte()]);
+    test.is(extension.oid(), "2.5.29.19");
+    test.ok(extension.critical() && extension.bytes().size() == 2);
+}
+
+test "a name is read by OID and written as one line" {
+    let name = CertificateName([
+        [CertificateNameAttribute("2.5.4.6", "US")],
+        [
+            CertificateNameAttribute("2.5.4.10", "Smith, Jones + Co"),
+            CertificateNameAttribute("2.5.4.99", "x")
+        ],
+        [CertificateNameAttribute("2.5.4.3", "a")],
+        [CertificateNameAttribute("2.5.4.3", "b")]
+    ]);
+    test.is(name.string(), "C=US, O=Smith\\, Jones \\+ Co + 2.5.4.99=x, CN=a, CN=b");
+    test.is(name.common_name(), Maybe.some("b"));
+    test.is(name.values("2.5.4.3"), ["a", "b"]);
+    test.is(name.groups().size(), 4);
+    test.is(CertificateName([]).common_name(), Maybe<string>.none);
+    test.is(CertificateName([]).string(), "");
+}
+
+test "what is not a certificate" {
+    for ["", "certificate", X509_TEST_CA + X509_TEST_CERTIFICATE] -> text {
+        match test.throws(CertificateError) {
+            Certificate(text);
+        } {
+            case CertificateError.invalid(reason): test.ok(reason != "");
+            else {
+                test.ok(false);
+            }
+        }
+    }
+    let empty is @byte = [];
+    test.is(
+        test.throws(CertificateError) {
+            Certificate(empty);
+        },
+        CertificateError.invalid("the bytes are not a DER certificate")
+    );
+    test.is(
+        test.throws(CertificateError) {
+            CertificateChain("");
+        },
+        CertificateError.invalid("a chain has at least one certificate")
+    );
+    let foreign = PemEncoded("PUBLIC KEY", [1.byte()]).string();
+    test.is(
+        test.throws(CertificateError) {
+            TrustedCertificates(foreign);
+        },
+        CertificateError.invalid("a PEM block is PUBLIC KEY, not CERTIFICATE")
+    );
+}
+
+test "a chain is trusted for its names, its time and its roots" {
+    let chain = CertificateChain(X509_TEST_CERTIFICATE);
+    let trust = TrustedCertificates(X509_TEST_CA);
+    let verified = VerifiedCertificateChain(chain, "localhost", trust);
+    test.is(verified.leaf().bytes(), chain.leaf().bytes());
+    test.is(verified.certificates().size(), 2);
+    test.is(VerifiedCertificateChain(chain, "127.0.0.1", trust).certificates().size(), 2);
+    let refused = (
+        host is string,
+        trust is TrustStore,
+        purpose is CertificatePurpose,
+        at is int
+    ) is CertificateError {
+        test.throws(CertificateError) {
+            VerifiedCertificateChain(
+                chain,
+                host,
+                trust,
+                purpose,
+                Instant(Duration(seconds: at.rat()))
+            ).leaf();
+        };
+    };
+    let now = 1893456000;
+    let server = CertificatePurpose.server;
+    test.is(refused("example.com", trust, server, now), CertificateError.wrong_name);
+    test.is(refused("localhost", TrustedCertificates(), server, now), CertificateError.untrusted);
+    test.is(refused("localhost", trust, server, 0), CertificateError.not_yet_valid);
+    test.is(refused("localhost", trust, server, 4102444800), CertificateError.expired);
+    test.is(
+        refused("localhost", trust, CertificatePurpose.client, now),
+        CertificateError.wrong_purpose
+    );
+    test.is(
+        refused("localhost", trust, CertificatePurpose.other("1.2.3"), now),
+        CertificateError.unsupported("a chain is checked for a TLS server or client")
+    );
+}
+
+test "an identity is a host or an address" {
+    test.is(CertificateIdentity("EXAMPLE.test").kind(), CertificateIdentityKind.dns);
+    test.is(CertificateIdentity("EXAMPLE.test").string(), "example.test");
+    test.is(CertificateIdentity("::1").kind(), CertificateIdentityKind.ip);
+    test.is(CertificateIdentity(HostName("a.test")).string(), "a.test");
+    test.is(CertificateIdentity(IpAddress("127.0.0.1")).string(), "127.0.0.1");
+}
+
+test "a refusal of the runtime names the rule" {
+    let error = try {
+        x509.certificate_period([]);
+        CertificateError.expired;
+    }
+    catch failure is NativeFailure {
+        CertificateRefusal(failure).error();
+    };
+    test.is(error, CertificateError.invalid("the bytes are not a DER certificate"));
+    test.is(
+        CertificateVerdict("invalid_chain: a CA certificate has no keyUsage").error(),
+        CertificateError.invalid_chain("a CA certificate has no keyUsage")
+    );
+    test.is(CertificateVerdict("invalid_signature").error(), CertificateError.wrong_signature);
+}
+
+test "the roots of the system are asked for, not read, by naming them" {
+    let _trust is TrustStore = SystemTrustStore();
+    test.ok(true);
+}

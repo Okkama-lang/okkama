@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "encoding/pem" take PemEncoded, PemBlock, PemBlocks;
+import "encoding/error" take EncodingError;
+
+main() is int {
+    let c = Checks();
+    // What a refused codec says: the encoding and the place.
+    let told = (work is () is void) is string {
+        try { work(); "accepted"; }
+        catch EncodingError.malformed(encoding, offset) { "malformed " + encoding + " " + offset.string(); }
+        catch EncodingError.unrepresentable(encoding, offset) { "unrepresentable " + encoding + " " + offset.string(); }
+        catch EncodingError.unknown(name) { "unknown " + name; };
+    };
+    let one = PemEncoded("TEST DATA", @byte(1, 2)).string();
+    c = c.same_text("written", one, "-----BEGIN TEST DATA-----\nAQI=\n-----END TEST DATA-----\n");
+    c = c.same_text("the label", PemBlock(one).kind(), "TEST DATA");
+    c = c.same_int("the bytes", PemBlock(one).bytes()[1].int(), 2);
+    c = c.same_int("CR LF is read", PemBlock(one.replace("\n", "\r\n")).bytes().size(), 2);
+    let long is @byte = (0..49).map() -> index { index.byte(); };
+    c = c.same_ints("lines of 64", PemEncoded("A", long).string().split("\n").map() -> line { line.length(); }, [17, 64, 4, 15, 0]);
+    let chain = one + "\n" + PemEncoded("B", @byte(3)).string();
+    c = c.same_texts("blocks in order", PemBlocks(chain).map() -> block { block.kind(); }, ["TEST DATA", "B"]);
+    c = c.same_int("no blocks", PemBlocks("").map() -> block { block.kind(); }.size(), 0);
+    c = c.same_text("a lowercase label", told(() is void { let probe = PemEncoded("key", @byte(1)).string(); }), "malformed PEM 0");
+    c = c.same_text("two blocks where one is asked", told(() is void { let probe = PemBlock(chain).bytes(); }), "malformed PEM " + chain.length().string());
+    c = c.same_text("text before a block", told(() is void { let probe = PemBlock("x\n" + one).bytes(); }), "malformed PEM 0");
+    c.done();
+}

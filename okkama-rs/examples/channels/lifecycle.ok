@@ -2,8 +2,9 @@ module examples/channels/lifecycle v1.0.0;
 
 // A negative capacity is refused. A cancelled receive leaves the queue of
 // waiters, so the next value goes to the next receiver and is not lost.
+import "error" take InvalidArgument;
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, Receiving, InvalidChannelCapacity;
+import "async/channel" take Channel, Sending, Receiving;
 
 object Reader {
     has input is Receiving<int>;
@@ -20,7 +21,7 @@ async main() is int {
         let refused is Channel<int> = Channel(capacity: -1);
         "accepted";
     }
-    catch e is InvalidChannelCapacity {
+    catch e is InvalidArgument {
         "refused";
     };
     Stdout().writeln("capacity -1: " + invalid);

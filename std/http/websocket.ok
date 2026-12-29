@@ -1,134 +1,118 @@
 module http/websocket v1.0.0;
 
-// WebSocket connections (RFC 6455): messages, limits and close codes.
+// WebSocket connections (RFC 6455): messages, limits and errors.
 //
 //     for await connection -> message {
-//         await connection.send_text(message.text().upper());
+//         await connection.send(message.text().upper());
 //     }
-//     await connection.send_json(Json(JsonField("ok", true)));
-//     await connection.close(code: 1000, reason: "bye");
+//     await connection.send(Json(JsonField("ok", true)));
+//     await connection.close();
 //
-// A message is text or binary; asking a binary one for text is
-// WebSocketMessageIsNotText. message() throws WebSocketClosed once the
-// connection has closed, next() answers none, so a `for await` loop ends.
-// Messages are bounded by WebSocketLimits (16 MiB per message, 64 KiB per
-// frame, 16 queued by default). A server opens connections through
-// http/websocket_server, a client through http/websocket_client.
+// A server opens connections with WebSocketUpgrade (http/websocket_server), a client with WebSocketConnecting
+// (http/websocket_client). The loop ends when the connection has closed; message() throws WebSocketError.closed then.
+// Several tasks may send at once: each message goes out whole. Only one reads.
+//
+// Without limits of its own a side takes messages up to 16 MiB; see WebSocketLimits.
 
 import "encoding/utf" take Utf8Encoded;
-import "compare" take Order;
+import "error" take InvalidArgument;
+import "http" take HttpToken, Status;
 import "json" take Json, ParsedJson;
+
+// What goes wrong on a WebSocket connection.
+enum WebSocketError is Error = (
+    // The connection has closed, with the code and the reason of the side that closed it: 1005 when it named no code, 1006
+    // when the connection broke.
+    closed(code is int, reason is string),
+    // The other side broke the protocol or a limit, and the connection was closed with code.
+    violation(code is int, reason is string),
+    // The server answered the request for a WebSocket with this status instead of 101.
+    refused(status is Status),
+    // The server's 101 is not the answer to this handshake.
+    handshake(reason is string),
+    // A binary message was read as text.
+    binary
+);
 
 // Text or binary.
 enum WebSocketMessageKind = (text, binary);
 
-// One WebSocket message.
-role WebSocketMessage {
-    // Text or binary.
-    kind() is WebSocketMessageKind;
-    // The text; WebSocketMessageIsNotText for a binary message.
-    text() is string;
-    // The bytes; WebSocketMessageIsNotBinary for a text message.
-    bytes() is @byte;
+// One message: text, or bytes.
+object WebSocketMessage {
+    has kind is WebSocketMessageKind;
+    has text is string;
+    has bytes is @byte;
 
-    // A text message parsed as JSON (#220); a binary one is not text.
-    json() is Json;
-}
-
-// A text message.
-object TextWebSocketMessage does WebSocketMessage {
-    has origin is string;
-
-    // The text.
-    TextWebSocketMessage(origin is string) {
-        self.origin = origin;
-        Utf8Encoded(origin).bytes();
+    // A text message.
+    WebSocketMessage(text is string) {
+        kind = WebSocketMessageKind.text;
+        self.text = text;
+        bytes = [];
     }
 
-    // WebSocketMessageKind.text.
-    kind() is WebSocketMessageKind {
-        WebSocketMessageKind.text;
+    // A binary message.
+    WebSocketMessage(bytes is @byte) {
+        kind = WebSocketMessageKind.binary;
+        text = "";
+        self.bytes = bytes;
     }
 
-    // The text.
+    // Which of the two it is.
+    shows Message {
+        kind is WebSocketMessageKind {
+            kind;
+        }
+    }
+
+    // The text; WebSocketError.binary for a binary message.
     text() is string {
-        origin;
+        confirm kind == WebSocketMessageKind.text else throw WebSocketError.binary;
+        text;
     }
 
-    // WebSocketMessageIsNotBinary.
+    // The bytes; those of a text message are its UTF-8.
     bytes() is @byte {
-        throw WebSocketMessageIsNotBinary.not_binary;
+        if kind == WebSocketMessageKind.text: Utf8Encoded(text).bytes() else: bytes;
     }
 
-    // The text parsed as JSON.
+    // The text read as JSON; WebSocketError.binary for a binary message.
     json() is Json {
-        ParsedJson(origin).root();
+        ParsedJson(self.text()).root();
     }
 }
 
-// A binary message.
-object BinaryWebSocketMessage does WebSocketMessage {
-    has origin is @byte;
-
-    // The bytes.
-    BinaryWebSocketMessage(origin is @byte) {
-        self.origin = origin;
-    }
-
-    // WebSocketMessageKind.binary.
-    kind() is WebSocketMessageKind {
-        WebSocketMessageKind.binary;
-    }
-
-    // WebSocketMessageIsNotText.
-    text() is string {
-        throw WebSocketMessageIsNotText.not_text;
-    }
-
-    // The bytes.
-    bytes() is @byte {
-        origin;
-    }
-
-    // WebSocketMessageIsNotText.
-    json() is Json {
-        throw WebSocketMessageIsNotText.not_text;
-    }
-}
-
-// How large messages and frames may be, and how many wait to be read.
+// How large messages and frames may be, and how many wait.
 object WebSocketLimits {
-    has message_bytes is int;
-    has frame_bytes, queue is int;
+    has message_bytes, frame_bytes, queue is int;
 
-    // 16 MiB per message, 64 KiB per frame, 16 queued messages.
-    WebSocketLimits() {
-        message_bytes = 16777216;
-        frame_bytes = 65536;
-        queue = 16;
-    }
-
-    // The limits as given.
-    WebSocketLimits(message_bytes is int, frame_bytes is int, queue is int) {
-        confirm message_bytes.sign() > 0
-            && message_bytes.order((1073741824)) != Order.greater
-            && frame_bytes > 0
-            && frame_bytes <= 1048576
-            && queue > 0
-            && queue <= 1024
-            else throw WebSocketFailure.because("invalid budgets");
+    // The most bytes of a message, of one frame (a longer message is sent in several), and how many messages wait to be read
+    // or to be sent: 16 MiB, 64 KiB, 16. A message may have 1 GiB, a frame 1 MiB, a queue 1024.
+    WebSocketLimits(
+        message_bytes is int = 16777216,
+        frame_bytes is int = 65536,
+        queue is int = 16
+    ) {
+        confirm message_bytes > 0 && message_bytes <= 1073741824
+            else throw InvalidArgument.because(
+                "a message is limited to 1 byte at least and 1 GiB at most"
+            );
+        confirm frame_bytes > 0 && frame_bytes <= 1048576
+            else throw InvalidArgument.because(
+                "a frame is limited to 1 byte at least and 1 MiB at most"
+            );
+        confirm queue > 0 && queue <= 1024
+            else throw InvalidArgument.because("a queue holds 1 to 1024 messages");
         self.message_bytes = message_bytes;
         self.frame_bytes = frame_bytes;
         self.queue = queue;
     }
 
-    // Bytes per message.
-    message_bytes() is int {
-        message_bytes;
-    }
-
-    // Bytes per frame and messages queued.
+    // The limits.
     shows Limits {
+        message_bytes is int {
+            message_bytes;
+        }
+
         frame_bytes is int {
             frame_bytes;
         }
@@ -139,108 +123,124 @@ object WebSocketLimits {
     }
 }
 
-// Wire close values. 1005/1006/1015 remain reporting outcomes, never emissions.
-// Codes 3000..3999 are registered with IANA by libraries and frameworks, and an
-// endpoint need not know them; codes 4000..4999 are private to applications.
-object WebSocketClose {
-    has code is int;
-    has reason is string;
+// Subprotocols, the preferred one first: WebSocketProtocols("chat.v2", "chat.v1").
+object WebSocketProtocols {
+    has names is @string;
 
-    // code (1000-1003, 1007-1014 or 3000-4999) with a reason
-    // of at most 123 bytes; WebSocketFailure otherwise.
-    WebSocketClose(code is int, reason is string) {
-        let standard = code == 1000
-            || code == 1001
-            || code == 1002
-            || code == 1003
-            || (code >= 1007 && code <= 1014);
-        confirm standard || (code >= 3000 && code <= 4999)
-            else throw WebSocketFailure.because("invalid wire close code");
-        confirm Utf8Encoded(reason).bytes().size() <= 123
-            else throw WebSocketFailure.because("close reason byte limit");
-        self.code = code;
-        self.reason = reason;
+    // At most 32 different names, each a token of at most 256 characters; InvalidArgument otherwise.
+    WebSocketProtocols(names is ...string) {
+        let given = names...;
+        confirm given.size() <= 32 else throw InvalidArgument.because("at most 32 subprotocols");
+        for 0..given.size() -> index {
+            let name = given[index];
+            confirm name.length() <= 256 && HttpToken(name).valid()
+                else throw InvalidArgument.because("a subprotocol is a token: " + name);
+            confirm !given.slice(0, index).contains(name)
+                else throw InvalidArgument.because("a subprotocol is named once: " + name);
+        }
+        self.names = given;
     }
 
-    // The code and the reason.
-    shows Close {
-        code is int {
-            code;
-        }
+    // The names, in order.
+    items() is @string {
+        names;
+    }
 
-        reason is string {
-            reason;
-        }
+    // Whether name is one of them.
+    has(name is string) is bool {
+        names.contains(name);
+    }
+
+    // As a header field lists them: "chat.v2, chat.v1".
+    string() is string {
+        names.join(", ");
     }
 }
 
-// A WebSocket connection, walked message by message (#220):
+// An open WebSocket connection:
 //
 //     for await connection -> message {
-//         await connection.send_text(message.text().upper());
+//         await connection.send(message.text().upper());
 //     }
-//
-// message() waits for the next message and throws WebSocketClosed once the
-// connection has closed; next() answers none instead, so the loop ends.
 role WebSocketConnection {
-    // The next message; WebSocketClosed once the connection has closed.
+    // The subprotocol the two sides agreed on; none when they named none.
+    protocol() is Maybe<string>;
+    // The next message; WebSocketError.closed once the connection has closed.
     async message() is WebSocketMessage;
     // The next message, or none once the connection has closed.
     async next() is Maybe<WebSocketMessage>;
-    // Sends origin.
-    async send(origin is WebSocketMessage) is WebSocketConnection;
-    // Sends a text message.
-    async send_text(text is string) is WebSocketConnection;
+    // Sends a text message, and is done when it has been written. WebSocketError.closed on a closed connection,
+    // InvalidArgument for more bytes than the limit.
+    async send(text is string) is void;
     // Sends a binary message.
-    async send_bytes(bytes is @byte) is WebSocketConnection;
+    async send(bytes is @byte) is void;
     // Sends value as a text message of JSON.
-    async send_json(value is Json) is WebSocketConnection;
-    // Sends a ping with origin.
-    async ping(origin is @byte) is WebSocketConnection;
-    // Closes with code and reason.
-    async close(code is int, reason is string) is WebSocketConnection;
+    async send(value is Json) is void;
+    // Sends message, such as one that came.
+    async send(message is WebSocketMessage) is void;
+    // Asks the other side for a sign of life; its answer is taken silently.
+    async ping() is void;
+    // The same with a payload, at most 125 bytes.
+    async ping(payload is @byte) is void;
+    // Closes with the code 1000, normal, and waits a while for the other side to do the same.
+    async close() is void;
+    // Closes with code and a reason of at most 123 bytes. The code is 1000 to 1003, 1007 to 1014 or 3000 to 4999, where 4000
+    // and above are the application's own; InvalidArgument otherwise.
+    async close(code is int, reason is string) is void;
     // Whether it has closed.
     closed() is bool;
 }
 
-// A binary message was read as text.
-enum WebSocketMessageIsNotText is Error = (not_text);
-
-// A text message was read as bytes.
-enum WebSocketMessageIsNotBinary is Error = (not_binary);
-
-// A protocol error or a value that may not be sent; reason says why.
-enum WebSocketFailure is Error = (because(reason is string));
-
-// The connection has closed, with the code and reason received.
-enum WebSocketClosed is Error = (detailed(code is int, reason is string));
-
-test "WebSocket values distinguish projections" {
-    let message = TextWebSocketMessage("hello");
-    test.is(message.text(), "hello");
-    test.ok(try {
-        message.bytes();
-        false;
-    }
-    catch e is WebSocketMessageIsNotBinary {
-        true;
-    });
-}
-
-test "a text message reads as JSON and a binary one does not" {
-    test.is(TextWebSocketMessage("{\"n\": 2}").json().int("n"), 2);
-    test.throws(WebSocketMessageIsNotText) {
-        BinaryWebSocketMessage([1.byte()]).json();
+test "a message is text or bytes, and text has bytes too" {
+    let text = WebSocketMessage("é");
+    test.is(text::Message::kind, WebSocketMessageKind.text);
+    test.is(text.text(), "é");
+    test.is(text.bytes(), [195.byte(), 169.byte()]);
+    let binary = WebSocketMessage([1.byte()]);
+    test.is(binary::Message::kind, WebSocketMessageKind.binary);
+    test.is(binary.bytes(), [1.byte()]);
+    test.throws(WebSocketError) {
+        binary.text();
     };
 }
 
-test "a close code of a library or of an application is accepted, a reserved one is not" {
-    for [3000, 3001, 3999, 4000, 4999] -> code {
-        test.is(WebSocketClose(code: code, reason: "")::Close::code, code);
-    }
-    for [999, 1005, 1006, 1015, 2999, 5000] -> code {
-        test.throws(WebSocketFailure) {
-            WebSocketClose(code: code, reason: "");
-        };
-    }
+test "a text message reads as JSON and a binary one does not" {
+    test.is(WebSocketMessage("{\"n\": 2}").json().int("n"), 2);
+    test.throws(WebSocketError) {
+        WebSocketMessage([1.byte()]).json();
+    };
+}
+
+test "limits have defaults, and one that cannot be kept is refused" {
+    let limits = WebSocketLimits(message_bytes: 1024);
+    test.is(limits::Limits::message_bytes, 1024);
+    test.is(limits::Limits::frame_bytes, 65536);
+    test.is(limits::Limits::queue, 16);
+    test.throws(InvalidArgument) {
+        WebSocketLimits(message_bytes: 0);
+    };
+    test.throws(InvalidArgument) {
+        WebSocketLimits(frame_bytes: 1048577);
+    };
+    test.throws(InvalidArgument) {
+        WebSocketLimits(queue: 1025);
+    };
+}
+
+test "subprotocols are different tokens in the order of preference" {
+    let protocols = WebSocketProtocols("v2", "v1");
+    test.is(protocols.items(), ["v2", "v1"]);
+    test.is(protocols.string(), "v2, v1");
+    test.ok(protocols.has("v1"));
+    test.ok(!protocols.has("v3"));
+    test.is(WebSocketProtocols().items().size(), 0);
+    test.throws(InvalidArgument) {
+        WebSocketProtocols("a b");
+    };
+    test.throws(InvalidArgument) {
+        WebSocketProtocols("");
+    };
+    test.throws(InvalidArgument) {
+        WebSocketProtocols("chat", "chat");
+    };
 }

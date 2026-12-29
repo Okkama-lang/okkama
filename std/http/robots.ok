@@ -1,761 +1,608 @@
 module http/robots v1.0.0;
 
-// robots.txt (RFC 9309): what a crawler may fetch.
+// What a crawler may fetch: robots.txt (RFC 9309).
 //
-//     let policy = await FetchedRobots(origin: HttpClient(), site: ParsedUrl("https://example.com/").parts(), agent: "okkabot").policy();
-//     policy.allowed("okkabot", ParsedUrl("https://example.com/private/x").parts());
-//     RobotsPolicy(text).sitemaps();
+//     let robots = await FetchedRobots(origin: client, site: "https://example.com", agent: "okkabot").policy();
+//     robots.allowed("https://example.com/private/x");
+//     robots.delay() else Duration(seconds: 1.rat());
+//     robots.sitemaps();                                            // ["https://example.com/sitemap.xml"]
 //
-// The longest matching rule wins, Allow on a tie. A missing robots.txt (4xx)
-// allows everything; a server error (5xx) allows nothing. Files are bounded to
-// 512 KiB.
+//     RobotsPolicy(text: text, agent: "okkabot");                   // a file that is here already
+//
+// The rules are those of the groups that name the agent, or of the groups for `*` when none does. The longest rule that matches
+// decides, Allow before Disallow; without one a URL is allowed. Lines that say nothing to a crawler are passed over, so there is
+// no file that cannot be read; of a file longer than 512 KiB the beginning is read.
 
-import "http/status" take Status, StatusCode, StatusClass;
-import "url/value" take UrlParts, ParsedUrl, UrlComponentText;
-import "url/percent" take UrlComponent;
-import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
-import "http/message" take Request, Response;
-import "http/body" take ByteBody;
-import "http/target" take AbsoluteTarget;
-import "http/method" take Method;
-import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
-import "time/duration" take Duration;
-import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
-import "encoding/single_byte" take Latin1Encoded, Latin1Decoded;
-import "strings/parse" take Number;
-import "collections/list" take List, EmptyList;
-import "collections/sequence" take Sequencing;
-import "collections/ordering" take LowerBound;
-import "runtime/collections" take string_star_match;
 import "async/atomic" take Atomic;
-import "http/version" take HttpVersion;
-import "net/stream" take ConnectionEndpoints;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, Method, Request,
+    RequestTarget, Response, Status, StatusClass;
+import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
+import "http/redirect" take Redirecting;
+import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "io/decorators" take InvalidReading;
+import "net/stream" take ConnectionEndpoints;
+import "runtime/collections" take string_star_match;
+import "strings/parse" take Number;
+import "time/duration" take Duration;
+import "url/percent" take UrlComponent;
+import "url/value" take InvalidUrl, ParsedUrl, UrlComponentText, UrlParts;
 
-// A robots.txt that cannot be read; reason says why.
-enum InvalidRobots is Error = (because(reason is string));
+// Why the robots.txt of a site is not known.
+enum RobotsError is Error = (
+    // The server answered with a status that is none of 2xx, 4xx and 5xx.
+    refused(status is Status)
+);
 
-// A file over a limit; kind says which.
-enum RobotsLimitExceeded is Error = (kind(kind is string));
-
-// No Crawl-delay applies.
-enum MissingCrawlDelay is Error = (missing);
-
-// robots.txt answered with an unexpected status.
-enum RobotsFetchFailed is Error = (status(status is int));
-
-hidden object RobotsTrim {
+// The name by which robots.txt knows a crawler: `okkabot` of `OkkaBot/1.0 (+https://example.com/bot)`.
+hidden object RobotsName {
     has origin is string;
 
-    RobotsTrim(origin is string) {
+    RobotsName(origin is string) {
         self.origin = origin;
     }
 
     string() is string {
-        let start = Atomic(0);
-        let ending = Atomic(origin.length());
-        loop {
-            let at = start.value();
-            if at == ending.value() {
-                last;
-            }
-            let scalar = origin.slice(at, at + 1);
-            if scalar != " " && scalar != "\t" {
-                last;
-            }
-            start.replace(at + 1);
-        }
-        loop {
-            let at = ending.value();
-            if at == start.value() {
-                last;
-            }
-            let scalar = origin.slice(at - 1, at);
-            if scalar != " " && scalar != "\t" {
-                last;
-            }
-            ending.replace(at - 1);
-        }
-        origin.slice(start.value(), ending.value());
+        if origin =~ m/^[ \t]*(?<name>[^ \t\/]+)/: name.lower() else: "";
     }
 }
 
-hidden object RobotsRecord {
-    has name, value is string;
-    has group is int;
-    has pattern is @RobotsPattern;
-    has parsed_delay is @Duration;
+// One Allow or Disallow.
+hidden object RobotsRule {
+    has permits, whole, starred is bool;
+    has path is string;
+    has weight is int;
 
-    RobotsRecord(name is string, value is string, group is int) {
-        self.name = name;
-        self.value = value;
-        self.group = group;
-        pattern = [];
-        parsed_delay = [];
+    // InvalidUrl for a path that is not one.
+    RobotsRule(permits is bool, origin is string) {
+        let complete = origin.ends_with("$");
+        let body = if complete: origin.slice(0, origin.length() - 1) else: origin;
+        let canonical = UrlComponentText(
+            origin: body.replace("$", "%24"),
+            component: UrlComponent.query
+        ).string();
+        self.permits = permits;
+        whole = complete;
+        path = canonical;
+        starred = canonical.contains("*");
+        weight = canonical.replace("*", "").length();
     }
 
-    RobotsRecord(name is string, value is string, group is int, pattern is RobotsPattern) {
-        self.name = name;
-        self.value = value;
-        self.group = group;
-        self.pattern = [pattern];
-        parsed_delay = [];
+    permits() is bool {
+        permits;
     }
 
-    RobotsRecord(
-        name is string,
-        value is string,
-        group is int,
-        patterns is @RobotsPattern,
-        delays is @Duration
-    ) {
-        self.name = name;
-        self.value = value;
-        self.group = group;
-        pattern = patterns;
-        parsed_delay = delays;
+    // How much of a URL the rule tells: the longest one decides.
+    weight() is int {
+        weight;
     }
 
-    pattern() is RobotsPattern {
-        confirm pattern.size() == 1 else throw InvalidRobots.because("record is not a rule");
-        pattern[0];
-    }
-
-    delay() is Duration {
-        confirm parsed_delay.size() == 1
-            else throw InvalidRobots.because("record has no compiled delay");
-        parsed_delay[0];
-    }
-
-    name() is string {
-        name;
-    }
-
-    value() is string {
-        value;
-    }
-
-    group() is int {
-        group;
+    matches(target is string) is bool {
+        if !starred {
+            return if whole: target == path else: target.starts_with(path);
+        }
+        try {
+            string_star_match(path, target, whole, 262144);
+        }
+        catch _long is NativeFailure {
+            // Too much work to tell: the crawler keeps out.
+            !permits;
+        }
     }
 }
 
-// The rules of a robots.txt.
+// What a robots.txt says to one crawler.
 object RobotsPolicy {
-    has agents, delays is @RobotsRecord;
     has rules is @RobotsRule;
-    has rule_groups, delay_groups is @int;
-    has maps is @UrlParts;
+    has delay is Maybe<Duration>;
+    has sitemaps is @string;
 
-    // Reads origin; InvalidRobots or RobotsLimitExceeded for a file that cannot
-    // be read.
-    RobotsPolicy(origin is string) {
-        confirm Utf8Encoded(origin).bytes().size() <= 524288
-            else throw RobotsLimitExceeded.kind("bytes");
-        let text = if origin != "" && origin.starts_with("﻿") {
-            origin.slice(1, origin.length());
+    // The rules of text for agent, a name as `okkabot` or what the crawler sends as User-Agent, of which the name is the part
+    // before a slash or a space. InvalidArgument when there is none.
+    RobotsPolicy(text is string, agent is string) {
+        let name = RobotsName(agent).string();
+        confirm name != "" && name != "*"
+            else throw InvalidArgument.because("a crawler has a name");
+        let reading = RobotsReading(name);
+        let read = if text.length() > 524288: text.slice(0, 524288) else: text;
+        for read.replace("\r\n", "\n").replace("\r", "\n").split("\n") -> line {
+            reading.line(line);
         }
-        else {
-            origin;
-        };
-        let lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n");
-        confirm lines.size() <= 16384 else throw RobotsLimitExceeded.kind("lines");
-        let empty is List<RobotsRecord> = EmptyList();
-        let records = Atomic(empty);
-        let no_maps is List<UrlParts> = EmptyList();
-        let sitemaps = Atomic(no_maps);
-        let group = Atomic(-1);
-        let has_rules = Atomic(false);
-        for lines -> raw {
-            // No rule is that long: the site answers with a page.
-            if raw.length() > 8192 {
-                next;
-            }
-            let line = RobotsTrim(raw.split("#")[0]).string();
-            let fields = line.split(":");
-            if fields.size() < 2 {
-                next;
-            }
-            let name = try {
-                HttpAsciiLowercase(RobotsTrim(fields[0]).string()).string();
-            }
-            catch e is Error {
-                "";
-            };
-            let value = RobotsTrim(line.slice(fields[0].length() + 1, line.length())).string();
-            if name == "sitemap" {
-                let found is @UrlParts = try {
-                    let url = ParsedUrl(value).parts();
-                    let parts = url;
-                    confirm (parts::Parts::scheme == "http" || parts::Parts::scheme == "https")
-                        && parts::Parts::host != Maybe<string>.none
-                        && parts::Parts::fragment == Maybe<string>.none
-                        else throw InvalidRobots.because("sitemap URL");
-                    [url];
-                }
-                catch e is Error {
-                    [];
-                };
-                for found -> url {
-                    confirm sitemaps.value().size() < 256
-                        else throw RobotsLimitExceeded.kind("sitemaps");
-                    sitemaps.replace(sitemaps.value().prefix(url));
-                }
-                next;
-            }
-            if name == "user-agent" {
-                // The line begins a group whatever its name is: rules under a name that cannot be read are not for others.
-                let token = RobotsAgent(value).string();
-                if group.value() < 0 || has_rules.value() {
-                    group.replace(group.value() + 1);
-                    has_rules.replace(false);
-                }
-                confirm group.value() < 256 else throw RobotsLimitExceeded.kind("groups");
-                if token == "" {
-                    next;
-                }
-                confirm records.value().size() < 4096
-                    else throw RobotsLimitExceeded.kind("records");
-                records.replace(
-                    records.value().prefix(
-                        RobotsRecord(name: name, value: token, group: group.value())
-                    )
-                );
-                next;
-            }
-            if group.value() < 0 {
-                next;
-            }
-            if name == "allow" || name == "disallow" {
-                has_rules.replace(true);
-                if value == "" {
-                    next;
-                }
-                let patterns is @RobotsPattern = try {
-                    [RobotsPattern(value)];
-                }
-                catch e is InvalidRobots {
-                    [];
-                };
-                for patterns -> checked {
-                    confirm records.value().size() < 4096
-                        else throw RobotsLimitExceeded.kind("records");
-                    records.replace(
-                        records.value().prefix(
-                            RobotsRecord(
-                                name: name,
-                                value: value,
-                                group: group.value(),
-                                pattern: checked
-                            )
-                        )
-                    );
-                }
-            }
-            if name == "crawl-delay" {
-                has_rules.replace(true);
-                let parsed is @Duration = try {
-                    [RobotsDelay(value).duration()];
-                }
-                catch e is Error {
-                    [];
-                };
-                for parsed -> checked {
-                    confirm records.value().size() < 4096
-                        else throw RobotsLimitExceeded.kind("records");
-                    records.replace(
-                        records.value().prefix(
-                            RobotsRecord(
-                                name: name,
-                                value: value,
-                                group: group.value(),
-                                patterns: [],
-                                delays: [checked]
-                            )
-                        )
-                    );
-                }
-            }
-        }
-        let backward is @RobotsRecord = records.value().map() -> entry {
-            entry;
-        };
-        let entries is @RobotsRecord = (0..backward.size()).map() -> index {
-            backward[backward.size() - index - 1];
-        };
-        agents = entries.filter() -> entry {
-            entry.name() == "user-agent";
-        };
-        let rule_entries = entries.filter() -> entry {
-            entry.name() == "allow" || entry.name() == "disallow";
-        };
-        let compiled is @RobotsRule = rule_entries.map() -> entry {
-            RobotsRule(entry);
-        };
-        rules = compiled;
-        let groups is @int = compiled.map() -> rule {
-            rule.group();
-        };
-        rule_groups = groups;
-        let delay_records = entries.filter() -> entry {
-            entry.name() == "crawl-delay";
-        };
-        delays = delay_records;
-        let delay_ids is @int = delay_records.map() -> entry {
-            entry.group();
-        };
-        delay_groups = delay_ids;
-        let reverse_maps is @UrlParts = sitemaps.value().map() -> url {
-            url;
-        };
-        let ordered_maps is @UrlParts = (0..reverse_maps.size()).map() -> index {
-            reverse_maps[reverse_maps.size() - index - 1];
-        };
-        maps = ordered_maps;
+        rules = reading.rules();
+        delay = reading.delay();
+        sitemaps = reading.sitemaps();
     }
 
-    // The indexes of the groups that apply to agent.
-    selected(agent is string) is @int {
-        confirm agent != "" && agent.length() <= 256
-            else throw InvalidRobots.because("agent identification");
-        let lower = try {
-            HttpAsciiLowercase(agent).string();
+    // Whether the crawler may fetch url. InvalidArgument when it is not an absolute http or https URL.
+    allowed(url is string) is bool {
+        let parts = try {
+            ParsedUrl(url).parts();
         }
-        catch e is Error {
-            throw InvalidRobots.because("ASCII agent required");
+        catch _malformed is InvalidUrl {
+            throw InvalidArgument.because("robots.txt is asked about an http or https URL");
         };
-        let scores is @int = agents.map() -> entry {
-            RobotsAgentMatch(token: entry.value(), agent: lower).score();
-        };
-        let best = scores.reduce(-1) -> old, score {
-            if score > old {
-                score;
-            }
-            else {
-                old;
-            }
-        };
-        let positions = (0..agents.size()).filter() -> index {
-            scores[index] == best && best >= 0;
-        };
-        let ids is @int = positions.map() -> index {
-            agents[index].group();
-        };
-        ids;
+        self.allowed(parts);
     }
 
-    // Whether agent may fetch url.
-    allowed(agent is string, url is UrlParts) is bool {
-        let parts = url;
-        confirm parts::Parts::scheme == "http" || parts::Parts::scheme == "https"
-            else throw InvalidRobots.because("HTTP URL required");
-        let path = if parts::Parts::path == "" {
-            "/";
-        }
-        else {
-            parts::Parts::path;
-        };
+    // The same.
+    allowed(url is UrlParts) is bool {
+        let scheme = url::Parts::scheme;
+        confirm scheme == "http" || scheme == "https"
+            else throw InvalidArgument.because("robots.txt is asked about an http or https URL");
+        let path = if url::Parts::path == "": "/" else: url::Parts::path;
         if path == "/robots.txt" {
             return true;
         }
-        let target = (path + match parts::Parts::query {
-            case Maybe.some(query) {
-                "?" + query;
-            }
-            else {
-                "";
-            }
-        }).replace("*", "%2A").replace("$", "%24");
-        let ids = self.selected(agent);
-        let score = Atomic(-1);
+        let whole = match url::Parts::query {
+            case Maybe.some(query): path + "?" + query;
+            case _: path;
+        };
+        let target = whole.replace("*", "%2A").replace("$", "%24");
+        let longest = Atomic(-1);
         let permitted = Atomic(true);
-        // Parsing emits groups monotonically, so their cached ids are already
-        // ordered. Sorting selected ids restores source order and permits each
-        // selected group once even when several agent records choose it.
-        let selected = ids.ordering();
-        for (0..selected.size()) -> index {
-            let id = selected[index];
-            if index > 0 && selected[index - 1] == id {
-                next;
-            }
-            let start = LowerBound(origin: rule_groups, item: id).index();
-            let stop = LowerBound(origin: rule_groups, item: id + 1).index();
-            for (start..stop) -> at {
-                let entry = rules[at];
-                if entry.matches(target) {
-                    let size = entry.specificity();
-                    if size > score.value() || (size == score.value() && entry.name() == "allow") {
-                        score.replace(size);
-                        permitted.replace(entry.name() == "allow");
-                    }
-                }
+        for rules -> rule {
+            let weight = rule.weight();
+            if (weight > longest.value() || (weight == longest.value() && rule.permits()))
+                && rule.matches(target) {
+                longest.replace(weight);
+                permitted.replace(rule.permits());
             }
         }
         permitted.value();
     }
 
-    // The Crawl-delay for agent; MissingCrawlDelay when there is none.
-    delay(agent is string) is Duration {
-        let ids = self.selected(agent).ordering();
-        let found = Atomic(false);
-        let seconds = Atomic(0.rat());
-        defer found.close();
-        defer seconds.close();
-        for (0..ids.size()) -> index {
-            let id = ids[index];
-            if index > 0 && ids[index - 1] == id {
-                next;
+    // How long to wait between two requests, Crawl-delay, or none when the file does not say. The longest one, when it says so
+    // more than once.
+    delay() is Maybe<Duration> {
+        delay;
+    }
+
+    // The URLs of the sitemaps, for every crawler.
+    sitemaps() is @string {
+        sitemaps;
+    }
+}
+
+// The groups of a file as its lines come.
+hidden object RobotsReading {
+    has name is string;
+    // Whether the group that is being read is for this crawler, and for all.
+    has mine, general is Atomic<bool>;
+    // Whether the group has its names, so that one more begins another group; whether any group was for this crawler.
+    has named, found is Atomic<bool>;
+    has own, common is Atomic<@RobotsRule>;
+    has own_delay, common_delay is Atomic<Maybe<Duration>>;
+    has sitemaps is Atomic<@string>;
+
+    RobotsReading(name is string) {
+        self.name = name;
+        mine = Atomic(false);
+        general = Atomic(false);
+        named = Atomic(true);
+        found = Atomic(false);
+        let rules is @RobotsRule = [];
+        own = Atomic(rules);
+        common = Atomic(rules);
+        own_delay = Atomic(Maybe<Duration>.none);
+        common_delay = Atomic(Maybe<Duration>.none);
+        let urls is @string = [];
+        sitemaps = Atomic(urls);
+    }
+
+    rules() is @RobotsRule {
+        if found.value(): own.value() else: common.value();
+    }
+
+    delay() is Maybe<Duration> {
+        if found.value(): own_delay.value() else: common_delay.value();
+    }
+
+    sitemaps() is @string {
+        sitemaps.value();
+    }
+
+    // Takes one line. One of more than 8192 characters is no rule but a page in place of the file.
+    line(text is string) is void {
+        if text.length() <= 8192
+            && text =~ m/^\x{feff}?[ \t]*(?<field>[A-Za-z-]+)[ \t]*:[ \t]*(?<value>[^#]*)/ {
+            self.field(field.lower(), value.trim());
+        }
+    }
+
+    hidden field(name is string, value is string) is void {
+        match name {
+            case "user-agent" {
+                self.agent(value);
             }
-            let start = LowerBound(origin: delay_groups, item: id).index();
-            let stop = LowerBound(origin: delay_groups, item: id + 1).index();
-            for (start..stop) -> at {
-                found.replace(true);
-                let value = delays[at].delay()::Span::seconds;
-                if value > seconds.value() {
-                    seconds.replace(value);
+            case "allow" {
+                self.rule(true, value);
+            }
+            case "disallow" {
+                self.rule(false, value);
+            }
+            case "crawl-delay" {
+                self.wait(value);
+            }
+            case "sitemap" {
+                self.sitemap(value);
+            }
+            else {}
+        }
+    }
+
+    // A name, whatever it is, begins a group or joins the names before it.
+    hidden agent(value is string) is void {
+        if named.value() {
+            named.replace(false);
+            mine.replace(false);
+            general.replace(false);
+        }
+        let given = RobotsName(value).string();
+        if given == "*" {
+            general.replace(true);
+        }
+        if given == name {
+            mine.replace(true);
+            found.replace(true);
+        }
+    }
+
+    // An empty path is no rule, but it ends the names.
+    hidden rule(permits is bool, path is string) is void {
+        named.replace(true);
+        if path != "" && (mine.value() || general.value()) {
+            try {
+                let rule = RobotsRule(permits: permits, origin: path);
+                if mine.value() {
+                    own.replace(own.value() + [rule]);
+                }
+                if general.value() {
+                    common.replace(common.value() + [rule]);
                 }
             }
+            catch _malformed is InvalidUrl {}
         }
-        confirm found.value() else throw MissingCrawlDelay.missing;
-        Duration(seconds: seconds.value());
     }
 
-    // The Sitemap URLs.
-    sitemaps() is Sequencing<UrlParts> {
-        maps;
-    }
-}
-
-// The name in a User-agent line, without a version: `Bad/1.0 (spam)` is for `bad`. "" when there is none.
-hidden object RobotsAgent {
-    has value is string;
-
-    RobotsAgent(origin is string) {
-        let name = RobotsTrim(origin.split("/")[0]).string();
-        value = if name.length() <= 128: name.lower() else: "";
-    }
-
-    string() is string {
-        value;
-    }
-}
-
-hidden object RobotsAgentMatch {
-    has token, agent is string;
-
-    RobotsAgentMatch(token is string, agent is string) {
-        self.token = token;
-        self.agent = agent;
-    }
-
-    score() is int {
-        if token == "*" {
-            0;
-        }
-        else {
-            if agent.split(token).size() > 1 {
-                token.length();
+    hidden wait(value is string) is void {
+        named.replace(true);
+        if value =~ m/^(?<whole>[0-9]{1,5})(?:\.(?<part>[0-9]{1,9}))?$/ {
+            let digits = part else "";
+            let time = Duration(
+                seconds: rat(
+                    Number(whole + digits).int(),
+                    Number("1" + "0".repeat(digits.length())).int()
+                )
+            );
+            if mine.value() {
+                own_delay.replace(self.longer(own_delay.value(), time));
             }
-            else {
-                -1;
+            if general.value() {
+                common_delay.replace(self.longer(common_delay.value(), time));
             }
         }
     }
-}
 
-hidden object RobotsRule {
-    has entry is RobotsRecord;
-    has pattern is RobotsPattern;
-
-    RobotsRule(entry is RobotsRecord) {
-        self.entry = entry;
-        pattern = entry.pattern();
+    hidden longer(known is Maybe<Duration>, time is Duration) is Maybe<Duration> {
+        let before = known else time;
+        Maybe.some(if before > time: before else: time);
     }
 
-    group() is int {
-        entry.group();
-    }
-
-    name() is string {
-        entry.name();
-    }
-
-    matches(target is string) is bool {
-        pattern.matches(target);
-    }
-
-    specificity() is int {
-        pattern.specificity();
-    }
-}
-
-hidden object RobotsPattern {
-    has value is string;
-    has anchored, wildcard is bool;
-    has weight is int;
-
-    RobotsPattern(origin is string) {
-        confirm origin != "" && origin.length() <= 8192 && origin.starts_with("/")
-            else throw InvalidRobots.because("path pattern");
-        let terminal = origin.ends_with("$");
-        let body = if terminal {
-            origin.slice(0, origin.length() - 1);
-        }
-        else {
-            origin;
-        };
-        let compiled = try {
-            UrlComponentText(origin: body.replace("$", "%24"), component: UrlComponent.query)
-                .string();
-        }
-        catch e is Error {
-            throw InvalidRobots.because("path encoding");
-        };
-        value = compiled;
-        anchored = terminal;
-        wildcard = compiled.contains("*");
-        weight = compiled.replace("*", "").length();
-    }
-
-    string() is string {
-        value + if anchored {
-            "$";
-        }
-        else {
-            "";
-        };
-    }
-
-    specificity() is int {
-        weight;
-    }
-
-    matches(target is string) is bool {
-        // Exact literal and prefix checks need no per-character mutable state.
-        // Escaped %2A remains literal; only compiled '*' enters the old matcher.
-        if !wildcard {
-            return if anchored {
-                target == value;
-            }
-            else {
-                target.length() >= value.length() && target.slice(0, value.length()) == value;
-            };
-        }
+    hidden sitemap(value is string) is void {
         try {
-            string_star_match(value, target, anchored, 262144);
-        }
-        catch e is NativeFailure {
-            if e.domain() == "core.collections" && e.code() == "resource_exhausted" {
-                throw RobotsLimitExceeded.kind("match_steps");
+            let url = ParsedUrl(value).parts();
+            if (url::Parts::scheme == "http" || url::Parts::scheme == "https")
+                && url::Parts::host != Maybe<string>.none {
+                sitemaps.replace(sitemaps.value() + [url.string()]);
             }
-            throw;
         }
+        catch _malformed is InvalidUrl {}
     }
 }
 
-hidden object RobotsDelay {
-    has seconds is rat;
-
-    RobotsDelay(origin is string) {
-        confirm origin != "" && origin.length() <= 16
-            else throw InvalidRobots.because("delay spelling");
-        let parts = origin.split(".");
-        confirm parts.size() <= 2 && parts[0] != ""
-            else throw InvalidRobots.because("delay decimal");
-        let denominator = Atomic(1);
-        if parts.size() == 2 {
-            confirm parts[1] != "" && parts[1].length() <= 9
-                else throw InvalidRobots.because("delay precision");
-            for (0..parts[1].length()) -> index {
-                denominator.replace(denominator.value() * 10);
-            }
-        }
-        let digits = parts.join("");
-        for (0..digits.length()) -> index {
-            confirm "0123456789".split(digits.slice(index, index + 1)).size() == 2
-                else throw InvalidRobots.because("delay digits");
-        }
-        seconds = rat(Number(digits).int(), denominator.value());
-        confirm self.seconds <= 86400.rat() else throw InvalidRobots.because("delay cap");
-    }
-
-    duration() is Duration {
-        Duration(seconds: seconds);
-    }
-}
-
-// The robots.txt of a site, fetched.
+// The robots.txt of a site.
+//
+//     let robots = FetchedRobots(origin: client, site: "https://example.com", agent: "okkabot");
+//     (await robots.policy()).allowed(url);
+//
+// It is fetched once, when the policy is first asked for, and up to 5 redirects are followed. A site that has none (4xx) allows
+// everything, one that fails (5xx) allows nothing. A site that cannot be reached is the error of the client, and a crawler had
+// better keep out of it.
 object FetchedRobots {
+    has request is Request;
     has origin is Exchanging;
-    has destination is UrlParts;
     has agent is string;
-    has pending is Atomic<@Future<RobotsPolicy>>;
+    has fetched is Atomic<Maybe<Future<RobotsPolicy>>>;
 
-    // Fetches the robots.txt of site through origin as agent.
-    FetchedRobots(origin is Exchanging, site is UrlParts, agent is string) {
-        let parts = site;
-        confirm (parts::Parts::scheme == "http" || parts::Parts::scheme == "https")
-            && parts::Parts::host != Maybe<string>.none
-            else throw InvalidRobots.because("HTTP site required");
-        Header(name: HeaderName("User-Agent"), value: agent);
-        self.origin = origin;
-        destination = UrlParts(
-            scheme: parts::Parts::scheme,
-            userinfo: parts::Parts::userinfo,
-            host: parts::Parts::host,
-            port: parts::Parts::port,
-            path: "/robots.txt",
-            query: Maybe<string>.none,
-            fragment: Maybe<string>.none,
-        );
+    // The robots.txt of the site that a URL is of, for agent (see RobotsPolicy). It is sent as User-Agent, unless headers have
+    // one: `Mozilla/5.0 (compatible; okkabot/1.0)`. InvalidArgument when site is not an absolute http or https URL.
+    FetchedRobots(
+        origin is Exchanging,
+        site is string,
+        agent is string,
+        headers is Headers = Headers()
+    ) {
+        let parts = try {
+            ParsedUrl(site).parts();
+        }
+        catch _malformed is InvalidUrl {
+            throw InvalidArgument.because("the site is an http or https URL");
+        };
+        let scheme = parts::Parts::scheme;
+        confirm (scheme == "http" || scheme == "https") && parts::Parts::host != Maybe<string>.none
+            else throw InvalidArgument.because("the site is an http or https URL");
+        self.origin = Redirecting(origin: origin, limit: 5);
         self.agent = agent;
-        let empty is @Future<RobotsPolicy> = [];
-        pending = Atomic(empty);
-    }
-
-    // The policy; RobotsFetchFailed for a status other than 2xx, 4xx or 5xx.
-    async policy() is RobotsPolicy {
-        await self.operation();
-    }
-
-    // Fetches it now; policy() is the usual call.
-    async fetch() is RobotsPolicy {
-        let request = Request(
+        request = Request(
             method: Method.get,
-            target: AbsoluteTarget(destination),
-            headers: Headers(
-                Header(name: HeaderName("User-Agent"), value: agent),
-                Header(name: HeaderName("Accept"), value: "text/plain")
+            target: RequestTarget(
+                url: UrlParts(
+                    scheme: scheme,
+                    host: parts::Parts::host,
+                    port: parts::Parts::port,
+                    path: "/robots.txt"
+                )
+            ),
+            headers: if headers.has("User-Agent"): headers else: headers + Header(
+                name: "User-Agent",
+                value: agent
             )
         );
-        let waiting = origin.response(request);
-        let exchange = await waiting;
-        let response = exchange::Exchange::response;
-        let input = response.body().reading();
-        defer input.close();
-        let class = response::Head::class;
-        if class == StatusClass.client_error {
-            return RobotsPolicy("");
-        }
-        if class == StatusClass.server_error {
-            return RobotsPolicy("User-agent: *\nDisallow: /\n");
-        }
-        confirm class == StatusClass.successful
-            else throw RobotsFetchFailed.status(response::Head::code);
-        let text = Atomic("");
-        loop {
-            let remaining = 524288 - text.value().length();
-            let limit = if remaining >= 8192 {
-                8192;
-            }
-            else {
-                remaining + 1;
-            };
-            let pending = input.bytes(limit);
-            let bytes = await pending;
-            confirm bytes.size() <= limit
-                else throw InvalidReading.because("robots input exceeded requested limit");
-            confirm bytes.size() <= remaining else throw RobotsLimitExceeded.kind("bytes");
-            if bytes.size() == 0 {
-                last;
-            }
-            text.replace(text.value() + Latin1Decoded(bytes).string());
-        }
-        // A line that is not UTF-8 says nothing; the others hold.
-        let lines is @string = text.value().split("\n").map() -> line {
-            try {
-                Utf8Decoded(Latin1Encoded(line).bytes()).string();
-            }
-            catch e is InvalidUtf8 {
-                "";
-            }
+        fetched = Atomic(Maybe<Future<RobotsPolicy>>.none);
+    }
+
+    // The policy. RobotsError.refused for a status that says neither that there is a file nor that there is none.
+    async policy() is RobotsPolicy {
+        await self.once();
+    }
+
+    hidden once() is Future<RobotsPolicy> {
+        match fetched.value() {
+            case Maybe.some(known): known;
+            case _: self.first();
         };
-        RobotsPolicy(lines.join("\n"));
     }
 
-    hidden operation() is Future<RobotsPolicy> {
-        let known = pending.value();
-        if known.size() > 0 {
-            known[0];
-        }
-        else {
-            let task = self.fetch();
-            pending.replace([task]);
-            task;
-        }
+    hidden first() is Future<RobotsPolicy> {
+        let task = self.read();
+        fetched.replace(Maybe.some(task));
+        task;
     }
-}
 
-test "wildcard fallback and implicit robots path" {
-    let policy = RobotsPolicy("User-agent: *\nDisallow: /\n");
-    test.ok(policy.allowed("Bot", ParsedUrl("https://example.test/robots.txt").parts()));
+    hidden async read() is RobotsPolicy {
+        let response = await origin.response(request);
+        let input = response::Exchange::response.body().reading();
+        defer input.close();
+        let status = response::Head::status;
+        match response::Head::class {
+            case StatusClass.successful: RobotsPolicy(text: await self.text(input), agent: agent);
+            case StatusClass.client_error: RobotsPolicy(text: "", agent: agent);
+            case StatusClass.server_error: RobotsPolicy(
+                text: "User-agent: *\nDisallow: /",
+                agent: agent
+            );
+            case _: throw RobotsError.refused(status);
+        };
+    }
+
+    // The beginning of the file.
+    hidden async text(input is BodyReading) is string {
+        let buffer = ByteBuffer();
+        defer buffer.close();
+        loop {
+            last if buffer.size() >= 524288;
+            let chunk = await input.bytes(65536);
+            last if chunk.size() == 0;
+            buffer.write(chunk);
+        }
+        Utf8Decoded(buffer.content()).lenient();
+    }
 }
 
 hidden object RobotsAsking {
-    RobotsAsking();
+    has text is string;
 
-    allowed(text is string, agent is string, path is string) is bool {
-        RobotsPolicy(text).allowed(agent, ParsedUrl("https://example.test" + path).parts());
+    RobotsAsking(text is string) {
+        self.text = text;
+    }
+
+    // Which of these paths agent may fetch.
+    allowed(agent is string, paths is ...string) is @string {
+        let policy = RobotsPolicy(text: text, agent: agent);
+        [paths...].filter() -> path {
+            policy.allowed("https://example.test" + path);
+        };
     }
 }
 
-test "a group whose name is odd keeps its rules to itself (#1765)" {
-    let asking = RobotsAsking();
-    for ["MJ12bot", "Bad/1.0", "Bad bot (x)", "008", "/", "é"] -> name {
-        let text = "User-agent: *\nDisallow: /private\n\nUser-agent: " + name + "\nDisallow: /\n";
-        test.ok(asking.allowed(text, "okkabot", "/"));
-        test.ok(!asking.allowed(text, "okkabot", "/private"));
+test "the longest rule decides, and Allow before Disallow" {
+    let asking = RobotsAsking(
+        "User-agent: *\nDisallow: /private\nAllow: /private/public\nDisallow: /*.gif$\nDisallow: /same\nAllow: /same\n" +
+            "Disallow: /q?a=*&b\nDisallow: /caf\u{e9}\nDisallow: /star%2A\nDisallow: no-slash\n"
+    );
+    test.is(
+        asking.allowed(
+            "okkabot",
+            "",
+            "/private",
+            "/private/x",
+            "/private/public/x",
+            "/a/b.gif",
+            "/a/b.gif?x",
+            "/same",
+            "/q?a=1",
+            "/q?a=1&b=2",
+            "/caf%c3%a9",
+            "/star*",
+            "/starx",
+            "/no-slash",
+            "/robots.txt"
+        ),
+        [
+            "",
+            "/private/public/x",
+            "/a/b.gif?x",
+            "/same",
+            "/q?a=1",
+            "/starx",
+            "/no-slash",
+            "/robots.txt"
+        ]
+    );
+    test.is(
+        RobotsAsking("User-agent: *\nDisallow: /").allowed("okkabot", "/", "/robots.txt"),
+        ["/robots.txt"]
+    );
+}
+
+test "a crawler has the groups that name it, or those for all" {
+    let asking = RobotsAsking(
+        "Disallow: /early\nUser-agent: a\nUser-Agent: OkkaBot/2.0 # ours\nDisallow: /one\n\n" +
+            "user-agent: *\ndisallow: /all\n\nUser-agent: okkabot\nDisallow: /two\nUser-agent: free\nDisallow:\n"
+    );
+    test.is(asking.allowed("okkabot", "/early", "/one", "/two", "/all"), ["/early", "/all"]);
+    test.is(asking.allowed("OKKABOT/1.0 (+https://a.test)", "/one", "/all"), ["/all"]);
+    test.is(asking.allowed("a", "/one", "/two", "/all"), ["/two", "/all"]);
+    test.is(asking.allowed("okka", "/one", "/two", "/all"), ["/one", "/two"]);
+    test.is(asking.allowed("free", "/one", "/two", "/all"), ["/one", "/two", "/all"]);
+    for ["", "*", " /1"] -> agent {
+        test.throws(InvalidArgument) {
+            RobotsPolicy(text: "", agent: agent);
+        };
     }
-    let named = "User-agent: MJ12bot/1.4\nDisallow: /\n";
-    test.ok(!asking.allowed(named, "mj12bot", "/"));
-    test.ok(asking.allowed(named, "okkabot", "/"));
+    for ["/x", "ftp://a.test/"] -> url {
+        test.throws(InvalidArgument) {
+            RobotsPolicy(text: "", agent: "a").allowed(url);
+        };
+    }
 }
 
-test "a delay is a rule of its group (#1765)" {
-    let asking = RobotsAsking();
-    let text = "User-agent: *\nCrawl-delay: 5\n\nUser-agent: Bad\nDisallow: /\n";
-    test.ok(asking.allowed(text, "okkabot", "/"));
-    test.ok(!asking.allowed(text, "bad", "/"));
-    test.is(RobotsPolicy(text).delay("okkabot")::Span::seconds, 5.rat());
+test "the rules of a group with an odd name are not for others" {
+    for ["MJ12bot", "Bad/1.0", "Bad bot (x)", "008", "/", "\u{e9}", ""] -> name {
+        let asking = RobotsAsking(
+            "User-agent: *\nDisallow: /private\n\nUser-agent: " + name + "\nDisallow: /\n"
+        );
+        test.is(asking.allowed("okkabot", "/", "/private"), ["/"]);
+    }
 }
 
-test "a page in place of robots.txt has no rules (#1765)" {
-    let page = "<html>" + (0..9000).map() -> _index {
-        "x";
-    }.join("") + "</html>\n";
-    test.ok(RobotsAsking().allowed(page, "okkabot", "/"));
-    test.ok(!RobotsAsking().allowed(page + "User-agent: *\nDisallow: /", "okkabot", "/"));
+test "a pattern that takes too much work to decide keeps the crawler out" {
+    let almost = "a".repeat(600);
+    let policy = RobotsPolicy(
+        text: "User-agent: *\nDisallow: /*" + almost + "b$",
+        agent: "okkabot"
+    );
+    test.ok(!policy.allowed("http://example.test/" + "a".repeat(4000)));
+    test.ok(policy.allowed("http://example.test/a"));
 }
 
-// Answers every request with one body.
+test "a delay belongs to its group, sitemaps to everybody" {
+    let text = "\u{feff}User-agent: *\r\nCrawl-delay: 2.5\r\nSitemap: https://a.test/one.xml\rUser-agent: slow\nCrawl-delay: 7\nCrawl-delay: x\n" +
+        "Crawl-delay: 5\nsitemap: /relative\nSITEMAP: http://a.test/\u{e9}\nDisallow: /\n";
+    let policy = RobotsPolicy(text: text, agent: "okkabot");
+    test.ok(policy.delay() == Maybe.some(Duration(seconds: rat(5, 2))));
+    test.is(policy.sitemaps(), ["https://a.test/one.xml", "http://a.test/%C3%A9"]);
+    test.ok(policy.allowed("https://a.test/"));
+    let slow = RobotsPolicy(text: text, agent: "slow");
+    test.ok(slow.delay() == Maybe.some(Duration(seconds: 7.rat())));
+    test.ok(!slow.allowed("https://a.test/"));
+    test.ok(RobotsPolicy(text: "", agent: "a").delay() == Maybe<Duration>.none);
+}
+
+test "a page in place of the file has no rules, and a long file is read up to 512 KiB" {
+    let page = "<html>user-agent: *" + "x".repeat(9000) + "</html>\n";
+    test.is(RobotsAsking(page).allowed("okkabot", "/"), ["/"]);
+    test.is(RobotsAsking(page + "User-agent: *\nDisallow: /").allowed("okkabot", "/"), []);
+    let filler = "# comment\n".repeat(52428);
+    test.is(RobotsAsking(filler + "User-agent: *\nDisallow: /").allowed("okkabot", "/"), ["/"]);
+}
+
+// Answers /robots.txt after one redirect, and counts.
 hidden object RobotsSite does Exchanging {
+    has status is Status;
     has body is @byte;
+    has asked is Atomic<@string>;
 
-    RobotsSite(body is @byte) {
+    RobotsSite(status is Status, body is @byte) {
+        self.status = status;
         self.body = body;
+        let empty is @string = [];
+        asked = Atomic(empty);
     }
 
     async response(request is Request) is ClientResponse {
+        let url = request::Head::target.url();
+        asked.replace(
+            asked.value() + [url.string() + " " + request::Head::headers.text("User-Agent")]
+        );
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
             remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
         );
+        let response = if url::Parts::host == Maybe.some("example.test") {
+            Response(
+                status: Status.moved_permanently,
+                headers: Headers(
+                    Header(name: "Location", value: "https://www.example.test/robots.txt")
+                )
+            );
+        }
+        else {
+            Response(status: status, body: ByteBody(body));
+        };
         ClientResponse(
             request: request,
-            response: Response(status: Status.ok, body: ByteBody(body)),
+            response: response,
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
         );
     }
+
+    asked() is @string {
+        asked.value();
+    }
 }
 
-async test "a line of another charset does not spoil the file (#1765)" {
-    let body = Utf8Encoded("# caf").bytes() + [233.byte()] +
-        Utf8Encoded("\nUser-agent: *\nDisallow: /private\n").bytes();
-    let site = ParsedUrl("https://example.test/").parts();
-    let policy = await FetchedRobots(origin: RobotsSite(body), site: site, agent: "okkabot")
-        .policy();
-    test.ok(policy.allowed("okkabot", site));
-    test.ok(!policy.allowed("okkabot", ParsedUrl("https://example.test/private").parts()));
+async test "the file of a site is fetched once and after a redirect" {
+    let text = Utf8Encoded("# caf").bytes() + [233.byte()] +
+        Utf8Encoded("\nUser-agent: okkabot\nDisallow: /private\n").bytes();
+    let site = RobotsSite(Status.ok, text);
+    let robots = FetchedRobots(
+        origin: site,
+        site: "http://example.test:8080/a?b#c",
+        agent: "okkabot"
+    );
+    test.ok((await robots.policy()).allowed("http://example.test/"));
+    test.ok(!(await robots.policy()).allowed("http://example.test/private"));
+    test.is(
+        site.asked(),
+        [
+            "http://example.test:8080/robots.txt okkabot",
+            "https://www.example.test/robots.txt okkabot"
+        ]
+    );
+}
+
+async test "no file allows everything, a failing server nothing" {
+    let allowed is async (Status) is bool = async (status is Status) is bool {
+        let robots = FetchedRobots(
+            origin: RobotsSite(status, Utf8Encoded("User-agent: *\nDisallow: /x").bytes()),
+            site: "https://www.example.test",
+            agent: "okkabot",
+            headers: Headers(
+                Header(name: "User-Agent", value: "Mozilla/5.0 (compatible; okkabot/1)")
+            )
+        );
+        (await robots.policy()).allowed("https://www.example.test/x");
+    };
+    test.ok(await allowed(Status.not_found));
+    test.ok(!await allowed(Status.service_unavailable));
+    test.ok(!await allowed(Status.ok));
+    test.throws(RobotsError) {
+        await allowed(Status.not_modified);
+    };
+    test.throws(InvalidArgument) {
+        FetchedRobots(origin: RobotsSite(Status.ok, []), site: "example.test", agent: "a");
+    };
 }

@@ -4,8 +4,7 @@ import "../support/harness" take Measurement;
 import "web/routing" take Post, Put, Patch, Delete, Resource, Scope, Route, RouteChain;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
-import "http/message" take Responding;
-import "http/method" take Method;
+import "http" take Method, Responding;
 object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }
 object Bench {
     Bench();
@@ -19,7 +18,7 @@ object Bench {
         let scope = Scope("/api",resource);
         let routes = scope.routes("",RouteChain());
         let other = Route(Method.options,"/a"+x,endpoint.answer).routes("",RouteChain());
-        let contribution = direct.size()+routes.size()+other[0].pattern().string().length()+routes[0].pattern().string().length();
+        let contribution = direct.size()+routes.size()+other[0]::Entry::pattern.string().length()+routes[0]::Entry::pattern.string().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

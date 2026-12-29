@@ -10,11 +10,12 @@ module url/query v1.0.0;
 //
 // A parameter written without `=` is present but unassigned.
 
+import "io" take ByteBuffer;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
-import "io/buffer" take ByteBuffer;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
 
@@ -449,8 +450,7 @@ hidden object ParameterText {
 
     string() is string {
         let output = ByteBuffer();
-        defer output.closing().close();
-        let writer = output.writing();
+        defer output.close();
         let cursor = ParameterPosition();
         loop {
             let index = cursor.source();
@@ -467,13 +467,13 @@ hidden object ParameterText {
                     origin[index];
                 }
             };
-            writer.write([octet]);
+            output.write([octet]);
             cursor = cursor.following(width);
         }
         try {
-            Utf8Decoded(output.content().bytes()).string();
+            Utf8Decoded(output.content()).string();
         }
-        catch InvalidUtf8.at(offset) {
+        catch EncodingError.malformed(_, offset) {
             let cursor = ParameterPosition();
             loop {
                 if cursor.decoded() == offset {

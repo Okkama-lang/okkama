@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.encoding.binary-numbers",
+  "title": "Integers and floats as bytes, and ranges read in place",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.ENCODING.BINARY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - big-endian unless told otherwise\nok 2 - little-endian\nok 3 - two's complement\nok 4 - the least of eight bytes\nok 5 - a float of four bytes\nok 6 - a float of eight\nok 7 - a range as an integer\nok 8 - a range as a float\nok 9 - signed\nok 10 - unsigned\nok 11 - a range as text\nok 12 - a pattern found\nok 13 - a pattern absent\nok 14 - a value too large\nok 15 - a negative value unsigned\nok 16 - a range past the end\nchecks: 16, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/encoding/binary.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1721)",
+    "expected_basis": "struct.pack of Python for >H, <H, >q, >b, >f and >d; RFC 1122 network order as the default."
+  },
+  "status": "mandatory"
+}

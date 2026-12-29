@@ -4,8 +4,7 @@ import "../support/harness" take Measurement;
 
 import "mime/types" take SystemMediaTypes, EmptyMediaTypes, UnknownMediaType;
 import "fs/path" take Path;
-import "fs/file" take File, FileMode;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, TemporaryDirectory;
 import "os/environment" take Environment;
 
 // A mime.types file written to a temporary directory and read as the system table.
@@ -20,7 +19,7 @@ object Bench {
         let x = v.string();
         let scratch = TemporaryDirectory(parent: parent.temporary(), prefix: "okkama-mt-");
         let table = scratch.path().child("mime.types");
-        File(path: table, mode: FileMode.writing).text().write("# comment\ntext/x-a" + x + " aa ab\nimage/x-b bb\n");
+        File(table).write("# comment\ntext/x-a" + x + " aa ab\nimage/x-b bb\n");
         let types = SystemMediaTypes(fallback: EmptyMediaTypes(), files: [table]);
         let total = (try { types.type(Path(["f.aa", "g.ab", "h.bb", "i.zz"][i % 4])).string().length(); } catch e is UnknownMediaType { 3; }) + 100 * types.extensions(types.type(Path("f.aa"))).size();
         scratch.close();

@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.digest.block-boundaries",
+  "title": "Every digest at the lengths around its block",
+  "purpose": "All algorithms of digest, whole and in pieces, every BLAKE2 length, keyed BLAKE2, a refused length.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.DIGEST",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    },
+    {
+      "contract": "STD.CRYPTO.BLAKE2",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "Sha224 5f72c06b13261c434a47f637bd5bbd11845a5b66fba7c833a77c9261d7df6683\nSha256 ae59dcd6866c077a9d83a2ea0531385421fd50a4bc0890e8dd8cb5b668e301a7\nSha384 92eed5d30dc7ce91c1715e5b45517cf36637b23e70e542f6aa086dfd23a1c22f\nSha512 4fa358f199a19e9e3821f1a5207a46109a2ce9bcb51cf9d057b60cd34efbfd6c\nSha512_256 ac6cce239ba4ea3d828435826a3b29ff65a610ee4513bb504794003c608bb8ea\nSha3_224 9b1607d3b19b74999af5ec698a04df7c7d345fedd106ae30407ead8438685796\nSha3_256 4e0c74c98dfc5edb0b7e32d534a9a488fb151c9ccd377fbf20d446571f175586\nSha3_384 e3ed4454c86d20506f1ceffdb9bf42e570086bb8c026661213441d65cc3b096e\nSha3_512 55a258d470bd45af1f4006e9439ba9c48d7749edc93464b8a63c748f81627b79\nMd5 6ff38827dec5f920dbcbae1e0471f11089a4732db71fc51417ed03d32c524b12\nSha1 10c085f7107713bd4d8b6055a4b2159fb030b60ab88e36d4f1e0dace45a0ee38\nBlake2b bd745d4be1a7e3455aa5d60d409128695078f535b8613429fd807baadefa0eb1\nBlake2s 552550c97c4e95a9ca86a3cb129dd843c20e2df60a1db695a3cc9042fdb536fe\nShake128 88f8270177537b39f7c65e4894ad7f7e79801feb6760da6ef036a9e41572742d\nShake256 05b34e159231e13da8c20edbfaf0d11e1ba02839520af1713b2397ba146a4bc2\nBlake2b lengths 0f3621376fb9d2a2824e15fa8e402169e821c9e101e605b9aa802db2f9ca50c7\nBlake2s lengths 2ee7105560680041f2cb1a58c1d7d0343838fc026e4101e4e7deb9abdb974406\nBlake2bMac 98d62535e38060810eddc36bb7277ba2d3cea992e1ed1c3250f98d925947fb97ca38f261957d82d0929d1f553c8cb1c2baa6f10c0f9a3387b554a0322890a782\nBlake2sMac f3d8b8f11e8c71f04bb55e5fc550c1d2f3850109c155d4b73b6fc87bd7632869\nthis digest has 1 to 64 bytes, not 65\n"
+    }
+  },
+  "spec_refs": [
+    "std/digest.ok",
+    "std/crypto/blake2.ok",
+    "FIPS 180-4",
+    "FIPS 202",
+    "RFC 7693"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1720",
+    "expected_basis": "Python hashlib over the same inputs."
+  },
+  "status": "mandatory"
+}

@@ -1,7 +1,7 @@
 module runtime/database v1.0.0;
 
-// The native layer under db/sqlite: the calls those modules make into the host
-// runtime. Programs use those modules instead; these declarations may change
+// The native layer under db/internal/sqlite: the calls that module makes into the host
+// runtime. Programs use db/sqlite instead; these declarations may change
 // with the runtime.
 
 import "runtime/db" take DbCellState;
@@ -25,25 +25,6 @@ native sqlite_create(
 
 // Opens the connection; the reply says how it went.
 native async sqlite_connect(state is SqliteState) is SqliteReplyState;
-
-// Runs sql with values of kinds; the reply says how it went. The kind-code
-// path: kinds 0..6 are null, boolean, integer, floating, decimal, text,
-// bytes, and values are their text (bytes as is); std binds with the
-// *_cells natives below.
-native async sqlite_execution(
-    state is SqliteState,
-    sql is @byte,
-    kinds is @int,
-    values is @@byte
-) is SqliteReplyState;
-
-// Runs sql with values and starts a cursor; the reply says how it went.
-native async sqlite_rows(
-    state is SqliteState,
-    sql is @byte,
-    kinds is @int,
-    values is @@byte
-) is SqliteReplyState;
 
 // The next page of at most maximum rows of cursor id.
 native async sqlite_fetch(state is SqliteState, id is int, maximum is int) is SqliteReplyState;
@@ -75,39 +56,11 @@ native sqlite_reply_names(reply is SqliteReplyState) is @string;
 // The declared column types.
 native sqlite_reply_declarations(reply is SqliteReplyState) is @string;
 
-// The kind code of a cell: 0 null, 1 integer, 2 floating, 3 text, 4 bytes.
-// These are this native's own codes, not the db cell codes of
-// sqlite_reply_kinds.
-native sqlite_reply_kind(reply is SqliteReplyState, row is int, column is int) is int;
-
-// A cell as text.
-native sqlite_reply_text(reply is SqliteReplyState, row is int, column is int) is string;
-
-// A cell as bytes.
-native sqlite_reply_bytes(reply is SqliteReplyState, row is int, column is int) is @byte;
-
 // Frees the reply.
 native sqlite_reply_close(reply is SqliteReplyState) is bool;
 
 // Prepares sql; the reply says how it went.
 native async sqlite_prepare(state is SqliteState, sql is @byte) is SqliteReplyState;
-
-// Runs prepared statement id with values; the reply says how it went.
-native async sqlite_prepared_execution(
-    state is SqliteState,
-    id is int,
-    kinds is @int,
-    values is @@byte
-) is SqliteReplyState;
-
-// Runs prepared statement id with values and starts a cursor; the reply says
-// how it went.
-native async sqlite_prepared_rows(
-    state is SqliteState,
-    id is int,
-    kinds is @int,
-    values is @@byte
-) is SqliteReplyState;
 
 // Finalizes prepared statement id.
 native sqlite_unprepare(state is SqliteState, id is int) is bool;
@@ -161,9 +114,6 @@ native sqlite_reply_executions(reply is SqliteReplyState) is @string;
 
 // Runs a transaction control statement; the reply says how it went.
 native async sqlite_control(state is SqliteState, sql is @byte) is SqliteReplyState;
-
-// The cells of row.
-native sqlite_reply_cells(reply is SqliteReplyState, row is int) is @DbCellState;
 
 // Typed request/reply boundary: no text encoding of numeric parameters or metadata.
 native async sqlite_execution_cells(
@@ -229,9 +179,6 @@ native sqlite_reply_texts(reply is SqliteReplyState) is @string;
 
 // The page's BLOBs.
 native sqlite_reply_blobs(reply is SqliteReplyState) is @@byte;
-
-// How many bytes the page took.
-native sqlite_reply_row_bytes(reply is SqliteReplyState) is int;
 
 // A failure of the first page, as kind, code and SQLite's message, or [].
 native sqlite_reply_deferred(reply is SqliteReplyState) is @string;

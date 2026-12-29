@@ -1,0 +1,216 @@
+module t v1.0.0;
+
+// Runtime EPL templates (#1647): escaping, filters, includes, positions and
+// limits, in as many variations as fit one file.
+import "tap" take Tap;
+import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateFailure,
+    TemplatePosition, MissingTemplateValue;
+import "template/filter" take TemplateFilter;
+import "error" take InvalidArgument;
+
+object Repeat does TemplateFilter {
+    Repeat();
+
+    name() is string {
+        "repeat";
+    }
+
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 1 && arguments[0] != "0"
+            else throw InvalidArgument.because("repeat takes a positive count");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        let count = if arguments[0] == "2": 2 else: 3;
+        (0..count).map() -> i {
+            value;
+        }.join("");
+    }
+}
+
+object Where {
+    Where();
+
+    of(source is string, includes is %string:string) is string {
+        try {
+            TextTemplate(source: source, includes: includes).string(["x": "1"]);
+        }
+        catch TemplateFailure.syntax(position, reason) {
+            self.place(position);
+        }
+        catch TemplateFailure.invalid_filter(position, name, reason) {
+            self.place(position);
+        }
+        catch TemplateFailure.unknown_include(position, name) {
+            self.place(position);
+        }
+        catch TemplateFailure.include_cycle(position, name) {
+            self.place(position);
+        }
+    }
+
+    hidden place(position is TemplatePosition) is string {
+        match position {
+            case TemplatePosition.at(source, line, column, offset, trace) {
+                source + ":" + line.string() + ":" + column.string() + " [" + trace + "]";
+            }
+        };
+    }
+}
+
+main() is int {
+    let tap = Tap(26);
+    let html = HtmlTemplate("<%= v %>");
+    tap = tap.is(
+        html.string(["v": "&<>\"'"]),
+        "&amp;&lt;&gt;&quot;&#39;",
+        "all five HTML characters"
+    );
+    tap = tap.is(
+        html.string(["v": "já 😀 \u{0}"]),
+        "já 😀 \u{0}",
+        "non-ASCII and control characters pass through"
+    );
+    tap = tap.is(html.string(["v": "&amp;"]), "&amp;amp;", "entities are escaped again");
+    tap = tap.is(HtmlTemplate("<%== v %>").string(["v": "<&>"]), "<&>", "raw tag in HtmlTemplate");
+    tap = tap.is(
+        HtmlTemplate("<%= v | html %>").string(["v": "<"]),
+        "&amp;lt;",
+        "html filter then tag escaping is double, as asked"
+    );
+    tap = tap.is(
+        HtmlTemplate("<%== v | html %>").string(["v": "<"]),
+        "&lt;",
+        "html filter in a raw tag"
+    );
+    tap = tap.is(
+        HtmlTemplate("<style>p{color:<%= v %>}</style>").string(["v": "red;}</style>"]),
+        "<style>p{color:red;}&lt;/style&gt;}</style>",
+        "values go into style blocks"
+    );
+    tap = tap.is(
+        HtmlTemplate("<a href=<%= v %>>").string(["v": "javascript:x"]),
+        "<a href=javascript:x>",
+        "no implicit URL check, unquoted attribute"
+    );
+    tap = tap.is(
+        TextTemplate("<%= v | url %>/<%= v | url | url %>").string(["v": "a/b c"]),
+        "a%2Fb%20c/a%252Fb%2520c",
+        "url twice encodes the percent"
+    );
+    tap = tap.is(
+        TextTemplate("<%= v|json|js %>").string(["v": "é"]),
+        "\\x22\\xe9\\x22",
+        "filters without spaces, json then js"
+    );
+    let repeat = TextTemplate(
+        source: "<%= v | repeat(\"2\") %>-<%= v | repeat(\"3\") | url %>",
+        filters: [Repeat()]
+    );
+    tap = tap.is(
+        repeat.string(["v": "a "]),
+        "a a -a%20a%20a%20",
+        "custom filter with arguments in a chain"
+    );
+    tap = tap.ok(
+        Where().of("<%= x | repeat(\"0\") %>", [:]).starts_with("<template>:1:"),
+        "custom filter is not registered without filters:"
+    );
+    tap = tap.ok(
+        try {
+            TextTemplate(source: "<%= x | repeat(\"0\") %>", filters: [Repeat()]).keys();
+            false;
+        }
+        catch TemplateFailure.invalid_filter(position, name, reason) {
+            name == "repeat";
+        },
+        "validate refuses while parsing, before any values"
+    );
+    let pages = TextTemplate(
+        source: "<%= include \"a\" %>|<%= include \"b\" %>",
+        includes: ["a": "<%= include \"c\" %>", "b": "<%= include \"c\" %>", "c": "<%= n %>"]
+    );
+    tap = tap.is(pages.string(["n": "7"]), "7|7", "diamond includes are not a cycle");
+    tap = tap.is(pages.keys().join(","), "n", "keys are unique");
+    tap = tap.is(
+        TextTemplate("<%= a %><%= b %><%= a %>").keys().join(","),
+        "a,b",
+        "keys in first-use order"
+    );
+    tap = tap.is(TextTemplate("a\r\n<%= x %>\r\n").string(["x": "X"]), "a\r\nX\r\n", "CRLF kept");
+    tap = tap.is(
+        TextTemplate("<%= x =%>\n\n  <%= x %>").string(["x": "X"]),
+        "XX",
+        "trim eats newlines and spaces after"
+    );
+    tap = tap.is(
+        Where().of("ab\n😀 <%= x", [:]),
+        "<template>:2:6 []",
+        "an unclosed tag points after its opening delimiter, in scalars"
+    );
+    tap = tap.is(
+        Where().of("<%= include \"a\" %>", ["a": "\n<%= include \"b\" %>", "b": "<%= x | nope %>"]),
+        "b:1:9 [a > b]",
+        "error inside nested include carries the trace"
+    );
+    tap = tap.is(
+        Where().of("<%= include \"a\" %>", ["a": "<%= include \"a\" %>"]),
+        "a:1:5 [a]",
+        "self include is a cycle at the include directive"
+    );
+    tap = tap.is(
+        Where().of("x\n  <%= include \"gone\" %>", [:]),
+        "<template>:2:7 []",
+        "unknown include points at the directive"
+    );
+    let missing = try {
+        TextTemplate("<%= x %>").string(["X": "1"]);
+    }
+    catch MissingTemplateValue.key(name) {
+        "missing " + name;
+    };
+    tap = tap.is(missing, "missing x", "keys are case-sensitive");
+    let deep = TextTemplate(
+        source: "<%= include \"a\" %>",
+        includes: ["a": "<%= include \"b\" %>", "b": "x"],
+        limits: TemplateLimits(depth: 1)
+    );
+    tap = tap.ok(
+        try {
+            deep.string([:]);
+            false;
+        }
+        catch failure is TemplateFailure {
+            true;
+        },
+        "include depth limit"
+    );
+    let many = TextTemplate(
+        source: "<%= include \"a\" %><%= include \"a\" %><%= include \"a\" %>",
+        includes: ["a": "x"],
+        limits: TemplateLimits(includes: 2)
+    );
+    tap = tap.ok(
+        try {
+            many.string([:]);
+            false;
+        }
+        catch failure is TemplateFailure {
+            true;
+        },
+        "include insertion limit counts repeats"
+    );
+    let zero = TextTemplate(
+        source: "",
+        limits: TemplateLimits(
+            characters: 0,
+            tokens: 0,
+            includes: 0,
+            depth: 0,
+            filter_work: 0,
+            output: 0
+        )
+    );
+    tap = tap.is(zero.string([:]), "", "all-zero limits accept the empty template");
+    tap.done();
+}

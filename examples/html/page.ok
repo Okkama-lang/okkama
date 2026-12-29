@@ -1,0 +1,69 @@
+module app v1.0.0;
+
+// A page that came from outside: its links, its title, its words, and the same page with only the harmless tags left.
+
+import "html" take ParsedHtml, HtmlEvent, HtmlTag, EscapedHtml, UnescapedHtml;
+import "io/stdout" take Stdout;
+
+// A page of which only b, i and p stay, and links with an address that is safe to open.
+object SafePage {
+    has page is ParsedHtml;
+
+    SafePage(text is string) {
+        page = ParsedHtml(text);
+    }
+
+    string() is string {
+        page.reduce("") -> safe, event {
+            match event {
+                case HtmlEvent.start(tag): safe + self.opened(tag);
+                case HtmlEvent.end(name): safe + self.closed(name);
+                case HtmlEvent.text(text): safe + EscapedHtml(text).string();
+                case _: safe;
+            }
+        };
+    }
+
+    hidden kept(name is string) is bool {
+        ["a", "b", "i", "p"].contains(name);
+    }
+
+    hidden closed(name is string) is string {
+        if self.kept(name) {
+            "</" + name + ">";
+        }
+        else {
+            "";
+        }
+    }
+
+    // The tag anew, without the attributes that nobody asked for.
+    hidden opened(tag is HtmlTag) is string {
+        if !self.kept(tag.name()) {
+            return "";
+        }
+        let address = tag.attribute("href") else "";
+        if tag.name() == "a" && address.starts_with("https://") {
+            return HtmlTag("a", ["href": address, "rel": "nofollow"]).string();
+        }
+        HtmlTag(tag.name()).string();
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let text = "<!doctype html><title>Tea &amp; milk</title><style>p { color: red }</style>\n" +
+        "<p onclick=steal()>See <a href='https://example.com/?a=1&amp;b=2'>the list</a>,\n" +
+        "<A HREF=javascript:steal()>this</A> and <a name=here>caf&eacute; &lt;3</a>.</p><script>steal()</script>";
+
+    let page = ParsedHtml(text);
+    for page.tags("a") -> link {
+        out.writeln("link: ", link.attribute("href") else "none");
+    }
+    out.writeln("text: ", page.text());
+    out.writeln("safe: ", SafePage(text).string());
+
+    out.writeln(EscapedHtml("5 > 4 & \"x\"").string());
+    out.writeln(UnescapedHtml("5 &gt; 4 &amp; &#8220;x&#x201D;").string());
+    0;
+}

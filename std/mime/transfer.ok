@@ -6,12 +6,11 @@ module mime/transfer v1.0.0;
 //     let wire = TransferEncodedBody(origin: ByteSnapshot(data), encoding: TransferEncoding.base64).bytes();
 //     let data = TransferDecodedBody(origin: ByteSnapshot(wire), encoding: TransferEncoding.base64).bytes();
 
+import "io" take ByteBuffer, ByteSnapshot;
 import "io/stream" take ByteSource;
-import "io/decorators" take ByteSnapshot;
-import "io/buffer" take ByteBuffer;
-import "encoding/base64" take Base64Encoded, Base64Decoded, InvalidBase64;
-import "encoding/quoted_printable" take QuotedPrintableEncoded, QuotedPrintableDecoded,
-    InvalidQuotedPrintable;
+import "encoding/error" take EncodingError;
+import "encoding/base64" take Base64Encoded, Base64Decoded;
+import "encoding/quoted_printable" take QuotedPrintableEncoded, QuotedPrintableDecoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument;
 
@@ -95,7 +94,7 @@ object TransferDecodedBody does ByteSource {
                 try {
                     QuotedPrintableDecoded(snapshot).bytes();
                 }
-                catch InvalidQuotedPrintable.at(offset) {
+                catch EncodingError.malformed(_, offset) {
                     throw InvalidTransferEncoding.located(offset, "invalid quoted-printable");
                 }
             }
@@ -202,7 +201,7 @@ hidden object MimeBase64Decoded {
 
     bytes() is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let line = TransferPosition(0);
         for (0..origin.size()) -> index {
             let code = origin[index].int();
@@ -225,15 +224,15 @@ hidden object MimeBase64Decoded {
                     confirm code <= 127
                         else throw InvalidTransferEncoding.located(index, "non-ASCII Base64 byte");
                     if code != 9 && code != 32 {
-                        buffer.writing().write([origin[index]]);
+                        buffer.write([origin[index]]);
                     }
                 }
             }
         }
         try {
-            Base64Decoded(Utf8Decoded(buffer.content().bytes()).string()).bytes();
+            Base64Decoded(Utf8Decoded(buffer.content()).string()).bytes();
         }
-        catch InvalidBase64.at(offset) {
+        catch EncodingError.malformed(_, offset) {
             throw InvalidTransferEncoding.located(self.source_offset(offset), "invalid Base64");
         }
     }

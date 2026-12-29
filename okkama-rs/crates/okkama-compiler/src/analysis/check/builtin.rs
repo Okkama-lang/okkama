@@ -682,7 +682,7 @@ impl Checker<'_, '_> {
         } else {
             format!("read its computed fields with \"::\" ({})", fields.join(", "))
         };
-        if info.methods.iter().any(|method| method.name == name) {
+        if !info.methods_named(name).is_empty() {
             format!(
                 "Action \"{name}\" of \"{}\" is not available through cap \"{cap_name}\": a cap has no actions; {exposed}",
                 info.name
@@ -936,6 +936,7 @@ impl Checker<'_, '_> {
                 },
                 args: values,
                 order: None,
+                defaulted: Box::default(),
             },
             ty: result,
             diverges,

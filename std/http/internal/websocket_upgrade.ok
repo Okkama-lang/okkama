@@ -1,68 +1,73 @@
 module http/internal/websocket_upgrade v1.0.0;
 
-// Pieces of the upgrade from HTTP/1.1 to WebSocket on the client.
+// How a connection passes from HTTP to WebSocket: the client's exchange, and the bytes that came with the last head.
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/websocket_session" take WebSocketSession;
-import "http/websocket" take WebSocketFailure;
-import "http/internal/websocket_output" take WebSocketOutputSettlement;
 import "async/atomic" take Atomic;
-import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "io/stream" take AsyncReading, InvalidReadLimit;
-import "http/body" take ByteBodyInput;
-import "http/websocket" take WebSocketLimits;
-import "random/source" take PcgRandom;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
-import "io/stream" take AsyncWriting, ByteSource;
+import "encoding/charset" take AsciiDecoded, AsciiEncoded;
+import "error" take InvalidArgument;
+import "http" take ByteBodyInput, Headers, Response, Status, StatusClass;
+import "http/internal/http1_head" take Http1HeadText;
+import "http/internal/http1_input" take Http1Input;
+import "http/internal/http1_output" take Http1Message;
+import "http/internal/websocket_handshake" take WebSocketClientHandshake;
+import "http/websocket" take WebSocketError, WebSocketProtocols;
+import "io" take ByteBuffer;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
+import "url/value" take ParsedUrl;
 
-// Closes a session that was opened but not handed out.
-object WebSocketOpeningCleanup {
-    has group is FutureGroup<WebSocketSession>;
-    has waiting is Future<WebSocketSession>;
-    has taken is Event;
+// A connection the server agreed to.
+object WebSocketOpened {
+    has protocol is Maybe<string>;
+    has rest is @byte;
 
-    // Watches waiting in group, unless taken fires.
-    WebSocketOpeningCleanup(
-        group is FutureGroup<WebSocketSession>,
-        waiting is Future<WebSocketSession>,
-        taken is Event
-    ) {
-        self.group = group;
-        self.waiting = waiting;
-        self.taken = taken;
+    // With the protocol that the server chose, and the bytes that came after its answer.
+    WebSocketOpened(protocol is Maybe<string>, rest is @byte) {
+        self.protocol = protocol;
+        self.rest = rest;
     }
 
-    // Cancels the opening and closes what it opened.
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            defer await group.wait();
-        }
-        if !taken.ready() {
-            let values is @WebSocketSession = try {
-                [await waiting];
-            }
-            catch e is Cancelled {
-                [];
-            }
-            catch e is Error {
-                [];
-            }
-            catch e is NativeFailure {
-                [];
-            };
-            for values -> value {
-                value.close();
-                await value.settled();
-            }
-        }
+    // The protocol.
+    protocol() is Maybe<string> {
+        protocol;
+    }
+
+    // The bytes.
+    rest() is @byte {
+        rest;
     }
 }
 
-// Immutable prefix bytes with a consuming offset; borrowed origin is not closed.
+// The client's request for a connection, sent once.
+object WebSocketOpening {
+    has handshake is WebSocketClientHandshake;
+
+    // By handshake.
+    WebSocketOpening(handshake is WebSocketClientHandshake) {
+        self.handshake = handshake;
+    }
+
+    // Sends the request to output and reads the answer from input. WebSocketError when it is another than 101. At most 16
+    // answers on the way, such as 103, are passed over.
+    async answer(input is AsyncReading, output is AsyncWriting) is WebSocketOpened {
+        await Http1Message(handshake.request()).write(output);
+        let answers = Http1Input(input);
+        for 0..17 -> _count {
+            let head = Http1HeadText(await answers.head(65536)).response();
+            if head::Head::status == Status.switching_protocols
+                || head::Head::class != StatusClass.informational {
+                return WebSocketOpened(
+                    protocol: handshake.protocol(Response(head: head)),
+                    rest: answers.kept()
+                );
+            }
+        }
+        throw WebSocketError.handshake("the server does not come to its answer");
+    }
+}
+
+// Bytes read already, then the stream they came from. Closing is the owner's.
 object WebSocketPrefixedInput does AsyncReading {
     has origin is AsyncReading;
     has prefix is @byte;
@@ -70,63 +75,105 @@ object WebSocketPrefixedInput does AsyncReading {
 
     // prefix, then origin.
     WebSocketPrefixedInput(origin is AsyncReading, prefix is @byte) {
-        confirm prefix.size() <= 65536 else throw WebSocketFailure.because("upgrade prefix limit");
         self.origin = origin;
         self.prefix = prefix;
         offset = Atomic(0);
     }
 
-    // At most limit bytes: prefix first.
+    // At most limit bytes.
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         let start = offset.value();
         let left = prefix.size() - start;
-        if left > 0 {
-            let amount = if left < limit {
-                left;
-            }
-            else {
-                limit;
-            };
-            offset.replace(start + amount);
-            return prefix.slice(start, start + amount);
+        if left == 0 {
+            return await origin.bytes(limit);
         }
-        let pending = origin.bytes(limit);
-        await pending;
+        let end = start + if left < limit: left else: limit;
+        offset.replace(end);
+        prefix.slice(start, end);
     }
 }
 
-hidden object UpgradeQuietOutput does AsyncWriting {
-    UpgradeQuietOutput() {}
+// Keeps what a client wrote.
+hidden object OpeningTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    OpeningTestOutput() {
+        buffer = ByteBuffer();
+    }
 
     async write(source is ByteSource) is AsyncWriting {
-        self;
+        await self.write(source.bytes());
     }
 
     async write(bytes is @byte) is AsyncWriting {
+        buffer.write(bytes);
         self;
+    }
+
+    bytes() is @byte {
+        buffer.content();
     }
 }
 
-hidden object UpgradeOpening {
-    has input is ByteBodyInput;
+hidden object OpeningTesting {
+    OpeningTesting();
 
-    UpgradeOpening(input is ByteBodyInput) {
-        self.input = input;
-    }
-
-    async session() is WebSocketSession {
-        WebSocketSession(
-            input: input,
-            output: UpgradeQuietOutput(),
-            owner: input,
-            client: true,
-            random: PcgRandom(seed: 1),
-            limits: WebSocketLimits(),
-            close_timeout: Duration(seconds: 1.rat()),
-            clock: SystemClock()
+    opening() is WebSocketOpening {
+        WebSocketOpening(
+            WebSocketClientHandshake(
+                url: ParsedUrl("ws://example.test/").parts(),
+                protocols: WebSocketProtocols("v1"),
+                headers: Headers(),
+                nonce: AsciiEncoded("the sample nonce").bytes()
+            )
         );
     }
+
+    async opened(answer is string) is WebSocketOpened {
+        await self.opening().answer(
+            ByteBodyInput(AsciiEncoded(answer).bytes()),
+            OpeningTestOutput()
+        );
+    }
+
+    switching() is string {
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: v1\r\n\r\n";
+    }
+}
+
+async test "a client passes over what comes before the answer, and keeps what comes after" {
+    let testing = OpeningTesting();
+    let opened = await testing.opened(
+        "HTTP/1.1 103 Early Hints\r\n\r\n" + testing.switching() + "ab"
+    );
+    test.is(opened.protocol() else "", "v1");
+    test.is(opened.rest(), AsciiEncoded("ab").bytes());
+    test.throws(WebSocketError) {
+        await testing.opened("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+    };
+    let early = (0..17).map() -> _count {
+        "HTTP/1.1 103 Early Hints\r\n\r\n";
+    }.join("");
+    test.throws(WebSocketError) {
+        await testing.opened(early + testing.switching());
+    };
+}
+
+async test "a request for a connection is written before the answer is read" {
+    let testing = OpeningTesting();
+    let output = OpeningTestOutput();
+    let opening is WebSocketOpening = testing.opening();
+    let opened is WebSocketOpened = await opening.answer(
+        ByteBodyInput(AsciiEncoded(testing.switching()).bytes()),
+        output
+    );
+    test.is(opened.rest().size(), 0);
+    let request = AsciiDecoded(output.bytes()).string();
+    test.ok(request.starts_with("GET / HTTP/1.1\r\nHost: example.test\r\n"));
+    test.ok(request.contains("\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"));
+    test.ok(request.contains("\r\nSec-WebSocket-Protocol: v1\r\n"));
 }
 
 async test "a prefixed input gives its prefix first, in pieces, then its origin" {
@@ -135,35 +182,8 @@ async test "a prefixed input gives its prefix first, in pieces, then its origin"
     test.is(await input.bytes(2), [1.byte(), 2.byte()]);
     test.is(await input.bytes(8), [9.byte()]);
     test.is(await input.bytes(8), [3.byte(), 4.byte()]);
-    test.throws(InvalidReadLimit) {
+    test.throws(InvalidArgument) {
         await input.bytes(0);
     };
     test.ok(!origin.closed());
-    let heavy is @byte = (0..65537).map() -> index {
-        0.byte();
-    };
-    test.throws(WebSocketFailure) {
-        WebSocketPrefixedInput(origin, heavy);
-    };
-}
-
-async test "an opening not taken is closed with its session, one taken is left open" {
-    let abandoned = ByteBodyInput([]);
-    let group is FutureGroup<WebSocketSession> = FutureGroup();
-    let opening is async () is WebSocketSession = UpgradeOpening(abandoned).session;
-    let waiting = spawn opening();
-    group.start(waiting);
-    await group.wait();
-    await WebSocketOpeningCleanup(group: group, waiting: waiting, taken: Event()).close();
-    test.ok(abandoned.closed());
-    let kept = ByteBodyInput([]);
-    let other is FutureGroup<WebSocketSession> = FutureGroup();
-    let again is async () is WebSocketSession = UpgradeOpening(kept).session;
-    let held = spawn again();
-    other.start(held);
-    await other.wait();
-    let taken = Event();
-    taken.set();
-    await WebSocketOpeningCleanup(group: other, waiting: held, taken: taken).close();
-    test.ok(!kept.closed());
 }

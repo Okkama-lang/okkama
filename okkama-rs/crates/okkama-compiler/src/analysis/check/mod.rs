@@ -14,6 +14,7 @@ mod delegation;
 
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
+pub(crate) mod keyed;
 mod collections;
 mod comparable;
 pub use comparable::Summaries as ComparabilitySummaries;
@@ -85,6 +86,8 @@ pub(super) struct Outer {
     /// keep the order of first use.
     pub inherited: HashMap<String, Ty>,
     pub self_ty: Option<Ty>,
+    /// Constant bindings cross closures without runtime captures.
+    pub constants: HashMap<String, (Ty, keyed::Key)>,
 }
 
 /// A capture whose outer local does not exist yet: the enclosing body
@@ -155,8 +158,17 @@ pub(super) struct Checker<'r, 'a> {
     pub group_names: Vec<String>,
     /// The variables of groups: no source can rebind them, and the match does.
     pub group_locals: Vec<LocalId>,
+    /// Resolved by binding identity so ordinary lexical shadowing still applies.
+    pub constant_values: HashMap<LocalId, (Ty, keyed::Key)>,
     /// The matches of the body so far, for the messages where one stands for its text.
     matches: Vec<regex::Found>,
+}
+
+/// Validate family declarations before any speculative default checking.
+pub(super) fn check_key_declarations(reg: &mut Registry<'_>) {
+    for object in 0..reg.objects.len() {
+        keyed::check_keys(reg, ObjectId(object));
+    }
 }
 
 /// Проверить все тела программы: зависимости раньше корня, в порядке исходника.
@@ -333,7 +345,20 @@ fn check_param_defaults(reg: &mut Registry<'_>, object: ObjectId) {
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
         checker.self_ty = None;
         let checked = checker.value(value, Expected::Required(&ty));
-        let _ = checker.coerce(checked, &ty, value.span, "Default value");
+        let checked = checker.coerce(checked, &ty, value.span, "Default value");
+        let mut stmts = std::mem::take(&mut checker.before);
+        stmts.push(Stmt { kind: StmtKind::Expr(checked), span: value.span });
+        let body = Body {
+            owner: BodyOwner::ParamDefault,
+            module: checker.module,
+            locals: std::mem::take(&mut checker.locals),
+            params: Vec::new(),
+            block: Block { stmts, span: value.span },
+            returns_value: true,
+            is_async: false,
+            span: value.span,
+        };
+        reg.param_defaults.push(body);
     }
 }
 
@@ -369,6 +394,7 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
         let body = check_ctor(reg, object, ctor);
         bodies.push(body);
     }
+    keyed::check_keys(reg, object);
     check_param_defaults(reg, object);
     for method in 0..reg.objects[object.0].methods.len() {
         let info = &reg.objects[object.0].methods[method];
@@ -393,6 +419,14 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             let local = checker.declare_param(&param.name, ty.clone(), param.variadic);
             locals.push(local);
         }
+        if let Some((Some(binding), key)) = decl.keyed.as_deref() {
+            if let Some(param) = decl.params.iter().find(|param| param.name.text == binding.text) {
+                checker.error(param.name.span, "Variant parameter conflicts with the constant key binding");
+            } else if let Some((ty, value)) = checker.reg.key_values.get(&(checker.module, key.span)).cloned() {
+                let local = checker.declare(binding, ty.clone(), false);
+                checker.constant_values.insert(local, (ty, value));
+            }
+        };
         // #1586: delegation becomes an ordinary checked body before lowering.
         let errors_before = checker.reg.errors.len();
         let delegated = decl.delegate.as_ref().map(|_| checker.delegation(decl, &params, successor));
@@ -542,6 +576,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             before: Vec::new(),
             group_names: Vec::new(),
             group_locals: Vec::new(),
+            constant_values: HashMap::new(),
             matches: Vec::new(),
         }
     }
@@ -603,7 +638,8 @@ impl<'r, 'a> Checker<'r, 'a> {
         let module = self.module;
         let place = match owner {
             BodyOwner::Method { object, method } => {
-                format!("action \"{}\"", self.reg.objects[object.0].methods[*method].name)
+                let method = &self.reg.objects[object.0].methods[*method];
+                format!("action \"{}\"", method.decl.map_or(method.name.as_str(), |decl| decl.name.text.as_str()))
             }
             BodyOwner::Ctor { .. } => "the constructor".to_string(),
             BodyOwner::Default { object, field } => {
@@ -615,7 +651,7 @@ impl<'r, 'a> Checker<'r, 'a> {
                 format!("cap field \"{}::{}\"", cap.name, cap.fields[*field].0)
             }
             BodyOwner::Closure => "an anonymous action".to_string(),
-            BodyOwner::Entry | BodyOwner::Test(_) => "a body".to_string(),
+            BodyOwner::Entry | BodyOwner::Test(_) | BodyOwner::ParamDefault => "a body".to_string(),
         };
         let locals: Vec<(String, Ty)> = self
             .locals
@@ -778,6 +814,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             variadic,
             cap_shorthand: false,
             span: name.span,
+            module: self.module,
         });
         LocalId(self.locals.len() - 1)
     }
@@ -822,6 +859,22 @@ impl<'r, 'a> Checker<'r, 'a> {
             .expect("statements run inside a scope")
             .insert(name.text.clone(), local);
         local
+    }
+
+    pub fn constant_binding(&self, name: &str) -> Option<(Ty, keyed::Key)> {
+        for scope in self.scopes[self.barrier.unwrap_or(0)..].iter().rev() {
+            if let Some(local) = scope.get(name) { return self.constant_values.get(local).cloned(); }
+        }
+        if self.barrier.is_some() { return None; }
+        self.outer.as_ref()?.constants.get(name).cloned()
+    }
+
+    /// Probe visibility without allocating a closure capture.
+    pub fn has_local(&self, name: &str) -> bool {
+        self.scopes[self.barrier.unwrap_or(0)..].iter().rev().any(|scope| scope.contains_key(name))
+            || (self.barrier.is_none() && self.outer.as_ref().is_some_and(|outer|
+                outer.visible.contains_key(name) || outer.inherited.contains_key(name)
+                    || outer.constants.contains_key(name)))
     }
 
     /// Локальная по имени; во внешнем теле анонимного действия — захват.

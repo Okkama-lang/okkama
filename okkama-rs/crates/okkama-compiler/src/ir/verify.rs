@@ -443,6 +443,9 @@ fn check_signature(module: &Module, function: &Function) -> std::result::Result<
     Ok(())
 }
 
+/// Where each builder is used, by value number.
+type BuilderPoints = Vec<Vec<UsePoint>>;
+
 struct FunctionVerifier<'a> {
     module: &'a Module,
     function: &'a Function,
@@ -540,8 +543,12 @@ impl<'a> FunctionVerifier<'a> {
     /// определение; рёбра одного терминатора взаимоисключающие. Реализация
     /// дописывает на месте, поэтому использование в аргументах unwind
     /// конфликтует с любым другим использованием в том же блоке.
+    ///
+    /// Reads of a map builder (#1698: `map.get`, `map.has`, `map.len`,
+    /// `map.lookup`) do not count: any number may come before that use, none
+    /// after it, because the version they name has grown by then.
     fn check_builders(&self) -> std::result::Result<(), String> {
-        let uses = self.builder_uses()?;
+        let (uses, reads) = self.builder_uses()?;
         for (index, uses) in uses.iter().enumerate() {
             let value = ValueId(index);
             for at in uses {
@@ -549,6 +556,9 @@ impl<'a> FunctionVerifier<'a> {
                     return Err(format!(
                         "builder {value} is used more than once on a path; builders are linear"
                     ));
+                }
+                if self.builder_reused(value, *at, &reads[index]) {
+                    return Err(format!("builder {value} is read after it has grown"));
                 }
             }
         }
@@ -558,12 +568,13 @@ impl<'a> FunctionVerifier<'a> {
     /// Точки использования каждого сборщика (по номеру значения; у прочих
     /// значений — пусто); повтор внутри одной точки — ошибка. Один проход по
     /// функции: каждая версия сборщика (`builder.push` даёт новую) иначе
-    /// обходила бы функцию заново.
-    fn builder_uses(&self) -> std::result::Result<Vec<Vec<UsePoint>>, String> {
+    /// обходила бы функцию заново. Reads of map builders are apart.
+    fn builder_uses(&self) -> std::result::Result<(BuilderPoints, BuilderPoints), String> {
         let values = &self.function.values;
-        let mut uses: Vec<Vec<UsePoint>> = vec![Vec::new(); values.len()];
+        let mut uses: BuilderPoints = vec![Vec::new(); values.len()];
+        let mut reads = uses.clone();
         if !values.iter().any(Type::is_builder) {
-            return Ok(uses);
+            return Ok((uses, reads));
         }
         let twice = |value: ValueId| format!("builder {value} is used twice by one operation; builders are linear");
         // Сборщики среди `used` и сколько раз встречается каждый.
@@ -580,6 +591,13 @@ impl<'a> FunctionVerifier<'a> {
         for (index, block) in self.function.blocks.iter().enumerate() {
             let id = BlockId(index);
             for (position, inst) in block.insts.iter().enumerate() {
+                if let InstKind::MapGet { map, .. } | InstKind::MapHas { map, .. } | InstKind::MapLen(map) = &inst.kind {
+                    // The key is never a builder.
+                    if values[map.0].is_builder() {
+                        reads[map.0].push(UsePoint::Inst(id, position));
+                    }
+                    continue;
+                }
                 for (value, count) in builders(&inst.kind.operands()) {
                     if count > 1 {
                         return Err(twice(value));
@@ -588,7 +606,13 @@ impl<'a> FunctionVerifier<'a> {
                 }
             }
             let term = &block.term.kind;
-            let operands = term.operands();
+            let mut operands = term.operands();
+            if let TermKind::MapLookup { map, .. } = term
+                && values[map.0].is_builder()
+            {
+                reads[map.0].push(UsePoint::Term(id));
+                operands.retain(|operand| operand != map);
+            }
             let targets = term.targets();
             // Операнды терминатора плюс самый нагруженный переход: переходы
             // взаимоисключающие, поэтому берётся наибольший.
@@ -618,7 +642,7 @@ impl<'a> FunctionVerifier<'a> {
                 }
             }
         }
-        Ok(uses)
+        Ok((uses, reads))
     }
 
     /// Достижимо ли другое использование (или `from` снова) из `from`.
@@ -677,7 +701,7 @@ impl<'a> FunctionVerifier<'a> {
     /// Типы ключа и значения словаря (не `map<never,never>`).
     fn entry_of(&self, map: ValueId) -> std::result::Result<(&'a Type, &'a Type), String> {
         match self.ty(map)? {
-            Type::Map(key, value) if **key != Type::Never => Ok((key, value)),
+            Type::Map(key, value) | Type::MapBuilder(key, value) if **key != Type::Never => Ok((key, value)),
             other => Err(format!(
                 "{map} has type {other}, expected a non-empty map type"
             )),
@@ -1964,7 +1988,7 @@ impl<'a> FunctionVerifier<'a> {
                 return Ok(());
             }
             InstKind::MapLen(map) => {
-                let Type::Map(..) = self.ty(*map)? else {
+                let (Type::Map(..) | Type::MapBuilder(..)) = self.ty(*map)? else {
                     return Err(format!("map.len of non-map {map}"));
                 };
                 Type::Int

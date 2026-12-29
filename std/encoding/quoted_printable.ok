@@ -1,29 +1,24 @@
 module encoding/quoted_printable v1.0.0;
 
+// Bytes as quoted-printable (RFC 2045), the way mail writes text that is mostly ASCII. Both sides are bytes: the encoded
+// one is ASCII in lines.
+//
+//     QuotedPrintableEncoded(@byte(0, 61, 255)).bytes();   // the ASCII of "=00=3D=FF"
+//
+// Printable ASCII stands for itself, any other byte is = and two uppercase digits. CR LF stays a line break; a CR or an
+// LF alone is encoded. A line has 76 bytes at most: = at its end joins it to the next one. A space at the end of a line
+// is encoded, a tab always.
+//
+// Decoding takes the digits in either case. A line too long, a space or a tab at its end, a CR or an LF alone, a byte
+// that had to be encoded and a = without two digits are EncodingError.malformed("quoted-printable", offset).
+
+import "io/stream" take ByteSource;
+import "encoding/error" take EncodingError;
 import "runtime/quoted_printable" take quoted_printable_encode, quoted_printable_invalid_offset,
     quoted_printable_decode;
 
-// Strict RFC 2045 quoted-printable over bytes.
-//
-//     QuotedPrintableEncoded(
-//         origin: [byte(0), byte(61), byte(255)],
-//     ).bytes();
-//     // ASCII bytes for "=00=3D=FF"
-//
-// Encoding uses uppercase `=HH`, preserves CRLF hard line breaks, and inserts
-// `=\r\n` soft breaks so every physical line is at most 76 bytes. Bare CR and
-// LF are encoded rather than normalized. A space remains literal inside a
-// line but is encoded at end of input or immediately before CRLF; a tab is
-// always encoded, as `=09`.
-//
-// Decoding accepts uppercase or lowercase ASCII hex. It rejects malformed
-// escapes, bare CR/LF, non-ASCII literals, trailing literal whitespace and
-// physical lines longer than 76 bytes. No replacement, newline conversion or
-// charset conversion occurs. InvalidQuotedPrintable.offset() is the byte
-// offset of the first violation.
-
-// Bytes as RFC 2045 quoted-printable, lines at most 76 characters.
-object QuotedPrintableEncoded {
+// Bytes as quoted-printable, in lines of 76 bytes at most.
+object QuotedPrintableEncoded does ByteSource {
     has origin is @byte;
 
     // Encodes origin.
@@ -37,8 +32,8 @@ object QuotedPrintableEncoded {
     }
 }
 
-// Quoted-printable back to bytes; anything else is InvalidQuotedPrintable.
-object QuotedPrintableDecoded {
+// Quoted-printable back to bytes.
+object QuotedPrintableDecoded does ByteSource {
     has origin is @byte;
 
     // Decodes origin.
@@ -48,61 +43,49 @@ object QuotedPrintableDecoded {
 
     // The decoded bytes.
     bytes() is @byte {
-        let offset is int = quoted_printable_invalid_offset(origin);
-        confirm offset == -1 else throw InvalidQuotedPrintable.at(offset);
-        quoted_printable_decode(origin);
+        try {
+            quoted_printable_decode(origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed(
+                "quoted-printable",
+                quoted_printable_invalid_offset(origin)
+            );
+        }
     }
 }
 
-// Bytes that are not strict quoted-printable; offset says where.
-enum InvalidQuotedPrintable is Error = (at(offset is int));
-
 test "quoted-printable escapes what is not plain text" {
-    let escaped = QuotedPrintableEncoded(origin: [byte(0), byte(61), byte(255)]).bytes();
+    let escaped = QuotedPrintableEncoded(@byte(0, 61, 255)).bytes();
+    test.is(escaped, @byte(61, 48, 48, 61, 51, 68, 61, 70, 70));
+    test.is(QuotedPrintableDecoded(escaped).bytes(), @byte(0, 61, 255));
+    // A space at the end is escaped; inside a line it stays.
     test.is(
-        escaped,
-        [byte(61), byte(48), byte(48), byte(61), byte(51), byte(68), byte(61), byte(70), byte(70)]
+        QuotedPrintableEncoded(@byte(97, 32, 98, 32)).bytes(),
+        @byte(97, 32, 98, 61, 50, 48)
     );
-    test.is(QuotedPrintableDecoded(origin: escaped).bytes(), [byte(0), byte(61), byte(255)]);
-    // Space at the end of input is escaped; inside a line it stays.
-    test.is(
-        QuotedPrintableEncoded(origin: [byte(97), byte(32), byte(98), byte(32)]).bytes(),
-        [byte(97), byte(32), byte(98), byte(61), byte(50), byte(48)]
-    );
-    // Lowercase hex is read too.
-    test.is(QuotedPrintableDecoded(origin: [byte(61), byte(51), byte(100)]).bytes(), [byte(61)]);
+    // Lowercase digits are read too.
+    test.is(QuotedPrintableDecoded(@byte(61, 51, 100)).bytes(), @byte(61));
     // A tab is always escaped, inside a line too (#549).
-    test.is(
-        QuotedPrintableEncoded(origin: [byte(97), byte(9), byte(98)]).bytes(),
-        [byte(97), byte(61), byte(48), byte(57), byte(98)]
-    );
+    test.is(QuotedPrintableEncoded(@byte(97, 9, 98)).bytes(), @byte(97, 61, 48, 57, 98));
 }
 
 test "quoted-printable keeps lines within 76 bytes" {
     let long is @byte = (0..100).map() -> index {
         byte(97);
     };
-    let encoded = QuotedPrintableEncoded(origin: long).bytes();
-    test.ok(encoded.size() > 100);
-    test.is(QuotedPrintableDecoded(origin: encoded).bytes(), long);
-    test.is(
+    let encoded = QuotedPrintableEncoded(long).bytes();
+    test.is(encoded.size(), 103);
+    test.is(QuotedPrintableDecoded(encoded).bytes(), long);
+    let refused = (origin is @byte) is string {
         try {
-            QuotedPrintableDecoded(origin: [byte(61), byte(71), byte(48)]).bytes();
-            -1;
+            QuotedPrintableDecoded(origin).bytes();
+            "accepted";
         }
-        catch InvalidQuotedPrintable.at(offset) {
-            offset;
-        },
-        0
-    );
-    test.is(
-        try {
-            QuotedPrintableDecoded(origin: long).bytes();
-            -1;
+        catch e is EncodingError {
+            e.text();
         }
-        catch InvalidQuotedPrintable.at(offset) {
-            offset;
-        } >= 0,
-        true
-    );
+    };
+    test.is(refused(long), EncodingError.malformed("quoted-printable", 76).text());
+    test.is(refused(@byte(97, 61, 71, 48)), EncodingError.malformed("quoted-printable", 1).text());
 }

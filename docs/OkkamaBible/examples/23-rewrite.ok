@@ -2,10 +2,7 @@ module bible/tidy v1.0.0;
 
 import "io/stdout" take Stdout;
 import "fs/path" take Path;
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/directory" take Directory;
-import "fs/temp" take TemporaryDirectory;
+import "fs" take File, FileMode, TemporaryDirectory;
 
 // What tidying one file would do: a value, decided before anything is written.
 object Change {
@@ -29,9 +26,7 @@ object Tidy {
 
     // The decision: trailing spaces removed from every line.
     planned(path is Path) is Change {
-        let file = File(path: path);
-        defer file.close();
-        let before = file.text().lines();
+        let before = File(path).lines();
         Change(path: path, before: before, after: before.map() -> line { line.trim_end(); });
     }
 
@@ -39,23 +34,19 @@ object Tidy {
     // in one step. A failure before the move leaves the original whole.
     applied(change is Change) is void {
         let sibling = Path(change.path().string() + ".tidy");
-        let file = File(path: sibling, mode: FileMode.writing);
-        for change.after() -> line { file.text().writeln(line); }
+        let file = File(sibling).opened(FileMode.writing);
+        for change.after() -> line { file.writeln(line); }
         file.close();
-        FileEntry(sibling).move(destination: change.path(), overwrite: true);
+        File(sibling).move(destination: change.path(), overwrite: true);
     }
 }
 
 main() is int {
     let out = Stdout();
-    let scratch = TemporaryDirectory(parent: Directory(Path(".")), prefix: "tidy-");
+    let scratch = TemporaryDirectory(prefix: "tidy-");
     defer scratch.close();
     let notes = scratch.path().child("notes.txt");
-    let seed = File(path: notes, mode: FileMode.writing);
-    seed.text().writeln("buy milk   ");
-    seed.text().writeln("call Ada");
-    seed.text().writeln("fix the gate  ");
-    seed.close();
+    File(notes).write("buy milk   \ncall Ada\nfix the gate  \n");
 
     let tidy = Tidy();
     let change = tidy.planned(notes);

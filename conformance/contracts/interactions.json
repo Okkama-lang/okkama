@@ -83,7 +83,7 @@
       "scope_rationale": "OUT-03 (#1400): the oracle is JSON and database transport of std values; exactness of the language's numbers is VAL.*",
       "spec_refs": [
         "std/json.ok",
-        "std/db/value.ok"
+        "std/db.ok"
       ],
       "status": "mandatory",
       "aspects": {

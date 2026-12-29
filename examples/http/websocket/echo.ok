@@ -1,47 +1,39 @@
 module examples/http/websocket/echo v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/handler" take Handling, HandlingResult, WebSocketHandling, WebSocketHandlingResult;
+import "http/handler" take Handling, WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request;
-import "http/header" take Headers, Header, HeaderName;
-import "http/websocket" take WebSocketConnection, WebSocketLimits;
+import "http" take Answering, Header, Headers, Request;
+import "http/websocket" take WebSocketConnection;
 import "http/websocket_server" take WebSocketUpgrade;
-import "http/websocket_origin" take SameOriginWebSockets;
-import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
+import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "net/dns" take FixedResolution;
 import "url/value" take ParsedUrl;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
 
-// A WebSocket server and client in one program. The handler answers an
-// upgrade with a WebSocketUpgrade and an application object; the application
-// then talks over the connection until the client closes. The server checks
-// the Origin against its own URL, so the client sends one.
+// A WebSocket server and client in one program. The handler answers with a
+// WebSocketUpgrade, which names the application that then talks over the
+// connection until the client closes. The server checks the Origin against its
+// own URL, so the client sends one.
 
 object Shouting does Handling, WebSocketHandling {
     Shouting();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        WebSocketHandlingResult(
-            origin: WebSocketUpgrade(
-                protocols: [],
-                limits: WebSocketLimits(),
-                access: SameOriginWebSockets(),
-                deadline: Duration(seconds: 5.rat()),
-            ),
-            application: self,
-        );
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        WebSocketUpgrade(application: self, context: context);
     }
 
-    async handle(connection is WebSocketConnection, request is Request, context is HttpRequestContext) is WebSocketHandling {
+    async handle(
+        connection is WebSocketConnection,
+        request is Request,
+        context is HttpRequestContext
+    ) is void {
         // The walk ends when the client closes the connection.
         for await connection -> message {
-            await connection.send_text(message.text().upper() + "!");
+            await connection.send(message.text().upper() + "!");
         }
-        self;
     }
 }
 
@@ -49,24 +41,22 @@ async main() is int {
     let out = Stdout();
     let listener = await TcpListening(port: 0).listener();
     let site = "http://127.0.0.1:" + listener::Local::port.string();
-    let server = HttpServer(listener: listener, handling: Shouting(), url: ParsedUrl(site + "/").parts()).started();
-    
+    let server = HttpServer(
+        listener: listener,
+        handling: Shouting(),
+        url: ParsedUrl(site + "/").parts()
+    ).started();
+
     let connection = await WebSocketConnecting(
-        url: ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/shout").parts(),
-        headers: Headers(Header(name: HeaderName("Origin"), value: site)),
-        resolver: FixedResolution(),
-        policy: WebSocketPolicy(
-            limits: WebSocketLimits(),
-            opening: Duration(seconds: 5.rat()),
-            closing: Duration(seconds: 2.rat()),
-            access: LoopbackEndpoints(),
-        ),
+        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
+        headers: Headers(Header(name: "Origin", value: site)),
+        endpoints: LoopbackEndpoints()
     ).connection();
     for ["hello", "how are you"] -> text {
-        await connection.send_text(text);
+        await connection.send(text);
         out.writeln(text + " -> " + (await connection.message()).text());
     }
-    await connection.close(1000, "bye");
+    await connection.close();
     out.writeln("closed: ", connection.closed());
 
     await server.drain(limit: Duration(seconds: 5.rat()));

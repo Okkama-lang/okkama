@@ -1,11 +1,11 @@
 module runtime/buffer v1.0.0;
 
-// The native layer under http/internal/http2_body, http/internal/wire_bytes,
-// io/buffer, io/decorators: the calls those modules make into the host runtime.
-// Programs use those modules instead; these declarations may change with the
-// runtime.
+// The native layer under io, io/stream, strings/buffer
+// and what http and db write to the wire: the calls those modules make into the
+// host runtime. Programs use those modules instead; these declarations may
+// change with the runtime.
 //
-// Opaque mutable storage shared by the capability views from io/buffer.
+// Opaque mutable storage behind io ByteBuffer.
 
 // Bytes kept in the runtime.
 native object BufferState;

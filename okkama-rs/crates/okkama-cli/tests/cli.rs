@@ -70,6 +70,37 @@ fn arguments_that_are_not_utf8_reach_the_program_as_bytes() {
     }
 }
 
+/// #1692, #1695: a command of `cli` reports an argument that is not UTF-8 as a mistake in the command line.
+#[cfg(unix)]
+#[test]
+fn a_command_reports_an_argument_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let source = TempFile::new("raw-command.ok", br#"module app v1.0.0;
+
+import "cli" take CliCommand, CliFailure, Operand, OperandCount;
+import "io/stdout" take Stdout;
+
+main() is int {
+    let cat = CliCommand(
+        name: "cat",
+        summary: "Print files",
+        operands: [Operand(name: "FILE", count: OperandCount.repeated)]
+    );
+    try {
+        cat.invocation().texts("FILE").size();
+    }
+    catch CliFailure.mistake(report, index) {
+        Stdout().write(report);
+        10 + index;
+    };
+}
+"#);
+    let raw = std::ffi::OsStr::from_bytes(b"\xff.txt");
+    let output = okkama().args(["run", source.path(), "a.txt"]).arg(raw).output().unwrap();
+    assert_eq!(output.status.code(), Some(11), "{}{}", stdout(&output), stderr(&output));
+    assert!(stdout(&output).starts_with("cat: argument 2 is not UTF-8 text\n"), "{}", stdout(&output));
+}
+
 /// A temporary file that is removed when dropped.
 struct TempFile(PathBuf);
 
@@ -2208,6 +2239,181 @@ fn lsp_shows_an_accessor_note_as_information() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1634: the language server names keyed actions as declared, with the same ranges as `okkama lint`: the
+/// accessor `get(=> "email")` as Information and the unused hidden `probe(=> "email")` as a Warning.
+#[test]
+fn lsp_names_keyed_actions_as_declared() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-keyed-lint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let text = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n";
+    std::fs::write(dir.join("users.ok"), text).unwrap();
+    let uri = format!("file://{}", dir.join("users.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "version": 1, "text": text}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let published = seen
+        .iter()
+        .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri.as_str())
+        .expect("the file's diagnostics");
+    let found: Vec<(u64, u64, u64, String, u64, String)> = published["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let range = &d["range"];
+            (
+                range["start"]["line"].as_u64().unwrap(),
+                range["start"]["character"].as_u64().unwrap(),
+                range["end"]["character"].as_u64().unwrap(),
+                d["code"].as_str().unwrap_or("").to_string(),
+                d["severity"].as_u64().unwrap(),
+                d["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(found.len(), 2, "{published}");
+    let (line, start, end, code, severity, message) = &found[0];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (10, 4, 7, "accessor", 3), "{published}");
+    assert!(message.starts_with("action `get(=> \"email\")` of `User` returns its stored field `email`"), "{message}");
+    let (line, start, end, code, severity, message) = &found[1];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (15, 11, 16, "unused-hidden", 2), "{published}");
+    assert_eq!(message, "hidden action `probe(=> \"email\")` of `User` is never called");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1640: `okkama lint` takes a file with its module's other files, as the editor and `okkama check` do: alone or
+/// with them on the command line, in one directory, in another one, or listed by a project's `[build] entry`. A
+/// finding is said once, under the name the file was given.
+#[test]
+fn lint_takes_the_files_of_a_module_together() {
+    let dir = std::env::temp_dir().join(format!("okkama-lint-module-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("far")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let app = "module demo;\n\n// The program.\nobject Application {\n    has port is int;\n\n    // On a port.\n    Application(:port);\n\n    // The port.\n    port() is int {\n        port;\n    }\n\n    // The answer.\n    answer() is int {\n        Service().number();\n    }\n}\n\nmain() is int {\n    Application(port: 1).answer();\n}\n";
+    let services = "module demo;\n\n// A service.\nobject Service {\n    // Made.\n    Service();\n\n    // Its number.\n    number() is int {\n        let spare = 1;\n        42;\n    }\n}\n";
+    let lint = |files: &[&str]| {
+        let output = okkama().current_dir(&dir).arg("lint").args(files).env("OKKAMA_STDLIB_DIR", std_dir()).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+        let text = stdout(&output);
+        let places: Vec<String> = text.lines().filter(|line| !line.starts_with(' '))
+            .map(|line| line.split(": ").take(2).collect::<Vec<_>>().join(" ")).collect();
+        (output.status.code(), places)
+    };
+    let said = |code: i32, places: &[&str]| (Some(code), places.iter().map(|place| place.to_string()).collect::<Vec<_>>());
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    std::fs::write(dir.join("services.ok"), services).unwrap();
+    assert_eq!(lint(&["app.ok"]), said(0, &["app.ok:11:5 note[accessor]"]));
+    assert_eq!(lint(&["app.ok", "services.ok"]), said(1, &["app.ok:11:5 note[accessor]", "services.ok:10:13 warning[unused-let]"]));
+    assert_eq!(lint(&["services.ok", "app.ok"]), said(1, &["services.ok:10:13 warning[unused-let]", "app.ok:11:5 note[accessor]"]));
+    // An error of a file both are analysed with, or are, is said once.
+    std::fs::write(dir.join("services.ok"), services.replace("42;", "\"x\";")).unwrap();
+    let (code, places) = lint(&["app.ok", "services.ok"]);
+    assert_eq!((code, places.iter().filter(|place| place.starts_with("services.ok:11:9 error")).count()), (Some(1), 1), "{places:?}");
+    // In another directory: only when it is given too.
+    std::fs::remove_file(dir.join("services.ok")).unwrap();
+    std::fs::write(dir.join("far/services.ok"), services).unwrap();
+    let (code, places) = lint(&["app.ok"]);
+    assert!(code == Some(1) && places.iter().any(|place| place.contains(" error")), "{places:?}");
+    assert_eq!(lint(&["app.ok", "far/services.ok"]), said(1, &["app.ok:11:5 note[accessor]", "far/services.ok:10:13 warning[unused-let]"]));
+    // A project lists its module's files.
+    std::fs::write(dir.join("blade.toml"), "[module]\nname = \"demo\"\n[build]\nentry = [\"app.ok\", \"far/services.ok\"]\n").unwrap();
+    assert_eq!(lint(&["app.ok"]), said(0, &["app.ok:11:5 note[accessor]"]));
+    // Files of different modules stay apart.
+    std::fs::remove_file(dir.join("blade.toml")).unwrap();
+    std::fs::write(dir.join("far/services.ok"), services.replace("module demo;", "module other;")).unwrap();
+    let (code, places) = lint(&["app.ok", "far/services.ok"]);
+    assert!(code == Some(1) && places.iter().any(|place| place.starts_with("app.ok:") && place.contains(" error")), "{places:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// #1633: `okkama lint` and the language server report an idiom finding alike: the same rule, place (CLI 1-based,
+/// LSP 0-based), stable code, Note severity (LSP Information), message, and the idiom's page (a line under the
+/// CLI finding, the LSP `codeDescription`). An imported module's finding is its own file's, once: linting or
+/// opening the importer does not repeat it. A file with tests (two passes) reports it once; an unrelated error
+/// stays an error and the note stays; a generated file gets no lint finding while its errors still show.
+#[test]
+fn lint_and_editor_share_idiom_findings() {
+    let dir = std::env::temp_dir().join(format!("okkama-idiom-parity-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let wallet = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        cents;\n    }\n}\n";
+    let app = "module app;\nimport \"wallet\" take Wallet;\n\n// A purse.\nobject Purse {\n    has wallet is Wallet;\n\n    // A purse around a wallet.\n    Purse(:wallet);\n\n    // The wallet.\n    wallet() is Wallet {\n        wallet;\n    }\n}\n\nmain() is int {\n    Purse(wallet: Wallet(cents: 1)).wallet().cents();\n}\n\ntest \"a purse keeps its wallet\" {\n    test.is(Purse(wallet: Wallet(cents: 2)).wallet().cents(), 2);\n}\n";
+    std::fs::write(dir.join("wallet.ok"), wallet).unwrap();
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    let url = "https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md";
+    let accessor = |what: &str, object: &str| {
+        format!("action `{what}` of `{object}` returns its stored field `{what}`. Does the caller need the promised value, or is it making a decision that belongs to `{object}`? A semantic query can legitimately return a stored value (style guide 1.2)")
+    };
+    let lint = |name: &str| {
+        let path = dir.join(name).display().to_string();
+        let output = run(&["lint", &path]);
+        (output.status.code(), stdout(&output).replace(&format!("{path}:"), ""))
+    };
+    let idiom = format!("    = idiom OI-002 (Behavioral Autonomy): {url}\n");
+    assert_eq!(lint("wallet.ok"), (Some(0), format!("11:5: note[accessor]: {}\n{idiom}", accessor("cents", "Wallet"))));
+    // The importer, with tests: its own accessor once, the wallet's not at all.
+    assert_eq!(lint("app.ok"), (Some(0), format!("12:5: note[accessor]: {}\n{idiom}", accessor("wallet", "Purse"))));
+    let partial = app.replace(".wallet().cents();\n}", ".wallet().cents() + \"x\";\n}");
+    std::fs::write(dir.join("partial.ok"), &partial).unwrap();
+    let (code, text) = lint("partial.ok");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.starts_with("18:5: error: Operator + cannot be applied to int and string\n"), "{text}");
+    assert!(text.ends_with(&format!("12:5: note[accessor]: {}\n{idiom}", accessor("wallet", "Purse"))), "{text}");
+    let generated = format!("// Generated by gen.ok from wallet.txt. Do not edit.\n{wallet}");
+    std::fs::write(dir.join("generated.ok"), &generated).unwrap();
+    assert_eq!(lint("generated.ok"), (Some(0), String::new()));
+    std::fs::write(dir.join("generated.ok"), generated.replace("        cents;", "        cents + \"x\";")).unwrap();
+    let (code, text) = lint("generated.ok");
+    assert_eq!((code, text.lines().count()), (Some(1), 1), "{text}");
+    assert!(text.starts_with("13:9: error: "), "{text}");
+
+    // The editor, with both files open: each file's finding once, in its own file, as lint reported it.
+    let uri = |name: &str| format!("file://{}", dir.join(name).display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri("wallet.ok"), "version": 1, "text": wallet}}));
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri("app.ok"), "version": 1, "text": app}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri("app.ok")}}));
+    let last = |name: &str| {
+        seen.iter()
+            .rfind(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri(name).as_str())
+            .unwrap_or_else(|| panic!("{name}'s diagnostics: {seen:?}"))["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    for (name, line, what, object) in [("wallet.ok", 10, "cents", "Wallet"), ("app.ok", 11, "wallet", "Purse")] {
+        let found = last(name);
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        let d = &found[0];
+        assert_eq!(d["range"]["start"], serde_json::json!({"line": line, "character": 4}), "{d}");
+        assert_eq!(d["code"], "accessor", "{d}");
+        assert_eq!(d["severity"], 3, "{d}");
+        assert_eq!(d["message"], accessor(what, object).as_str(), "{d}");
+        assert_eq!(d["codeDescription"]["href"], url, "{d}");
+    }
+    // A rule without an idiom has no page.
+    let unused = wallet.replace("        cents;", "        let spare = 1;\n        cents;");
+    client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": uri("wallet.ok"), "version": 2}, "contentChanges": [{"text": unused}]}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri("wallet.ok")}}));
+    let found = seen
+        .iter()
+        .rfind(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri("wallet.ok").as_str())
+        .expect("wallet's diagnostics")["params"]["diagnostics"]
+        .clone();
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found[0]["code"], "unused-let", "{found}");
+    assert!(found[0].get("codeDescription").is_none(), "{found}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1017: checking a file that imports an open one does not replace the open
 /// file's own diagnostics (its `unresolved-doc-link` warning; #1382: no
 /// longer `missing-docs`, which the editor leaves out) with what the
@@ -2565,6 +2771,109 @@ fn lint_counts_an_import_a_builtin_needs_as_used() {
     }
 }
 
+/// #1634: a keyed action is named as its declaration spells it, `get(=> "email")`, never the internal
+/// `get$key$0`, at its name. An accessor alone leaves lint's status 0; an unused hidden keyed action is a warning
+/// that names its key too, and makes it 1.
+#[test]
+fn lint_names_a_keyed_action_as_declared() {
+    let source = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n}\n";
+    let file = TempFile::new("keyed-accessor.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:11:5: note[accessor]: action `get(=> \"email\")` of `User` returns its stored field `email`. Does the \
+             caller need the promised value, or is it making a decision that belongs to `User`? A semantic query can \
+             legitimately return a stored value (style guide 1.2)\n    = idiom OI-002 \
+             (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
+            file.path()
+        )
+    );
+    let hidden = source.replace("\n}\n", "\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n");
+    let file = TempFile::new("keyed-hidden.ok", hidden.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(
+        text.contains(&format!("{}:16:12: warning[unused-hidden]: hidden action `probe(=> \"email\")` of `User` is never called", file.path())),
+        "{text}"
+    );
+    assert!(text.contains("note[accessor]: action `get(=> \"email\")`") && !text.contains("$key$"), "{text}");
+}
+
+/// #1635: `keyed-forwarding` is a note with its idiom's page (OI-060): lint prints it and its status stays 0.
+#[test]
+fn lint_notes_a_forwarding_keyed_family() {
+    let source = "module app;\n\n// Removes users.\nobject Users {\n    // Users.\n    Users();\n\n    // Removes one.\n    delete(id is int) is int {\n        id;\n    }\n}\n\n// Refunds.\nobject Payments {\n    // Payments.\n    Payments();\n\n    // Refunds one.\n    refund(id is int) is int {\n        id + 1;\n    }\n}\n\n// Reports.\nobject Reports {\n    // Reports.\n    Reports();\n\n    // This month's.\n    monthly() is int {\n        3;\n    }\n}\n\n// Runs commands by name.\nobject Application {\n    // An application.\n    Application();\n\n    // Removes a user.\n    execute(=> \"users/delete\", id is int) is int {\n        Users().delete(:id);\n    }\n\n    // Refunds a payment.\n    execute(=> \"payments/refund\", id is int) is int {\n        Payments().refund(:id);\n    }\n\n    // Reports the month.\n    execute(=> \"reports/monthly\") is int {\n        Reports().monthly();\n    }\n}\n\nmain() is int {\n    let app = Application();\n    app.execute(=> \"users/delete\", 1) + app.execute(=> \"payments/refund\", 2) + app.execute(=> \"reports/monthly\");\n}\n";
+    let file = TempFile::new("keyed-forwarding.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:42:5: note[keyed-forwarding]: every one of the 3 keyed variants of `Application.execute` only forwards \
+             its parameters to another object's action (`Users.delete`, `Payments.refund`, `Reports.monthly`); do \
+             these keys name one behavior, or should callers ask those objects directly?\n    = idiom OI-060 (No \
+             Redundant Intermediaries): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-060.md\n",
+            file.path()
+        )
+    );
+}
+
+/// #1643: a keyed action is named as declared, never by its internal symbol, wherever a name reaches the user: the
+/// infinite-recursion and endless-specialization diagnostics, the trap of an action called before its object is
+/// built, and every stack trace (`okkama run`, `okkama exec` with and without the map, `OKKAMA_TRACE=vm`). The key
+/// reads as written, whatever its characters.
+#[test]
+fn keyed_actions_are_named_as_declared_in_diagnostics_and_traces() {
+    // Whatever trace mode the caller's environment asks for: source frames unless `vm` is asked here.
+    let run = |args: &[&str]| okkama().env_remove("OKKAMA_TRACE").args(args).output().unwrap();
+    let check = |name: &str, source: &str| {
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["check", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        stderr(&output)
+    };
+    let text = check("keyed-recursion.ok", "module app;\nobject L { L(); spin(=> 1) is int { self.spin(=> 1); } }\nmain() is int { 0; }\n");
+    assert!(text.contains("Infinite recursion: \"L.spin(=> 1)\" cannot complete without calling itself"), "{text}");
+    let text = check(
+        "keyed-specialization.ok",
+        "module app;\nobject Box<T> { has value is T; Box(value is T) { self.value = value; } }\nobject Grow<T> {\n    has value is T;\n    Grow(value is T) { self.value = value; }\n    deep(=> \"a.b\", n is int) is int { if n == 0 { 0; } else { Grow(value: Box(value: value)).deep(=> \"a.b\", n - 1) + 1; } }\n}\nmain() is int { Grow(value: 1).deep(=> \"a.b\", 3); }\n",
+    );
+    assert!(text.contains("generic specializations") && text.contains(".deep(=> \"a.b\")") && !text.contains("$key$"), "{text}");
+    let node = TempFile::new(
+        "keyed-pending.ok",
+        b"module app;\nobject Node { has child is Child; Node() { child = Child(self); } read(=> - /* a note */ 1) is int { 1; } }\nobject Child { Child(n is Node) { n.read(=> -1); } }\nmain() is int { Node(); 0; }\n",
+    );
+    let output = run(&["run", node.path()]);
+    // The key as written, without the comment inside it.
+    assert!(stderr(&output).contains("Action \"read(=> -1)\" on object \"Node\" was called before its construction completed"), "{}", stderr(&output));
+    let source = "module app;\nconst K = \"a.b\";\nobject Box { Box(); at(=> K, i is int) is int { [1, 2][i]; } at(=> \"x y\", i is int) is int { i; } }\nmain() is int { Box().at(=> \"a.b\", 5) + Box().at(=> \"x y\", 1); }\n";
+    let file = TempFile::new("keyed-trace.ok", source.as_bytes());
+    let output = run(&["run", file.path()]);
+    assert!(stderr(&output).contains("  at Box.at(=> K) ("), "{}", stderr(&output));
+    let dir = std::env::temp_dir().join(format!("okkama-keyed-trace-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let spb = dir.join("trace.spb");
+    let output = run(&["build", "-o", spb.to_str().unwrap(), file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let exec = |vm: bool| {
+        let mut command = okkama();
+        command.env_remove("OKKAMA_TRACE");
+        if vm {
+            command.env("OKKAMA_TRACE", "vm");
+        }
+        stderr(&command.args(["exec", spb.to_str().unwrap()]).output().unwrap())
+    };
+    assert!(exec(false).contains("  at Box.at(=> K) ("), "{}", exec(false));
+    assert!(exec(true).contains("  at Box.at(=> K) [f"), "{}", exec(true));
+    std::fs::remove_file(dir.join("trace.spb.map")).unwrap();
+    let text = exec(false);
+    assert!(text.contains("  at Box.at(=> K)\n") && !text.contains("$key$"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.
@@ -2577,8 +2886,10 @@ fn lint_reports_an_accessor_on_its_name() {
     assert_eq!(
         stdout(&output),
         format!(
-            "{}:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
-             action its callers need instead (tell, don't ask: style guide 1.2)\n",
+            "{}:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the \
+             caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can \
+             legitimately return a stored value (style guide 1.2)\n    = idiom OI-002 (Behavioral \
+             Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
             file.path()
         )
     );
@@ -2595,6 +2906,38 @@ fn lint_reports_an_accessor_on_its_name() {
     let file = TempFile::new("told.ok", told.as_bytes());
     let output = run(&["lint", file.path()]);
     assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{}", stderr(&output));
+}
+
+/// #1736: lint's exit status by what it found: nothing, notes alone, warnings alone, both, an error. `check` of the
+/// same files is 0 unless there is an error. The help says the same.
+#[test]
+fn lint_exits_1_for_errors_and_warnings_and_0_for_notes() {
+    let note = "module invoice;\n\n// An invoice.\nobject Invoice {\n    has n is int;\n\n    // Invoice number n.\n    Invoice(:n);\n\n    // Its number.\n    id() is int {\n        n;\n    }\n}\n";
+    let clean = note.replace("    // Its number.\n    id() is int {\n        n;", "    // Whether it comes after another number.\n    after(other is int) is bool {\n        n > other;");
+    let undocumented = |text: &str| text.replace("// An invoice.\n", "").replace("    // Invoice number n.\n", "");
+    for (name, text, severities, lint, check) in [
+        ("clean", clean.clone(), &[][..], 0, 0),
+        ("notes", note.to_string(), &["note[accessor]"], 0, 0),
+        ("warnings", undocumented(&clean), &["warning[missing-docs]"], 1, 0),
+        ("mixed", undocumented(note), &["note[accessor]", "warning[missing-docs]"], 1, 0),
+        ("error", note.replace("        n;", "        n + \"x\";"), &["error"], 1, 1),
+    ] {
+        let file = TempFile::new(&format!("exit-{name}.ok"), text.as_bytes());
+        let output = run(&["lint", file.path()]);
+        let found: std::collections::BTreeSet<String> = stdout(&output)
+            .lines()
+            .filter_map(|line| line.strip_prefix(file.path()))
+            .map(|line| line.split(": ").nth(1).unwrap().to_string())
+            .collect();
+        assert_eq!(found, severities.iter().map(|severity| severity.to_string()).collect(), "{name}: {}", stdout(&output));
+        assert_eq!(output.status.code(), Some(lint), "{name}: {}", stdout(&output));
+        assert_eq!(run(&["check", file.path()]).status.code(), Some(check), "{name}");
+    }
+    let flat = |args: &[&str]| stdout(&run(args)).split_whitespace().collect::<Vec<_>>().join(" ");
+    let help = flat(&["--help"]);
+    assert!(help.contains("with lint, an error or a warning was reported (notes alone exit 0)"), "{help}");
+    assert!(help.contains("with fmt --check, a file would change"), "{help}");
+    assert!(flat(&["lint", "--help"]).contains("Exit status 1 if an error or a warning was reported, 0 if there are only notes or nothing"));
 }
 
 fn man(args: &[&str]) -> Output {
@@ -3024,30 +3367,27 @@ fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
 /// nothing to the root, which would keep each request's bytes until the program ends.
 #[test]
 fn an_http1_exchange_leaves_nothing_to_the_root() {
-    let module = std_dir().join("http/http1_session.ok");
+    let module = std_dir().join("http/internal/http1_conversation.ok");
     let summary = runtime_counters(&["run", "-t", module.to_str().unwrap()], "http1");
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }
 
-/// #1291: an HTTP/2 stream read to its end, or answered by its head alone, has ended when its exchange returns
-/// (the read that sees the end and the head-only prime wait for the stream's holding): nothing goes to the root.
+/// #1291: what HTTP/2 does for a request ends with the connection's own tasks: no task of a client's or of a server's
+/// connection goes to the root, whether its streams were read, left, reset or lost with the connection.
 #[test]
 fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
-    let module = std_dir().join("http/http2_session.ok");
-    let summary = runtime_counters(
-        &["run", "-t", "--filter", "leaves nothing behind", module.to_str().unwrap()],
-        "http2-ended",
-    );
-    assert!(!summary.contains("future detached to the root"), "{summary}");
+    for module in ["http2_conversation", "http2_server"] {
+        let path = std_dir().join(format!("http/internal/{module}.ok"));
+        let summary = runtime_counters(&["run", "-t", path.to_str().unwrap()], module);
+        assert!(!summary.contains("future detached to the root"), "{summary}");
+    }
 }
 
-/// #1291: a response left unread cannot wait for its stream; the holding and its entry let go of the request when the
-/// stream is released or closed, so the root keeps none of the twelve 60000-byte request bodies (responses left
-/// unread, streams that end later or never, a dropped connection). With the session's discarding group (option B,
-/// owner's decision) the holding's work does not reach the root at all: no root, no bytes.
+/// #1291: a request whose response is left unread lets go of its body: of the twelve bodies of 60000 bytes the root keeps
+/// none, and the task that sent each of them is let go.
 #[test]
 fn an_abandoned_http2_response_keeps_no_request_body() {
-    let module = std_dir().join("http/http2_session.ok");
+    let module = std_dir().join("http/internal/http2_conversation.ok");
     let summary = runtime_counters(
         &["run", "-t", "--filter", "keeps no request body", module.to_str().unwrap()],
         "http2-abandoned",
@@ -3055,8 +3395,7 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
         .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
     assert!(count("root reaches bytes at shutdown").unwrap_or(0) < 60000, "{summary}");
-    assert!(!summary.contains("future detached to the root: Http2StreamHolding.run"), "{summary}");
-    assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
+    assert_eq!(count("discarding group: member let go: Http2Conversation.uploaded"), Some(12), "{summary}");
 }
 
 /// #1309: an HTTP client's connections end with the client (Fable's ruling: a discarding group's member it cancelled
@@ -3081,10 +3420,12 @@ fn http_clients_leave_nothing_to_the_root() {
         let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
             .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
         assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
-        // Six clients a round (three protocols, closed and dropped), one connection each.
-        assert_eq!(counter("discarding group: member let go after its close") as usize, 6 * count, "{summary}");
-        assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
-        assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
+        // Six clients a round (three protocols, closed and dropped), one connection each. Under collector stress a step may
+        // take longer than the server keeps an idle connection (5 s): the client then opens another and asks again (#1742).
+        let connections = counter("discarding group: member let go after its close") as usize;
+        assert!(connections == 6 * count || stress == "1" && connections > 6 * count, "{summary}");
+        assert_eq!(counter("discarding group: member let go after its close: http.internal.client_pool::PoolTransport.run") as usize,
+            connections, "{summary}");
         assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
         // #1313: the server's peers belong to their work and end with their connections, HTTP/1.1 and h2c alike.
         assert!(counter("discarding group: member let go: http.server::HttpServerPeerWork.settled") > 0, "{summary}");
@@ -3096,16 +3437,14 @@ fn http_clients_leave_nothing_to_the_root() {
     }
 }
 
-/// #1684: a connection's reader cancelled in the very turn its input ends: the end of the frames belongs to the reader
-/// and is not a failure of the program, whichever turn the cancellation takes.
+/// #1684: a connection closed in the very turn its input ends: the end belongs to the connection and is not a failure of
+/// the program, whichever turn the closing takes.
 #[test]
-fn a_reader_cancelled_as_its_input_ends_leaves_no_failure() {
+fn a_connection_closed_as_its_input_ends_leaves_no_failure() {
     let program = TempFile::new("frames-end.ok", FRAMES_END.as_bytes());
     let output = okkama().args(["run", program.path()]).output().unwrap();
     assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
-    let printed = stdout(&output);
-    // Early turns cancel the reading, late ones come after its end.
-    assert!(printed.starts_with("0: cancelled\n") && printed.ends_with("5: the end\nmain ends\n"), "{printed}");
+    assert_eq!(stdout(&output), "0: over\n1: over\n2: over\n3: over\n4: over\n5: over\nmain ends\n");
 }
 
 /// #1309: a client's own clock and resolver (here with a destroy) are destroyed with the client's scope, closed or
@@ -3188,10 +3527,8 @@ fn an_http_clients_connection_timeout_leaves_nothing_behind() {
 const HTTP_CLIENT_TIMEOUTS: &str = r#"module app v1.0.0;
 
 import "http/client" take HttpClient;
-import "http/client_policy" take ClientTimeouts;
+import "http/client_policy" take ClientTimeouts, HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/version" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
@@ -3252,9 +3589,9 @@ object SlowResolver does Resolving {
 }
 
 object Attempts {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Attempts(protocols is Set<HttpVersion>) {
+    Attempts(protocols is HttpProtocols) {
         self.protocols = protocols;
     }
 
@@ -3308,10 +3645,8 @@ object Attempts {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-    let total = (await Attempts(h1).both()) + (await Attempts(h2).both()) + (await Attempts(mixed).both());
+    let total = (await Attempts(HttpProtocols.http_1_1).both()) + (await Attempts(HttpProtocols.http_2).both())
+        + (await Attempts(HttpProtocols.both).both());
     Stdout().writeln("main ends");
     total - 12;
 }
@@ -3353,18 +3688,14 @@ fn a_shared_clients_opening_keeps_nothing_of_a_request_that_left() {
 const HTTP_SHARED_OPENING: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/client_policy" take HttpLimits, ClientTimeouts;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/server_policy" take ServerPolicy;
+import "http/client_policy" take HttpLimits, HttpProtocols, ClientTimeouts;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/status" take Status;
-import "http/body" take TextBody;
-import "http/client" take HttpClient, HttpTimeout;
-import "http/exchange" take ClientResponse;
+import "http" take Answering, Headers, HttpVersion, Request, Response, Status, TextBody;
+import "http/client" take HttpClient;
+import "http/exchange" take ClientError, ClientResponse;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/version" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
@@ -3378,8 +3709,8 @@ import "io/stdout" take Stdout;
 object Hello does Handling {
     Hello();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -3421,7 +3752,7 @@ object Left {
             await getting;
             "answered";
         }
-        catch e is HttpTimeout {
+        catch ClientError.timeout(_) {
             "timed out";
         }
         catch e is Cancelled {
@@ -3437,9 +3768,9 @@ object Left {
 // connection timeout or cancelled, before the opening can end.
 object Case {
     has base is string;
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Case(base is string, protocols is Set<HttpVersion>) {
+    Case(base is string, protocols is HttpProtocols) {
         self.base = base;
         self.protocols = protocols;
     }
@@ -3464,9 +3795,9 @@ object Case {
             )
         );
         let clock = SystemClock();
-        let get is async (string) is ClientResponse = client.get;
+        let get is async (string, Headers) is ClientResponse = client.get;
         let started = clock.monotonic_instant();
-        let a = spawn get(base + "/a");
+        let a = spawn get(base + "/a", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
         }
@@ -3474,7 +3805,7 @@ object Case {
             await clock.wait(Duration(seconds: rat(7, 2)));
         }
         let b_started = clock.monotonic_instant();
-        let b = spawn get(base + "/b");
+        let b = spawn get(base + "/b", Headers());
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
             a.cancel();
@@ -3504,28 +3835,16 @@ object Case {
 }
 
 object Served {
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Served(protocols is Set<HttpVersion>) {
+    Served(protocols is HttpProtocols) {
         self.protocols = protocols;
     }
 
     async run(name is string) is void {
         let listener = await TcpListening(port: 0).listener();
         let base = "http://localhost:" + listener::Local::port.string();
-        let server_protocols is Set<HttpVersion> = if protocols.size() == 1 {
-            protocols;
-        }
-        else {
-            OrderedSet([HttpVersion.http_1_1]);
-        };
-        let policy = ServerPolicy(
-            protocols: server_protocols,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 64,
-            ranges: 16
-        );
+        let policy = ServerPolicy(protocols: protocols);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         Stdout().writeln(
             name + " timeout: " + (await Case(base: base, protocols: protocols).run(false))
@@ -3538,12 +3857,9 @@ object Served {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-    await Served(h2).run("h2");
-    await Served(mixed).run("mixed");
-    await Served(h1).run("h1");
+    await Served(HttpProtocols.http_2).run("h2");
+    await Served(HttpProtocols.both).run("mixed");
+    await Served(HttpProtocols.http_1_1).run("h1");
     Stdout().writeln("main ends");
     0;
 }
@@ -3551,32 +3867,31 @@ async main() is int {
 
 /// #1313 (Fable's review of option A): a server peer belongs to its work, yet a panic in a handler still ends the
 /// server as it did when the peer's own group was awaited: the next request is not served and `drain()` fails with
-/// the panic.
+/// the panic, over HTTP/1.1 and over HTTP/2.
 #[test]
 fn a_handlers_panic_still_ends_the_server() {
-    let program = TempFile::new("server-panic.ok", HTTP_SERVER_PANIC.as_bytes());
-    let output = okkama().args(["run", program.path()]).output().unwrap();
-    let printed = stdout(&output);
-    assert_eq!(output.status.code(), Some(1), "{printed}{}", stderr(&output));
-    assert_eq!(printed, "boom: failed\nnext: failed\n", "{}", stderr(&output));
-    assert!(stderr(&output).starts_with("Panic: boom"), "{}", stderr(&output));
+    for protocol in ["http_1_1", "http_2"] {
+        let source = HTTP_SERVER_PANIC.replace("PROTOCOL", protocol);
+        let program = TempFile::new(&format!("server-panic-{protocol}.ok"), source.as_bytes());
+        let output = okkama().args(["run", program.path()]).output().unwrap();
+        let printed = stdout(&output);
+        assert_eq!(output.status.code(), Some(1), "{protocol}: {printed}{}", stderr(&output));
+        assert_eq!(printed, "boom: failed\nnext: failed\n", "{protocol}: {}", stderr(&output));
+        assert!(stderr(&output).starts_with("Panic: boom"), "{protocol}: {}", stderr(&output));
+    }
 }
 
 /// The program of `a_handlers_panic_still_ends_the_server` (#1313).
 const HTTP_SERVER_PANIC: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/client_policy" take HttpLimits;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/server_policy" take ServerPolicy;
+import "http/client_policy" take HttpProtocols;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/status" take Status;
-import "http/body" take TextBody;
+import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/version" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "net/tcp" take TcpListening;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
@@ -3585,9 +3900,9 @@ import "io/stdout" take Stdout;
 object Boom does Handling {
     Boom();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         confirm request::Head::target.path() != "/boom" else panic "boom";
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -3597,7 +3912,10 @@ object Asking {
     Asking(:base);
 
     async text(path is string) is string {
-        let client = HttpClient(endpoints: LoopbackEndpoints());
+        let client = HttpClient(
+            endpoints: LoopbackEndpoints(),
+            protocols: HttpProtocols.PROTOCOL
+        );
         try {
             await (await client.get(base + path)).text();
         }
@@ -3610,14 +3928,11 @@ object Asking {
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
     let base = "http://localhost:" + listener::Local::port.string();
-    let policy = ServerPolicy(
-        protocols: OrderedSet([HttpVersion.http_1_1]),
-        limits: HttpLimits(),
-        timeouts: ServerTimeouts(),
-        connections: 64,
-        ranges: 16
-    );
-    let serving = HttpServer(listener: listener, handling: Boom(), policy: policy).started();
+    let serving = HttpServer(
+        listener: listener,
+        handling: Boom(),
+        policy: ServerPolicy(protocols: HttpProtocols.PROTOCOL)
+    ).started();
     Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
     Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
     await serving.drain(limit: Duration(seconds: 2.rat()));
@@ -3626,39 +3941,58 @@ async main() is int {
 }
 "#;
 
-/// The program of `a_reader_cancelled_as_its_input_ends_leaves_no_failure` (#1684).
+/// The program of `a_connection_closed_as_its_input_ends_leaves_no_failure` (#1684).
 const FRAMES_END: &str = r#"module app v1.0.0;
 
-import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames;
-import "http/internal/http2_frame" take Http2Frame;
-import "io/stream" take AsyncReading;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
+import "http" take Request;
+import "http/internal/http2_conversation" take Http2Conversation;
 import "io/stdout" take Stdout;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 
-// Ends when its gate opens.
-object Closing does AsyncReading {
-    has gate is Event;
+// A server that takes everything and leaves when its gate opens.
+object Leaving does AsyncReading, AsyncWriting, Closing {
+    has gate, stopped is Event;
 
-    Closing(:gate);
+    Leaving(gate is Event) {
+        self.gate = gate;
+        stopped = Event();
+    }
 
     async bytes(limit is int) is @byte {
         await gate.wait();
         let empty is @byte = [];
         empty;
     }
+
+    async write(source is ByteSource) is AsyncWriting {
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        self;
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
 }
 
-// Cancels the readers some turns after the gate opens.
+// Closes the connection some turns after the gate opens.
 object Closer {
     has gate is Event;
-    has readers is FutureGroup<Http2Frame>;
+    has conversation is Http2Conversation;
 
-    Closer(:gate, :readers);
+    Closer(:gate, :conversation);
 
     async run() is int {
         await gate.wait();
-        readers.cancel();
+        conversation.close();
         0;
     }
 }
@@ -3677,6 +4011,23 @@ object Relay {
     }
 }
 
+// A request that gets no answer.
+object Asking {
+    has conversation is Http2Conversation;
+
+    Asking(:conversation);
+
+    async run() is int {
+        try {
+            await conversation.exchange(Request(url: "http://a.test/"));
+            1;
+        }
+        catch failure is Error {
+            0;
+        };
+    }
+}
+
 object Round {
     has turns is int;
 
@@ -3686,25 +4037,21 @@ object Round {
 
     async run() is string {
         let gate = Event();
-        let readers is FutureGroup<Http2Frame> = FutureGroup();
-        let closers is FutureGroup<int> = FutureGroup();
+        let server = Leaving(gate);
+        let conversation = Http2Conversation(input: server, output: server, owner: server);
+        let tasks is FutureGroup<int> = FutureGroup();
         let gates = [gate] + (0..turns).map() -> turn {
             Event();
         };
         for (0..turns) -> turn {
-            closers.start(Relay(gate: gates[turn], next_gate: gates[turn + 1]).run());
+            tasks.start(Relay(gate: gates[turn], next_gate: gates[turn + 1]).run());
         }
-        closers.start(Closer(gate: gates[turns], readers: readers).run());
-        readers.start(Http2FrameReading(Closing(gate: gate)).frame());
+        tasks.start(Closer(gate: gates[turns], conversation: conversation).run());
+        tasks.start(Asking(conversation: conversation).run());
         gate.set();
-        await closers.wait();
-        try {
-            await readers.wait();
-            "cancelled";
-        }
-        catch failure is EndOfHttp2Frames {
-            "the end";
-        };
+        await tasks.wait();
+        await conversation.settled();
+        "over";
     }
 }
 
@@ -3722,17 +4069,13 @@ async main() is int {
 const HTTP_CLIENTS: &str = r#"module app v1.0.0;
 
 import "http/server" take HttpServer;
-import "http/server_policy" take ServerPolicy, ServerTimeouts;
-import "http/client_policy" take HttpLimits;
-import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/server_policy" take ServerPolicy;
+import "http/client_policy" take HttpLimits, HttpProtocols;
+import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
-import "http/message" take Request, Response;
-import "http/status" take Status;
-import "http/body" take TextBody;
+import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "http/version" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
@@ -3745,8 +4088,8 @@ import "io/stdout" take Stdout;
 object Hello does Handling {
     Hello();
 
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        Response(status: Status.ok, content: TextBody(text: "hello"));
     }
 }
 
@@ -3795,9 +4138,9 @@ object MarkedResolver does Resolving {
 
 object Clients {
     has base is string;
-    has protocols is Set<HttpVersion>;
+    has protocols is HttpProtocols;
 
-    Clients(base is string, protocols is Set<HttpVersion>) {
+    Clients(base is string, protocols is HttpProtocols) {
         self.base = base;
         self.protocols = protocols;
     }
@@ -3834,10 +4177,9 @@ object Clients {
 }
 
 object Served {
-    has server is Set<HttpVersion>;
-    has client is Set<HttpVersion>;
+    has server, client is HttpProtocols;
 
-    Served(server is Set<HttpVersion>, client is Set<HttpVersion>) {
+    Served(server is HttpProtocols, client is HttpProtocols) {
         self.server = server;
         self.client = client;
     }
@@ -3845,13 +4187,7 @@ object Served {
     async total(count is int) is int {
         let listener = await TcpListening(port: 0).listener();
         let base = "http://localhost:" + listener::Local::port.string();
-        let policy = ServerPolicy(
-            protocols: server,
-            limits: HttpLimits(),
-            timeouts: ServerTimeouts(),
-            connections: 64,
-            ranges: 16
-        );
+        let policy = ServerPolicy(protocols: server);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         let total = await Clients(base: base, protocols: client).rounds(count);
         await serving.drain(limit: Duration(seconds: 2.rat()));
@@ -3860,13 +4196,12 @@ object Served {
 }
 
 async main() is int {
-    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
-    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let h1 = HttpProtocols.http_1_1;
+    let h2 = HttpProtocols.http_2;
     let count = COUNT;
-    let total = (await Served(server: h1, client: h1).total(count))
-        + (await Served(server: h2, client: h2).total(count))
-        + (await Served(server: h1, client: both).total(count));
+    let total = (await Served(server: h1, client: HttpProtocols.http_1_1).total(count))
+        + (await Served(server: h2, client: HttpProtocols.http_2).total(count))
+        + (await Served(server: h1, client: HttpProtocols.both).total(count));
     Stdout().writeln("main ends");
     if total == 45 * count { 0; } else { 1; }
 }
@@ -4195,8 +4530,26 @@ fn man_publishing_builds_all_std_html_man_and_versioned_json() {
     assert!(page.contains("id=\"Stdout.writeln\""));
     let stream = std::fs::read_to_string(html_dir.join("io-stream.html")).unwrap();
     assert!(stream.contains("id=\"Writing\""));
-    let module_count = std::fs::read_dir(&html_dir).unwrap().count() - 1;
-    assert!(module_count >= 499, "{module_count}");
+    // A page for every module of std, and no other: `io/stdout.ok` is `io-stdout.html`.
+    let std_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std");
+    let mut modules = std::collections::BTreeSet::new();
+    let mut directories = vec![std_dir.clone()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "ok") {
+                let module = path.strip_prefix(&std_dir).unwrap().with_extension("");
+                modules.insert(module.to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "-"));
+            }
+        }
+    }
+    let pages: std::collections::BTreeSet<_> = std::fs::read_dir(&html_dir).unwrap()
+        .map(|page| page.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned())
+        .filter(|page| page != "index").collect();
+    assert_eq!(pages, modules);
+    let module_count = modules.len();
     let man_dir = root.join("man3");
     let output = export("man", &man_dir);
     assert!(output.status.success(), "{}", stderr(&output));

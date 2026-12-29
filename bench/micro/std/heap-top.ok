@@ -12,7 +12,7 @@ object Bench {
         if i == n { return acc; }
         let empty is List<int> = EmptyList();
         let heap = Heap(values: empty.prefix(i % 9).prefix(5).prefix(3));
-        self.run(i + 1, n, acc + (heap.top()) % 7);
+        self.run(i + 1, n, acc + (heap.first()) % 7);
     }
 }
 

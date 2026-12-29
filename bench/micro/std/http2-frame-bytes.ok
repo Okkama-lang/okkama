@@ -1,20 +1,27 @@
-// #244: Девятибайтовый HTTP/2 frame header.
+// A frame of three bytes, written.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/internal/http2_frame" take Http2FrameHeader;
-
-
+import "http/internal/http2_frame" take Http2Frame;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let data = Http2FrameHeader(byte(0), byte(1), v, 3).bytes();
-        let contribution = data.reduce(0) -> s, b { s + b.int(); };
+        let data = Http2Frame(
+            kind: 0,
+            stream: v,
+            payload: [1.byte(), 2.byte(), 3.byte()],
+            flags: 1
+        ).bytes();
+        let contribution = data.reduce(0) -> s, b {
+            s + b.int();
+        };
         self.run(i + 1, n, acc + contribution);
     }
 }

@@ -343,7 +343,9 @@ impl Lexer<'_> {
                 self.add(kind);
             }
             b'=' => {
-                let kind = if self.eat(b'=') {
+                let kind = if self.eat(b'>') {
+                    K::KeyArrow
+                } else if self.eat(b'=') {
                     K::EqualEqual
                 } else if self.eat(b'~') {
                     K::Matches

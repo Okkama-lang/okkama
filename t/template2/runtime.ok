@@ -1,0 +1,36 @@
+module t v1.0.0;
+
+import "tap" take Tap;
+import "template2/html" take Html, HtmlOut;
+import "template2/generate" take GeneratedTemplate;
+import "template/filter" take SafeUrlFilter;
+import "strings/buffer" take TextBuffer;
+
+main() is int {
+    let tap = Tap(4);
+    let buffer = TextBuffer();
+    let out = HtmlOut(destination: buffer);
+    out.text("<b>&\"'");
+    out.attribute(Html.trusted("<b>trusted</b>"));
+    tap = tap.is(
+        buffer.string(),
+        "&lt;b&gt;&amp;&quot;&#39;<b>trusted</b>",
+        "uniform escaping and trusted attribute markup"
+    );
+    out.text("javascript:x");
+    tap = tap.ok(buffer.string().ends_with("javascript:x"), "URLs have no implicit checks");
+    tap = tap.is(
+        SafeUrlFilter().apply("javascript:x", []),
+        "about:invalid#unsafe",
+        "safe_url explicitly checks a complete URL"
+    );
+    tap = tap.ok(
+        GeneratedTemplate(
+            source: "% params (x is string);\n<script><%= x %></script><p onclick=<%== x %>>",
+            file: "p.tok",
+            module_name: "p"
+        ).string().contains(".text( x );"),
+        "all HTML contexts generate with current params syntax"
+    );
+    tap.done();
+}

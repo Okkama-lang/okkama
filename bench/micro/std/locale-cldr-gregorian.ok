@@ -7,7 +7,6 @@ import "locale/internal/gregorian" take CldrGregorian;
 import "locale/internal/lists" take CldrLists;
 import "locale/internal/plurals" take CldrPlurals;
 import "locale/internal/iana" take IanaLanguages;
-import "i18n/plural" take PluralNumber;
 
 // Pinned CLDR tables read directly: a Gregorian profile (179 fields, one compiled date program), list fragments, plural categories (ru cardinal, en ordinal), IANA whole-tag aliases.
 object Bench {
@@ -26,7 +25,7 @@ object Bench {
         let num = i % 30 + 1;
         let plurals = CldrPlurals();
         let total = gregorian + (if CldrLists().lookup(tag, i % 3).size() == 12 { 16; } else { 0; })
-            + 32 * plurals.category(PluralNumber(num.string()), "ru", false) + 1000 * plurals.category(PluralNumber(num.string()), "en", true)
+            + 32 * plurals.category(plurals.rule("ru", false), num, 0, 0, 0, true) + 1000 * plurals.category(plurals.rule("en", true), num, 0, 0, 0, true)
             + IanaLanguages().preferred_tag(["i-klingon", "zh-min-nan", "en-US", "art-lojban"][i % 4]).length() * 10000;
         self.run(i + 1, n, acc + total % 7);
     }

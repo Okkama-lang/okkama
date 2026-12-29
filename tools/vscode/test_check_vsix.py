@@ -75,6 +75,23 @@ class CheckVsix(unittest.TestCase):
         entries = {k: v for k, v in self.entries.items() if k != "extension/extension.js"}
         self.assert_fails(entries, "extension/extension.js is missing")
 
+    def test_the_template_language_ships_with_its_grammar_and_configuration(self):
+        for name in ("syntaxes/okkama-template.tmLanguage.json", "template-language-configuration.json"):
+            entries = dict(self.entries)
+            entries[f"extension/{name}"] += b" "
+            self.assert_fails(entries, f"{name} differs")
+            entries = {k: v for k, v in self.entries.items() if k != f"extension/{name}"}
+            self.assert_fails(entries, f"extension/{name} is missing")
+        package = json.loads(self.entries["extension/package.json"])
+        package["contributes"]["grammars"] = [g for g in package["contributes"]["grammars"]
+                                              if g["scopeName"] != "text.html.okkama-tok"]
+        entries = dict(self.entries, **{"extension/package.json": json.dumps(package).encode()})
+        self.assert_fails(entries, "the grammar text.html.okkama-tok is not contributed")
+        package["contributes"]["languages"] = [l for l in package["contributes"]["languages"]
+                                               if l["id"] != "okkama-template"]
+        entries = dict(self.entries, **{"extension/package.json": json.dumps(package).encode()})
+        self.assert_fails(entries, "the language okkama-template with .tok files is not contributed")
+
     def test_the_licence_ships(self):
         entries = {k: v for k, v in self.entries.items() if k != "extension/LICENSE.txt"}
         self.assert_fails(entries, "LICENSE.txt is missing")

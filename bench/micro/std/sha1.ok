@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "digest/legacy" take Sha1;
+import "digest" take Sha1;
 
 
 object Bench {

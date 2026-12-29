@@ -1,9 +1,6 @@
 module examples/http/client/compose_request v1.0.0;
 
-import "http/message" take Request, RequestHead;
-import "http/method" take Method, MethodName;
-import "http/header" take Headers, Header, HeaderName;
-import "http/body" take JsonBody, FormBody;
+import "http" take FormBody, Header, Headers, JsonBody, Method, MethodName, Request, RequestHead;
 import "json" take Json, JsonField;
 import "url/value" take ParsedUrl;
 import "url/query" take QueryParameters, QueryParameter;
@@ -22,15 +19,15 @@ main() is int {
     let head = RequestHead(
         method: Method.post,
         url: url,
-        headers: Headers(Header(name: HeaderName("Accept"), value: "application/json"))
+        headers: Headers(Header(name: "Accept", value: "application/json"))
     );
     let order = Request(
         head: head,
         content: JsonBody(Json(JsonField("item", "tea"), JsonField("count", 2)))
     );
     out.writeln(MethodName(order::Head::method), " ", order::Head::target.string());
-    for order::Head::headers.entries() -> field {
-        out.writeln("  ", field.name().string(), ": ", field.value());
+    for order::Head::headers.items() -> field {
+        out.writeln("  ", field.name(), ": ", field.value());
     }
 
     let search = Request(
@@ -39,8 +36,8 @@ main() is int {
         content: FormBody(QueryParameters(QueryParameter(name: "q", value: "green tea")))
     );
     out.writeln(MethodName(search::Head::method), " ", search::Head::target.string());
-    for search::Head::headers.entries() -> field {
-        out.writeln("  ", field.name().string(), ": ", field.value());
+    for search::Head::headers.items() -> field {
+        out.writeln("  ", field.name(), ": ", field.value());
     }
     0;
 }

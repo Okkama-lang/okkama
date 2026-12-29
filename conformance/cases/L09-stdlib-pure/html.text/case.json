@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.html.text",
+  "title": "HTML escaping and reference decoding",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.HTML",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "unicode-data"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - escape\nok 2 - quotes are escaped\nok 3 - unless told otherwise\nok 4 - existing reference escaped\nok 5 - decode once\nok 6 - named and numeric\nok 7 - longest name\nok 8 - unknown name literal\nok 9 - numbers that are no characters\nchecks: 9, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/html.ok",
+    "WHATWG HTML 13.5, named character references",
+    "WHATWG HTML 13.2.5.80, numeric character reference end state"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS 0.1.0 from the cited contract text; rewritten for the module html (#1737)",
+    "expected_basis": "the header of std/html.ok and the WHATWG named reference table (&copy; = U+00A9, &notin; = U+2209, &not without a semicolon = U+00AC); unknown names stay literal; decoding is not recursive."
+  },
+  "status": "mandatory"
+}

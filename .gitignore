@@ -15,7 +15,7 @@ dist/
 # Результаты прогонов (печатаются, не хранятся)
 conformance/reports/runs/
 benchmarks/results/partial-*.json
-# Локальная ICU для locale/collation (tools/build-icu-collation.sh)
+# Локальная ICU для locale/sorting (tools/build-icu-collation.sh)
 .runtime/
 # VS Code
 vscode-okkama/node_modules/

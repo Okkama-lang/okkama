@@ -140,7 +140,7 @@ described 0.5.x
 
 A line loses its LF and the one CR before it, so a file written on Windows
 reads the same as one written on Unix. Input that is not valid UTF-8 is a
-failure by default; `Stdin(decoding: InputDecoding.lenient)` puts U+FFFD in
+failure by default; `Stdin(lenient: true)` puts U+FFFD in
 place of each bad sequence instead, as browsers do, and
 `Stdin().chunks(size: 65536)` walks bytes. Every `Stdin()` reads through the
 one buffer the runtime keeps, so a program can read a header line by line

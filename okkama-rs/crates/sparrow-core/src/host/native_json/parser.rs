@@ -7,6 +7,10 @@ use std::{collections::HashSet, rc::Rc};
 
 /// The deepest document the parser takes, whatever the program asks.
 const MAXIMUM_DEPTH: usize = 100_000;
+/// Below this many members a repeated name is found by a scan of the names, which beats hashing them.
+const SCANNED_NAMES: usize = 16;
+/// Slots of the names seen last: a document repeats the names of its objects, and one allocation serves them all.
+const RECENT_NAMES: usize = 64;
 #[derive(Debug)]
 pub(super) struct ParseError {
     pub offset: usize,
@@ -22,6 +26,7 @@ struct Parser<'a> {
     text: &'a str,
     position: usize,
     scratch: String,
+    recent: [Option<Rc<str>>; RECENT_NAMES],
 }
 impl Parser<'_> {
     fn error(&self, message: &str) -> ParseError {
@@ -42,7 +47,7 @@ impl Parser<'_> {
     }
 
     fn skip_whitespace(&mut self) {
-        while matches!(self.at(self.position), Some(' ' | '\t' | '\n' | '\r')) {
+        while matches!(self.source.get(self.position), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.position += 1;
         }
     }
@@ -58,7 +63,48 @@ impl Parser<'_> {
         Some(value)
     }
 
+    /// The contents of a string that has no escape, up to its closing quote; none leaves the position where it was.
+    fn plain(&mut self) -> Option<&str> {
+        if self.source.get(self.position) != Some(&b'"') {
+            return None;
+        }
+        let start = self.position + 1;
+        let size = self.source[start..].iter().position(|&byte| byte == b'"' || byte == b'\\' || byte < 0x20)?;
+        if self.source[start + size] != b'"' {
+            return None;
+        }
+        self.position = start + size + 1;
+        Some(&self.text[start..start + size])
+    }
+
+    /// A member name, shared with the last one of the same text.
+    fn name(&mut self) -> Parsed<Rc<str>> {
+        let from = self.position;
+        let Some(text) = self.plain() else {
+            return self.string();
+        };
+        let bytes = text.as_bytes();
+        let mixed = match (bytes.first(), bytes.last()) {
+            (Some(&first), Some(&last)) => bytes.len() * 31 + first as usize * 7 + last as usize,
+            _ => 0,
+        };
+        let slot = mixed % RECENT_NAMES;
+        let (start, end) = (from + 1, self.position - 1);
+        let text = &self.text[start..end];
+        if let Some(name) = &self.recent[slot]
+            && **name == *text
+        {
+            return Ok(name.clone());
+        }
+        let name: Rc<str> = text.into();
+        self.recent[slot] = Some(name.clone());
+        Ok(name)
+    }
+
     fn string(&mut self) -> Parsed<Rc<str>> {
+        if let Some(text) = self.plain() {
+            return Ok(text.into());
+        }
         let mut result = std::mem::take(&mut self.scratch);
         result.clear();
         let parsed = self.string_into(&mut result);
@@ -142,7 +188,7 @@ impl Parser<'_> {
         self.at(self.position).is_some_and(|c| c.is_ascii_digit())
     }
 
-    fn number(&mut self) -> Parsed<String> {
+    fn number(&mut self) -> Parsed<Rc<str>> {
         let start = self.position;
         if self.at(self.position) == Some('-') {
             self.position += 1;
@@ -174,7 +220,6 @@ impl Parser<'_> {
             }
             fraction_end = self.position;
         }
-        let mut written: String = "0".into();
         if matches!(self.at(self.position), Some('e' | 'E')) {
             self.position += 1;
             let exponent_start = self.position;
@@ -187,17 +232,25 @@ impl Parser<'_> {
             while self.digit() {
                 self.position += 1;
             }
-            written = self.text[exponent_start..self.position].to_string();
+            // An exponent this short is in range whatever the digits before it.
+            if self.position - exponent_start > 15 {
+                let digits =
+                    [&self.text[whole_start..whole_end], &self.text[fraction_start..fraction_end]].concat();
+                self.exponent_fits(start, exponent_start, &digits, fraction_end - fraction_start)?;
+            }
         }
-        let digits: String = [&self.text[whole_start..whole_end], &self.text[fraction_start..fraction_end]].concat();
-        let written = written.strip_prefix('+').unwrap_or(&written);
+        Ok(self.text[start..self.position].into())
+    }
+
+    /// Whether the exponent of the number at `start`, with the `fraction` last of its `digits` made whole and the
+    /// zeros at their end taken out, is a machine integer.
+    fn exponent_fits(&self, start: usize, exponent_start: usize, digits: &str, fraction: usize) -> Parsed<()> {
+        let written = &self.text[exponent_start..self.position];
+        let written = written.strip_prefix('+').unwrap_or(written);
         let written = BigInt::parse_bytes(written.as_bytes(), 10).expect("exponent digits");
-        let mut exponent = written - BigInt::from(fraction_end - fraction_start);
         let digits = digits.trim_start_matches('0');
-        if !digits.is_empty() {
-            let zeros = digits.len() - digits.trim_end_matches('0').len();
-            exponent += BigInt::from(zeros);
-        }
+        let zeros = digits.len() - digits.trim_end_matches('0').len();
+        let exponent = written - BigInt::from(fraction) + BigInt::from(zeros);
         if exponent.to_i64().is_none() {
             return Err(ParseError {
                 offset: start,
@@ -205,7 +258,7 @@ impl Parser<'_> {
                 duplicate: None,
             });
         }
-        Ok(self.text[start..self.position].to_string())
+        Ok(())
     }
 
     fn literal(&mut self, word: &str) -> bool {
@@ -218,8 +271,16 @@ impl Parser<'_> {
     }
     fn member_name(&mut self, names: &mut Vec<Rc<str>>, seen: &mut HashSet<Rc<str>>) -> Parsed<()> {
         let offset = self.position;
-        let name = self.string()?;
-        if !seen.insert(name.clone()) {
+        let name = self.name()?;
+        let repeated = if names.len() < SCANNED_NAMES {
+            names.iter().any(|earlier| Rc::ptr_eq(earlier, &name) || **earlier == *name)
+        } else {
+            if seen.is_empty() {
+                seen.extend(names.iter().cloned());
+            }
+            !seen.insert(name.clone())
+        };
+        if repeated {
             return Err(ParseError {
                 offset,
                 message: format!("duplicate JSON member \"{name}\""),
@@ -250,6 +311,7 @@ pub(super) fn parse(text: &str, maximum_depth: &BigInt) -> Parsed<(Vec<Node>, u6
         text,
         position: 0,
         scratch: String::new(),
+        recent: [const { None }; RECENT_NAMES],
     };
     // The program's limit, capped by the parser's own (inherited from the
     // recursive twin); both fail alike, at the value that is too deep. Taken
@@ -302,7 +364,7 @@ pub(super) fn parse(text: &str, maximum_depth: &BigInt) -> Parsed<(Vec<Node>, u6
                     continue 'value;
                 }
             }
-            '-' | '0'..='9' => Node::Number(p.number()?.into()),
+            '-' | '0'..='9' => Node::Number(p.number()?),
             _ if p.literal("null") => Node::Null,
             _ if p.literal("false") => Node::Boolean(false),
             _ if p.literal("true") => Node::Boolean(true),

@@ -1,0 +1,5 @@
+module typed;
+enum Format = (markdown);
+enum Other = (markdown);
+object Page { Page(); render(=> Format.markdown) is int { 1; } }
+main() is int { confirm Page().render(=> Other.markdown) == 1; 0; }

@@ -22,6 +22,264 @@ Run release CI once for the batch because hosted macOS capacity is limited.
 `by field;` replaces `uses field;` on ordinary object actions. Both names remain contextual.
 Keep #1586's signature and forwarding rules. The IDE indexes the two characters of `by`.
 
+## A claim about authority names its path and its promise (#1789, 2026-12-27; owner's texts)
+
+- The three guides are the owner's texts, taken byte for byte from the ticket. What we add goes into the tests, not into them.
+- A reference is judged by what it permits, used or not. Creating another object is an independent path; it counts only when the
+  promise covers it, for example reserved creation. Evaluation 0.3.0 keeps the criteria, scales and denominators of 0.2.
+- The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
+  rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
+
+## One logger, and fields are JSON (#1785, 2026-12-27)
+
+`Logger` is the only logger: `log + JsonField(…)` and `log.child(name)` make others that share its destination. Fields are a `Json` object,
+a name is text, and the later of two equal fields counts. Every line is made by one native, `log_line`. A destination that failed once is
+asked again for the next record. Destinations still wrap each other; flat logging (#1219) stays in the backlog.
+
+## Texts are sorted by an order of a language (#1784, 2026-12-27)
+
+`LocaleSorting` of `locale/sorting` sorts texts itself and gives a `SortKey` for `SortedBy`. The strengths are named by what counts. ICU 76.1
+stays optional: without it the actions are `LocaleError.unavailable`. `LocaleLists` and `LocaleCase` are objects of a language too.
+
+## A writer of dates belongs to a language and two styles (#1783, 2026-12-27)
+
+`LocaleDates(locale, date, time)` of `locale/date` writes every value of `time` and gives the names; an instant comes with its zone as a
+`ZonedDateTime`. One `DateStyle` for dates and times. The keyword `ca` is passed over: the calendar is Gregorian.
+
+## A writer of numbers belongs to a language and a format (#1781, 2026-12-27)
+
+`LocaleNumbers(locale, format)` and `LocaleMoney(locale, currency)` of `locale/number` take the data once and write many numbers; the format has
+defaults. Reading needs no format, takes any space, apostrophe and minus, and refuses groups in the wrong place. `locale/currency` is gone.
+
+## A locale answers for itself, and a choice has no fallback of its own (#1780, 2026-12-27)
+
+`Locale` of `locale` has the extensions, the likely form and the fallbacks as actions; a part that is not there is `""`. `Locales.best` is a
+`Maybe<Locale>`, so the fallback is the `else` of the caller. `SystemLocales` is empty under `C`. One `LocaleError`.
+
+## A JSON integer is an `int` of up to 4096 bits, and a document is changed by operators (#1778, 2026-12-27)
+
+`integer()` is gone from `json` and `web/request`: `int()` reads up to 4096 bits (a million digits of a request take seconds), `number()` is the exact `Decimal`, `float()` the nearest float.
+`json + JsonField(…)` and `json - "name"` give a changed copy, as with `Headers`. Arrays of scalars are taken as they are, in `cbor` too.
+
+## The end of an input is `none`, and a buffer is a stream itself (#1777, 2026-12-27)
+
+`line()` of every text source is a `Maybe<string>` and `text()` is empty at the end; nothing throws for the end of an input. `ByteBuffer`
+does `Reading` and `Writing`. `io/stream` has the roles and `IoError`, `io` all that is made of them. A wrapper does not close its source.
+
+## A message is asked by its id, and the later translation wins (#1776, 2026-12-27)
+
+`Translations` of `i18n` is the one object that a program asks; its layers do `Translating`, and `GettextCatalog` is one of them. A fuzzy
+or empty translation of gettext counts as missing. The plural rules of CLDR are generated as comparisons of ints
+(`std/locale/internal/plurals.ok`), those of gettext are closures made by `GettextFormula`.
+
+## An HTTP/2 connection is one object for both sides (#1775, 2026-12-27)
+
+`Http2Connection` has the frames, the streams and the windows; what a head means is for its side (`Http2Side`): `Http2Conversation` of the
+client, `Http2ServerSession` of the server. What comes is taken without waiting. What goes out is one queue with one task that writes.
+A stream of the client has no task unless its body is too long to be queued at once. `FailureStatus` is the one table from an error to a
+status, for HTTP/1.1, HTTP/2 and the log of requests. Older entries about `http2_reading`, `http2_sending`, `http2_receiving`,
+`Http2StreamHolding` and `Http2FailureStatus` are history.
+
+## An HTTP/1.1 connection has one buffered input, and an await needs no group (#1771, 2026-12-27)
+
+`http/internal/http1_*` is the client's and the server's. `Http1Input` keeps what was read past a head or a body, `Http1Body` tells once
+whether it was read whole, and only then the connection goes on. One awaited child is awaited plainly: its cancellation is structured
+(the Book, 31.5). A response that cannot have a body ends with its head, whatever its fields say.
+
+## An XML-RPC fault is an error, a value reads as Json (#1768, 2026-12-27)
+
+`XmlRpcValue` is one object with the reads of `Json`. A service throws `XmlRpcError.fault` and its client throws it again; a parameter
+that the service reads and does not find, or finds of another kind, is the fault -32602. `nil` and `i8` are written when a program
+makes them and always read.
+
+## robots.txt is read for one crawler, and always read (#1767, 2026-12-27)
+
+`RobotsPolicy(text:, agent:)` keeps the rules of the groups that name the agent, or of `*`. Names are compared whole (RFC 9309), a
+`User-agent` line begins a group whatever its name is, and `Crawl-delay` ends the names. Nothing in a file is an error: a crawler
+goes by the lines it understands. `Redirecting` has no memory of URLs, only the limit.
+
+## A stream of events has a heartbeat (#1764, 2026-12-27)
+
+`EventStream` of `http/sse` sends an empty comment after 15 quiet seconds. Without it a server learns that a client has gone only
+with the next event, and proxies cut the connection. It waits with `Within` over `SelectedReceiving.item()`: that one withdraws
+without losing a value, `Receiving.item()` does not promise it. The end of a stream is none and not an error; the errors are
+`ServerEventsError`.
+
+## A WebSocket has one task that writes, and one error (#1761, 2026-12-27)
+
+The session of `http/internal/websocket_session` runs two tasks, one that reads and one that writes; `send` puts its message into a
+channel and waits. Not a task per message: a `FutureGroup` keeps finished children until it closes, and a `DiscardingFutureGroup`
+keeps those that somebody awaited. A sender that is cancelled before its turn sends nothing, one whose message has begun does not
+stop it. `WebSocketError` has a variant for each thing a program can do something about: `closed`, `violation`, `refused`,
+`handshake`, `binary`. A request that opens no connection gets an HTTP answer.
+
+## A form is a stream of parts, and its errors are those of a message (#1759, 2026-12-27)
+
+`MultipartForm` has `next()`, so `for await` walks it, and there is no error for "the end". A part left unread is skipped: the
+form owns the body, and a part is only a view of it for as long as the form stands there. The module has no error of its own:
+what a client sent is an `HttpError`, what the program did wrong `InvalidState` or `InvalidArgument`. The segments of a route
+are hidden; `RoutePattern.path` is what `web` needs them for.
+
+## What a handler answers is a value the server owns (#1757, 2026-12-27)
+
+A handler returns `Answering`: a `Response`, or a `WebSocketUpgrade`, which holds the application of the connection. An
+upgrade noted on the context instead would have let handlers return `Response` alone, but then the application would belong
+to the handler and end with it. `ServerPolicy` allows both protocols by default: HTTP/1.1 in the clear, ALPN over TLS.
+
+## A cache store only stores (#1756, 2026-12-27)
+
+- `CacheStoring` has `kept(url)`, `store(response)`, `forget(url)`; `Caching` decides what may be kept and what may answer. A
+  POST marks the requests on their way to its URL as old. No revision numbers, no admission slots, no exceptions for "none".
+- The rules of RFC 9111 are `http/internal/cache_rules`, over fields and times only, so they are tested without a client.
+- A response is kept only when it can be used again.
+
+## A request's conditions are asked with the version that the server has (#1755, 2026-12-27)
+
+- `Preconditions(request).status(…)` is the one place with the rules of RFC 9110 13.2.2; `StaticFiles` uses it. It gives a status
+  or none and never throws: a field that cannot be read matches nothing.
+- Text of a client is `HttpError.field`, a wrong argument of the program `InvalidArgument`. No limits beside those of `Headers`,
+  except the number of ranges.
+
+## A jar is asked with a request, a cookie with a name (#1747, 2026-12-27)
+
+- `CookieContext` is the whole question to a jar: the URL, the method and the page of another site, if there is one. A role of a
+  jar takes it alone. A program's own request is first-party without a look at the public suffix list.
+- What is received may hold anything but controls; what `SetCookie` writes keeps the grammar of a server.
+- A field value has a character for each byte: trim its pieces with `http/internal/optional_space`, never with `trim()`.
+- A saved jar is a text. Cookies that newer rules refuse are left out, a damaged text is `CookieError.saved` with the line.
+- A wave is merged when its conclusion is `success`, not when the waiter has ended (part 4 was merged on a red one).
+
+## An authorization sends the request; a proxy is a part of the client (#1745, 2026-12-27)
+
+- `Authorizing(client, scope, authorization)` is the one decorator for credentials; `Authorization` has
+  `response(request, origin)`. New schemes are objects with that role, not new clients.
+- Digest keeps one challenge with its count and answers with it at once. No list of old nonces.
+- `HttpClient(proxy: Proxying)`: `Proxy`, `EnvironmentProxy`, `NoProxy` (the default). The environment is never read unasked.
+- `endpoints` guards the target of a request. The proxy's address is the program's choice and is not checked.
+
+## One HTTP client, one pool, one error (#1742, 2026-12-26)
+
+- The transport repeats a request on `ClientError.stale` when the method is idempotent and the body can be read again. It is
+  under cookies, redirects and decoding. A POST goes out again only when an HTTP/2 server said that it did not read it.
+- `ClientError` is what the client itself says; errors of `net`, `tls` and `http` pass unchanged. A closed client is
+  `InvalidState`, a wrong policy `InvalidArgument`.
+- `HttpClient(exchanging)` gives the verbs to any decorator and does not own it. Decorators stay `Exchanging` with one action.
+- A policy of std has a default for every argument and one cap of its values; no all-or-none constructors.
+- What a connection is made of (`http/internal/…`) is not public. `HttpTransport` is, for a TLS policy of one's own or a proxy.
+
+## What a client accepts is asked in strings (#1741, 2026-12-26)
+
+- `AcceptedMediaTypes`, `AcceptedCodings`, `AcceptedLanguages`, `AcceptedCharsets` have one set of actions: `quality(name)`,
+  `accepts(name)`, `preferred(...names) is Maybe<string>`, `items()`, `string()`. No object for a name, no exception for "none".
+- Of equal names the one named more exactly wins, then the program's order; for languages the client's order.
+- An unreadable field is the client's mistake: a handler that can do without it goes on (`Compression`), one that cannot answers
+  400 (`http/static`).
+
+## The words of HTTP are one module (#1739, 2026-12-26)
+
+- `http` has the messages and their parts; #120 stays: a head and a `Content` or a `BodyOpening` make a request, no builder.
+- A field is named by a string everywhere; `HttpError` is the error of everything in the module, and a call in the wrong state is
+  `InvalidState`.
+- A server answers 400 to `HttpError.message` and `web` answers 413 to `HttpError.body_limit`; every other case is the handler's
+  mistake, a 500. Catch the case, not the enum.
+- Parts of a URL already read are passed on as parts: `RequestTarget(url: parts)`, not its text again.
+
+## HTML is what the standard's tokenizer makes of it (#1737, 2026-12-26)
+
+- `html` follows WHATWG 13.2.5; a difference from a browser is a bug, except in `svg` and `math`. No tree is built. The judge is
+  the tokenizer part of html5lib-tests, run by hand (its files are not in the repository).
+- `EscapedHtml(text)` is safe between tags and in a quoted attribute; leaving the quotes is what has to be said.
+- A large constant table that few programs use is not a map: a map of 2231 names cost 5 ms at every start.
+
+## A file is one object, named by its path (#1725, 2026-12-26)
+
+- `File` and `Directory` of `fs` only name a place; every action opens what it needs and closes it. What stays open is an
+  `OpenFile`, and only it has to be closed. No separate object for an entry, a view as text or a view as bytes.
+- A path is a string or a `Path` everywhere in std where a path is asked for.
+- Every failure is a `FileError` with the path. `FileFailure` makes it from a native failure; a module of std that calls the
+  file natives uses it, never a message of its own.
+- `File.exists()` asks what is at the path itself, so a link to nothing exists. `Directory.exists()` follows a link, because a
+  link to a directory serves as one.
+- `fs/path`, `fs/root` and `fs/watch` stay modules: a path needs no disk, the other two are for few programs.
+
+## A codec reads once, and all of them refuse with one error (#1721, 2026-12-26)
+
+- `EncodingError` of `encoding/error` is the error of every codec, with the name of the encoding and the offset. A module over
+  a codec gives its own error only when it says more than that.
+- Codecs in Rust are `okkama-runtime-core/src/codec.rs`; a second Base64, hex or UTF-16 is not written. The place of a fault is
+  computed only after a refusal.
+- Decoders are strict; `Utf8Decoded.lenient()` is the one exception, asked for by name.
+- The modules of `encoding` stay apart: a program that needs UTF-8 must not load them all.
+
+## A digest is computed by the runtime, in one module (#1720, 2026-12-26)
+
+- `digest` has one object for an algorithm, and every state is `Hasher` of `okkama-native`: no algorithm in Okkama itself.
+- Whatever takes a key belongs to `crypto` (`crypto/hmac`, `crypto/blake2`) and can check a tag; `digest` knows no secrets.
+
+## One comparison of lines for std and the tools (#1719, 2026-12-26)
+
+- `okkama-runtime-core/src/lines.rs` compares lines for `diff` and for `okkama fmt --check`. A second one is not written.
+- A diff is a shortest one up to 1024 changes in one stretch, then a good one: time is to grow with the change, not with its
+  square. No limits on the size of a text.
+- The output is what `git apply` takes; where a block can stand in several places, the least indent decides.
+
+## A value is shown by one walk of the runtime (#1717, 2026-12-26)
+
+- `Dump` asks for the whole text at once. The walk reads the core's words in place and no more of them than it shows; parts
+  of a value never travel to Okkama as `any`.
+- One rule of layout: what fits in 80 columns is on one line. `string()` and `line()` differ in nothing else.
+- `data_dump` stays the primitive of #965: literals of scalars, enums, arrays and maps; an object is refused and the message
+  names `Dump`. An enum with data is an enum: it is shown when what it carries can be.
+- Test reports keep their own form (`Point(x: 1)`, as the source writes it, #756).
+
+## Database rows belong to who reads them (#1715, 2026-12-26)
+
+- `Query.rows()` is `async`: the statement runs at the call, and `DbRows` keeps its cursor in a field. An `Atomic` names and
+  does not own (#1665), so a cursor opened later inside `DbRows` closed with the scope that opened it.
+- One task reads the rows: another that asks meanwhile gets `DbError.busy` and does not close them.
+- The page of rows (`db/internal/page.ok`) is the one form in which a driver hands rows over; `Row` reads it in place.
+- One `DbError` for every database. What the database refuses is `failed`; Okkama's own rule, one user of a connection, is
+  `busy`.
+
+## CSV is parsed by the runtime again (#1714, 2026-12-25)
+
+One parser in `sparrow-core/src/csv.rs` serves texts, bytes and streams; a table holds the text and the bounds of its fields.
+It replaces the Okkama scanners of #13 (2026-11-22 below), which were within 1.5× of the native code of the time and take five
+times as long as this parser; the fastest form found in Okkama since is 2.7× of it on quoted fields. The owner confirmed the
+native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats. Numbers and the API:
+[the std revision log](../std-revision-log.md).
+
+## A certificate is its bytes (#1712, 2026-12-25)
+
+- No decoded record travels between Okkama and the runtime: every question gives the DER and the runtime reads it again,
+  about 1.5 µs. The JSON snapshot that did travel took 6 µs to read back at each question.
+- A check of a chain reads of a root only its subject until some certificate names it. A root that nobody names cannot change
+  the path or the reason of a refusal; the test `unrelated_roots_do_not_change_the_answer` holds it.
+- `runtime/x509` has one native with an effect, `system_certificates`; the others compute, and `once let` may keep them
+  (`analysis/once.rs` `EFFECTFUL_NATIVES`).
+- `CertificateError.invalid_chain(rule)` carries the rule of #1299 itself, so a program can print it.
+
+## A cipher keeps its nonce, a key its algorithm (#1711, 2026-12-25)
+
+- `AesGcm(key)` draws a nonce for every message and puts it in front; `AesGcm(key, nonce)` is for protocols and adds nothing.
+- `JwtKey` derives the algorithm from the key, so neither a token nor the caller can contradict it.
+- One `SecureHash`, one `CryptoError`, one `JwtError`; wrong arguments are `InvalidArgument`, a closed secret `InvalidState`.
+
+## A setting is a dotted name and its source a string (#1709, 2026-12-25)
+
+- `Settings` layers any `SettingSource`, the later wins with all values of a key. The plain read requires, `maybe(name)` does
+  not: the words of `json` and `toml` (`int`, `text`, `boolean`, `list`, `get`, `maybe`).
+- No kinds of sources, no key objects, no limits on a program's own configuration. JSON `null` is no setting.
+
+## Inflating is zlib-rs, deflating miniz_oxide; a codec's phase is the runtime's (#1708, 2026-12-25)
+
+- `okkama-runtime-core/src/native/compression.rs`. zlib-rs inflates 1.5 to 3 times as fast; at level 6 it deflates as fast as
+  miniz_oxide and writes a fifth more. Both keep their engines in a pool for the thread (#943).
+- The output of a step is one byte past the limit at most, so a bomb is refused without being unpacked.
+- `Coded { codec, phase }` answers `invalid_state` after `finish` or a failure, for every format; std only translates it.
+- `Stage::Between` (gzip) and `between` (zstd) wait for a next stream; bytes too few to tell are held and go to the
+  remainder at the end.
+
 ## A computed operand has an owner until the instruction that takes it (#1753, 2026-12-27; 0.12.6)
 
 - An operand that a call made is free: the callee adopts it, and dies with it. While later operands were computed nobody
@@ -61,6 +319,162 @@ A future that is only awaited is awaited, not started in a `FutureGroup` first. 
 in the turn its awaiter is cancelled, nobody takes the failure and the run ends with it. A plain `await` cancels and
 drains what it waits for.
 
+## Sets and counts: map keys by default, `Linear…` for the rest (#1702, 2026-12-25)
+
+- `OrderedSet` and `Frequencies` need a T that can be a map key; `LinearSet` and `LinearFrequencies` take any T with
+  equality. A quietly linear set was the slowest thing in `collections`.
+- A view takes each position of its source once and never reads past the last item it gives (#1700, #1704).
+- The runtime knows `collections.ordering::Ranked` by name and compares its natural keys itself; since #1707 also
+  `compare::Descending` and `compare::Keys`, nested in any way up to eight natural keys (`key_parts` in `intrinsics.rs`).
+  Their field names are part of that: rename them there too. One key with an `order` of its own, and the actions run.
+
+## A slice of a buffer is a view from a quarter of its room (#1703, 2026-12-25)
+
+- A new buffer has two to four times the room of what it holds. With the rule of the half the first `drop(1)` after a copy
+  copied again, and so did the next `+`: a queue was quadratic. A slice of a flat array keeps the rule of the half.
+- The price: a slice of a buffer may keep alive up to four times what it holds.
+
+## A map builder answers reads until it grows (#1698, 2026-12-25)
+
+- `map.get`, `map.has`, `map.len` and `map.lookup` take an `mbuilder`: any number of them before the one use that grows
+  it, none after (`check_builders`). `keys()`, `values()`, a capture, a `defer` or a `spawn` keep the copying `+`.
+- The entries of a step are all computed before the first is put. Values that may hold a resource are not read in place.
+- A literal of several entries stays in a builder only with constant keys: a repeated key must fail (#954, #1697).
+
+## A packed byte array may be a view (#1690, 2026-12-25)
+
+- `PACKED | SHARED`: word 1 is the address of the first byte, word 2 the storage, which is a flat byte array or a byte
+  buffer (`PACKED | BUFFER`), never a view. Read bytes through `Heap::bytes`; `array + 8` is right only for an array just
+  made flat.
+- Buffers follow the rules of strings (from 256 bytes, the added part at most half, the mark spent); slices those of arrays
+  (at least half of the storage, a quarter of a buffer's room since #1703) from 64 bytes. No room in front: prepending bytes copies.
+- The price is one bit tested at each byte read: 0.07 ns in the tightest loop. Accepted; arrays pay the same.
+- `pin_bytes` pins the block of the storage.
+
+## A reader that names a place finds it only when asked (#1687, #1689, 2026-12-25)
+
+- The pointer of a `Json` or a `Cbor` is a search of the document. Reads keep the root and the names and never search;
+  errors and `pointer()` do.
+- `cbor` has the names of `json`: `missing`, `duplicate_key` and `duplicate_key_at`, `list`, reads by key.
+
+## Whole division is `(a / b).int()`, and the compiler makes it one operation (#1686, 2026-12-25)
+
+- No new operator: the spelling says what it does. The rule looks at the expression itself; a quotient with a name stays a
+  `rat`, so std writes the division and `.int()` together.
+- A zero divisor is the `Division by zero` of `rat.new`, at the division.
+
+## A calendar unit is one object that is found by date and walks its parts (#1685, 2026-12-25)
+
+- `Year`, `Month`, `Week`, `IsoWeek`; no separate object for the dates or the rows of a month. Their only error is
+  `InvalidDate` of `time/date`. Everything else: `docs/std-revision-log.md`.
+
+## Errors of the async constructors, and futures one by one (#1679, 2026-12-25)
+
+- The runtime throws std's `InvalidArgument.because(reason)` and `InvalidState.because(reason)` where no program tells the
+  cases apart; an enum of its own stays for what programs catch (`ChannelClosed`, `NoFutures`, `TimedOut`).
+- Collectors take `...Future<T>` or a named `Sequencing`; `AllFutures.results()` is `@T`, without an adapter object.
+- Everything else: `docs/std-revision-log.md`.
+
+## An idiom is quoted, not retold (#1730, 2026-12-26)
+
+- The accepted text of an idiom is kept byte for byte under its hash. What we add (trigger, question, limit, example) stands
+  before it and is marked as derived. The catalogue is changed in its own repository, then refreshed here.
+- The catalogue is MIT, this repository GPL-3.0-only: the notice stays with the records and in `THIRD-PARTY-NOTICES`.
+- `init --check` compares the whole generated text, not only the version, because builds of one version differ.
+
+## A long guide of `okkama agents` is read in steps; a review is read-only (#1736, 2026-12-26; owner's decision)
+
+- No implicit paging and no second copy: `okkama agents NAME` still prints the whole guide, and the index, the sections
+  and the steps are cut out of the same text by its headings (those in code fences are not headings). A heading without a
+  printed number has its place as the number; section 0 is everything before section 1. A number is not a checklist ID:
+  `design 2` is a section, `design AD-02` the section that holds the checklist. Names and IDs stay the usual commands.
+- A step prints at most 24 KiB with its navigation, because common tools show 30 000 bytes; a section is never cut, one
+  that is too long goes by its parts, evenly.
+- A request to review, explain, compare or evaluate never permits edits or running the project. `check`, `lint` and
+  `fmt --check` only read; `blade check` and `blade test` run `[[generate]]` steps first, so they are not for a review.
+- `accessor` is a question. Lint sees a returned field; whether a client has taken over a rule shows only at the call. No
+  list of permitted names, no automatic rewrite. Exit statuses did not change.
+- The evaluation keeps version 0.2 and its scales; a clarification raises the revision (0.2.1), named in the results and
+  in the JSON.
+
+## What `okkama agents` says is checked against the toolchain and the accepted idioms (#1680, 2026-12-25)
+
+- The guides describe the toolchain of this build. Where an accepted idiom (okkama-idioms) and the draft style guide
+  differ, the idiom wins; the style guide stays a draft until the owner reviews it.
+- Checklists are read out of the guides' Markdown (`### Checklist ID · Title`, one per `## ` section); there is no
+  second list of IDs.
+
+## Spins under a CPU quota take what the work leaves (#1672, 2026-12-25)
+
+- `sparrow-core/src/spin.rs` is the one rule of when and how a thread spins, for the scheduler (`wait_tokio`) and the
+  SQLite worker (`next_job`, `spin_for`). `Mode`: never with one CPU (#1666), freely without a quota (#1669), and
+  `Within(Quota)` when `available_parallelism` is below the affinity, which is how a cgroup's `cpu.max` shows itself.
+- `Quota`: in each 100 ms spins may take 0.9 of the process's share less the work of the period before. Work is the
+  process's CPU time without its spins. A share is the quota divided by the processes of a `Prefork` (`OKKAMA_WORKERS`).
+- Measured with a quota of 2 CPUs on 4 cores, a blog page with SQLite, requests/s for the rule, a free spin and no spin:
+  one connection 4000-4600, 4000-4120, 2100-2360; 8 connections 4230-4280, 3540-3630, 3610; 60 connections 3600-3690,
+  2960-3060, 3220. Throttled periods in a run: 1, 62-65, 0. Not measured: `Prefork` under a quota.
+- Rejected: no spin under a quota (half the speed for one client).
+
+## Lint reads what was written, in a module's files, as far as they parse (#1640, #1641, #1642, 2026-12-25)
+
+- A default value that a call leaves out is expanded into the call's THIR, and the call marks it (`defaulted`). Whoever
+  asks about the source, lint rules and editor symbols, skips marked arguments; whoever asks about the program
+  (lowering, flow, ownership) sees them. The default itself is a body of `Registry.param_defaults`, checked once.
+- A file with syntax errors keeps the findings of the declarations without damage: lint rules, `missing-docs` and
+  check's warnings. Analysis errors stay hidden, since a missing declaration causes false ones, and nothing that counts
+  uses reports a name that the damaged part may use. The file is still not `parsed`: no symbols are given for it.
+- `okkama lint` finds a module's files with the language server's `source_set`, so both see the same module.
+
+## A project's own generator is built, and its map says what it was read from (#1625, 2026-12-25)
+
+- Blade builds it to `target/blade-generator-N.spb` and runs that; the digest of the files in `.spb.map` is part of the
+  step's signature, as for a build. A std generator still runs from source: its modules are the toolchain's part.
+
+## Bytecode limits are errors (#1630, 2026-12-25)
+
+- Codegen checks every table and span against its index width once, after `ir::verify` (`check_limits`), instead of a
+  check at each `as u32`: a program past a limit is refused with the table's name, never cut.
+
+## A server in several processes: `Prefork` of `std/web/app` (#1670, 2026-12-25; the owner)
+
+- The owner's decision: how many processes serve is a setting of the application, given to `WebApplication` beside its
+  routes. The command is the language's, and neither its options nor its help know about server processes. An earlier
+  form, `okkama exec --processes N` (2026-12-24, never released), was removed for that reason.
+- `listen()` in the first process calls `prefork_supervise`, which starts this process's own command line again N times
+  (`prefork::enter` notes it, for `okkama run`, `okkama exec` and `sparrow`; a test run cannot start workers). Not
+  `fork(2)`: the JIT, Tokio and SQLite have threads. A worker is known by `OKKAMA_WORKER` and by being the child of
+  `OKKAMA_SUPERVISOR`, so nothing on the command line differs. `sparrow-core/src/prefork.rs`.
+- The signals are the program's (`AppStopping`): the first one ends as `prefork_stop`, a second one ends the first process,
+  and workers that were already told to finish then end at once.
+- The supervisor is a thread of the first process. It binds each address once, accepts, and passes each connection (`SCM_RIGHTS`) to the
+  worker with the fewest open; at most two wait in a worker until its program takes them, and those of a worker that ends
+  first go to another. Rejected: whoever has asked for the longest (just after the start the one warm worker asks again
+  before the others and gets most of a burst). Rejected with numbers: every worker accepts from the shared listener (4
+  workers, 8 kept connections: one worker took all, 4450 requests/s against 11160); `SO_REUSEPORT` (uneven with few
+  connections, not balanced on macOS, loses a dead worker's queue; the same speed at 60 connections).
+- A worker's stdin is its socket to the supervisor, so no descriptor needs unsafe code and none is inherited further.
+  Its end is how a worker learns of the supervisor's death, SIGKILL included.
+- Bounds: at most 4 processes per CPU; a place starts its next process after the last one is reaped; a process with
+  `OKKAMA_WORKER` in its environment cannot start workers; 10 young deaths of a place in a row stop everything; 30 s to stop.
+- In a worker a second SIGTERM does not end the process (`signal::keep`): systemd signals the whole group, and the
+  supervisor signals too. stderr is written in pieces of whole lines up to 4096 bytes (`log::share_destination`).
+- Not Go's scheduler: tasks on several cores over one heap contradict ASYNC.COOPERATIVE-WAKE, and `Atomic`, handles, the
+  collector and the JIT assume one thread. Next step, if memory matters: isolated VM threads that share the code.
+
+## A spin offers its CPU (#1669, 2026-12-24)
+
+- `Spin` (`spin.rs` since #1672) is the one spin of the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): still at most
+  50 µs, and every 64 turns `sched_yield`. On a free CPU it returns at once; on a busy one the thread with work runs.
+  When to spin at all stayed as #1666 left it; since #1672 see above.
+- Measured in a container: a blog page with SQLite, 4 CPUs, 60 connections. Four processes 6200 -> 16500 requests/s, two
+  6800 -> 8300, one process and one connection unchanged within noise. No spin at all: 13100, and half the speed for one
+  connection.
+- Rejected with numbers: the worker spins only when the scheduler was waiting as it answered, or only for a lone request
+  (13000 and 13000 for four processes, 5-15% slower for one process with 4 or more connections); end the spin when the
+  yield took 5 µs or more (no better than the plain yield).
+- Left as it is: a spin still uses a CPU nobody else wants. Under a CPU quota that was not free: #1672.
+
 ## A busy scheduler gives sockets and timers their turn (#1667, 2026-12-24)
 
 - `schedule_until` calls `Runtime::look` between frames: when the reactor has not been turned for `REACTOR_AT_LEAST`
@@ -90,12 +504,12 @@ drains what it waits for.
 
 ## No spin with one CPU (#1666, 2026-12-24)
 
-- One rule (`io::spins()`) for the scheduler and the SQLite worker: spin only
+- One rule (`io::spins()`, since #1672 `spin.rs` `Mode`) for the scheduler and the SQLite worker: spin only
   when the process may use more than one CPU. It narrows #1447's and #7's "keep both 50 µs spins" to those machines,
   where they stay as they were (with four CPUs a query is about 2.5 times faster with them); worker-first stands.
 - 0.12.3 counts the CPUs of the process's affinity, not of its cgroup quota (2026-12-25, found by the release A/B): under
   `docker --cpus 1` on several CPUs the two threads do run at once, and a query without the spin took 1.55 times as
-  long. Develop also has a budget for spins under a quota (#1672).
+  long. Develop gives such a quota the budget of #1672 (`Mode::Within`, #1706).
 - `SPARROW_CORE_SPIN` overrides it for measurements and tests.
 
 ## The VM thread takes the largest stack the system grants (#1664, 2026-12-24)
@@ -107,6 +521,47 @@ drains what it waits for.
   `stack_bytes()` is `STACK_BYTES`, as before.
 - Not `MAP_NORESERVE` on a stack of our own: it needs a raw pthread instead of std's thread, strict overcommit ignores
   it, and a machine that refuses 1 GiB cannot fill it: deep recursion would meet the OOM killer, not the limit.
+
+## A full-stack web framework is a separate package, never std (owner 2026-12-23)
+
+A framework of Laravel's class (models, validation, auth, queues, scheduler, CLI generator) lives in its own
+package repository. std keeps the foundation (`web/*`, `http/*`, `db/*`, `template2`, `representation`) and gains
+only missing primitives, each by ticket. The model to follow (Elegant Objects/DDD lineage versus Laravel) is
+still open; the 2026-12-23 survey is in the session report, not here.
+
+## A keyed variant's key lives in its internal name (#1643, 2026-12-20, Claude)
+
+Stack traces and lowering diagnostics show only function symbols, also from a built `.spb` without its map.
+The key as written is encoded into the symbol (`at$key$N$KEY`, restricted to `[A-Za-z0-9_$]`) and decoded by
+`failure::frame_name`, instead of a display-name field in the bytecode: no format change, and every renderer
+already goes through `frame_name`. The index stays in the name, so variants are distinct whatever their keys read.
+A key longer than 60 characters is shortened in the name (the index keeps it unique). Developer dumps
+(`SPARROW_CORE_STATS`, compile and register profiles, `okkama ir`) keep the raw symbol: they are
+machine-read, tab- or `key=value`-separated, and must match the IR.
+
+## Idiom lint: notes only, idiom pages from one table, generated files skipped (#1632, 2026-12-20, Claude)
+
+Heuristic idiom rules are notes (exit status 0) until held-out evidence and the owner say otherwise; their
+thresholds are sampling choices, not language rules. A rule's idiom page comes from `ide::rule_doc`, shared by
+CLI and LSP. Generated files are recognised by Blade's whole first-line mark only (no knowledge of template2)
+and get no lint finding; their errors still show. keyed-forwarding targets only ordinary public actions of
+public objects, through a field or an argument-less construction, with transparent coercions only.
+
+## Generated-module lookup stays outside std (#1628 review, 2026-12-20)
+
+FileLoader skips generated-module lookup for std importers and candidates. Each compilation or LSP snapshot
+caches package roots by directory (including misses), generated-directory existence by package, and canonical
+paths. Only packages with `target/generated` participate; virtual editor modules also make that directory
+available for their snapshot. The LSP constructs a fresh loader after collecting overlays, so filesystem
+lookup caches do not survive editor updates. Canonicalize std once when configuring the loader.
+
+## Two template engines in std: `template` (Mustache) and `template2` (generated) (owner 2026-12-20)
+
+Templates must not take Json built by hand in a controller. `template2` is a generator, run by Blade build hooks
+(#1621), that turns templates in the syntax of Mojolicious (`%` lines and `<%= %>`) with Okkama code and expressions
+into ordinary Okkama modules, so the compiler checks them; the compiler knows nothing about templates (#1622). No raw
+output syntax: a value of type `Html` is written as it is, a string is always escaped by context. `template` keeps its
+Mustache syntax and is fixed for ordinary pages (#1623). Both stay for now; one may be removed later.
 
 ## Found bugs are 0.12.x hotfixes from main (owner 2026-12-23)
 
@@ -171,7 +626,26 @@ functional checker before lowering. This preserves eager shapes, type rules and 
 Standalone `_` is deliberately no longer a variable/parameter name; migrate to a named binding, retaining patterns
 and `_name`. Regex dollars keep their lexical meaning. `$` is a primary expression, so operator precedence is unchanged.
 
+## Collection metaoperators are written in brackets: `[+] xs` (#1661, owner 2026-12-24)
+
+Raku-style bracketed prefix notation, final: `[+] [-] [*] [/] [%] [&] [|] [^] [<] [<=] [>] [>=]`. Supersedes the
+spelling of #1619 (`@+ xs`, next entry); the semantics of #1571, precedence, the lazy `else` and the AST
+(`ExprKind::Reduce`) stay. No alias, flag or deprecation period: `@+ xs` and `xs[+]` are errors with a quick fix. Not
+Raku's full reduction: no new operators, operator values, implicit identities or other spellings.
+
+- The parser decides by three tokens at `unary()`, where a prefix expression may begin: `[`, an operator alone, `]`
+  (four for a split `[< =]`, only to refuse it). No program was valid with such brackets, so nothing is reinterpreted:
+  `[-1]`, `[-x]`, `[in]`, patterns, maps, indexing and selections never reach that rule. The lexer is unchanged; `[/]`
+  is no regex, because a regex needs its letter (`m/…/`) or `=~` before it.
+- The brackets and the operator are one unit: a space, line break or comment inside is an error.
+- The fix of `@+` replaces only the operator. The fix of `xs[+]` keeps comments and adds parentheses only before a
+  further postfix form. No fix where it would be a guess: `a [+] b` (something is missing before the brackets) or a
+  comment inside them.
+- `op_span` stays the operator token inside the brackets, so runtime error positions keep their meaning.
+
 ## Collection operators are prefix metaoperators: `@+ xs` (#1619, owner 2026-12-19)
+
+Superseded in spelling by the entry above (#1661); kept as history.
 
 Supersedes the postfix syntax of the next entry; its semantics stay. Owner's final design: `@+ @- @* @/ @% @& @|
 @^ @< @<= @> @>=` are unary prefix operators (`@` and the operator adjacent, one unit), postfix forms bind tighter,
@@ -3844,7 +4318,7 @@ implementation instruction of 2026-11-22:
 Keep data_dump primitive: no object dumper, reflection or user-defined actions.
 Use the existing NativeFailure contract (core.debug / unsupported_type, native
 symbol as operation); reuse data_kind/data_type metadata and point to
-`debug/dumper::Dumper`. Sparrow already retains NativeFailure.message in its
+`Dump` of `debug` (`debug/dumper::Dumper` then). Sparrow already retains NativeFailure.message in its
 report and uncaught metadata. Only the dump argument bridge gets category-only
 future/failure values and fieldless object metadata; other inspection behavior
 is unchanged. The current Bible example uses an enum and remains valid.
@@ -4610,7 +5084,7 @@ every declaration is open (#1005, owner decision).
   directly (`wasm` part). Locally it ran by module filters and one integration file at a time.
 - **`STACK_BYTES` is 1 GiB on 64-bit targets and 128 MiB on 32-bit ones**: a 1 GiB reservation per VM thread left
   no room for a second run's thread in a 32-bit address space ("VM thread: Resource temporarily unavailable"). The
-  interpreter's register stack takes the same bound (so 128 MiB on wasm32).
+  interpreter's register stack takes the same bound (so 128 MiB on wasm32). Refused, it is halved (#1664).
 - **Tests.** `length_tests`' past-4 GiB case exists only on 64-bit targets (a 32-bit `usize` has no such length).
 - **A session on the interpreter** (`extend`) drops the pointer-free proofs of the extension's functions as
   `assemble`/`use_engine` drop its own (#1122); the published-metadata check refused every extension before. Found by
@@ -5049,3 +5523,121 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - `qw/` and `qw{` always start a list, like `qr`: `qw//` is the empty list, not a name and a comment; `qw / 2`
   divides. An unfinished list names its closing delimiter and stops at its line.
 - Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.
+
+## Compile HTML URL boundaries; preserve context lookup semantics (#1623, 2026-12-20)
+
+Rendering keeps no per-character HTML lexer at runtime outside unsettled URL attributes (review: a runtime lexer
+made rendering 7x slower). The compile pass records URL
+collection and check boundaries; a static relative delimiter or allowed scheme prefix settles the scheme so later
+values only need HTML escaping. Unsettled URL sections/partials are rejected at compile time with a clear HTML
+error. Branches must preserve settlement as well as lexical HTML context, including when markup closes and
+reopens an attribute. Runtime checks retain adjacent-value, literal-tail and encoded-scheme protection.
+
+First-component Mustache lookup tests the current object before walking enclosing contexts; a present null
+shadows outer names, and a failed dotted tail never falls back. Use compiled paths, with no combined context
+array allocated per lookup. Keep paths for scalar resolution cached in the compiled step too.
+
+## Blade code generation: trusted generators, outputs beside inputs, one project record (#1621, 2026-12-20)
+
+Generators are trusted project code (no sandbox), run as `okkama run GENERATOR -- ROOT IN OUT…`. Outputs live beside
+their inputs so the compiler and LSP see ordinary modules; ownership is the first-line header, never overwritten
+without it. History is one project-level record (not per app, not per build output) so changing apps or removing a
+step still cleans up; a delete happens only when no current step claims the output and its header still matches.
+Hidden directories, `target/`, `pkg/` and files with unportable names are never inputs. Dependencies' hooks do not
+run: packages ship generated files.
+
+## Template files are `.tok` (owner 2026-12-20)
+
+`template2` sources use `.tok`, not Mojolicious's `.ep`, so both can live on one machine and in one editor.
+
+## template2 generates ordinary objects; escaping is chosen by overload (#1622, 2026-12-20)
+
+A template becomes an object with `write(destination)` and `html()`; parameters are fields. The generator knows the
+HTML place of every `<%= %>` and emits `text`/`attribute`/`url`/`rcdata`; the compiler picks the overload by static
+type, so a type with no overload is a compile error and `Html`/templates go into text only. Places with no correct
+encoding (script, style, event and style attributes, comments, unquoted attributes, names) are generation errors.
+URL attributes are assembled and checked once. Branches must leave the HTML state unchanged. Blocks and layouts are
+rendered into buffers and passed as `content is Html`; no raw-output tag exists, only `Html.trusted`.
+
+
+## template2 = Mojolicious `.ep` conventions; generated modules in target/generated (owner 2026-12-20)
+
+- Syntax follows Mojo::Template / Mojolicious rendering exactly (`begin`/`end`, `%=` lines, `<%==` raw in text only,
+  `=%>` trimming, `%%`, line continuation, `% layout` + `<%= content %>`); Okkama replaces Perl. The Mojo::Template
+  documentation is the reference; no mix with Rails or Mustache conventions (#1626).
+- `HtmlReply(page is HtmlRendering)` and `HtmlReply(html is Html)` in `web/reply` (#1627).
+- Blade writes generated modules to `target/generated/` (mirrored paths), found by imports like `pkg/`; never beside
+  templates, not committed (#1628). Importing modules as bytecode is not available; not pursued now.
+
+## Keyed actions `name(=> KEY, …)`; template2 renders by path (owner's spec v2, 2026-12-20, #1629)
+
+A keyed action is a flat declaration `name(=> KEY [as binding], params) is R { … }`, called as
+`recv.name(=> KEY, args)`. KEY is a literal or const of string, int, char, bool, or a payload-free enum.
+One family per object and name, with one key type and one result type. Each key has exactly one signature.
+The front end picks the variant; the call lowers to the ordinary direct call: no hidden argument and no
+runtime lookup. An `as` binding is a local constant.
+
+The call rules are unchanged: arguments are never mixed, and overloads never differ by names (owner). Rejected:
+- `render("path", …)` overloads by shape: names conflict, `render(string, string)`;
+- per-template actions;
+- `params:` objects and dynamic maps;
+- the nested family block of spec v1.
+
+template2 generates one `render(=> "path", …) is HtmlRendering` per `.tok` in `target/generated/template2.ok`
+(module `template2`, imported explicitly). Keys are file paths under the glob root. Unsafe segments are encoded
+in the internal module names only. `% params`, `% layout "name"` and `include "name"` resolve by path. The
+language server's "Add key" creates the `.tok`.
+
+Measured: render(=>) is equal to a direct page call within spread; Mustache is about 4.1x slower per render.
+Related: objects with many actions compile in linear time (#1631); index narrowing #1630; cyclic defaults
+are an error (#1638).
+
+## Behavioral representations (owner, 2026-12-22; #1644, #1646)
+
+- `Representation.describe(Receiver)` is the common std protocol; `Fields` and
+  `Items` recursively offer behavior, without a kind/member getter on domains.
+  `describe`/`Receiver` replace the experimental print/writer names because a
+  consumer need not produce output.
+- `Field`, `Record`, `Sequence`, `Rows<T>` keep the common controller path short.
+  Rows defer projection until the record is entered. No required page class,
+  builder, reflection, universal payload or normalized JSON document.
+- Receivers are synchronous loans. Retained references do not extend resource
+  lifetime; their owner must encompass use. CheckedRepresentation validates
+  callbacks and entered structural bounds, not arbitrary provider code.
+- JSON traversal lives in representation/json; the existing Json model is
+  adapted without changing its public API. HTML/template policy stays with
+  consumers. SQL parameter binding and multi-service consistency stay outside
+  this representation protocol.
+- Lands in develop (owner, 2026-12-22, #1646), not in a release cut from main: 0.14 comes from develop.
+- Two template lines (owner, 2026-12-22): `template2` in std (generated, compiler-checked) and the package
+  `Okkama-lang/okkama-templates` (Template Toolkit syntax, dynamic data through this protocol). The Mustache
+  `std/template` is expected to go (#1647, pending the owner's final yes).
+- #1647 (owner, 2026-12-23): `std/template` is EPL-lite — Mojolicious defaults (`<%= %>` escapes in
+  HtmlTemplate, `<%== %>` raw), keys are identifiers, values `%string:string`, includes from v1. Shipped filters
+  html, url, json, js, safe_url plus custom TemplateFilter objects, left to right before the tag's escaping.
+  No rules by HTML context and no implicit checks, in template and template2 alike: values may go into href,
+  src, event attributes and scripts; checking is an explicit filter. template2 shares the filter syntax;
+  bitwise OR inside a tag needs parentheses.
+
+## std `archive`: one module, one entry role (#1675, 2026-12-25)
+
+- An entry answers every question itself (`kind`, `bytes`, `text`, `target`, `device`) and refuses the ones its kind has no
+  answer to with `ArchiveError.wrong_kind`. A visitor or an object per kind makes every reader write six actions or a cast.
+- A path is a `string` checked once, where the entry is made or read; `ArchivePath` is for taking one apart.
+- The target of a link is checked when it is asked for: a link that leads out is legal in an archive and common in real
+  ones, and refusing the archive for it keeps its other files from being read.
+- Defaults never read a clock: 1980-01-01, the first time ZIP can write, so equal entries make equal bytes.
+- `archive/tar` and `archive/zip` stay two modules: a program that reads one does not load the other.
+
+## Bytes cross into the shared natives packed (#1674, 2026-12-25)
+
+An `@byte` of `okkama-runtime-core` may be `Repr::Bytes`, a `Vec<u8>`; the first thing that needs values unpacks it. Natives
+take bytes with `support::bytes` (a `Cow`) and give them back with `byte_array`, never as a `Vec<Value>`.
+
+## std `cli`: help and mistakes are failures of `invocation` (#1695, 2026-12-25)
+
+- `CliFailure.help(usage)` and `CliFailure.mistake(report, index)` carry finished text; the program prints it and chooses the
+  exit status. A `bool` for help can be forgotten, and then `drop --help` drops.
+- `--help` belongs to every command and cannot be declared; `-h` is help unless the command takes the letter.
+- The name of an option or an operand reads its value; a name nothing declares is `InvalidArgument`.
+- No limits on the process's own arguments: the system has already passed them.

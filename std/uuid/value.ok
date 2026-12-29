@@ -1,7 +1,8 @@
 module uuid/value v1.0.0;
 
 import "compare" take Comparing, Order;
-import "encoding/hex" take HexEncoded, HexDecoded, InvalidHex;
+import "encoding/error" take EncodingError;
+import "encoding/hex" take HexEncoded, HexDecoded;
 
 // A UUID is a role: whatever makes one, it answers the same questions.
 //
@@ -137,7 +138,7 @@ hidden object UuidCanonicalText {
         try {
             HexDecoded(origin: digits).bytes();
         }
-        catch failure is InvalidHex {
+        catch failure is EncodingError {
             throw InvalidUuid.because("invalid canonical UUID text");
         };
     }

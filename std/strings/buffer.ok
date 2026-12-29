@@ -11,7 +11,7 @@ module strings/buffer v1.0.0;
 //     let html = page.string();
 //
 // A TextBuffer is a WritingText, so it goes wherever text is written. Copies
-// of the object share the one buffer, like the other io/buffer views.
+// of the object share the one buffer, as those of io ByteBuffer do.
 
 import "io/stream" take WritingText;
 import "runtime/buffer" take TextBufferState, text_buffer_create, text_buffer_append,

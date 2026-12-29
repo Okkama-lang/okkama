@@ -9,3 +9,6 @@ tools/data/ucd-17.0.0/*.txt -text -whitespace
 # GitHub fallback highlighting for Okkama, excluded from TypeScript language totals.
 
 *.ok linguist-language=TypeScript -linguist-detectable
+
+# The accepted idiom texts are kept byte for byte (#1730), trailing blanks included.
+docs/agents/idioms/OI-*.md -text -whitespace

@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L10.fs.names-kinds-and-links",
+  "title": "What is at a path: files, directories, links and their facts",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L10",
+  "contracts": [
+    {
+      "contract": "STD.FS",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "filesystem"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - entries by name\nok 2 - a pattern in one directory\nok 3 - a pattern at any depth\nok 4 - a link to nothing is there\nok 5 - and is a link\nok 6 - its target\nok 7 - a link to a directory serves as one\nok 8 - a pattern starts at a linked directory\nok 9 - a hard link is the same file\nok 10 - a mode in words\nok 11 - a mode as bits\nok 12 - a size\nok 13 - moved away\nok 14 - removed with what was in it\nchecks: 14, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/fs.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for the std revision (#1725)",
+    "expected_basis": "POSIX lstat, stat, link, symlink, chmod; a pattern crosses directories only with `**`."
+  },
+  "status": "mandatory"
+}

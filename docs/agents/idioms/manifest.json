@@ -1,0 +1,137 @@
+{
+  "catalogue": "https://github.com/Okkama-lang/okkama-idioms",
+  "revision": "def8999ff293188b3502cf0826d7185a6bbb0fe5",
+  "licence": "MIT",
+  "copyright": "Copyright (c) 2026 Okkama contributors",
+  "reserved": [
+    "OI-048"
+  ],
+  "idioms": [
+    {
+      "id": "OI-001",
+      "title": "Behavioral Objects",
+      "source": "idioms/OI-001.md",
+      "decision": "decisions/DEC-0001.md",
+      "sha256": "d35600142c528e493116cd64110c04b5f1a2857dec5bc098f8f7fad492e7350c"
+    },
+    {
+      "id": "OI-002",
+      "title": "Behavioral Autonomy",
+      "source": "idioms/OI-002.md",
+      "decision": "decisions/DEC-0002.md",
+      "sha256": "543550e7bf28b87b6f1a90b0890c55244f3eda96128714f288737b5862d73068"
+    },
+    {
+      "id": "OI-003",
+      "title": "Valid by Construction",
+      "source": "idioms/OI-003.md",
+      "decision": "decisions/DEC-0003.md",
+      "sha256": "79d8b93b5f40c806db3d5049302d62ec6ef831892043c4a9e787eb0e0a53893a"
+    },
+    {
+      "id": "OI-004",
+      "title": "Semantic Constructors",
+      "source": "idioms/OI-004.md",
+      "decision": "decisions/DEC-0004.md",
+      "sha256": "684fd1f66929fde8337d835ebed6b057c32676152b219e48726a9d974f04dc21"
+    },
+    {
+      "id": "OI-007",
+      "title": "Deferred Computation and Memoization",
+      "source": "idioms/OI-007.md",
+      "decision": "decisions/DEC-0005.md",
+      "sha256": "e9a253fa8c2a5ad48c7462056d59628f086fe9a8955ba47c0fe9e80bd4d4690d"
+    },
+    {
+      "id": "OI-009",
+      "title": "Minimal Representation Contracts",
+      "source": "idioms/OI-009.md",
+      "decision": "decisions/DEC-0006.md",
+      "sha256": "ee2cec4f8e1d971e3a34d3c6cf7724a08e38fc9de052d7b42583285f340f4313"
+    },
+    {
+      "id": "OI-013",
+      "title": "Minimal Behavioral Contracts",
+      "source": "idioms/OI-013.md",
+      "decision": "decisions/DEC-0007.md",
+      "sha256": "4dc2b43366f4c2125c4b68a4bfa67999d6b5d71d736b2068d8142594a580943b"
+    },
+    {
+      "id": "OI-014",
+      "title": "Semantic State Evolution",
+      "source": "idioms/OI-014.md",
+      "decision": "decisions/DEC-0008.md",
+      "sha256": "ea03f268896a0d26c56ec762c732addf31bca60dfd76dca9f868b3c359b477a4"
+    },
+    {
+      "id": "OI-028",
+      "title": "Semantic Alternatives",
+      "source": "idioms/OI-028.md",
+      "decision": "decisions/DEC-0009.md",
+      "sha256": "5406bd60c1394a209f86cd6252fce2ce60ce0ff9e5f1e7b7ae59bd488eb901eb"
+    },
+    {
+      "id": "OI-029",
+      "title": "Semantic Absence",
+      "source": "idioms/OI-029.md",
+      "decision": "decisions/DEC-0011.md",
+      "sha256": "b857d90d3be1f9bebae21eb71fa2fe450f4c266970e162b404cdf07c9f288de3"
+    },
+    {
+      "id": "OI-033",
+      "title": "Semantic Equality",
+      "source": "idioms/OI-033.md",
+      "decision": "decisions/DEC-0017.md",
+      "sha256": "6a51b5c5dfbfbc4afde5d6a24c08f761e0e09e0df48251881d4bb72ae4fd138b"
+    },
+    {
+      "id": "OI-036",
+      "title": "Semantic Failure",
+      "source": "idioms/OI-036.md",
+      "decision": "decisions/DEC-0012.md",
+      "sha256": "4bea1707914cf6d94d43da5b074310b8dc8a9379e91a65a3aa4850a9a6e6080e"
+    },
+    {
+      "id": "OI-038",
+      "title": "Failure Boundaries",
+      "source": "idioms/OI-038.md",
+      "decision": "decisions/DEC-0013.md",
+      "sha256": "814806182f73aa66da9435837d0d93a166f4752210994af3f3a07d67a0a3d0a3"
+    },
+    {
+      "id": "OI-055",
+      "title": "Semantic Effect Boundaries",
+      "source": "idioms/OI-055.md",
+      "decision": "decisions/DEC-0014.md",
+      "sha256": "30fe1485356b36678bc0e7b0d371808c21e1acb8362cb0cfd448c62c0430b33d"
+    },
+    {
+      "id": "OI-060",
+      "title": "No Redundant Intermediaries",
+      "source": "idioms/OI-060.md",
+      "decision": "decisions/DEC-0010.md",
+      "sha256": "b52fbebddd287729fbebfd31f56a38459faab9fa826d1999fcb193f4f3ef216a"
+    },
+    {
+      "id": "OI-061",
+      "title": "Behavioral Testing",
+      "source": "idioms/OI-061.md",
+      "decision": "decisions/DEC-0018.md",
+      "sha256": "42d19f9a2f468ca91c7d9559994e23f2ff871c353cff0c83d060520e37a154fd"
+    },
+    {
+      "id": "OI-064",
+      "title": "Semantic Fakes",
+      "source": "idioms/OI-064.md",
+      "decision": "decisions/DEC-0015.md",
+      "sha256": "c5425af8b401c89372f9aa940184621c5a33f27d52ba0b152ea7f0a2f7143fdb"
+    },
+    {
+      "id": "OI-065",
+      "title": "Semantic Collaboration",
+      "source": "idioms/OI-065.md",
+      "decision": "decisions/DEC-0016.md",
+      "sha256": "9128f67455f984bb46b8a076aea441c84ee320cee9873a33922d058b5c5d9c58"
+    }
+  ]
+}

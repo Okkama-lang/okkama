@@ -1,7 +1,7 @@
 module imagekit/errors;
 import "../src/image" take Png, ImageError;
 import "cli/arguments" take ProcessArguments;
-import "fs/file" take File;
+import "fs" take File;
 import "fs/path" take Path;
 
 async main() is int {
@@ -11,7 +11,7 @@ async main() is int {
     } catch ImageError.bad_format(message) { message.length() > 0; };
     confirm invalid;
     let path = ProcessArguments().strings()[0];
-    let picture = await Png(bytes: File(Path(path)).binary().bytes()).picture();
+    let picture = await Png(bytes: File(Path(path)).bytes()).picture();
     for [0, -1, 4097] -> width {
         let refused = try {
             await picture.resized(width: width, height: 8);

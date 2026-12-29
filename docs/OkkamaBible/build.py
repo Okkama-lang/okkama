@@ -35,6 +35,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -208,6 +209,8 @@ UNCAGED = {"15-doc-examples-tests"}
 def check():
     failures = 0
     flag = engine_flag()
+    # The examples' temporary files: the cage lets them write here and in examples/.
+    scratch = tempfile.TemporaryDirectory(prefix="bible-")
     examples = os.path.join(HERE, "examples")
     for name in sorted(os.listdir(examples)):
         if not name.endswith(".ok"):
@@ -225,7 +228,7 @@ def check():
             # Examples run in the repository's cage: no forks, network or
             # writes outside examples/, bounded CPU and memory.
             cage = [sys.executable, os.path.join(ROOT, "okkama-rs", "tools", "new-runtime", "caged.py"),
-                    "--cpu-seconds", "30", "--timeout", "60", "--memory-mb", "1024", "--writable", examples, "--"]
+                    "--cpu-seconds", "30", "--timeout", "60", "--memory-mb", "1024", "--writable", examples, "--writable", scratch.name, "--"]
             # An `okkama,run` doc example runs in a child process, which the
             # cage forbids; these few examples run outside it.
             if stem in UNCAGED:
@@ -236,7 +239,7 @@ def check():
             tests = ["-t"] if stem.endswith("-tests") else []
             p = subprocess.run(cage + [OKKAMA, "run", *tests, *flag, name], cwd=examples,
                                capture_output=True, text=True, timeout=120,
-                               env={**os.environ, "OKKAMA_STDLIB_DIR": STDLIB, "OKKAMA_TRACE": "off"})
+                               env={**os.environ, "OKKAMA_STDLIB_DIR": STDLIB, "OKKAMA_TRACE": "off", "TMPDIR": scratch.name})
             # A rejected example is shown with the compiler's diagnostic. It runs
             # in examples/, so the CLI names a module it imports relative to it
             # (#1119): the check compares the CLI's own naming (#1128).

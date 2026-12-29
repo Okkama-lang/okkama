@@ -1,12 +1,11 @@
 module examples/archive/tar v1.0.0;
 
-import "archive/entry" take ArchiveDirectory, ArchiveEntry, ArchiveEntryKind, ArchiveFile;
-import "archive/limits" take ArchiveLimitExceeded, ArchiveLimits;
-import "archive/metadata" take ArchiveMetadata, ArchiveModificationFromEpoch;
-import "archive/path" take ArchivePath, UnsafeArchivePath;
+import "archive" take ArchiveDirectory, ArchiveError, ArchiveFile, ArchiveKind, ArchiveLimits,
+    ArchiveMetadata;
 import "archive/tar" take ParsedTar, TarArchive;
-import "collections/list" take EmptyList, List;
 import "io/stdout" take Stdout;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
 
 // Build a TAR archive in memory, read it back within limits, and see that
 // unsafe paths and oversized members are refused. Nothing touches the disk:
@@ -14,44 +13,37 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let stamp = ArchiveMetadata(
-        modified: ArchiveModificationFromEpoch(1762851600.rat()).local_date_time(),
-        comment: "",
-    );
-    let empty is List<ArchiveEntry> = EmptyList();
-    let entries = empty
-        .prefix(ArchiveFile(
-            path: ArchivePath("docs/readme.txt"),
-            metadata: stamp,
-            text: "Read me first.\n",
-        ))
-        .prefix(ArchiveDirectory(path: ArchivePath("docs"), metadata: stamp));
-    let bytes = TarArchive(entries).bytes();
+    let stamp = ArchiveMetadata(modified: Instant(Duration(seconds: 1762851600.rat())));
+    let bytes = TarArchive(
+        ArchiveDirectory(path: "docs", metadata: stamp),
+        ArchiveFile(path: "docs/readme.txt", text: "Read me first.\n", metadata: stamp),
+    ).bytes();
     out.writeln("archive: ", bytes.size(), " bytes");
 
-    let limits = ArchiveLimits(entries: 10, entry_size: 1024, total_size: 4096, path_length: 100);
-    for ParsedTar(origin: bytes, limits: limits).entries() -> entry {
-        if entry.kind() == ArchiveEntryKind.directory {
+    let tar = ParsedTar(bytes);
+    for tar.entries() -> entry {
+        if entry.kind() == ArchiveKind.directory {
             out.writeln("dir  ", entry.path());
         }
         else {
-            out.writeln("file ", entry.path(), " modified ", entry.metadata().modification());
+            out.writeln("file ", entry.path(), " modified ", entry.metadata().modified());
         }
     }
+    out.write(tar.get("docs/readme.txt").text());
 
     let unsafe = try {
-        ArchivePath("../etc/passwd").string();
+        ArchiveFile("../etc/passwd", "").path();
     }
-    catch UnsafeArchivePath.detailed(path, message) {
-        "refused " + path + ": " + message;
+    catch ArchiveError.unsafe_path(path, reason) {
+        "refused " + path + ": " + reason;
     };
     out.writeln(unsafe);
 
-    let tight = ArchiveLimits(entries: 10, entry_size: 4, total_size: 4096, path_length: 100);
+    let tight = ArchiveLimits(entry_size: 4);
     let oversized = try {
-        ParsedTar(origin: bytes, limits: tight).entries().size().string();
+        ParsedTar(bytes: bytes, limits: tight).entries().size().string();
     }
-    catch ArchiveLimitExceeded.detailed(limit, maximum) {
+    catch ArchiveError.over_limit(limit, maximum) {
         "over " + limit + " (" + maximum.string() + ")";
     };
     out.writeln(oversized);

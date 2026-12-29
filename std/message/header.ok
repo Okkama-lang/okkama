@@ -15,8 +15,8 @@ module message/header v1.0.0;
 import "compare" take Comparing, Order;
 import "collections/sequence" take Sequencing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
+import "io" take ByteBuffer;
 
 // A field name, matched without regard to case.
 object MessageHeaderName does Comparing<MessageHeaderName> {
@@ -195,13 +195,13 @@ object RenderedMessageHeaders {
     // Each field as `Name: value` and CRLF.
     bytes() is @byte {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
+        defer buffer.close();
         let output = MessageHeaderOutput(buffer: buffer, maximum: maximum);
         let entries = origin.entries();
         for (0..entries.size()) -> index {
             FoldedMessageHeader(entries.item(index)).print(output);
         }
-        buffer.content().bytes();
+        buffer.content();
     }
 }
 
@@ -225,8 +225,7 @@ hidden object UnfoldedMessageHeader {
 
     string() is string {
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let writer = buffer.writing();
+        defer buffer.close();
         let consumed = (0..origin.length()).reduce(0) -> after, index {
             if index < after {
                 after;
@@ -249,12 +248,12 @@ hidden object UnfoldedMessageHeader {
                             index,
                             "invalid field value character"
                         );
-                    writer.write(bytes);
+                    buffer.write(bytes);
                     index + 1;
                 }
             }
         };
-        Utf8Decoded(buffer.content().bytes()).string();
+        Utf8Decoded(buffer.content()).string();
     }
 }
 
@@ -294,9 +293,9 @@ hidden object MessageHeaderOutput {
         confirm text.length() <= 998
             else throw InvalidMessageHeader.located(0, "physical line exceeds 998 octets");
         let bytes = Utf8Encoded(text + "\r\n").bytes();
-        confirm bytes.size() <= maximum - buffer.content().size()
+        confirm bytes.size() <= maximum - buffer.size()
             else throw MessageHeaderLimitExceeded.kind("bytes");
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
     }
 }
 

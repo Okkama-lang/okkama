@@ -1,9 +1,6 @@
 module examples/fs/directory/walk v1.0.0;
 
-import "fs/directory" take Directory, Descendants, DirectoryTree;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
-import "fs/stat" take FileKind;
+import "fs" take Directory, FileKind;
 import "io/stdout" take Stdout;
 
 // Walk a whole tree: every entry below the root, a directory before what is
@@ -12,16 +9,14 @@ import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let root = Path("site");
-    Directory(path: Path("site/pages/blog")).create(parents: true);
-    Directory(path: Path("site/assets")).create(parents: true);
-    for ["site/index.html", "site/pages/about.html", "site/pages/blog/first.html", "site/assets/logo.svg"] -> name {
-        let file = File(path: Path(name), mode: FileMode.writing);
-        file.text().write("<!-- " + name + " -->");
-        file.close();
+    let site = Directory("site");
+    site.directory("pages/blog").create(parents: true);
+    site.directory("assets").create();
+    for ["index.html", "pages/about.html", "pages/blog/first.html", "assets/logo.svg"] -> name {
+        site.file(name).write("<!-- " + name + " -->");
     }
 
-    for Descendants(origin: Directory(path: root)) -> entry {
+    for site.descendants() -> entry {
         let marker = if entry.kind() == FileKind.directory {
             "+ ";
         }
@@ -31,17 +26,9 @@ main() is int {
         out.writeln(marker, entry.path());
     }
 
-    // Count the HTML files of the tree.
-    let pages = Descendants(origin: Directory(path: root)).reduce(0) -> count, entry {
-        if entry.kind() == FileKind.file && entry.path().extension() == "html" {
-            count + 1;
-        }
-        else {
-            count;
-        }
-    };
-    out.writeln(pages, " pages");
+    // The HTML files of the tree.
+    out.writeln(site.matching("**/*.html").size(), " pages");
 
-    DirectoryTree(origin: Directory(path: root)).remove();
+    site.remove(contents: true);
     0;
 }

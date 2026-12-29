@@ -31,10 +31,10 @@ were removed. No syntax or general future-selection abstraction is added.
    Registered receivers obey channel FIFO. An arriving sender wins according
    to scheduler event order; unrelated readiness events have no ordering promise.
 7. Duplicate underlying channels, including distinct endpoint aliases, throw
-   `DuplicateChannelReceiver` during construction. Empty input throws
-   `EmptyChannelSelection`. One receiver is supported as the degenerate case.
+   `InvalidArgument` during construction. Empty input throws
+   `InvalidArgument`. One receiver is supported as the degenerate case.
 8. A second running `item()` on the same selector throws
-   `ConcurrentChannelSelection`. A cold future reserves nothing. A committed
+   `InvalidState`. A cold future reserves nothing. A committed
    request remains active until its driver publishes the result. Cancelling
    a rejected request does not affect the active request.
 9. Compiler intrinsic registration follows `Receiving.item`, with load-time

@@ -1,116 +1,110 @@
 module crypto/kdf v1.0.0;
 
-// Key derivation. HkdfSecret is HKDF (RFC 5869) extract-and-expand from input
-// keying material: salt and info are public context, the output length is
-// 1..255 hash lengths. Pbkdf2Secret is PBKDF2-HMAC (RFC 8018) for password
-// stretching; prefer crypto/password (Argon2id) for stored passwords. Both
-// derive only when secret() is observed and return fresh SecretBytes; inputs
-// are exported from their SecretBytes at that moment.
+// Keys made from other secrets.
 //
-//     let key = HkdfSecret(KdfHash.sha256, shared, salt, info, 32).secret();
+//     Hkdf(shared, "session key").secret();                   // 32 bytes, another info gives another key
+//     Pbkdf2(password, salt, 600000).secret();
+//
+// Hkdf (RFC 5869) makes keys from a secret that is strong already, such as the one two parties agreed on with crypto/x25519.
+// Pbkdf2 (RFC 8018) makes a key from a password and is slow on purpose. To store the passwords of users take crypto/password.
 
-import "crypto/secret" take SecretBytes;
-import "crypto/error" take HostOperation, DecimalArgument, InvalidCryptoInput;
+import "crypto" take SecretBytes, SecureHash;
+import "crypto/internal/host" take HostOperation, HostInt, HostHash;
 import "encoding/hex" take HexEncoded;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
 
-// The hash a derivation is built on.
-enum KdfHash = (sha256, sha384, sha512);
-
-hidden object KdfHashName {
-    has hash is KdfHash;
-
-    KdfHashName(hash is KdfHash) {
-        self.hash = hash;
-    }
-
-    string() is string {
-        match hash {
-            case KdfHash.sha256 {
-                "sha256";
-            }
-            case KdfHash.sha384 {
-                "sha384";
-            }
-            case KdfHash.sha512 {
-                "sha512";
-            }
-        }
-    }
-}
-
-// HKDF (RFC 5869): keys derived from a secret that is already strong, such as a
-// shared secret.
-object HkdfSecret {
-    has hash is KdfHash;
+// HKDF: keys from a strong secret, one for each info.
+object Hkdf {
     has input is SecretBytes;
-    has salt is @byte;
-    has info is @byte;
-    has length is int;
+    has info, salt is @byte;
+    has size is int;
+    has hash is SecureHash;
 
-    // length bytes from input, salt and info.
-    HkdfSecret(hash is KdfHash, input is SecretBytes, salt is @byte, info is @byte, length is int) {
-        confirm length >= 1
-            else throw InvalidCryptoInput.because("HKDF output length must be positive");
-        self.hash = hash;
+    // size bytes for the purpose that info names, at most 255 times the length of the hash.
+    Hkdf(
+        input is SecretBytes,
+        info is string = "",
+        salt is @byte = [],
+        size is int = 32,
+        hash is SecureHash = SecureHash.sha256
+    ) {
+        confirm size >= 1 && size <= 255 * HostHash(hash).size()
+            else throw InvalidArgument.because("HKDF gives 1 to 255 lengths of its hash");
         self.input = input;
+        self.info = Utf8Encoded(info).bytes();
         self.salt = salt;
-        self.info = info;
-        self.length = length;
+        self.size = size;
+        self.hash = hash;
     }
 
-    // The derived key.
+    // The same with info that is not text.
+    Hkdf(
+        input is SecretBytes,
+        info is @byte,
+        salt is @byte = [],
+        size is int = 32,
+        hash is SecureHash = SecureHash.sha256
+    ) {
+        confirm size >= 1 && size <= 255 * HostHash(hash).size()
+            else throw InvalidArgument.because("HKDF gives 1 to 255 lengths of its hash");
+        self.input = input;
+        self.info = info;
+        self.salt = salt;
+        self.size = size;
+        self.hash = hash;
+    }
+
+    // The key.
     secret() is SecretBytes {
-        SecretBytes(HostOperation(
-            operation: "hkdf-" + KdfHashName(hash).string(),
-            arguments: [input.export_bytes(), salt, info, DecimalArgument(length).bytes()]
-        ).bytes());
+        SecretBytes(
+            HostOperation(
+                "hkdf-" + HostHash(hash).name(),
+                [input.bytes(), salt, info, HostInt(size).bytes()]
+            ).bytes()
+        );
     }
 }
 
-// PBKDF2 (RFC 8018): a key from a password; for storing passwords prefer
-// PasswordHash.
-object Pbkdf2Secret {
-    has hash is KdfHash;
+// PBKDF2: a key from a password, slowed down by rounds.
+object Pbkdf2 {
     has password is SecretBytes;
     has salt is @byte;
-    has iterations is int;
-    has length is int;
+    has rounds, size is int;
+    has hash is SecureHash;
 
-    // length bytes from password and salt with iterations rounds.
-    Pbkdf2Secret(
-        hash is KdfHash,
+    // size bytes, 1 to 65536, from password and a salt of its own after so many rounds.
+    Pbkdf2(
         password is SecretBytes,
         salt is @byte,
-        iterations is int,
-        length is int
+        rounds is int,
+        size is int = 32,
+        hash is SecureHash = SecureHash.sha256
     ) {
-        confirm iterations >= 1 && iterations <= 4294967295
-            else throw InvalidCryptoInput.because("PBKDF2 iterations must be 1..4294967295");
-        confirm length >= 1 && length <= 65536
-            else throw InvalidCryptoInput.because("PBKDF2 output length must be 1..65536");
-        self.hash = hash;
+        confirm rounds >= 1 && rounds <= 4294967295
+            else throw InvalidArgument.because("PBKDF2 takes 1 to 4294967295 rounds");
+        confirm size >= 1 && size <= 65536
+            else throw InvalidArgument.because("PBKDF2 gives 1 to 65536 bytes");
         self.password = password;
         self.salt = salt;
-        self.iterations = iterations;
-        self.length = length;
+        self.rounds = rounds;
+        self.size = size;
+        self.hash = hash;
     }
 
-    // The derived key.
+    // The key.
     secret() is SecretBytes {
-        SecretBytes(HostOperation(
-            operation: "pbkdf2-" + KdfHashName(hash).string(),
-            arguments: [
-                password.export_bytes(),
-                salt,
-                DecimalArgument(iterations).bytes(),
-                DecimalArgument(length).bytes()
-            ]
-        ).bytes());
+        SecretBytes(
+            HostOperation(
+                "pbkdf2-" + HostHash(hash).name(),
+                [password.bytes(), salt, HostInt(rounds).bytes(), HostInt(size).bytes()]
+            ).bytes()
+        );
     }
 }
 
-test "HKDF matches RFC 5869 test case 1" {
-    let ikm = SecretBytes((0..22).map() -> i {
+test "HKDF matches RFC 5869 test cases 1 and 3" {
+    let input = SecretBytes((0..22).map() -> i {
         11.byte();
     });
     let salt is @byte = (0..13).map() -> i {
@@ -119,63 +113,47 @@ test "HKDF matches RFC 5869 test case 1" {
     let info is @byte = (0..10).map() -> i {
         (240 + i).byte();
     };
-    let okm = HkdfSecret(hash: KdfHash.sha256, input: ikm, salt: salt, info: info, length: 42)
-        .secret();
     test.is(
-        HexEncoded(okm.export_bytes()).string(),
+        HexEncoded(Hkdf(input, info, salt, 42).secret().bytes()).string(),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
     );
-    test.throws(InvalidCryptoInput) {
-        HkdfSecret(hash: KdfHash.sha256, input: ikm, salt: salt, info: info, length: 255 * 32 + 1)
-            .secret();
+    test.is(
+        HexEncoded(Hkdf(input, "", [], 42).secret().bytes()).string(),
+        "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    );
+}
+
+test "HKDF gives a key for each purpose, on every hash" {
+    let shared = SecretBytes("a strong shared secret");
+    test.is(Hkdf(shared).secret().size(), 32);
+    test.is(Hkdf(shared, "a").secret().matches(Hkdf(shared, "b").secret()), false);
+    test.is(Hkdf(shared, "a").secret().matches(Hkdf(shared, "a").secret()), true);
+    for [
+        SecureHash.sha224,
+        SecureHash.sha384,
+        SecureHash.sha512,
+        SecureHash.sha3_256,
+        SecureHash.sha3_512
+    ] -> hash {
+        test.is(Hkdf(shared, "a", [], 100, hash).secret().size(), 100);
+        test.is(Pbkdf2(shared, [1.byte()], 2, 100, hash).secret().size(), 100);
+    }
+    test.throws(InvalidArgument) {
+        Hkdf(shared, "", [], 255 * 32 + 1);
     };
 }
 
-test "PBKDF2 matches RFC 7914 / known SHA-256 vectors" {
-    let password = SecretBytes(
-        [
-            112.byte(),
-            97.byte(),
-            115.byte(),
-            115.byte(),
-            119.byte(),
-            111.byte(),
-            114.byte(),
-            100.byte()
-        ]
-    );
-    let salt = [115.byte(), 97.byte(), 108.byte(), 116.byte()];
+test "PBKDF2 matches the known SHA-256 vectors" {
+    let salt = Utf8Encoded("salt").bytes();
     test.is(
-        HexEncoded(
-            Pbkdf2Secret(
-                hash: KdfHash.sha256,
-                password: password,
-                salt: salt,
-                iterations: 1,
-                length: 32
-            ).secret().export_bytes()
-        ).string(),
+        HexEncoded(Pbkdf2(SecretBytes("password"), salt, 1).secret().bytes()).string(),
         "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
     );
     test.is(
-        HexEncoded(
-            Pbkdf2Secret(
-                hash: KdfHash.sha256,
-                password: password,
-                salt: salt,
-                iterations: 2,
-                length: 32
-            ).secret().export_bytes()
-        ).string(),
+        HexEncoded(Pbkdf2(SecretBytes("password"), salt, 2).secret().bytes()).string(),
         "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
     );
-    test.throws(InvalidCryptoInput) {
-        Pbkdf2Secret(
-            hash: KdfHash.sha256,
-            password: password,
-            salt: salt,
-            iterations: 0,
-            length: 32
-        );
+    test.throws(InvalidArgument) {
+        Pbkdf2(SecretBytes("password"), salt, 0);
     };
 }

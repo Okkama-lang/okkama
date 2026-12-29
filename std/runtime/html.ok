@@ -1,0 +1,17 @@
+module runtime/html v1.0.0;
+
+// The native layer under html: the call that module makes into the host runtime. Programs use html instead; this
+// declaration may change with the runtime.
+
+// origin with `&`, `<` and `>` as references, and both quotes too when quotes is true; "" when it has none of them.
+native html_escaped(origin is string, quotes is bool) is string;
+
+test "native HTML escaping" {
+    test.is(
+        html_escaped("<a href=\"x\">Tom & 'Jerry'</a>", true),
+        "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;"
+    );
+    test.is(html_escaped("\"é\" > 'я'", false), "\"é\" &gt; 'я'");
+    test.is(html_escaped("\"é\" 'я'", false), "");
+    test.is(html_escaped("", true), "");
+}

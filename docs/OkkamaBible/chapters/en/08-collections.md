@@ -201,8 +201,8 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
-For a first-element-seeded operator fold, use `@+ values` (§9.3); its result
-is `Maybe<T>`. Collection orderings such as `@<= values` return `bool`.
+For a first-element-seeded operator fold, use `[+] values` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `[<=] values` return `bool`.
 
 ### Current element: `$`
 
@@ -306,10 +306,11 @@ A generic object can key a map by its own type parameter:
 parameter*, and the compiler holds every specialization to the key rule
 above: `Index<string>` and `Index<Card>` compile, `Index<@int>` does not, and
 neither does a `Wrap<U>` that passes its `U` on to an `Index<U>` and is given
-an array (issue #242). The standard library's `KeyedSet<T>` and
-`KeyedFrequencies<T>` are built this way — logarithmic membership and counts,
-traversal in key order — beside `OrderedSet` and `Frequencies`, which accept
-any `T` with equality, arrays included, and pay for it with a linear search.
+an array (issue #242). The sets of the standard library and its
+`Frequencies<T>` are built this way, with logarithmic membership and counts:
+`OrderedSet` walks its values in the order they first appear, `KeyedSet` in key
+order. Beside them `LinearSet` and `LinearFrequencies` accept any `T` with
+equality, arrays included, and pay for it with a linear search.
 
 ## 8.4 Ranges
 
@@ -487,11 +488,14 @@ first, and finally by a ranking that does not know every club.
 - **Stability composes.** Bo and Cy both ran 39 minutes, and the sort by
   time keeps them in their input order. Sorting that result by club keeps
   the time order inside each club: Cy before Ada in North. To sort by
-  several keys, sort by the least significant one first.
+  several keys this way, sort by the least significant one first; in one
+  sort, `Keys(first, second)` from `compare` is a key whose second part
+  decides when the first ones are equal.
 - **Reversal is not a stable descending sort.** `reversed()` turns the
   whole array around, ties included: slowest first puts Cy before Bo. When
-  the order of equal elements matters, the descending key is written as an
-  object of its own, whose `order` compares the other way.
+  the order of equal elements matters, `Descending(key)` from `compare` is
+  the key turned around: `SortedBy(runners, (r is Runner) is Descending<int>
+  { Descending(r.minutes()); })` puts the slowest first and Bo before Cy.
 - **A comparison may fail, and the sort stops.** `ByRank` throws for a
   club it has no rank for, and the first such comparison ends the sort with
   that error. There is no half-sorted array to clean up: `ordering()`

@@ -1,92 +1,286 @@
-module logging/file v1.0.0;
+module logging/file v2.0.0;
 
-// Log files: appended to, flushed or synced as told, reopened after outside
-// rotation.
+// Log files: appended to, rotated by size or by time, reopened after another
+// program moved them.
 //
-//     let file = LogFile(path: Path("app.log"), options: FileLogOptions(permissions: PermissionMode(0o640), flush_each: true, sync_each: false));
-//     Logger(name: "shop", destination: TextStreamLogs(file));
+//     let log = Logger(name: "shop", destination: StreamLogs(LogFile("app.log")));
+//
+//     LogFile(path: "app.log", rotation: SizeRotation(10000000));             // 5 old files are kept
+//     LogFile(path: "app.log", rotation: IntervalRotation(day), backups: 30);
+//
+// Old files stand beside it: app.log.archive.7 is newer than app.log.archive.6.
 
-import "fs/path" take Path;
-import "fs/stat" take PermissionMode, Permissions;
-import "fs/error" take FileFailure;
-import "io/stream" take ByteSource, Writing, Closing, IncompleteWrite;
 import "async/atomic" take Atomic;
-import "runtime/fs";
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File;
+import "compare" take Comparing, Order;
 import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "fs" take Directory, File, FileFailure, FileKind, PermissionMode, TemporaryDirectory;
+import "fs/path" take Path;
+import "io/stream" take ByteSource, Closing, IoError, Writing;
+import "runtime/fs";
+import "strings/parse" take Number;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
+import "time/rfc3339" take Rfc3339;
+import "time/zone" take FixedZone, TimeZone;
 
-// How a log file is written.
-object FileLogOptions {
-    has mode is PermissionMode;
-    has flushing, syncing is bool;
+// When a log file rotates, and what its old file is called.
+role Rotating {
+    // Whether to start a new file now, given the bytes in this one and when it
+    // was begun; a file found at the start counts from its last change.
+    needed(size is int, since is Instant, now is Instant) is bool;
+    // What follows the number in the name of a file rotated at now; "" for
+    // nothing.
+    suffix(now is Instant) is string;
+}
 
-    // Created with permissions; flush_each flushes each write, sync_each syncs
-    // it to disk.
-    FileLogOptions(permissions is PermissionMode, flush_each is bool, sync_each is bool) {
-        mode = permissions;
-        flushing = flush_each;
-        syncing = sync_each;
+// Rotation once a file reaches a size: app.log.archive.1, app.log.archive.2…
+object SizeRotation does Rotating {
+    has limit is int;
+
+    // At limit bytes, 1 or more. The line that crosses it is still in the file.
+    SizeRotation(limit is int) {
+        confirm limit > 0
+            else throw InvalidArgument.because("a log file rotates at 1 byte or more");
+        self.limit = limit;
     }
 
-    // The permissions of a new file.
-    permissions() is PermissionMode {
-        mode;
+    // Whether size reached the limit.
+    needed(size is int, since is Instant, now is Instant) is bool {
+        size >= limit;
     }
 
-    // Whether each write is flushed and synced.
-    shows Writes {
-        flush_each is bool {
-            flushing;
-        }
-
-        sync_each is bool {
-            syncing;
-        }
+    // "".
+    suffix(now is Instant) is string {
+        "";
     }
 }
 
-hidden object LogPermissionBits {
-    has origin is Permissions;
+// Rotation when a new period begins on the clock: a day's log starts at
+// midnight, an hour's at the full hour, also when the program was restarted.
+// The time of the rotation is in the name: app.log.archive.1.2026-12-27T00-00-00Z.
+object IntervalRotation does Rotating {
+    has interval is Duration;
+    has zone is TimeZone;
 
-    LogPermissionBits(origin is Permissions) {
-        self.origin = origin;
+    // Periods of interval, longer than nothing, counted by the clock of zone
+    // from the start of 1970.
+    IntervalRotation(
+        interval is Duration,
+        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+    ) {
+        confirm interval::Span::seconds > 0.rat()
+            else throw InvalidArgument.because("a log file rotates after more than no time");
+        self.interval = interval;
+        self.zone = zone;
     }
 
-    bits() is int {
-        (if origin::Access::readable {
-            4;
-        }
-        else {
-            0;
-        }) + (if origin::Access::writable {
-            2;
-        }
-        else {
-            0;
-        }) + (if origin::Access::executable {
-            1;
-        }
-        else {
-            0;
-        });
+    // Whether now is in a later period than since.
+    needed(size is int, since is Instant, now is Instant) is bool {
+        self.period(since) < self.period(now);
+    }
+
+    // The time in zone, with dashes for colons.
+    suffix(now is Instant) is string {
+        Rfc3339(origin: now, offset: zone.offset(now)).string().replace(":", "-");
+    }
+
+    hidden period(at is Instant) is int {
+        let local = at.unix_duration()::Span::seconds + zone.offset(at)::Span::seconds;
+        (local / interval::Span::seconds).int();
     }
 }
 
-// Shared internal state for plain and rotating owners. No public stream view
-// exposes the descriptor. Every operation is non-suspending; native append is
-// a single attempt, and IncompleteWrite retains the exact consumed prefix.
-object LogFileState does Writing, Closing {
+// An old file and its number.
+hidden object LogArchive does Comparing<LogArchive> {
     has path is Path;
-    has options is FileLogOptions;
+    has number is int;
+
+    LogArchive(path is Path, number is int) {
+        self.path = path;
+        self.number = number;
+    }
+
+    path() is Path {
+        path;
+    }
+
+    number() is int {
+        number;
+    }
+
+    order(other is LogArchive) is Order {
+        number.order(other.number());
+    }
+}
+
+// The rotation of the file at path. Names that begin with `NAME.archive.` and a
+// number belong to it; numbers and the count of files are read from the
+// directory, so both survive a restart. Links are never followed.
+hidden object LogRotation {
+    has path is Path;
+    has rotation is Rotating;
+    has backups is int;
+    has clock is Timing;
+    has size is Atomic<int>;
+    has since is Atomic<Instant>;
+    has regular is Atomic<bool>;
+
+    LogRotation(path is Path, rotation is Rotating, backups is int, clock is Timing) {
+        confirm backups >= 0
+            else throw InvalidArgument.because("the count of old log files is not negative");
+        self.path = path;
+        self.rotation = rotation;
+        self.backups = backups;
+        self.clock = clock;
+        size = Atomic(0);
+        since = Atomic(clock.instant());
+        regular = Atomic(true);
+    }
+
+    // The file was opened: what is in it counts. Something other than a file,
+    // such as /dev/stdout, never rotates.
+    opened() is void {
+        let stat = File(path).stat();
+        let held = stat::Shape::size;
+        size.replace(held);
+        regular.replace(stat::Shape::kind == FileKind.file);
+        since.replace(if held > 0: stat.modified() else: clock.instant());
+    }
+
+    written(count is int) is void {
+        size.replace(size.value() + count);
+    }
+
+    due() is bool {
+        regular.value()
+            && size.value() > 0
+            && rotation.needed(size.value(), since.value(), clock.instant());
+    }
+
+    // Moves the closed file away and removes the oldest beyond backups.
+    rotate() is void {
+        let old = self.archives();
+        if backups == 0 {
+            File(path).remove();
+        }
+        else {
+            let number = if old.size() == 0: 1 else: old.last().number() + 1;
+            File(path).move(destination: self.archive(number), overwrite: true);
+        }
+        let extra = old.size() + (if backups == 0: 0 else: 1) - backups;
+        for old.take(if extra > 0: extra else: 0) -> archive {
+            File(archive.path()).remove();
+        }
+    }
+
+    hidden archive(number is int) is Path {
+        let suffix = rotation.suffix(clock.instant());
+        confirm suffix.length() <= 128 && suffix !~ m/[\/\\:]/
+            else throw InvalidArgument.because(
+                "\"" + suffix + "\" cannot end the name of an old log file"
+            );
+        let tail = if suffix == "": "" else: "." + suffix;
+        path.parent().child(path.name() + ".archive." + number.string() + tail);
+    }
+
+    // The old files, the oldest first.
+    hidden archives() is @LogArchive {
+        let prefix = path.name() + ".archive.";
+        let ours = Directory(path.parent()).entries().filter() -> entry {
+            entry.kind() == FileKind.file
+                && entry.name().starts_with(prefix)
+                && entry.name()
+                .slice(prefix.length(), entry.name().length()) =~ m/^[1-9][0-9]*(?:\.|$)/;
+        };
+        let found is @LogArchive = ours.map() -> entry {
+            let tail = entry.name().slice(prefix.length(), entry.name().length());
+            LogArchive(path: entry.path(), number: Number(tail.split(".")[0]).int());
+        };
+        found.ordering();
+    }
+}
+
+// A log file appended to. It opens at the first write, and each write reaches
+// the operating system at once, whole lines of several programs staying apart.
+// A write that fails is reported and the next one tries again.
+object LogFile does Writing, Closing {
+    has path is Path;
+    has permissions is PermissionMode;
+    has sync is bool;
+    has rotation is Maybe<LogRotation>;
     has handles is Atomic<@fs.FileHandle>;
     has finished is Atomic<bool>;
 
-    // The open file at path; used inside logging.
-    LogFileState(path is Path, options is FileLogOptions) {
+    // The file at path. A new one is created with permissions, by default
+    // readable by the owner and the group and writable by the owner; with sync
+    // each write waits until the disk has it.
+    LogFile(
+        path is Path,
+        permissions is PermissionMode = PermissionMode(416),
+        sync is bool = false
+    ) {
         self.path = path;
-        self.options = options;
+        self.permissions = permissions;
+        self.sync = sync;
+        rotation = Maybe<LogRotation>.none;
+        let empty is @fs.FileHandle = [];
+        handles = Atomic(empty);
+        finished = Atomic(false);
+    }
+
+    // The same by the path's text.
+    LogFile(
+        path is string,
+        permissions is PermissionMode = PermissionMode(416),
+        sync is bool = false
+    ) {
+        self.path = Path(path);
+        self.permissions = permissions;
+        self.sync = sync;
+        rotation = Maybe<LogRotation>.none;
+        let empty is @fs.FileHandle = [];
+        handles = Atomic(empty);
+        finished = Atomic(false);
+    }
+
+    // A file that rotates as rotation says, with the newest backups old files
+    // kept beside it.
+    LogFile(
+        path is Path,
+        rotation is Rotating,
+        backups is int = 5,
+        permissions is PermissionMode = PermissionMode(416),
+        sync is bool = false,
+        clock is Timing = SystemClock()
+    ) {
+        self.path = path;
+        self.permissions = permissions;
+        self.sync = sync;
+        self.rotation = Maybe.some(
+            LogRotation(path: path, rotation: rotation, backups: backups, clock: clock)
+        );
+        let empty is @fs.FileHandle = [];
+        handles = Atomic(empty);
+        finished = Atomic(false);
+    }
+
+    // The same by the path's text.
+    LogFile(
+        path is string,
+        rotation is Rotating,
+        backups is int = 5,
+        permissions is PermissionMode = PermissionMode(416),
+        sync is bool = false,
+        clock is Timing = SystemClock()
+    ) {
+        self.path = Path(path);
+        self.permissions = permissions;
+        self.sync = sync;
+        self.rotation = Maybe.some(
+            LogRotation(path: Path(path), rotation: rotation, backups: backups, clock: clock)
+        );
         let empty is @fs.FileHandle = [];
         handles = Atomic(empty);
         finished = Atomic(false);
@@ -97,67 +291,48 @@ object LogFileState does Writing, Closing {
         self.write(source.bytes());
     }
 
-    // Appends bytes.
+    // Appends bytes, rotating first when it is time; InvalidState after close().
     write(bytes is @byte) is void {
-        confirm !self.closed() else throw ClosedLogFile.closed;
-        let handle = self.handle();
+        let opened = self.handle();
+        let handle = match rotation {
+            case Maybe.some(log) {
+                if log.due() {
+                    self.release();
+                    log.rotate();
+                    self.handle();
+                }
+                else {
+                    opened;
+                }
+            }
+            case Maybe.none: opened;
+        };
         try {
             let written = fs.write(handle, bytes);
-            confirm written == bytes.size() else throw IncompleteWrite.after(written);
-            if options::Writes::flush_each {
-                fs.flush(handle);
+            match rotation {
+                case Maybe.some(log): log.written(written);
+                case Maybe.none {}
             }
-            if options::Writes::sync_each {
+            confirm written == bytes.size() else throw IoError.incomplete(written);
+            if sync {
                 fs.sync(handle);
             }
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, path.string()).error();
         }
     }
 
-    // Sends what is buffered to the file.
+    // Nothing is held back; InvalidState after close().
     flush() is void {
-        confirm !self.closed() else throw ClosedLogFile.closed;
-        if handles.value().size() > 0 {
-            try {
-                fs.flush(handles.value()[0]);
-            }
-            catch failure is NativeFailure {
-                throw FileFailure(failure).error();
-            }
-        }
+        self.check();
     }
 
-    // Closes and opens the path again, as after an outside rotation.
+    // Opens path anew, as after another program moved the file away.
     reopen() is void {
-        confirm !self.closed() else throw ClosedLogFile.closed;
-        let replacement = self.open();
-        let previous = handles.value();
-        handles.replace([replacement]);
-        if previous.size() > 0 {
-            try {
-                fs.close(previous[0]);
-            }
-            catch failure is NativeFailure {
-                throw FileFailure(failure).error();
-            }
-        }
-    }
-
-    // Closes the handle without marking it closed, for reopening.
-    release() is void {
-        let previous = handles.value();
-        let empty is @fs.FileHandle = [];
-        handles.replace(empty);
-        if previous.size() > 0 {
-            try {
-                fs.close(previous[0]);
-            }
-            catch failure is NativeFailure {
-                throw FileFailure(failure).error();
-            }
-        }
+        self.check();
+        self.release();
+        self.handle();
     }
 
     // Whether it was closed.
@@ -167,7 +342,7 @@ object LogFileState does Writing, Closing {
 
     // Closes it.
     close() is void {
-        if !self.closed() {
+        if !finished.value() {
             finished.replace(true);
             self.release();
         }
@@ -177,116 +352,190 @@ object LogFileState does Writing, Closing {
         self.close();
     }
 
-    hidden handle() is fs.FileHandle {
-        if handles.value().size() == 0 {
-            let opened = self.open();
-            handles.replace([opened]);
-        }
-        handles.value()[0];
+    hidden check() is void {
+        confirm !finished.value() else throw InvalidState.because("the log file is closed");
     }
 
-    hidden open() is fs.FileHandle {
-        confirm !self.closed() else throw ClosedLogFile.closed;
-        let mode = options.permissions();
-        let bits = LogPermissionBits(mode.owner()).bits() * 64 +
-            LogPermissionBits(mode.group()).bits() * 8 + LogPermissionBits(
-                mode.others()
-            ).bits() + mode.special() * 512;
-        try {
-            fs.open(fs.path_encode(path.string()), 22, bits);
+    hidden handle() is fs.FileHandle {
+        self.check();
+        let open = handles.value();
+        if open.size() > 0 {
+            return open[0];
+        }
+        let made = try {
+            fs.open(fs.path_encode(path.string()), 22, permissions.bits());
         }
         catch failure is NativeFailure {
-            throw FileFailure(failure).error();
+            throw FileFailure(failure, path.string()).error();
+        };
+        handles.replace([made]);
+        match rotation {
+            case Maybe.some(log): log.opened();
+            case Maybe.none {}
+        }
+        made;
+    }
+
+    hidden release() is void {
+        let open = handles.value();
+        let empty is @fs.FileHandle = [];
+        handles.replace(empty);
+        try {
+            for open -> handle {
+                fs.close(handle);
+            }
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path.string()).error();
         }
     }
 }
 
-// A log file appended to.
-object LogFile does Writing, Closing {
-    has state is LogFileState;
-
-    // Opens path for appending with options.
-    LogFile(path is Path, options is FileLogOptions) {
-        state = LogFileState(path: path, options: options);
-    }
-
-    // Appends source's bytes.
-    write(source is ByteSource) is void {
-        state.write(source);
-    }
-
-    // Appends bytes.
-    write(bytes is @byte) is void {
-        state.write(bytes);
-    }
-
-    // Sends what is buffered to the file.
-    flush() is void {
-        state.flush();
-    }
-
-    // Closes and opens the path again, as after an outside rotation.
-    reopen() is void {
-        state.reopen();
-    }
-
-    // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
-
-    // Closes it.
-    close() is void {
-        state.close();
-    }
-
-    destroy {
-        self.close();
-    }
-}
-
-// The file was written after close().
-enum ClosedLogFile is Error = (closed);
-
 test "a log file appends, reopens and refuses writes once closed" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "logging-file-test-"
-    );
+    let scratch = TemporaryDirectory(prefix: "logging-file-test-");
     let path = scratch.path().child("app.log");
-    let options = FileLogOptions(
-        permissions: PermissionMode(416),
-        flush_each: true,
-        sync_each: true
-    );
-    test.is(options.permissions().owner()::Access::writable, true);
-    test.is(options.permissions().group()::Access::writable, false);
-    test.is(options::Writes::flush_each, true);
-    let logs = LogFile(path: path, options: options);
+    let logs = LogFile(path: path, sync: true);
+    test.ok(!File(path).exists());
     logs.write(Utf8Encoded("one\n").bytes());
-    logs.flush();
+    test.is(File(path).stat().mode().string(), "rw-r-----");
+    File(path).move(scratch.path().child("moved.log"));
+    logs.write(Utf8Encoded("two\n"));
     logs.reopen();
-    logs.write(Utf8Encoded("two\n").bytes());
+    logs.write(Utf8Encoded("three\n").bytes());
+    logs.flush();
     test.is(logs.closed(), false);
     logs.close();
     logs.close();
     test.is(logs.closed(), true);
-    test.throws(ClosedLogFile) {
-        logs.write(Utf8Encoded("three\n").bytes());
+    test.throws(InvalidState) {
+        logs.write(Utf8Encoded("late\n").bytes());
     };
-    test.throws(ClosedLogFile) {
+    test.throws(InvalidState) {
         logs.reopen();
     };
-    let again = LogFile(
-        path: path,
-        options: FileLogOptions(
-            permissions: PermissionMode(416),
-            flush_each: false,
-            sync_each: false
-        )
-    );
-    again.write(Utf8Encoded("three\n").bytes());
+    let again = LogFile(path.string());
+    again.write(Utf8Encoded("four\n").bytes());
     again.close();
-    test.is(File(path: path).text().content(), "one\ntwo\nthree\n");
+    test.is(File(path).text(), "three\nfour\n");
+    test.is(File(scratch.path().child("moved.log")).text(), "one\ntwo\n");
+    scratch.close();
+}
+
+test "a size and the clock decide when to rotate" {
+    let start = Instant(Duration(seconds: 1700000000.rat()));
+    let size = SizeRotation(10);
+    test.ok(!size.needed(9, start, start));
+    test.ok(size.needed(10, start, start));
+    test.is(size.suffix(start), "");
+    test.throws(InvalidArgument) {
+        SizeRotation(0);
+    };
+    // 22:13:20 in UTC, 03:43:20 the next day in India.
+    let day = Duration(seconds: 86400.rat());
+    let utc = IntervalRotation(day);
+    let midnight = Instant(Duration(seconds: 1700006400.rat()));
+    test.ok(!utc.needed(1, start, Instant(Duration(seconds: 1700006399.rat()))));
+    test.ok(utc.needed(1, start, midnight));
+    test.ok(!utc.needed(1, midnight, start));
+    test.is(utc.suffix(start), "2023-11-14T22-13-20Z");
+    let india = IntervalRotation(
+        interval: day,
+        zone: FixedZone(name: "IST", offset: Duration(seconds: 19800.rat()))
+    );
+    test.ok(!india.needed(1, start, midnight));
+    test.ok(india.needed(1, start, start + Duration(seconds: 73000.rat())));
+    test.is(india.suffix(start), "2023-11-15T03-43-20+05-30");
+    test.throws(InvalidArgument) {
+        IntervalRotation(Duration(seconds: 0.rat()));
+    };
+}
+
+test "a file that rotates by size keeps the newest old files" {
+    let scratch = TemporaryDirectory(prefix: "logging-rotation-test-");
+    let path = scratch.path().child("app.log");
+    // Not ours: no number, and a directory.
+    File(scratch.path().child("app.log.archive.old")).write("x");
+    Directory(scratch.path().child("app.log.archive.9")).create();
+    for ["abc", "defg"] -> letters {
+        // The second program goes on where the first stopped.
+        let logs = LogFile(path: path, rotation: SizeRotation(10), backups: 2);
+        for letters.characters() -> letter {
+            logs.write(Utf8Encoded(letter.string().repeat(8) + "\n").bytes());
+        }
+        logs.close();
+    }
+    let names is @string = scratch.entries().map() -> entry {
+        entry.name();
+    };
+    test.is(names, [
+        "app.log",
+        "app.log.archive.2",
+        "app.log.archive.3",
+        "app.log.archive.9",
+        "app.log.archive.old"
+    ]);
+    test.is(File(path).text(), "gggggggg\n");
+    test.is(File(scratch.path().child("app.log.archive.2")).text(), "cccccccc\ndddddddd\n");
+    test.is(File(scratch.path().child("app.log.archive.3")).text(), "eeeeeeee\nffffffff\n");
+    let bare = LogFile(path: path, rotation: SizeRotation(1), backups: 0);
+    bare.write(Utf8Encoded("h\n").bytes());
+    bare.close();
+    test.is(File(path).text(), "h\n");
+    test.ok(!File(scratch.path().child("app.log.archive.3")).exists());
+    test.throws(InvalidArgument) {
+        LogFile(path: path, rotation: SizeRotation(1), backups: -1);
+    };
+    scratch.close();
+}
+
+test "a file that rotates by time follows the clock, also after a restart" {
+    let scratch = TemporaryDirectory(prefix: "logging-rotation-test-");
+    let path = scratch.path().child("app.log");
+    let minute = Duration(seconds: 60.rat());
+    // 22:13:20 on the day this file was not yet written.
+    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let logs = LogFile(
+        path: path,
+        rotation: IntervalRotation(minute),
+        backups: 1,
+        clock: clock
+    );
+    logs.write(Utf8Encoded("one\n").bytes());
+    clock.advance(Duration(seconds: 39.rat()));
+    logs.write(Utf8Encoded("two\n").bytes());
+    clock.advance(Duration(seconds: 1.rat()));
+    logs.write(Utf8Encoded("three\n").bytes());
+    logs.close();
+    let archive = scratch.path().child("app.log.archive.1.2023-11-14T22-14-00Z");
+    test.is(File(archive).text(), "one\ntwo\n");
+    test.is(File(path).text(), "three\n");
+    // A program started two minutes after the file's last change.
+    let later = ManualClock(File(path).stat().modified() + Duration(seconds: 120.rat()));
+    let restarted = LogFile(path: path, rotation: IntervalRotation(minute), clock: later);
+    restarted.write(Utf8Encoded("four\n").bytes());
+    restarted.close();
+    test.is(File(path).text(), "four\n");
+    test.is(scratch.entries().size(), 3);
+    scratch.close();
+}
+
+test "a write that fails is reported and the next one goes on" {
+    let scratch = TemporaryDirectory(prefix: "logging-file-test-");
+    let folder = scratch.path().child("logs");
+    let logs = LogFile(path: folder.child("app.log"), rotation: SizeRotation(4));
+    let failed = try {
+        logs.write(Utf8Encoded("lost\n").bytes());
+        false;
+    }
+    catch _failure is Error {
+        true;
+    };
+    test.ok(failed);
+    Directory(folder).create();
+    logs.write(Utf8Encoded("one\n").bytes());
+    logs.write(Utf8Encoded("two\n").bytes());
+    logs.close();
+    test.is(File(folder.child("app.log")).text(), "two\n");
+    test.is(File(folder.child("app.log.archive.1")).text(), "one\n");
     scratch.close();
 }

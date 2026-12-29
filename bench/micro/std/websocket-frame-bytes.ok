@@ -13,7 +13,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let data = WebSocketMaskedBytes([byte(v % 256),byte(2),byte(3)], [byte(1),byte(2),byte(3),byte(4)],0).bytes();
+        let data = WebSocketMaskedBytes([byte(v % 256),byte(2),byte(3)], [byte(1),byte(2),byte(3),byte(4)],0,3).bytes();
         let contribution = data.reduce(0) -> s, b { s + b.int(); };
         self.run(i + 1, n, acc + contribution);
     }

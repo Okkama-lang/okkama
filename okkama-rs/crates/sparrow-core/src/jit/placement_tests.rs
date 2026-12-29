@@ -3,7 +3,7 @@
 use super::*;
 
 const THREE: &str = r#"
-sparrow 21
+sparrow 22
 module "placement" "1.0.0"
 type t0 int
 function f0 "identity" {

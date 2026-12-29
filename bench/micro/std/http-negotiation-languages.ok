@@ -1,8 +1,7 @@
 // #244: http-negotiation-languages; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/negotiation" take AcceptedLanguages, CharsetName;
-import "locale/tag" take Locale;
+import "http/negotiation" take AcceptedLanguages;
 
 object Bench {
     Bench();
@@ -12,9 +11,8 @@ object Bench {
         let x = v.string();
         let quality = "0."+(1000+v).string().slice(1,4);
         let accepted = AcceptedLanguages("en;q="+quality);
-        let choice = Locale("en");
-        let selected = accepted.preference([choice]);
-        let contribution = (accepted.quality(choice).weight()*1000.rat()).int()+accepted.values().size()+accepted.string().length()+selected.string().length();
+        let selected = accepted.preferred("en") else "";
+        let contribution = (accepted.quality("en")*1000.0+0.5).int()+accepted.items().size()+accepted.string().length()+selected.length();
         self.run(i + 1, n, acc + contribution);
     }
 }

@@ -20,7 +20,7 @@ fn binary(op: BinaryOp, left: Expr, right: Expr, ty: Ty, span: Span) -> Expr {
     Checker::typed(ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) }, ty, span)
 }
 fn call(receiver: Expr, op: Builtin, args: Vec<Expr>, ty: Ty, span: Span) -> Expr {
-    Checker::typed(ExprKind::Call { callee: Callee::Builtin { receiver: Box::new(receiver), op }, args, order: None }, ty, span)
+    Checker::typed(ExprKind::Call { callee: Callee::Builtin { receiver: Box::new(receiver), op }, args, order: None, defaulted: Box::default() }, ty, span)
 }
 fn stmt(value: Expr) -> Stmt { Stmt { span: value.span, kind: StmtKind::Expr(value) } }
 impl Checker<'_, '_> {

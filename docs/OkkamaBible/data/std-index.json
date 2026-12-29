@@ -1,34 +1,132 @@
 {
- "version": "okkama 0.12.6",
+ "version": "okkama 0.13.0-dev",
  "areas": {
+  "top level": [
+   [
+    "archive",
+    "What an archive holds, the same for TAR and ZIP: entries with a path, a kind, content and metadata."
+   ],
+   [
+    "calendar",
+    "Years, months and weeks of the Gregorian calendar."
+   ],
+   [
+    "cbor",
+    "CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call."
+   ],
+   [
+    "cell",
+    "A mutable value for synchronous code."
+   ],
+   [
+    "checksum",
+    "Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32."
+   ],
+   [
+    "cli",
+    "Command-line tools: a command is declared as data, reads the arguments and writes its own help."
+   ],
+   [
+    "compare",
+    "The order of values: which of two comes first."
+   ],
+   [
+    "compression",
+    "Compression: what the formats share."
+   ],
+   [
+    "config",
+    "The settings of a program, from everywhere they can be given."
+   ],
+   [
+    "crypto",
+    "What every use of cryptography needs: secrets, randomness, a safe comparison, one error."
+   ],
+   [
+    "csv",
+    "CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written."
+   ],
+   [
+    "db",
+    "Databases: statements with bound values, rows read by column, transactions."
+   ],
+   [
+    "debug",
+    "What a value holds, for a look while debugging: its type and everything inside, private fields too."
+   ],
+   [
+    "diff",
+    "What changed between two texts, line by line."
+   ],
+   [
+    "digest",
+    "Digests: a short fingerprint of bytes, the same for the same bytes and practically never for others."
+   ],
+   [
+    "error",
+    "Common argument and state failures."
+   ],
+   [
+    "fs",
+    "Files and directories by their path."
+   ],
+   [
+    "html",
+    "HTML text: escaped, unescaped, and read tag by tag."
+   ],
+   [
+    "http",
+    "HTTP messages: requests and responses, and what they are made of."
+   ],
+   [
+    "i18n",
+    "What a program says in the languages of those who use it."
+   ],
+   [
+    "io",
+    "What is made of the streams of io/stream: a buffer, lines of text, limits, chains, copies, and what a parser reads from."
+   ],
+   [
+    "json",
+    "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
+   ],
+   [
+    "locale",
+    "Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical."
+   ],
+   [
+    "logging",
+    "Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting."
+   ],
+   [
+    "operators",
+    "Operator roles (#215)."
+   ],
+   [
+    "representation",
+    "A recursive, synchronous description independent of its consumer."
+   ],
+   [
+    "size",
+    "A role for things that know how many elements they hold."
+   ],
+   [
+    "statistics",
+    "Descriptive statistics over finite builtin floats."
+   ],
+   [
+    "template",
+    "Runtime EPL templates over flat string bindings."
+   ]
+  ],
   "archive": [
    [
-    "archive/entry",
-    "Immutable archive member values, with already-bound paths and metadata."
-   ],
-   [
-    "archive/limits",
-    "Immutable archive admission policy."
-   ],
-   [
-    "archive/metadata",
-    "What an archive records about a member besides its bytes: permissions, the time it was changed, its owner and a comment."
-   ],
-   [
-    "archive/path",
-    "Immutable relative archive member name, independent of fs/Path and the host."
-   ],
-   [
-    "archive/stream",
-    "Archives read or written one member at a time."
-   ],
-   [
     "archive/tar",
-    "Complete uncompressed TAR writing: default PAX, or explicitly strict USTAR."
+    "TAR archives, whole or as a stream; what is in them comes from `archive`."
    ],
    [
     "archive/zip",
-    "ZIP archives (#185): ZipArchive reads one from bytes, ZipWriting writes one to a Writing; members are stored or deflated, and ZIP64 is read and written."
+    "ZIP archives; what is in them comes from `archive`."
    ]
   ],
   "async": [
@@ -73,84 +171,16 @@
     "Structured monotonic deadlines for futures."
    ]
   ],
-  "top level": [
-   [
-    "calendar",
-    "Immutable Gregorian calendar views."
-   ],
-   [
-    "cbor",
-    "CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call."
-   ],
-   [
-    "cell",
-    "A mutable value for synchronous code."
-   ],
-   [
-    "compare",
-    "A three-way intrinsic ordering contract."
-   ],
-   [
-    "csv",
-    "In-memory Unicode CSV representations; defaults are comma / double quote / CRLF."
-   ],
-   [
-    "diff",
-    "The differences between two lists of lines, as unified or context diffs."
-   ],
-   [
-    "error",
-    "Common argument and state failures."
-   ],
-   [
-    "json",
-    "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
-   ],
-   [
-    "logging",
-    "Application logging."
-   ],
-   [
-    "operators",
-    "Operator roles (#215)."
-   ],
-   [
-    "size",
-    "A role for things that know how many elements they hold."
-   ],
-   [
-    "statistics",
-    "Descriptive statistics over finite builtin floats."
-   ]
-  ],
-  "checksum": [
-   [
-    "checksum/adler32",
-    "Adler-32 of an immutable byte chunk continued from an unsigned 32-bit seed."
-   ],
-   [
-    "checksum/crc",
-    "Immutable CRC values over byte chunks."
-   ],
-   [
-    "checksum/state",
-    "A non-cryptographic checksum over an ordered history of bytes."
-   ]
-  ],
   "cli": [
    [
     "cli/arguments",
     "The process's arguments, as bytes or text."
-   ],
-   [
-    "cli/command",
-    "Command lines: options, flags, operands and subcommands declared as data, read into an Invocation."
    ]
   ],
   "collections": [
    [
     "collections/combinatorics",
-    "Lazy combinatorial iterators over finite indexed sources."
+    "Lazy combinatorial iterators over finite collections."
    ],
    [
     "collections/combining",
@@ -158,7 +188,7 @@
    ],
    [
     "collections/deque",
-    "An immutable persistent double-ended queue."
+    "An immutable queue with two ends."
    ],
    [
     "collections/enumeration",
@@ -166,11 +196,11 @@
    ],
    [
     "collections/frequencies",
-    "Immutable frequency counts in first-occurrence order."
+    "How often each value occurs."
    ],
    [
     "collections/heap",
-    "An immutable persistent min-heap."
+    "An immutable min-heap: the least item is always at hand."
    ],
    [
     "collections/iteration",
@@ -194,11 +224,11 @@
    ],
    [
     "collections/set",
-    "Immutable sets with deterministic traversal order."
+    "Immutable sets with a fixed order of walking."
    ],
    [
     "collections/views",
-    "Lazy views transform cursor traversal without changing their origins."
+    "Lazy views of a collection: nothing is computed or copied until a walk asks, the collection stays as it is, and views go over views:"
    ]
   ],
   "compression": [
@@ -208,23 +238,15 @@
    ],
    [
     "compression/deflate",
-    "raw DEFLATE (RFC 1951) without a header or checksum, as inside ZIP entries (#183)."
+    "Raw DEFLATE (RFC 1951), without a header or a checksum, as inside ZIP entries (#183)."
    ],
    [
     "compression/gzip",
     "gzip (RFC 1952): DEFLATE with a header, a CRC-32 and the length; what .gz files and Content-Encoding: gzip hold (#183)."
    ],
    [
-    "compression/read",
-    "Consuming byte streams over caller-owned input and codecs."
-   ],
-   [
-    "compression/state",
-    "Stateful streaming codecs: writes may produce no output until a later write or finish()."
-   ],
-   [
     "compression/zlib",
-    "zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate holds (#183)."
+    "zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate and PNG hold (#183)."
    ],
    [
     "compression/zstd",
@@ -234,385 +256,137 @@
   "config": [
    [
     "config/document",
-    "Settings read from a parsed JSON, TOML or INI document."
+    "Settings from a TOML, JSON or INI document."
    ],
    [
     "config/environment",
-    "Settings read from environment variables, each bound to a key."
+    "Settings from environment variables."
    ],
    [
     "config/ini",
-    "Immutable INI bindings, sections and documents with a bounded text codec."
-   ],
-   [
-    "config/key",
-    "Setting keys: names made of parts, written `server.port`."
-   ],
-   [
-    "config/source",
-    "Settings from several sources, later ones winning."
-   ],
-   [
-    "config/value",
-    "One setting read from a SettingReading, with its source."
+    "INI text, read and written."
    ]
   ],
   "crypto": [
    [
-    "crypto/aead",
-    "The role of authenticated encryption with associated data, played by AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305."
+    "crypto/blake2",
+    "BLAKE2 with a key (RFC 7693): a tag that only the holders of the key can make, as crypto/hmac, and faster."
    ],
    [
-    "crypto/aes_gcm",
-    "AES-GCM (NIST SP 800-38D): a 16- or 32-byte key, a 12-byte nonce and a 16-byte tag."
-   ],
-   [
-    "crypto/chacha20_poly1305",
-    "ChaCha20-Poly1305 (RFC 8439) with a 12-byte nonce, and XChaCha20-Poly1305 with a 24-byte nonce, long enough to pick at random for every message."
-   ],
-   [
-    "crypto/constant_time",
-    "Equality of two byte strings whose running time does not depend on where they differ (host `subtle`)."
-   ],
-   [
-    "crypto/ecdsa",
-    "ECDSA signatures on P-256 with SHA-256 and P-384 with SHA-384 (FIPS 186-5), with deterministic nonces."
-   ],
-   [
-    "crypto/ed25519",
-    "Ed25519 signatures (RFC 8032, pure, deterministic)."
-   ],
-   [
-    "crypto/error",
-    "The failures of digest and crypto modules."
+    "crypto/cipher",
+    "Encryption that also notices any change: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305."
    ],
    [
     "crypto/hmac",
-    "HMAC (RFC 2104) with an explicit hash."
+    "HMAC (RFC 2104): a tag that only the holders of a shared key can make, so that a message can be trusted."
    ],
    [
     "crypto/jwt",
-    "JSON Web Tokens (RFC 7519) signed as JWS compact serialization (RFC 7515): HS256/384/512, RS256/384/512, ES256/384 and EdDSA (Ed25519, RFC 8037)."
+    "JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another."
    ],
    [
     "crypto/kdf",
-    "Key derivation."
+    "Keys made from other secrets."
    ],
    [
     "crypto/key",
-    "The roles keys play across crypto: PublicKey, VerifyingKey and SigningKey."
-   ],
-   [
-    "crypto/key_format",
-    "Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8 equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`."
-   ],
-   [
-    "crypto/nonce",
-    "Entropy is the explicit randomness capability of crypto/*: keys, salts, nonces and randomized signatures draw from the Entropy they are given and never from ambient state."
+    "Signatures: a private key signs, its public key checks."
    ],
    [
     "crypto/password",
-    "Password storage with Argon2id (RFC 9106) in PHC string format."
-   ],
-   [
-    "crypto/rsa",
-    "RSA (RFC 8017) over the host provider (aws-lc: constant-time, blinded private operations)."
-   ],
-   [
-    "crypto/secret",
-    "Secret bytes kept out of sight: keys, passwords and shared secrets."
+    "The passwords of users: stored as a hash that is slow to guess, Argon2id (RFC 9106), and checked against it."
    ],
    [
     "crypto/x25519",
-    "X25519 key agreement (RFC 7748): two parties reach the same shared secret."
+    "Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret."
    ],
    [
-    "crypto/x509/certificate",
-    "X.509 certificates read from DER: subject, issuer, validity, key, names and extensions."
-   ],
-   [
-    "crypto/x509/name",
-    "Distinguished names: the subject and issuer of a certificate, kept as their RDN groups in DER order."
-   ],
-   [
-    "crypto/x509/trust",
-    "Verifying certificate chains against trusted roots."
-   ],
-   [
-    "crypto/x509/value",
-    "Values of certificates: validity periods and basic constraints."
-   ]
-  ],
-  "csv": [
-   [
-    "csv/input",
-    "A borrowed, bounded UTF-8 CSV document reader."
-   ],
-   [
-    "csv/stream",
-    "Explicit synchronous record consumption, default comma/quote/CRLF grammar."
+    "crypto/x509",
+    "X.509 certificates: who somebody is, signed by somebody whom others trust."
    ]
   ],
   "db": [
    [
-    "db/acquisition",
-    "What a pool gets from a connector: the connection and, when the driver has them, its preparing and transaction capabilities."
-   ],
-   [
-    "db/connection",
-    "Database connections, whatever the database."
-   ],
-   [
-    "db/error",
-    "Database errors."
-   ],
-   [
     "db/pool",
-    "A pool of database connections."
+    "A pool of database connections, of any database."
    ],
    [
     "db/postgres",
-    "PostgreSQL driver over the frontend/backend protocol 3.0, written in Okkama: framing (db/postgres/wire), SCRAM-SHA-256 and MD5 (db/postgres/auth) and the conversation below."
-   ],
-   [
-    "db/postgres/auth",
-    "PostgreSQL password authentication, written in Okkama over crypto/*."
-   ],
-   [
-    "db/postgres/wire",
-    "PostgreSQL frontend/backend protocol 3.0 framing, written in Okkama."
-   ],
-   [
-    "db/prepared",
-    "Prepared statements: SQL parsed once, run many times with new values."
-   ],
-   [
-    "db/query",
-    "Queries: run a statement and take its rows."
-   ],
-   [
-    "db/read",
-    "Reading values out of rows: one reader per column, with the conversions db/row offers, and Maybe and Presence for NULL and missing columns."
-   ],
-   [
-    "db/row",
-    "Rows and columns, read by column name."
+    "PostgreSQL, over its own protocol 3.0 written in Okkama:"
    ],
    [
     "db/sqlite",
     "SQLite databases, in a file or in memory."
-   ],
-   [
-    "db/sqlite/backup",
-    "Online backups of a SQLite database to a file."
-   ],
-   [
-    "db/sqlite/blob",
-    "SQLite BLOBs read and written in pieces, without loading them whole."
-   ],
-   [
-    "db/sqlite/script",
-    "Running a SQL script: several statements separated by semicolons, without bound values."
-   ],
-   [
-    "db/statement",
-    "Statements: SQL text with bound values, and what running one did."
-   ],
-   [
-    "db/transaction",
-    "Transactions."
-   ],
-   [
-    "db/value",
-    "Database values: what is bound to a statement and what a row holds."
-   ]
-  ],
-  "debug": [
-   [
-    "debug/dumper",
-    "Detailed dump of any value for debugging, after Perl's Data::Printer: its type, size and everything inside — object fields (private ones too), array elements, map pairs — indented by nesting."
-   ]
-  ],
-  "digest": [
-   [
-    "digest/blake2",
-    "BLAKE2 digests (RFC 7693), plain and keyed."
-   ],
-   [
-    "digest/blocks",
-    "Infrastructure for digests of 64-byte blocks with a 64-bit length trailer, as MD5 and SHA-1 are built."
-   ],
-   [
-    "digest/host",
-    "Infrastructure: the runtime digest state behind digest/sha2, sha3, shake, blake2 and legacy."
-   ],
-   [
-    "digest/legacy",
-    "MD5 (RFC 1321) and SHA-1 (RFC 3174), for legacy interoperability only."
-   ],
-   [
-    "digest/read",
-    "Digests of byte streams."
-   ],
-   [
-    "digest/sha2",
-    "SHA-2 (FIPS 180-4) over the host provider."
-   ],
-   [
-    "digest/sha3",
-    "SHA-3 digests (FIPS 202) of 28, 32, 48 or 64 bytes."
-   ],
-   [
-    "digest/shake",
-    "SHAKE128 and SHAKE256 extendable-output functions (FIPS 202) over the host provider."
-   ],
-   [
-    "digest/state",
-    "An immutable digest of an ordered byte history."
    ]
   ],
   "encoding": [
    [
     "encoding/base32",
-    "Strict RFC 4648 Base32."
+    "Bytes as Base32 text (RFC 4648), eight characters for five bytes."
    ],
    [
     "encoding/base64",
-    "Strict RFC 4648 Base64 with explicit standard and URL-safe alphabets."
+    "Bytes as Base64 text (RFC 4648), four characters for three bytes."
    ],
    [
     "encoding/base85",
-    "Strict Base85 codecs with two genuinely implemented variants."
+    "Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation."
    ],
    [
     "encoding/binary",
-    "Explicit fixed-width numeric binary representations."
+    "Numbers as bytes, and bytes read in place: what the parser and the writer of a binary format need."
    ],
    [
-    "encoding/bytes",
-    "Parsing primitives over byte values: search and range views that read the bytes in place, without slicing them into new arrays first."
+    "encoding/charset",
+    "Text in a charset known by its name, and the two charsets of one byte for a character."
+   ],
+   [
+    "encoding/error",
+    "What every codec of encoding throws."
    ],
    [
     "encoding/hex",
-    "Strict hexadecimal encoding."
+    "Bytes as hexadecimal text, two digits for a byte."
    ],
    [
     "encoding/pem",
-    "Strict textual PEM containers."
+    "Bytes in a block of text with a label, as keys and certificates are kept."
    ],
    [
     "encoding/quoted_printable",
-    "Strict RFC 2045 quoted-printable over bytes."
-   ],
-   [
-    "encoding/single_byte",
-    "Immutable ASCII and ISO-8859-1 codecs."
+    "Bytes as quoted-printable (RFC 2045), the way mail writes text that is mostly ASCII."
    ],
    [
     "encoding/utf",
-    "Explicit, immutable UTF codecs."
+    "Text as the bytes of UTF-8, UTF-16 and UTF-32, and back."
    ]
   ],
   "fs": [
    [
-    "fs/directory",
-    "Directory is a narrow path command object."
-   ],
-   [
-    "fs/entry",
-    "A path on disk, opened or not: whether something is there, what it is, and removing, moving or copying it."
-   ],
-   [
-    "fs/error",
-    "Everything that goes wrong with a file, a directory or a path is a FileError; the cases about one path carry it."
-   ],
-   [
-    "fs/file",
-    "A file is a resource: File opens it lazily, owns the handle and closes it once (close() is idempotent; destroy closes too)."
-   ],
-   [
-    "fs/glob",
-    "MatchingPaths snapshots every path below root that matches a relative glob pattern."
-   ],
-   [
-    "fs/link",
-    "SymbolicLink is a path command object."
-   ],
-   [
-    "fs/lock",
-    "Whole-file advisory locks."
-   ],
-   [
     "fs/path",
-    "Purely lexical paths for native and foreign path grammars."
+    "A path as text: its names, its parent, its extension."
    ],
    [
     "fs/root",
-    "Reads below one directory that cannot be led out of it: entries are reached by names, one at a time, and links are never followed."
-   ],
-   [
-    "fs/stat",
-    "What the disk knows about an entry: its kind, size, permissions, times and identity."
-   ],
-   [
-    "fs/temp",
-    "Temporary resources are created eagerly with unpredictable names inside an explicitly supplied directory."
+    "Reads below one directory that cannot be led out of it: names are followed one at a time, links never."
    ],
    [
     "fs/watch",
-    "FileWatch observes an existing file or directory without exposing blocking operating-system events through Cursor."
-   ]
-  ],
-  "html": [
-   [
-    "html/entities",
-    "HTML escaping and unescaping of text."
-   ],
-   [
-    "html/events",
-    "A deterministic event tokenizer for one already available string."
+    "What changes in a file or a directory, as it happens."
    ]
   ],
   "http": [
    [
     "http/auth",
-    "Client authentication: Basic (RFC 7617) and Bearer (RFC 6750) credentials, sent only inside a scope."
-   ],
-   [
-    "http/auth_challenge",
-    "WWW-Authenticate challenges (RFC 9110 §11): the schemes a server offers."
-   ],
-   [
-    "http/body",
-    "Message bodies: what a request or response carries, read once or many times."
-   ],
-   [
-    "http/body_coding",
-    "Bodies with a content coding applied as they are read (#186, #184): what a server sends as Content-Encoding: gzip or br, and what a client gets back from it."
+    "Credentials of a client: Basic (RFC 7617) and Bearer (RFC 6750); Digest is in http/digest."
    ],
    [
     "http/cache",
-    "A private HTTP cache around a client (RFC 9111)."
-   ],
-   [
-    "http/cache_admission",
-    "One request at a time per cache key: concurrent misses for one URL wait for the first to fill the cache."
+    "A private cache for the responses of a client (RFC 9111)."
    ],
    [
     "http/cache_control",
-    "Cache-Control directives (RFC 9111 §5.2)."
-   ],
-   [
-    "http/cache_freshness",
-    "How old a cached response is and how long it stays fresh (RFC 9111 §4.2)."
-   ],
-   [
-    "http/cache_memory",
-    "Cached responses and a cache in memory."
-   ],
-   [
-    "http/cache_validation",
-    "Revalidating a stale cached response (RFC 9111 §4.3): the conditional request, and the entry a 304 refreshes."
+    "The field Cache-Control (RFC 9111 5.2): what a cache may do with a response, or what a request wants of a cache."
    ],
    [
     "http/client",
@@ -620,67 +394,39 @@
    ],
    [
     "http/client_policy",
-    "What a client allows itself: limits, timeouts, protocols, connections and endpoints."
+    "What a client allows itself: limits, timeouts, protocols."
    ],
    [
-    "http/client_protocols",
-    "Which HTTP version a client speaks on a connection: what ALPN selected on TLS, or the configured one on cleartext."
-   ],
-   [
-    "http/client_request",
-    "A request checked before it leaves: an absolute http or https URL and at most one Host, matching it."
+    "http/coding",
+    "A body coded or decoded while it is read (RFC 9110 8.4), as Content-Encoding names it: gzip, br, or identity, which changes nothing."
    ],
    [
     "http/conditional",
-    "Conditional and range requests (RFC 9110 §13, §14): entity tags and byte ranges."
-   ],
-   [
-    "http/connection",
-    "HTTP/1 connections for a client: TCP to an address already checked, racing the candidates a little apart, then TLS when the URL is https."
-   ],
-   [
-    "http/content_coding",
-    "Content codings (RFC 9110 §8.4): the names in Content-Encoding and Accept-Encoding."
-   ],
-   [
-    "http/conversation",
-    "Conversations: one connection speaking HTTP/1.1 or HTTP/2, as a client pool holds them."
+    "Entity tags, preconditions and byte ranges (RFC 9110 8.8.3, 13, 14): the answer that is not sent again, the change that does not overwrite another one, and a part of a file."
    ],
    [
     "http/cookie",
-    "Cookies (RFC 6265bis): Set-Cookie on the way out, Cookie on the way in."
+    "Cookies (RFC 6265bis)."
    ],
    [
-    "http/cookie_client",
-    "Sending and keeping cookies around a client."
-   ],
-   [
-    "http/cookie_date",
-    "Cookie dates: the forgiving Expires grammar of RFC 6265bis."
+    "http/cookie_context",
+    "What a jar needs to know about a request before it gives or takes cookies: where it goes, and on whose behalf."
    ],
    [
     "http/cookie_jar",
-    "Cookie jars: where a client keeps cookies between requests."
-   ],
-   [
-    "http/cookie_policy",
-    "Which cookies go where: domain and path matching (RFC 6265bis) and the context of a request."
+    "The cookies that a client keeps between its requests."
    ],
    [
     "http/date",
-    "HTTP dates (RFC 9110 §5.6.7): `Thu, 01 Jan 1970 00:00:00 GMT`."
+    "HTTP dates (RFC 9110 5.6.7), in Date, Last-Modified, Expires and the cookies: `Sun, 06 Nov 1994 08:49:37 GMT`."
    ],
    [
     "http/digest",
-    "Digest authentication (RFC 7616) with SHA-256 and SHA-512-256, qop=auth."
+    "Digest authentication (RFC 7616): the password itself is never sent."
    ],
    [
     "http/endpoint",
     "Which addresses a client may connect to, checked after DNS and before the socket."
-   ],
-   [
-    "http/environment_proxy",
-    "The proxy the environment names: http_proxy, https_proxy (or HTTPS_PROXY), all_proxy (or ALL_PROXY) and no_proxy (or NO_PROXY)."
    ],
    [
     "http/exchange",
@@ -688,115 +434,19 @@
    ],
    [
     "http/form",
-    "Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data` (RFC 7578)."
+    "A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of."
    ],
    [
     "http/handler",
     "Handlers: what answers a request."
    ],
    [
-    "http/header",
-    "Header fields: names, values and the set of fields of a message."
-   ],
-   [
-    "http/http1_body",
-    "Reading an HTTP/1.1 body by its plan: fixed length, chunked with trailers, or until close."
-   ],
-   [
-    "http/http1_body_check",
-    "Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits."
-   ],
-   [
-    "http/http1_body_writing",
-    "Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks with trailers for chunked."
-   ],
-   [
-    "http/http1_chunk",
-    "The pieces of chunked transfer coding (RFC 9112 §7.1): chunk size lines and trailer fields."
-   ],
-   [
-    "http/http1_continue",
-    "`Expect: 100-continue` on the client side: the head goes first, the body after a 100; with no response within the wait, TimedOut and no body."
-   ],
-   [
-    "http/http1_framing",
-    "How long an HTTP/1.1 body is (RFC 9112 §6): none, Content-Length, chunked, until the connection closes, or a tunnel or upgrade after the head."
-   ],
-   [
-    "http/http1_head",
-    "HTTP/1.1 message heads (RFC 9112): the start line and the fields, read from text and checked."
-   ],
-   [
-    "http/http1_message_writing",
-    "Writing whole HTTP/1.1 messages: head and body, in one write when the body is in memory."
-   ],
-   [
-    "http/http1_reading",
-    "Reading HTTP/1.1 heads from a stream, keeping whatever was read past them."
-   ],
-   [
-    "http/http1_session",
-    "One HTTP/1.1 client connection: one request at a time, no pipelining."
-   ],
-   [
-    "http/http1_writing",
-    "Writing HTTP/1.1 heads: checked and bounded before a single write."
-   ],
-   [
-    "http/http2_connection",
-    "Opening HTTP/2 client connections (RFC 9113): prior knowledge over cleartext, or h2 selected by ALPN over TLS."
-   ],
-   [
-    "http/http2_server",
-    "The server side of one HTTP/2 connection."
-   ],
-   [
-    "http/http2_session",
-    "The client side of one HTTP/2 connection: many requests at once on one socket, after the preface and settings."
-   ],
-   [
-    "http/http2_settings",
-    "The SETTINGS this side advertises on an HTTP/2 connection."
-   ],
-   [
-    "http/http2_tls",
-    "HTTP/2 over TLS needs `h2` selected by ALPN; the list offered is not enough."
-   ],
-   [
-    "http/media_type",
-    "Media types as HTTP uses them (RFC 9110 §8.3.1): Content-Type and the like."
-   ],
-   [
-    "http/message",
-    "Requests and responses: a head (method, target, status, fields, version) and a body."
-   ],
-   [
-    "http/method",
-    "HTTP methods: those of RFC 9110 and PATCH (RFC 5789), and `other(name)` for an extension token."
-   ],
-   [
     "http/negotiation",
-    "Content negotiation (RFC 9110 §12): Accept, Accept-Encoding, Accept-Charset and Accept-Language."
+    "What a client accepts (RFC 9110 12): Accept, Accept-Encoding, Accept-Language, Accept-Charset."
    ],
    [
     "http/proxy",
-    "A client that goes through an HTTP proxy: http requests are forwarded, https ones tunnelled with CONNECT and verified end to end."
-   ],
-   [
-    "http/proxy_connection",
-    "Connections through a proxy for one client pool."
-   ],
-   [
-    "http/proxy_policy",
-    "An HTTP proxy and its credentials."
-   ],
-   [
-    "http/proxy_request",
-    "The requests a client sends to a proxy: a forwarded request in absolute form, or CONNECT for a tunnel."
-   ],
-   [
-    "http/proxy_tunnel",
-    "A CONNECT tunnel on a proxy connection: the request, and the proxy's answer read byte by byte so that TLS can follow on the same stream."
+    "Proxies: how a client reaches the servers it is asked for."
    ],
    [
     "http/redirect",
@@ -807,20 +457,12 @@
     "What a handler knows about a request besides the request itself."
    ],
    [
-    "http/retry",
-    "Sending a request once more when a reused connection closed before it answered."
-   ],
-   [
     "http/robots",
-    "robots.txt (RFC 9309): what a crawler may fetch."
+    "What a crawler may fetch: robots.txt (RFC 9309)."
    ],
    [
     "http/routing",
-    "Routing: patterns, routes and a table that picks the handler."
-   ],
-   [
-    "http/selected_connection",
-    "Select an enabled conversation from actual ALPN, or explicit cleartext policy."
+    "Routing: a table that gives each request to the handler of its path and method."
    ],
    [
     "http/server",
@@ -828,63 +470,31 @@
    ],
    [
     "http/server_policy",
-    "What a server allows itself: protocols, limits, timeouts, connections and ranges per request."
+    "What a server allows itself: protocols, limits, timeouts and connections."
    ],
    [
     "http/sse",
-    "Server-sent events (HTML Living Standard §9.2): `text/event-stream`."
+    "Server-sent events: messages that a server sends for as long as a response lasts, `text/event-stream` (HTML, 9.2)."
    ],
    [
     "http/static",
     "Files from a directory, with validators, ranges and precompressed variants."
    ],
    [
-    "http/status",
-    "HTTP status codes: a case for each code of the IANA registry, and `other(code)` for the rest of 100-599."
-   ],
-   [
-    "http/target",
-    "Request targets (RFC 9112 §3.2): the four forms of the second word of a request line."
-   ],
-   [
-    "http/tls_session",
-    "HTTP/1.1 over a verified TLS connection, once ALPN agrees: `http/1.1`, or no ALPN at all."
-   ],
-   [
-    "http/token",
-    "Tokens (RFC 9110 §5.6.2): the words of HTTP."
-   ],
-   [
-    "http/transport_observation",
-    "Whether a response started to arrive on an HTTP/1 connection."
-   ],
-   [
-    "http/version",
-    "HTTP versions, and the `HTTP/1.x` text of HTTP/1 message lines."
-   ],
-   [
     "http/websocket",
-    "WebSocket connections (RFC 6455): messages, limits and close codes."
+    "WebSocket connections (RFC 6455): messages, limits and errors."
    ],
    [
     "http/websocket_client",
     "Opening a WebSocket connection as a client."
    ],
    [
-    "http/websocket_handshake",
-    "The WebSocket opening handshake (RFC 6455 §4): the client's Upgrade request, the server's 101, and subprotocols."
-   ],
-   [
     "http/websocket_origin",
-    "Whether a WebSocket upgrade may come from its Origin."
+    "From which pages a browser may open a WebSocket."
    ],
    [
     "http/websocket_server",
-    "Accepting WebSocket upgrades on a server."
-   ],
-   [
-    "http/websocket_session",
-    "Dedicated upgraded transport owner."
+    "Accepting WebSocket connections on a server."
    ],
    [
     "http/xmlrpc",
@@ -893,38 +503,18 @@
   ],
   "i18n": [
    [
-    "i18n/catalog",
-    "Message catalogs: translated text looked up by key, with plural forms."
-   ],
-   [
     "i18n/gettext",
-    "GNU gettext catalogs: PO text and compiled MO files."
-   ],
-   [
-    "i18n/operands",
-    "The operands CLDR plural rules ask about a number (n, i, v, w, f, t, e)."
+    "The files of GNU gettext: .po, which translators edit, and .mo, which msgfmt makes of it."
    ],
    [
     "i18n/plural",
-    "Plural categories CLDR: which form of a word a number takes in a language."
+    "Which form of a word a number takes in a language, by the plural rules of CLDR."
    ]
   ],
   "io": [
    [
-    "io/buffer",
-    "Bytes in memory, read, written and observed through separate views."
-   ],
-   [
-    "io/decorators",
-    "Readers and writers that wrap others: read ahead, stop at a limit, read one source after another, write to several outputs, or write nowhere."
-   ],
-   [
-    "io/input",
-    "Buffered reading of an asynchronous byte stream, for protocol parsers."
-   ],
-   [
     "io/stdin",
-    "The process input, as lines of text or as bytes (#221)."
+    "The process input: lines, the whole text, or bytes (#221)."
    ],
    [
     "io/stdout",
@@ -933,74 +523,42 @@
    [
     "io/stream",
     "The roles every byte and text stream of std plays: Reading and Writing for bytes, AsyncReading and AsyncWriting for streams that wait, ReadingText and WritingText for text, ByteSource for something that has bytes, and Closing."
-   ],
-   [
-    "io/text",
-    "Text written to any byte output as UTF-8."
-   ],
-   [
-    "io/transfer",
-    "A source read to its end, and bytes carried from a source to a destination (#130), so that modules stop repeating the read loop:"
    ]
   ],
   "locale": [
    [
     "locale/case",
-    "Text in the case a language writes it."
+    "Upper, lower and title case as a language writes them."
    ],
    [
-    "locale/collation",
-    "Sorting text as a language does (Unicode Collation Algorithm, CLDR tailorings)."
-   ],
-   [
-    "locale/currency",
-    "Money in a locale's way: symbol, digits, accounting brackets."
-   ],
-   [
-    "locale/data",
-    "The locale data shipped with std: its versions, and the fallback chain of a locale."
-   ],
-   [
-    "locale/date_time",
-    "Dates and times as a locale writes them (CLDR Gregorian styles)."
-   ],
-   [
-    "locale/likely",
-    "Likely subtags (CLDR): the script and region a language most likely means."
+    "locale/date",
+    "Dates and times as a language writes them, and the names it has for months, days and zones."
    ],
    [
     "locale/list",
-    "Lists in words: \"tea, milk and bread\", \"tea, milk ou bread\"."
-   ],
-   [
-    "locale/match",
-    "Choosing a locale from what a user asks for (RFC 4647)."
+    "Lists as a language writes them."
    ],
    [
     "locale/number",
-    "Numbers as a locale writes them, and read back (CLDR 46.1)."
+    "Numbers and money as a language writes them, and numbers as people type them."
+   ],
+   [
+    "locale/sorting",
+    "Texts in the order of a language: `Äpfel` before `Zebra` in German, `z` before `ä` in Swedish."
    ],
    [
     "locale/system",
-    "The locales a user prefers, from the operating system and the environment."
-   ],
-   [
-    "locale/tag",
-    "Locales: BCP 47 language tags (RFC 5646), checked and canonical."
+    "The languages that the user of this computer wants, best first."
    ]
   ],
   "logging": [
    [
-    "logging/enrichment",
-    "Loggers that add fields to every record, or log under a child name."
-   ],
-   [
-    "logging/field",
-    "Structured fields of log records: JSON members."
+    "logging/error",
+    "What goes wrong when a record is written."
    ],
    [
     "logging/file",
-    "Log files: appended to, flushed or synced as told, reopened after outside rotation."
+    "Log files: appended to, rotated by size or by time, reopened after another program moved them."
    ],
    [
     "logging/filter",
@@ -1011,20 +569,8 @@
     "Log levels, from debug to critical."
    ],
    [
-    "logging/line",
-    "Log records as lines: text for people, JSON for machines."
-   ],
-   [
     "logging/logger",
     "A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise."
-   ],
-   [
-    "logging/name",
-    "Logger names: dotted segments, `shop.db.pool`."
-   ],
-   [
-    "logging/named",
-    "Named loggers with their clock, fixed fields and process id; Logger is the short form."
    ],
    [
     "logging/queue",
@@ -1032,19 +578,15 @@
    ],
    [
     "logging/record",
-    "Log records: when, how important, the message, the logger's context and an optional cause."
+    "Log records: when, how important, which logger, the message, its fields and what caused it."
    ],
    [
     "logging/redact",
     "Hiding secrets in log records before they are written."
    ],
    [
-    "logging/rotation",
-    "Log files that rotate by size or by time, keeping some backups."
-   ],
-   [
     "logging/stream",
-    "Writing records as lines to a stream or a terminal."
+    "Writing records as lines to standard error, a stream or a terminal."
    ],
    [
     "logging/syslog",
@@ -1397,6 +939,16 @@
     "RegexParts is the collection itself."
    ]
   ],
+  "representation": [
+   [
+    "representation/checked",
+    "Checks that a representation keeps the protocol: exactly one delivery, unique names, no reentry, closed receivers, depth and member bounds."
+   ],
+   [
+    "representation/json",
+    "JSON and representations, both ways: RepresentationJson writes a description straight as JSON text, and JsonRepresentation describes an existing Json."
+   ]
+  ],
   "runtime": [
    [
     "runtime/account",
@@ -1424,15 +976,15 @@
    ],
    [
     "runtime/binary",
-    "The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime."
+    "The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime."
    ],
    [
     "runtime/buffer",
-    "The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime."
+    "The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime."
    ],
    [
     "runtime/bytes",
-    "The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime."
+    "The native layer under encoding/binary and io: the calls those modules make into the host runtime."
    ],
    [
     "runtime/cbor",
@@ -1440,7 +992,7 @@
    ],
    [
     "runtime/checksum",
-    "The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime."
+    "The native layer under checksum: the calls that module makes into the host runtime."
    ],
    [
     "runtime/cldr",
@@ -1448,7 +1000,7 @@
    ],
    [
     "runtime/collation",
-    "The native layer under locale/collation: the calls those modules make into the host runtime."
+    "The native layer under locale/sorting: the calls those modules make into the host runtime."
    ],
    [
     "runtime/collections",
@@ -1459,28 +1011,32 @@
     "The native layer under compression/internal/codec: the calls those modules make into the host runtime."
    ],
    [
-    "runtime/crypto",
-    "The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime."
+    "runtime/csv",
+    "The native layer under csv (#1714): the calls that module makes into the host runtime."
    ],
    [
     "runtime/database",
-    "The native layer under db/sqlite: the calls those modules make into the host runtime."
+    "The native layer under db/internal/sqlite: the calls that module makes into the host runtime."
    ],
    [
     "runtime/db",
-    "The native layer under db/postgres, db/read, db/row, db/sqlite: the calls those modules make into the host runtime."
+    "The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime."
    ],
    [
     "runtime/debug",
-    "The native layer under debug/dumper, testing/check: the calls those modules make into the host runtime."
+    "The native layer under debug and testing/check: the calls those modules make into the host runtime."
    ],
    [
     "runtime/decimal",
-    "The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime."
+    "The native layer under math/decimal: the calls that module makes into the host runtime."
    ],
    [
     "runtime/diff",
-    "The native layer under diff: the calls those modules make into the host runtime."
+    "The native layer under diff (#1719): the calls that module makes into the host runtime."
+   ],
+   [
+    "runtime/digest",
+    "The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime."
    ],
    [
     "runtime/environment",
@@ -1500,27 +1056,23 @@
    ],
    [
     "runtime/hex",
-    "The native layer under encoding/hex: the calls those modules make into the host runtime."
+    "The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime."
    ],
    [
     "runtime/host_crypto",
-    "The native layer under crypto/error, digest/host: the calls those modules make into the host runtime."
+    "The native layer under crypto: the calls its modules make into the host runtime."
    ],
    [
     "runtime/hpack",
-    "The native layer under http/internal/hpack_primitives: the calls those modules make into the host runtime."
+    "The native layer under http/internal/hpack: the calls that module makes into the host runtime."
+   ],
+   [
+    "runtime/html",
+    "The native layer under html: the call that module makes into the host runtime."
    ],
    [
     "runtime/idna",
     "The native layer under net/endpoint: the calls those modules make into the host runtime."
-   ],
-   [
-    "runtime/input_state",
-    "The native layer under io/stdin: the calls those modules make into the host runtime."
-   ],
-   [
-    "runtime/io_decorators",
-    "The native layer under io/decorators: the calls those modules make into the host runtime."
    ],
    [
     "runtime/json",
@@ -1556,15 +1108,15 @@
    ],
    [
     "runtime/pem",
-    "The native layer under crypto/x509/trust, encoding/pem: the calls those modules make into the host runtime."
+    "The native layer under encoding/pem: the calls those modules make into the host runtime."
    ],
    [
     "runtime/postgres",
-    "The native layer under db/postgres: the calls those modules make into the host runtime."
+    "The native layer under db/internal/postgres: the calls that module makes into the host runtime."
    ],
    [
     "runtime/process",
-    "The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime."
+    "The native layer under cli/arguments, logging/logger, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime."
    ],
    [
     "runtime/public_suffix",
@@ -1588,7 +1140,7 @@
    ],
    [
     "runtime/secret",
-    "The native layer under crypto/secret: the calls those modules make into the host runtime."
+    "The native layer under crypto: the calls those modules make into the host runtime."
    ],
    [
     "runtime/signal",
@@ -1596,7 +1148,7 @@
    ],
    [
     "runtime/single_byte",
-    "The native layer under encoding/single_byte, http/http1_chunk, http/http1_head: the calls those modules make into the host runtime."
+    "The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the host runtime."
    ],
    [
     "runtime/snapshot",
@@ -1616,7 +1168,7 @@
    ],
    [
     "runtime/template",
-    "The native layer under the template modules: the calls they make into the host runtime."
+    "The native layer under the template module: the calls it makes into the host runtime."
    ],
    [
     "runtime/testing",
@@ -1636,7 +1188,7 @@
    ],
    [
     "runtime/unicode_character",
-    "The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime."
+    "The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime."
    ],
    [
     "runtime/unicode_normalization",
@@ -1644,7 +1196,7 @@
    ],
    [
     "runtime/utf",
-    "The native layer under encoding/utf, http/sse, io/stdin, json: the calls those modules make into the host runtime."
+    "The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime."
    ],
    [
     "runtime/uuid",
@@ -1652,7 +1204,7 @@
    ],
    [
     "runtime/x509",
-    "The native layer under crypto/x509/certificate, crypto/x509/trust: the calls those modules make into the host runtime."
+    "The native layer under crypto/x509: the calls that module makes into the host runtime."
    ]
   ],
   "strings": [
@@ -1679,48 +1231,18 @@
   ],
   "template": [
    [
-    "template/compile",
-    "Text templates: `{{name}}` filled from strings."
+    "template/filter",
+    "EPL filter protocol and independent built-in string transformations."
+   ]
+  ],
+  "template2": [
+   [
+    "template2/generate",
+    "Compile .tok templates to ordinary typed Okkama modules, without runtime parsing."
    ],
    [
-    "template/engine",
-    "Templates over JSON: one small language, compiled once, rendered as text."
-   ],
-   [
-    "template/html",
-    "HTML templates that escape each value for where it lands."
-   ],
-   [
-    "template/html_library",
-    "Named HTML templates, for partials."
-   ],
-   [
-    "template/json",
-    "A Json as the strings of a text template: `{{user.name}}` reads member name of member user."
-   ],
-   [
-    "template/library",
-    "Named text templates, for partials of section templates."
-   ],
-   [
-    "template/model",
-    "The strings a text template is filled with."
-   ],
-   [
-    "template/path",
-    "Template paths: `user.name` as its parts."
-   ],
-   [
-    "template/render",
-    "Writing a filled text template piece by piece to a destination, without building the whole text."
-   ],
-   [
-    "template/sections",
-    "Section templates over JSON, in the Mustache style."
-   ],
-   [
-    "template/tree",
-    "The syntax tree of a section template: literals, variables, sections, inverted sections and partials."
+    "template2/html",
+    "Typed output for generated templates."
    ]
   ],
   "terminal": [

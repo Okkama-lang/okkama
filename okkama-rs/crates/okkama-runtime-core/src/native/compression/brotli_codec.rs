@@ -37,10 +37,6 @@ impl Stream for BrotliCompressor {
         Ok(engine.into_inner())
     }
 
-    fn ended(&self) -> bool {
-        self.engine.is_none()
-    }
-
     fn remainder(&self) -> Vec<u8> {
         Vec::new()
     }
@@ -114,10 +110,6 @@ impl Stream for BrotliDecompressor {
             return Err(invalid("The compressed stream is truncated"));
         }
         Ok(Vec::new())
-    }
-
-    fn ended(&self) -> bool {
-        self.ended
     }
 
     fn remainder(&self) -> Vec<u8> {

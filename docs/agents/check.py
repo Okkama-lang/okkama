@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check every Okkama example in docs/agents/*.md against the compiler.
+"""Check every Okkama example in docs/agents/*.md and docs/agents/idioms/*.md against the compiler.
 
     OKKAMA=BIN OKKAMA_STDLIB_DIR=DIR python3 docs/agents/check.py [--jobs N] [FILE.md ...]
 
@@ -140,13 +140,14 @@ def check(item, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("files", nargs="*", help="Markdown files (default: docs/agents/*.md)")
+    parser.add_argument("files", nargs="*", help="Markdown files (default: docs/agents/*.md and docs/agents/idioms/*.md)")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--timeout", type=int, default=30)
     args = parser.parse_args()
     if not os.access(OKKAMA, os.X_OK):
         parser.error(f"no okkama binary at {OKKAMA} (set OKKAMA)")
-    files = args.files or sorted(glob.glob(os.path.join(HERE, "*.md")))
+    files = args.files or [path for folder in (HERE, os.path.join(HERE, "idioms"))
+                           for path in sorted(glob.glob(os.path.join(folder, "*.md")))]
     items = [(path, *example) for path in files for example in examples(path)]
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda item: check(item, args.timeout), items))

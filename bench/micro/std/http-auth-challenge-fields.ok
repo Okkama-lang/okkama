@@ -1,7 +1,7 @@
 // #244: http-auth-challenge-fields; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/auth_challenge" take AuthenticationChallenge, AuthenticationParameter;
+import "http/auth" take AuthenticationChallenge;
 
 object Bench {
     Bench();
@@ -9,9 +9,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let parameter = AuthenticationParameter("Realm","a"+x,true);
-        let challenge = AuthenticationChallenge("Basic",[parameter],"");
-        let contribution = challenge.parameter("realm").length() + (if challenge.present("REALM") && challenge.quoted("realm") { v; } else { 0; });
+        let challenge = AuthenticationChallenge("Basic",["realm": "a"+x]);
+        let contribution = (challenge.parameter("Realm") else "").length() + (if challenge.parameters().has("realm") { v; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }
 }

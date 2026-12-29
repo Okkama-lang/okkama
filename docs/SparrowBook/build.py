@@ -29,6 +29,7 @@ DESCRIPTIONS = {
     "int.sub": ("exact difference", "точная разность"),
     "int.mul": ("exact product", "точное произведение"),
     "int.mod": ("remainder of truncated division; fails on 0", "остаток усечённого деления; 0 — отказ"),
+    "int.div": ("quotient truncated toward zero; fails on 0", "частное, усечённое к нулю; 0 — отказ"),
     "int.and": ("bitwise and of the 64-bit two's complement words; an operand outside them fails", "побитовое и 64-битных слов в дополнительном коде; операнд вне их — отказ"),
     "int.or": ("bitwise or", "побитовое или"),
     "int.xor": ("bitwise exclusive or", "побитовое исключающее или"),

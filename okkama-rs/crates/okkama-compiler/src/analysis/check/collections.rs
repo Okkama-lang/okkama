@@ -33,23 +33,23 @@ impl Checker<'_, '_> {
         let collection_ty = Self::ty_of(&value).taken();
         let element = match &collection_ty {
             Ty::Array(item) if matches!(**item, Ty::Array(_) | Ty::Map(..) | Ty::Range) => {
-                self.error(op_span, format!("Cannot apply @{} to {}. Collection metaoperators support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
+                self.error(op_span, format!("Cannot apply [{}] to {}. Collection metaoperators support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
                 return Self::poisoned(span);
             }
             Ty::Array(item) => (**item).clone(),
             Ty::Range => Ty::Int,
             Ty::Map(..) => {
-                self.error(op_span, format!("Cannot apply @{} to {}. A map contains both keys and values. Select them first: @{} map.keys() or @{} map.values().", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
+                self.error(op_span, format!("Cannot apply [{}] to {}. A map contains both keys and values. Select them first: [{}] map.keys() or [{}] map.values().", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
                 return Self::poisoned(span);
             }
             Ty::Error => return Self::poisoned(span),
             _ => {
-                self.error(op_span, format!("Cannot apply @{} to {}. Collection metaoperators require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
+                self.error(op_span, format!("Cannot apply [{}] to {}. Collection metaoperators require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
                 return Self::poisoned(span);
             }
         };
         if matches!(element, Ty::Never | Ty::Any) {
-            self.error(op_span, format!("Cannot apply @{} to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
+            self.error(op_span, format!("Cannot apply [{}] to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
             return Self::poisoned(span);
         }
         let diverges = value.diverges;
@@ -341,12 +341,12 @@ impl Checker<'_, '_> {
         });
         let variant = |text| member(expr(ast::ExprKind::Name(name("Maybe"))), text);
         let call = expr(ast::ExprKind::Call {
-            callee: Box::new(member(expr(ast::ExprKind::Name(temporary.clone())), "next")),
+            key: None, callee: Box::new(member(expr(ast::ExprKind::Name(temporary.clone())), "next")),
             args: vec![],
         });
         let subject = expr(ast::ExprKind::Await { value: Box::new(call) });
         let some = expr(ast::ExprKind::Call {
-            callee: Box::new(variant("some")),
+            key: None, callee: Box::new(variant("some")),
             args: vec![ast::Argument {
                 name: None,
                 value: expr(ast::ExprKind::Name(binding.name.clone())),

@@ -4,7 +4,8 @@ import "../support/harness" take Measurement;
 
 import "async/atomic" take Atomic;
 import "collections/iteration" take Cursor;
-import "collections/views" take Accumulated, Filtered, Flattened, Mapped, Pairwise, Reduced;
+import "collections/views" take Accumulated, Filtered, Mapped, Pairwise, Reduced;
+import "collections/combining" take Flattened;
 
 hidden object Sum {
     has cursor is Cursor<int>;

@@ -1,0 +1,44 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "locale/number" take LocaleMoney, CurrencyDisplay;
+import "math/decimal" take Decimal;
+
+// The sum of the code points of a text.
+hidden object Codes {
+    Codes();
+    of(text is string) is int {
+        text.characters().reduce(0) -> sum, c { sum + c.code(); };
+    }
+}
+
+// Amounts of dollars, euros and yen written by kept objects, one of them with the name of the currency.
+object Bench {
+    has dollars, euros, yen, named is LocaleMoney;
+    Bench() {
+        dollars = LocaleMoney("en", "USD");
+        euros = LocaleMoney("de", "EUR");
+        yen = LocaleMoney("en", "JPY");
+        named = LocaleMoney(locale: "en", currency: "USD", display: CurrencyDisplay.name);
+    }
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let v = i % 9 + 1;
+        let c = Codes();
+        let total = c.of(dollars.text(Decimal(v.string() + "234.567"))) + c.of(euros.text(Decimal("-0." + v.string()))) + c.of(yen.text(1000 * v))
+            + c.of(named.text(v));
+        self.run(i + 1, n, acc + total % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

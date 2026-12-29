@@ -956,22 +956,166 @@ fn a_literal_element_or_entry_takes_a_guard() {
     }
 }
 
-// #1571: standalone operators leave ordinary indexing intact.
+/// Every collection metaoperator (#1571).
+const METAOPERATORS: [&str; 12] = ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="];
+
+fn in_main(body: &str) -> String {
+    format!("module app v1.0.0; main() is int {{ {body} 0; }}")
+}
+
+/// The one syntax error of `body` in `main`, and the program its quick fix makes.
+fn refused(body: &str) -> (okkama_compiler::Diagnostic, Option<String>, String) {
+    let text = in_main(body);
+    let errors = okkama_compiler::syntax::parse(&common::source(&text), &Default::default()).expect_err(body);
+    assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+    let error = errors.into_iter().next().unwrap();
+    let fixed = error.fix.as_ref().map(|fix| {
+        let mut fixed = text.clone();
+        fixed.replace_range(fix.span.range(), &fix.text);
+        fixed
+    });
+    let marked = text[error.span.range()].to_string();
+    (error, fixed, marked)
+}
+
+// #1661: an operator alone in brackets, where a prefix expression may begin.
 #[test]
-fn reduce_prefix_syntax() {
-    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
-        assert_eq!(expr_sexpr(&format!("@{op} xs")), format!("(reduce xs {op})"));
+fn bracketed_metaoperators() {
+    for op in METAOPERATORS {
+        assert_eq!(expr_sexpr(&format!("[{op}] xs")), format!("(reduce xs {op})"));
+        assert_eq!(expr_sexpr(&format!("[{op}] [1, 2]")), format!("(reduce (array 1 2) {op})"));
+        assert_eq!(expr_sexpr(&format!("[{op}](xs)")), format!("(reduce (group xs) {op})"));
+        assert_eq!(expr_sexpr(&format!("[{op}]\n    // the operand\n    xs")), format!("(reduce xs {op})"));
+        assert_eq!(expr_sexpr(&format!("[[{op}] xs]")), format!("(array (reduce xs {op}))"));
     }
-    assert_eq!(expr_sexpr("xs[-1]"), "(index xs (- 1))");
-    assert_eq!(expr_sexpr("xs[i + 1]"), "(index xs (+ i 1))");
-    for op in ["==", "!=", "&&", "||", "<<", ">>", ">>>", "!", "~"] {
-        assert_rejects(&format!("module app v1.0.0; main() is int {{ xs[{op}]; 0; }}"),
-            &format!("`{op}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`."));
+    for (text, tree) in [
+        // Postfix forms bind tighter, binary operators looser, and `else` belongs to the reduction.
+        ("[+] matrix[0] else 0", "(OptionalFallback value=(reduce (index matrix 0) +) fallback=0)"),
+        ("2 * ([+] xs else 0)", "(* 2 (group (OptionalFallback value=(reduce xs +) fallback=0)))"),
+        ("[+] xs.map($ * 2)", "(reduce (call (. xs map) (* $ 2)) +)"),
+        ("[+] xs == [+] ys", "(== (reduce xs +) (reduce ys +))"),
+        ("a - [-] xs", "(- a (reduce xs -))"),
+        ("![<] xs && [>] ys", "(&& (! (reduce xs <)) (reduce ys >))"),
+        ("-[+] xs", "(- (reduce xs +))"),
+        ("[+] -xs", "(reduce (- xs) +)"),
+        ("[+] [+] xs", "(reduce (reduce xs +) +)"),
+        ("xs[[+] ys]", "(index xs (reduce ys +))"),
+        ("[a, [+] xs, [-1]]", "(array a (reduce xs +) (array (- 1)))"),
+        // Everything else in brackets is what it was.
+        ("[-1]", "(array (- 1))"),
+        ("[-value]", "(array (- value))"),
+        ("[-1, -2, -3]", "(array (- 1) (- 2) (- 3))"),
+        ("[!a]", "(array (! a))"),
+        ("[~a]", "(array (~ a))"),
+        ("[]", "(array)"),
+        ("[[1], [2]]", "(array (array 1) (array 2))"),
+        ("[in]", "(array in)"),
+        ("xs[-1]", "(index xs (- 1))"),
+        ("xs[i + 1]", "(index xs (+ i 1))"),
+        ("a < b", "(< a b)"),
+    ] {
+        assert_eq!(expr_sexpr(text), tree, "{text}");
     }
-    // #1619: an operator token that is not a binary operator is refused, not a crash.
-    for op in ["<-", "..", "..=", "==", "&&", "<<"] {
-        assert_rejects(&format!("module app v1.0.0; main() is int {{ @{op} [1, 2]; 0; }}"),
-            &format!("Unsupported collection metaoperator `@{op}`."));
+    for body in ["let xs = [:];", "let xs = [\"a\": -1];", "let ys = xs[1..3];", "let ys = xs[..3];", "let ys = xs[0, #];",
+        "match xs { case []: 1; case [first, rest...]: 2; case [-1, _]: 3; case _: 4; }", "let r = qr/[+]/;", "let b = t =~ m/[-*]/;",
+        "let ws = qw/[+] [<]/;", "let xs = [$];", "let x = @int(1, 2);", "let xs is @@int = [[1]];",
+        // A statement that ends in a block does not take the brackets after it for an index.
+        "if a { 1; } [+] xs;", "match a { case 1: 2; case _: 3; } [+] xs;", "loop { last; } [+] xs;", "for xs -> x { x; } [+] xs;",
+        "if [<] xs { 1; }", "if [<=] [1, 2] { 1; }", "return [+] xs else 0;", "confirm [<] xs else throw E();"] {
+        assert!(common::parse_in(&in_main(body), ParseMode::Full).is_ok(), "{body}");
+    }
+}
+
+// #1661: both earlier spellings are refused, and the quick fix parses to the reduction it meant.
+#[test]
+fn obsolete_metaoperators_are_refused_with_a_fix() {
+    for op in METAOPERATORS {
+        let wanted = |text: &str| in_main(&format!("let x = {text};"));
+        let notation = "Collection metaoperators use bracketed prefix notation. Write";
+        for (old, new, marked) in [
+            (format!("@{op} numbers"), format!("[{op}] numbers"), format!("@{op}")),
+            (format!("@{op}(numbers)"), format!("[{op}] (numbers)"), format!("@{op}")),
+            (format!("@{op} orders.map($.amount())"), format!("[{op}] orders.map($.amount())"), format!("@{op}")),
+            (format!("numbers[{op}]"), format!("[{op}] numbers"), format!("numbers[{op}]")),
+            (format!("orders.map($.amount())[{op}]"), format!("[{op}] orders.map($.amount())"), format!("orders.map($.amount())[{op}]")),
+        ] {
+            let (error, fixed, at) = refused(&format!("let x = {old};"));
+            let shown = if old.starts_with(&format!("@{op}(")) { format!("@{op} (numbers)") } else { old.clone() };
+            assert_eq!(error.message, format!("{notation} `{new}` instead of `{shown}`."));
+            assert_eq!(at, marked);
+            assert_eq!(fixed.as_deref(), Some(wanted(&new).as_str()), "{old}");
+            assert!(common::parse_in(&fixed.unwrap(), ParseMode::Full).is_ok(), "{old}");
+        }
+        // `@ +` was an error already; it is the same mistake.
+        let (error, fixed, _) = refused(&format!("let x = @ {op} numbers;"));
+        assert_eq!(error.message, format!("{notation} `[{op}] numbers` instead of `@{op} numbers`."));
+        assert_eq!(fixed, Some(wanted(&format!("[{op}] numbers"))));
+    }
+}
+
+// #1661: a rewrite keeps comments, grouping and the order of evaluation, or is not offered.
+#[test]
+fn metaoperator_fixes_are_safe() {
+    for (old, new) in [
+        ("let x = -xs[+] else 0;", "let x = -[+] xs else 0;"),
+        ("let x = a + xs[+];", "let x = a + [+] xs;"),
+        ("let x = xs[+].or(0);", "let x = ([+] xs).or(0);"),
+        ("let x = xs /* why */ [+] else 0;", "let x = [+] xs /* why */  else 0;"),
+        ("let x = xs // why\n [+];", "let x = [+] xs // why\n ;"),
+        ("let x = @+ /* why */ xs;", "let x = [+] /* why */ xs;"),
+        ("let x = @+ xs\n    .map($)\n    .filter($);", "let x = [+] xs\n    .map($)\n    .filter($);"),
+        ("let x = xs[ + ];", "let x = [+] xs;"),
+    ] {
+        let (error, fixed, _) = refused(old);
+        assert_eq!(fixed, Some(in_main(new)), "{old}: {}", error.message);
+        assert!(common::parse_in(&in_main(new), ParseMode::Full).is_ok(), "{new}");
+    }
+    // A long operand is not repeated in the message.
+    let (error, ..) = refused("let x = @+ xs\n    .map($);");
+    assert_eq!(error.message, "Collection metaoperators use bracketed prefix notation. Write `[+] …` instead of `@+ …`.");
+    // A comment inside the operator would be lost.
+    for old in ["let x = xs[/* why */ +];", "let x = @ /* why */ + xs;", "let x = [/* why */ +] xs;"] {
+        assert_eq!(refused(old).1, None, "{old}");
+    }
+    // The operator has an operand of its own: something is missing before it, and moving it would be a guess.
+    for (body, op) in [("let x = a [+] b;", "+"), ("let x = a\n    [<] [1, 2];", "<"), ("let x = a [*] (1..3);", "*")] {
+        let (error, fixed, marked) = refused(body);
+        assert_eq!(error.message, format!("A collection metaoperator begins an expression: put an operator or \";\" before `[{op}]`."));
+        assert_eq!((fixed, marked), (None, format!("[{op}]")));
+    }
+}
+
+#[test]
+fn malformed_metaoperators() {
+    for op in METAOPERATORS {
+        for loose in [format!("[ {op} ]"), format!("[{op} ]"), format!("[ {op}]"), format!("[\n{op}]")] {
+            let (error, fixed, marked) = refused(&format!("let x = {loose} xs;"));
+            assert_eq!(error.message, format!("A collection metaoperator is one unit, with nothing inside the brackets but the operator. Write `[{op}]`."));
+            assert_eq!(fixed, Some(in_main(&format!("let x = [{op}] xs;"))));
+            assert_eq!(marked, loose);
+        }
+        for end in [";", " else 0;", ", 1;", ") ;", "] ;"] {
+            let (error, _, marked) = refused(&format!("let x = [{op}]{end}"));
+            assert_eq!(error.message, format!("Expected a collection expression after `[{op}]`."), "{end}");
+            assert_eq!(marked, format!("[{op}]"));
+        }
+    }
+    assert_eq!(refused("if [<] { 1; }").0.message, "Expected a collection expression after `[<]`.");
+    let (error, fixed, _) = refused("let x = [ < = ] xs;");
+    assert_eq!(error.message, "A collection metaoperator is one unit, with nothing inside the brackets but the operator. Write `[<=]`.");
+    assert_eq!(fixed, Some(in_main("let x = [<=] xs;")));
+    // An operator token that is not one of the twelve is refused, never a crash (#1619).
+    for op in ["==", "!=", "&&", "||", "<<", ">>", ">>>", "<-", "!", "~", "**"] {
+        let (error, fixed, marked) = refused(&format!("let x = [{op}] xs;"));
+        assert_eq!(error.message, format!("Unsupported collection metaoperator `[{op}]`."));
+        assert_eq!((fixed, marked), (None, format!("[{op}]")));
+        assert_eq!(refused(&format!("let x = xs[{op}];")).0.message,
+            format!("Unsupported collection metaoperator `[{op}]`. Collection metaoperators stand before the collection: `[+] numbers`."));
+        assert_eq!(refused(&format!("let x = @{op} xs;")).0.message, format!("Unsupported collection metaoperator `@{op}`."));
+    }
+    // Spellings that were never accepted stay so.
+    for text in ["(+) xs", "@(+) xs", "@[+] xs", "@{+} xs", "[+ xs]", "[++] xs", "[..] xs", "xs.reduce(0, +)", "xs.reduce([+])"] {
+        assert!(common::parse_in(&in_main(&format!("let x = {text};")), ParseMode::Full).is_err(), "{text}");
     }
 }
 
@@ -1079,25 +1223,5 @@ fn membership_preserves_in_identifiers() {
 fn membership_has_no_dedicated_negation() {
     for source in ["a not in b", "a !in b"] {
         assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), "Expect \";\" after expression.");
-    }
-}
-
-#[test]
-fn metaoperator_precedence_and_migration_fix() {
-    assert_eq!(expr_sexpr("@+ matrix[0] else 0"), "(OptionalFallback value=(reduce (index matrix 0) +) fallback=0)");
-    assert_eq!(expr_sexpr("2 * (@+ xs else 0)"), "(* 2 (group (OptionalFallback value=(reduce xs +) fallback=0)))");
-    assert_eq!(expr_sexpr("@+ xs.map($ * 2)"), "(reduce (call (. xs map) (* $ 2)) +)");
-    assert_eq!(expr_sexpr("@+(xs)"), "(reduce (group xs) +)");
-    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
-        assert_rejects(&format!("module a; main() is int {{ @{op:>2} xs; 0; }}").replace("@", "@ "), "must be adjacent");
-        let source = format!("module a; main() is int {{ orders.map($.amount())[{op}]; 0; }}");
-        let errors = okkama_compiler::syntax::parse(&common::source(&source), &Default::default()).unwrap_err();
-        let error = &errors[0];
-        assert_eq!(error.message, format!("Collection operators now use prefix notation: use `@{op} orders.map($.amount())` instead of `orders.map($.amount())[{op}]`."));
-        let fix = error.fix.as_ref().expect("machine applicable replacement");
-        assert_eq!(fix.text, format!("(@{op} orders.map($.amount()))"));
-        let mut fixed = source.clone();
-        fixed.replace_range(fix.span.range(), &fix.text);
-        assert!(common::parse_in(&fixed, ParseMode::Full).is_ok());
     }
 }

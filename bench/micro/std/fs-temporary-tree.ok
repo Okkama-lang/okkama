@@ -2,15 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "fs/temp" take TemporaryDirectory;
-import "fs/file" take File, FileMode;
-import "fs/lock" take FileLockMode;
-import "fs/entry" take FileEntry;
-import "fs/directory" take DirectoryEntries;
-import "fs/glob" take MatchingPaths;
-import "fs/link" take SymbolicLink;
+import "fs" take Directory, File, FileKind, FileLockMode, FileMode, SymbolicLink, TemporaryDirectory;
 import "fs/root" take FileRoot;
-import "fs/stat" take FileKind;
 import "os/environment" take Environment;
 import "cell" take Cell;
 
@@ -24,8 +17,8 @@ object Bench {
         let scratch = TemporaryDirectory(parent: parent.temporary(), prefix: "okkama-bench-");
         let name = "data-" + i.string() + ".txt";
         let path = scratch.path().child(name);
-        let file = File(path: path, mode: FileMode.writing);
-        file.text().write("hello " + i.string());
+        let file = File(path).opened(FileMode.writing);
+        file.write("hello " + i.string());
         let held = match file.lock(FileLockMode.exclusive) {
             case Maybe.some(lock) {
                 lock.close();
@@ -36,15 +29,15 @@ object Bench {
             }
         };
         file.close();
-        let stat = FileEntry(path).stat();
+        let stat = File(path).stat();
         let link = SymbolicLink(scratch.path().child("link"));
         link.create(target: path);
         let entries = Cell(0);
-        for DirectoryEntries(scratch) -> entry {
+        for scratch.entries() -> entry {
             entries.replace(entries.value() + 1);
         }
         let matched = Cell(0);
-        for MatchingPaths(root: scratch, pattern: "*.txt") -> found {
+        for Directory(scratch.path()).matching("*.txt") -> found {
             matched.replace(matched.value() + found.name().length());
         }
         let root = FileRoot(scratch);
@@ -53,7 +46,7 @@ object Bench {
         entry.close();
         root.close();
         let kind = if stat::Shape::kind == FileKind.file { 1; } else { 0; };
-        let linked = if link.existence() { 1; } else { 0; };
+        let linked = if link.exists() { 1; } else { 0; };
         scratch.close();
         self.run(i + 1, n, acc + (stat::Shape::size + kind + linked + entries.value() + matched.value() + head.size() + held) % 7);
     }

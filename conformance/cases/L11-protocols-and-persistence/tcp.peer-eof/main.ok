@@ -1,5 +1,6 @@
 module app v1.0.0;
 
+import "io" take ByteSnapshot;
 import "io/stdout" take Stdout;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/endpoint" take IpEndpoint;
@@ -7,13 +8,13 @@ import "net/ip" take IpAddress;
 import "net/failure" take NetworkFailure;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "io/decorators" take ByteSnapshot;
+import "encoding/utf" take Utf8Decoded;
 
 async main() is int {
     let out = Stdout();
     let port = Number(ProcessArguments().strings()[0]).int();
-    let connection = await TcpConnecting(IpEndpoint(address: IpAddress("127.0.0.1"), port: port)).connection();
+    let connection = await TcpConnecting(IpEndpoint(address: IpAddress("127.0.0.1"), port: port))
+        .connection();
     defer connection.close();
     let collected = loop {
         let chunk = await connection.input().bytes(1024);

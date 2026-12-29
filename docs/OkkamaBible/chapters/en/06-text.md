@@ -148,8 +148,7 @@ Case conversion is the one place where "no guessing" needs a qualification.
 same everywhere and needs no locale — but Turkish, Azeri and Lithuanian have
 their own rules (in Turkish, `"I".lower()` should be the dotless `"ı"`). Those
 rules live in the library, where the locale is an argument the reader can see:
-`LocalizedCase(text: "istanbul", locale: Locale("tr")).upper()` from
-`locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
+`LocaleCase("tr").upper("istanbul")` from `locale/case` is `"İSTANBUL"`, and its `title()` capitalises words (issue #261).
 The builtins stay locale-free, so `"I".lower()` is `"i"` on every machine.
 
 ## 6.5 Equality and normalisation
@@ -186,12 +185,13 @@ let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```
 
-`encoding/utf` provides UTF-8, UTF-16 and UTF-32 (the last two with an
-explicit byte order — serialised data never inherits the machine's), and
-`encoding/single_byte` provides ASCII and Latin-1. Decoding is *strict*:
-invalid input is an error naming the offset, never a silent U+FFFD
-replacement character. A program that wants replacement — a log viewer, for
-example — asks for it.
+`encoding/utf` provides UTF-8, UTF-16 and UTF-32 (the last two big-endian
+unless the program says otherwise — serialised data never inherits the
+machine's order), and `encoding/charset` provides ASCII, Latin-1 and any of
+them by name, for text that arrives with a label: `Charset("iso-8859-1")`.
+Decoding is *strict*: invalid input is an error naming the offset, never a
+silent U+FFFD replacement character. A program that wants replacement — a log
+viewer, for example — asks for it: `Utf8Decoded(bytes).lenient()`.
 
 This separation is the lesson of two decades of encoding bugs. Python 2 let
 byte strings and text mix implicitly, and code worked until it met its first
@@ -409,4 +409,4 @@ is a few lines. The cost of a catastrophic pattern is an outage.
 - **Text assembly.** Extending a chain with `text + piece` costs the appended text rather than a copy of everything so far. A `TextBuffer` makes the intention to build one result explicit.
 - **Case conversion in the builtins has no locale.** `lower()` and `upper()`
   follow the Unicode default; Turkish, Azeri and Lithuanian rules are a
-  library call, `LocalizedCase` (issue #261).
+  library call, `LocaleCase` (issue #261).

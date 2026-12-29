@@ -46,6 +46,8 @@ object Atomic<T> does Closing {
 }
 
 // The atomic was closed.
+//
+// - `closed`: it was asked for its value or changed after `close()`.
 enum AtomicClosed is Error = (closed);
 
 test "an atomic replaces, compares and closes" {

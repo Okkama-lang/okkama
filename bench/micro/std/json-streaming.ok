@@ -40,8 +40,8 @@ object Bench {
         let sink = Sink();
         let lines = JsonLines(sink);
         await lines.write(ParsedJson("{\"k\": " + x + ", \"t\": [true]}").root());
-        let total = (match first { case Maybe.some(item) { item.integer("n"); } else { 0; } })
-            + (match second { case Maybe.some(item) { item.integer("n"); } else { 0; } }) + sink.size();
+        let total = (match first { case Maybe.some(item) { item.int("n"); } else { 0; } })
+            + (match second { case Maybe.some(item) { item.int("n"); } else { 0; } }) + sink.size();
         await self.run(i + 1, n, acc + total % 7);
     }
 }

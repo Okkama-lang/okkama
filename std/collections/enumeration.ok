@@ -10,14 +10,14 @@ import "collections/iteration" take Cursor, Iterating, IterationEnded;
 //
 // Number values from zero:
 //
-//     let cursor = Enumerated(origin: names).cursor();
+//     let cursor = Enumerated(names).cursor();
 //     let first = cursor.item();
 //     // first.index() == 0
 //     // first.item() is the first name
 //
 // Number values from a chosen index, for example human-friendly line numbers:
 //
-//     let lines = Enumerated(origin: document.lines(), start: 1);
+//     let lines = Enumerated(document.lines(), 1);
 //     let output = Stdout();
 //     for lines -> line {
 //         output.writeln(line.index().string(), ": ", line.item());
@@ -28,14 +28,13 @@ import "collections/iteration" take Cursor, Iterating, IterationEnded;
 //
 // Advance without mutation:
 //
-//     let first = Enumerated(origin: names).cursor();
+//     let first = Enumerated(names).cursor();
 //     let second = first.successor();
 //     // first.item().index() == 0
 //     // second.item().index() == 1
 //
-// Check available() before item() or successor(). Calling either method on an
-// exhausted cursor throws IterationEnded. If another item would require an
-// index larger than int.max, successor() throws EnumerationOverflow.
+// Check available() before item() or successor(). Calling either action on an
+// exhausted cursor throws IterationEnded.
 
 // An item with its position.
 object Indexed<T> {
@@ -59,72 +58,52 @@ object Indexed<T> {
     }
 }
 
-// The items of origin with their positions: `for Enumerated(origin: names) ->
-// entry { entry.index(); }`.
+// The items of origin with their positions: `for Enumerated(names) -> entry
+// { entry.index(); }`.
 object Enumerated<T> does Iterating<Indexed<T>> {
     has origin is Iterating<T>;
-    has start is int = 0;
-
-    // Positions counted from 0.
-    Enumerated(:origin);
+    has start is int;
 
     // Positions counted from start.
-    Enumerated(:origin, :start);
+    Enumerated(origin is Iterating<T>, start is int = 0) {
+        self.origin = origin;
+        self.start = start;
+    }
 
     // Walks the items.
     cursor() is Cursor<Indexed<T>> {
-        EnumerationCursor(
-            origin: origin.cursor(),
-            position: start,
-        );
+        EnumeratedCursor(origin: origin.cursor(), position: start);
     }
 }
 
-hidden object EnumerationCursor<T> does Cursor<Indexed<T>> {
+hidden object EnumeratedCursor<T> does Cursor<Indexed<T>> {
     has origin is Cursor<T>;
     has position is int;
 
-    EnumerationCursor(:origin, :position);
+    EnumeratedCursor(:origin, :position);
 
     available() is bool {
         origin.available();
     }
 
     item() is Indexed<T> {
-        confirm self.available() else throw IterationEnded.ended;
         Indexed(index: position, item: origin.item());
     }
 
     successor() is Cursor<Indexed<T>> {
-        confirm self.available() else throw IterationEnded.ended;
-
-        let following = origin.successor();
-        EnumerationCursor(
-            origin: following,
-            position: if following.available() {
-                confirm position < 9223372036854775807
-                    else throw EnumerationOverflow.index(position);
-                position + 1;
-            }
-            else {
-                position;
-            },
-        );
+        EnumeratedCursor(origin: origin.successor(), position: position + 1);
     }
 }
 
-// A position past the largest int.
-enum EnumerationOverflow is Error = (index(index is int));
-
 test "enumerated numbers items from zero or a chosen start" {
     test.is(
-        Enumerated(origin: ["a", "b", "c"]).map() -> indexed {
+        Enumerated(["a", "b", "c"]).map() -> indexed {
             indexed.index().string() + indexed.item();
         }.join(","),
         "0a,1b,2c"
     );
     test.is(
-        Enumerated(origin: ["x", "y"], start: 1).map() -> line {
+        Enumerated(["x", "y"], 1).map() -> line {
             line.index().string() + ":" + line.item();
         }.join(" "),
         "1:x 2:y"

@@ -2,8 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "locale/likely" take LikelyLocale;
-import "locale/tag" take Locale;
+import "locale" take Locale;
 
 object Bench {
     has languages is @string;
@@ -12,7 +11,7 @@ object Bench {
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let text = LikelyLocale(Locale(languages[i % 9])).locale().string();
+        let text = Locale(languages[i % 9]).likely().string();
         self.run(i + 1, n, acc + (text.length() + text.characters()[3].code()) % 7);
     }
 }

@@ -1,8 +1,45 @@
 module runtime/diff v1.0.0;
 
-// The native layer under diff: the calls those modules make into the host
-// runtime. Programs use those modules instead; these declarations may change
-// with the runtime.
+// The native layer under diff (#1719): the calls that module makes into the
+// host runtime. Programs use diff instead; these declarations may change with
+// the runtime.
+//
+// The lines of a comparison are those of both sides in the order of a unified
+// diff: before each kept line what was removed there, then what was added.
 
-// The edit script turning left into right, as operation codes.
-native diff_script(left is @string, right is @string) is @int;
+// Two texts and what changed between them.
+native object DiffState;
+
+// Compares two texts.
+native diff_of_texts(before is string, after is string) is DiffState;
+
+// Compares two lists of lines; each line gets its line feed.
+native diff_of_lines(before is @string, after is @string) is DiffState;
+
+// The change as `diff -u` writes it, "" when there is none.
+native diff_unified(state is DiffState, from is string, to is string, context is int) is string;
+
+// The change as `diff -c` writes it, "" when there is none.
+native diff_contextual(state is DiffState, from is string, to is string, context is int) is string;
+
+// How many lines there are before and after, and how many are in both.
+native diff_sizes(state is DiffState) is @int;
+
+// Two numbers for each line of the comparison: its place before and after,
+// from 1, or 0 on the side that does not have it.
+native diff_places(state is DiffState) is @int;
+
+// The text of each line of the comparison, without its line feed.
+native diff_texts(state is DiffState) is @string;
+
+test "a comparison gives its lines, sizes and texts" {
+    let state = diff_of_lines(["a", "b"], ["b", "c"]);
+    test.is(diff_sizes(state), [2, 2, 1]);
+    test.is(diff_places(state), [1, 0, 2, 1, 0, 2]);
+    test.is(diff_texts(state), ["a", "b", "c"]);
+    test.is(
+        diff_unified(state, "x", "y", 0),
+        "--- x\n+++ y\n@@ -1 +0,0 @@\n-a\n@@ -2,0 +2 @@\n+c\n"
+    );
+    test.is(diff_contextual(diff_of_texts("a", "a"), "x", "y", 3), "");
+}

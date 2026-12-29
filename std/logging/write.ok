@@ -1,18 +1,17 @@
-module logging/write v1.0.0;
+module logging/write v2.0.0;
 
 // Destinations of log records, and ways to combine them.
 //
-//     BroadcastLogs(TextStreamLogs(Stderr()), file_logs);           // to each
-//     FallbackLogs(primary: syslog, fallback: TextStreamLogs(Stderr()));
-//     BestEffortLogs(file_logs);                                    // never throws
-//     let kept = CollectedLogs();                                   // for tests
+//     BroadcastLogs(StderrLogs(), file_logs);                 // to each
+//     FallbackLogs(primary: syslog, fallback: StderrLogs());  // to the second when the first fails
+//     BestEffortLogs(file_logs);                              // never throws
+//     let kept = CollectedLogs();                             // for tests
 
-import "logging/record" take LogRecord, LogContext;
-import "collections/sequence" take Sequencing;
 import "async/atomic" take Atomic;
-import "logging/name" take LogName;
+import "error" take InvalidArgument;
+import "logging/error" take LogError;
 import "logging/level" take LogLevel;
-import "logging/field" take LogFields;
+import "logging/record" take LogRecord;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 
@@ -20,11 +19,11 @@ import "time/duration" take Duration;
 role LogWriting {
     // Waits for accepted records; synchronous destinations have nothing to wait for.
     async drain() is void;
-    // Writes origin.
-    write(origin is LogRecord) is void;
-    // Whether a record of name at level would be written; callers skip building
-    // the rest when not.
-    enabled(name is LogName, level is LogLevel) is bool;
+    // Writes record.
+    write(record is LogRecord) is void;
+    // Whether a record of the logger called name at level would be written;
+    // callers skip building the rest when not.
+    enabled(name is string, level is LogLevel) is bool;
 }
 
 // Drops every record.
@@ -35,85 +34,63 @@ object DiscardingLogs does LogWriting {
     // Nothing is pending after a synchronous write.
     async drain() is void {}
 
-    // Drops origin.
-    write(origin is LogRecord) is void {}
+    // Drops record.
+    write(record is LogRecord) is void {}
 
     // false.
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         false;
     }
 }
 
 // Records kept in memory, for tests.
 object CollectedLogs does LogWriting {
-    has origin is Atomic<@LogRecord>;
+    has kept is Atomic<@LogRecord>;
     has capacity is int;
 
-    // At most 4096 records.
-    CollectedLogs() {
-        let empty is @LogRecord = [];
-        origin = Atomic(empty);
-        capacity = 4096;
-    }
-
     // At most capacity records.
-    CollectedLogs(capacity is int) {
-        confirm capacity >= 0 else throw LogCollectionLimit.exceeded;
+    CollectedLogs(capacity is int = 4096) {
+        confirm capacity >= 0
+            else throw InvalidArgument.because("a capacity of log records is not negative");
         let empty is @LogRecord = [];
-        origin = Atomic(empty);
+        kept = Atomic(empty);
         self.capacity = capacity;
     }
 
     // Nothing is pending after a synchronous write.
     async drain() is void {}
 
-    // Keeps record; LogCollectionLimit when full.
+    // Keeps record; LogError.full when there is no room.
     write(record is LogRecord) is void {
-        let old = origin.value();
-        confirm old.size() < capacity else throw LogCollectionLimit.exceeded;
-        let revised is @LogRecord = old + [record];
-        origin.replace(revised);
+        let old = kept.value();
+        confirm old.size() < capacity else throw LogError.full;
+        kept.replace(old + [record]);
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // true.
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
     // How many.
     size() is int {
-        origin.value().size();
+        kept.value().size();
     }
 
     // The records, in order.
-    records() is Sequencing<LogRecord> {
-        origin.value();
+    records() is @LogRecord {
+        kept.value();
     }
 }
 
-// Writes each record to several destinations.
+// Writes each record to several destinations. One that fails does not keep the
+// record from the others.
 object BroadcastLogs does LogWriting {
     has destinations is @LogWriting;
 
-    // The destinations, at most 128.
-    BroadcastLogs(destinations is Sequencing<LogWriting>) {
-        let size = destinations.size();
-        confirm size >= 0 && size <= 128 else throw InvalidLogDestinations.invalid;
-        let snapshot is @LogWriting = (0..size).map() -> index {
-            destinations.item(index);
-        };
-        self.destinations = snapshot;
-    }
-
-    // The same, one argument per part: BroadcastLogs(a, b).
+    // The destinations: BroadcastLogs(a, b).
     BroadcastLogs(destinations is ...LogWriting) {
-        let listed is @LogWriting = destinations...;
-        let size = listed.size();
-        confirm size >= 0 && size <= 128 else throw InvalidLogDestinations.invalid;
-        let snapshot is @LogWriting = (0..size).map() -> index {
-            listed.item(index);
-        };
-        self.destinations = snapshot;
+        self.destinations = destinations...;
     }
 
     // Drains every destination, reporting failures after all have been tried.
@@ -128,41 +105,37 @@ object BroadcastLogs does LogWriting {
                 failures.replace(failures.value() + [failure]);
             }
         }
-        let failed = failures.value();
-        if failed.size() > 0 {
-            throw LogDeliveryFailure.failed(failed.size(), failed[0].text());
-        }
+        self.report(failures.value());
     }
 
-    // Writes origin to each; LogDeliveryFailure says how many failed.
-    write(origin is LogRecord) is void {
+    // Writes record to each; LogError.undelivered says how many failed.
+    write(record is LogRecord) is void {
         let empty is @Error = [];
-        let failures = Atomic(empty);
-        for destinations -> destination {
+        self.report(destinations.reduce(empty) -> failures, destination {
             try {
-                destination.write(origin);
+                destination.write(record);
+                failures;
             }
             catch failure is Error {
-                let old = failures.value();
-                let revised is @Error = old + [failure];
-                failures.replace(revised);
+                failures + [failure];
             }
-        }
-        if failures.value().size() > 0 {
-            let failed is @Error = failures.value();
-            throw LogDeliveryFailure.failed(failed.size(), failed[0].text());
-        }
+        });
     }
 
-    // Any destination that would write it.
-    enabled(name is LogName, level is LogLevel) is bool {
-        destinations.reduce(false) -> any, destination {
-            any || destination.enabled(name, level);
+    // Whether any destination would write it.
+    enabled(name is string, level is LogLevel) is bool {
+        destinations.any() -> destination {
+            destination.enabled(name, level);
         };
+    }
+
+    hidden report(failures is @Error) is void {
+        confirm failures.size() == 0
+            else throw LogError.undelivered(failures.size(), failures[0].text());
     }
 }
 
-// Writes to one destination, or another when it fails.
+// Writes to one destination, or to another when it fails.
 object FallbackLogs does LogWriting {
     has primary, fallback is LogWriting;
 
@@ -177,23 +150,24 @@ object FallbackLogs does LogWriting {
         await BroadcastLogs(primary, fallback).drain();
     }
 
-    // Writes origin to primary, or to fallback when primary throws.
-    write(origin is LogRecord) is void {
+    // Writes record to primary, or to fallback when primary throws;
+    // LogError.undelivered with the primary's failure when both do.
+    write(record is LogRecord) is void {
         try {
-            primary.write(origin);
+            primary.write(record);
         }
         catch first is Error {
             try {
-                fallback.write(origin);
+                fallback.write(record);
             }
-            catch second is Error {
-                throw LogDeliveryFailure.failed(2, first.text());
+            catch _second is Error {
+                throw LogError.undelivered(2, first.text());
             }
         }
     }
 
     // The fallback writes only what the primary failed to write.
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         primary.enabled(name, level);
     }
 }
@@ -206,7 +180,7 @@ object BestEffortLogs does LogWriting {
     // Writes to origin.
     BestEffortLogs(origin is LogWriting) {
         self.origin = origin;
-        count = Atomic((0));
+        count = Atomic(0);
     }
 
     // Drains origin; a failure is counted, not thrown.
@@ -214,7 +188,7 @@ object BestEffortLogs does LogWriting {
         try {
             await origin.drain();
         }
-        catch failure is Error {
+        catch _failure is Error {
             count.replace(count.value() + 1);
         }
     }
@@ -224,13 +198,13 @@ object BestEffortLogs does LogWriting {
         try {
             origin.write(record);
         }
-        catch failure is Error {
-            count.replace((count.value() + 1));
+        catch _failure is Error {
+            count.replace(count.value() + 1);
         }
     }
 
-    // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
+    // Whether origin would write it.
+    enabled(name is string, level is LogLevel) is bool {
         origin.enabled(name, level);
     }
 
@@ -240,30 +214,36 @@ object BestEffortLogs does LogWriting {
     }
 }
 
-// Some destinations failed: how many, and the first error.
-enum LogDeliveryFailure is Error = (failed(destinations is int, first is string));
+hidden object ProbedRecord {
+    has message is string;
 
-// More than 128 destinations.
-enum InvalidLogDestinations is Error = (invalid);
+    ProbedRecord(message is string) {
+        self.message = message;
+    }
 
-// The collection is full.
-enum LogCollectionLimit is Error = (exceeded);
+    record() is LogRecord {
+        LogRecord(
+            time: Instant(Duration(seconds: 0.rat())),
+            level: LogLevel.info,
+            name: "app",
+            message: message
+        );
+    }
+}
 
 test "collected, broadcast, fallback and best-effort writers" {
-    let record = LogRecord(
-        occurred: Instant(Duration(seconds: 0.rat())),
-        level: LogLevel.info,
-        message: "hi",
-        context: LogContext(name: LogName("app"), fields: LogFields(), process: 1),
-    );
+    let record = ProbedRecord("hi").record();
     let first = CollectedLogs();
     let second = CollectedLogs();
     BroadcastLogs(first, second).write(record);
     test.is(first.size(), 1);
     test.is(second.records().first()::Entry::message, "hi");
     let full = CollectedLogs(capacity: 0);
-    test.throws(LogCollectionLimit) {
+    test.throws(LogError) {
         full.write(record);
+    };
+    test.throws(InvalidArgument) {
+        CollectedLogs(capacity: -1);
     };
     let backup = CollectedLogs();
     FallbackLogs(primary: full, fallback: backup).write(record);
@@ -271,50 +251,42 @@ test "collected, broadcast, fallback and best-effort writers" {
     let quiet = BestEffortLogs(full);
     quiet.write(record);
     quiet.write(record);
-    test.is(quiet.failures().string(), "2");
+    test.is(quiet.failures(), 2);
     DiscardingLogs().write(record);
-    test.throws(LogDeliveryFailure) {
-        BroadcastLogs(first, full).write(record);
-    };
+    // The one that works has the record, whatever comes before it.
+    test.is(
+        try {
+            BroadcastLogs(full, first, full).write(record);
+            "written";
+        }
+        catch LogError.undelivered(count, text) {
+            count.string() + " " + text;
+        },
+        "2 LogError.full"
+    );
     test.is(first.size(), 2);
+    test.is(
+        try {
+            FallbackLogs(primary: full, fallback: full).write(record);
+            "written";
+        }
+        catch failure is LogError {
+            failure.text();
+        },
+        "LogError.undelivered(2, \"LogError.full\")"
+    );
 }
 
 test "writers say which records they would write" {
-    let app = LogName("app");
-    test.ok(!DiscardingLogs().enabled(app, LogLevel.debug));
-    test.ok(CollectedLogs().enabled(app, LogLevel.debug));
-    test.ok(BroadcastLogs(DiscardingLogs(), CollectedLogs()).enabled(app, LogLevel.info));
-    test.ok(!BroadcastLogs(DiscardingLogs(), DiscardingLogs()).enabled(app, LogLevel.info));
-    test.ok(
-        !FallbackLogs(primary: DiscardingLogs(), fallback: CollectedLogs()).enabled(
-            app,
-            LogLevel.info
-        )
-    );
-    test.ok(
-        FallbackLogs(primary: CollectedLogs(), fallback: DiscardingLogs()).enabled(
-            app,
-            LogLevel.info
-        )
-    );
-    test.ok(!BestEffortLogs(DiscardingLogs()).enabled(app, LogLevel.error));
-}
-
-async test "synchronous destinations drain without changing records" {
+    let quiet = DiscardingLogs();
     let kept = CollectedLogs();
-    let record = LogRecord(
-        occurred: Instant(Duration(seconds: 0.rat())),
-        level: LogLevel.info,
-        message: "kept",
-        context: LogContext(name: LogName("app"), fields: LogFields(), process: 1)
-    );
-    kept.write(record);
-    let destination is LogWriting = kept;
-    await destination.drain();
-    await destination.drain();
-    await DiscardingLogs().drain();
-    test.is(kept.size(), 1);
-    test.is(kept.records().first()::Entry::message, "kept");
+    test.ok(!quiet.enabled("app", LogLevel.critical));
+    test.ok(kept.enabled("app", LogLevel.debug));
+    test.ok(BroadcastLogs(quiet, kept).enabled("app", LogLevel.info));
+    test.ok(!BroadcastLogs(quiet, quiet).enabled("app", LogLevel.info));
+    test.ok(!FallbackLogs(primary: quiet, fallback: kept).enabled("app", LogLevel.info));
+    test.ok(FallbackLogs(primary: kept, fallback: quiet).enabled("app", LogLevel.info));
+    test.ok(!BestEffortLogs(quiet).enabled("app", LogLevel.error));
 }
 
 hidden object DrainProbe does LogWriting {
@@ -328,14 +300,14 @@ hidden object DrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
     async drain() is void {
         count.replace(count.value() + 1);
         if failing {
-            throw LogCollectionLimit.exceeded;
+            throw LogError.full;
         }
     }
 }
@@ -344,11 +316,11 @@ async test "combined destinations drain every branch and preserve failure policy
     let count = Atomic(0);
     let first = DrainProbe(count: count, failing: true);
     let second = DrainProbe(count);
-    test.throws(LogDeliveryFailure) {
+    test.throws(LogError) {
         await BroadcastLogs(first, second).drain();
     };
     test.is(count.value(), 2);
-    test.throws(LogDeliveryFailure) {
+    test.throws(LogError) {
         await FallbackLogs(primary: first, fallback: second).drain();
     };
     test.is(count.value(), 4);
@@ -356,4 +328,9 @@ async test "combined destinations drain every branch and preserve failure policy
     await quiet.drain();
     test.is(count.value(), 5);
     test.is(quiet.failures(), 1);
+    let kept = CollectedLogs();
+    kept.write(ProbedRecord("kept").record());
+    await kept.drain();
+    await DiscardingLogs().drain();
+    test.is(kept.size(), 1);
 }

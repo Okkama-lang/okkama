@@ -307,8 +307,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     /// `acc + [a, b] + more` on a builder: literal elements are pushed, other
-    /// arrays appended, map literal entries put; parts evaluate in order.
+    /// arrays appended, map literal entries put; parts evaluate in order. The
+    /// entries of a map are put after all of them are computed: they may read
+    /// the accumulator, which has none of them yet (#1698).
     fn grow_builder(&mut self, mut builder: Typed, parts: &[&'r thir::Expr], span: Span) -> Result<Out> {
+        let mut computed = Vec::new();
         for part in parts {
             match (&builder.ty, &part.kind) {
                 (Type::Builder(element), thir::ExprKind::Array(items))
@@ -344,12 +347,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             return Ok(Out::Diverged);
                         };
                         let value = self.normalize(&value, &value_type, span);
-                        self.hand_to_builder_home(&value, span);
-                        builder = self.emit(
-                            InstKind::MapBuilderPut { builder: builder.value, key: key.value, value: value.value },
-                            builder.ty.clone(),
-                            span,
-                        );
+                        computed.push((key, value));
                     }
                 }
                 _ => {
@@ -359,6 +357,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     ));
                 }
             }
+        }
+        for (key, value) in computed {
+            self.hand_to_builder_home(&value, span);
+            builder = self.emit(
+                InstKind::MapBuilderPut { builder: builder.value, key: key.value, value: value.value },
+                builder.ty.clone(),
+                span,
+            );
         }
         Ok(Out::Value(builder))
     }

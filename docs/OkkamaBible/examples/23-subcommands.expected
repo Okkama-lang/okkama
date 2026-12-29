@@ -1,5 +1,14 @@
-count
+tally count
 top, n = 5
 top, n = 3
-refused: CliFailure.detailed(0, "", "child command required")
-refused: CliFailure.detailed(0, "sort", "unknown child command")
+tally: a command is missing
+Try 'tally --help'.
+tally: sort: unknown command
+Try 'tally --help'.
+Usage: tally top [OPTIONS]
+
+List the most frequent words
+
+Options:
+      --n <N>  How many words
+  -h, --help   Show this help

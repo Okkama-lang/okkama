@@ -1,0 +1,10 @@
+[module]
+name = "feedback_service"
+version = "1.0.0"
+
+[build]
+entry = "main.ok"
+
+[[generate]]
+inputs = ["views/**/*.tok"]
+generator = "std:template2/generate"

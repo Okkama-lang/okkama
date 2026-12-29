@@ -1,0 +1,1728 @@
+module html v1.0.0;
+
+// HTML text: escaped, unescaped, and read tag by tag.
+//
+//     EscapedHtml("<Ada & Bob>").string();              // "&lt;Ada &amp; Bob&gt;"
+//     UnescapedHtml("caf&eacute; &lt;3").string();      // "café <3"
+//
+//     for ParsedHtml(page).tags("a") -> link {
+//         link.attribute("href") else "";
+//     }
+//     ParsedHtml(page).text();                          // the words, without scripts and styles
+//
+//     for ParsedHtml(page) -> event {
+//         match event {
+//             case HtmlEvent.start(tag) { tag.name(); }
+//             case HtmlEvent.text(text) { text; }
+//             else {}
+//         }
+//     }
+//
+// A page is read as the HTML standard's tokenizer reads it, so what is a tag here is a tag in a browser, whatever the
+// markup looks like: nothing is malformed. No tree is built: elements are not closed or moved, and the contents of
+// `svg` and `math` are read like the rest.
+
+import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "async/atomic" take Atomic;
+import "error" take InvalidArgument;
+import "strings/buffer" take TextBuffer;
+import "runtime/html" take html_escaped;
+
+// Text made safe to stand in HTML: `&`, `<`, `>` and both quotes become references, so it may go between tags and into a
+// quoted attribute.
+object EscapedHtml {
+    has origin is string;
+    has quotes is bool;
+
+    // Escapes origin; without quotes, `"` and `'` stay, which only text between tags allows.
+    EscapedHtml(origin is string, quotes is bool = true) {
+        self.origin = origin;
+        self.quotes = quotes;
+    }
+
+    // The escaped text; references in it are escaped again.
+    string() is string {
+        let escaped = html_escaped(origin, quotes);
+        if escaped.empty() {
+            origin;
+        }
+        else {
+            escaped;
+        }
+    }
+}
+
+// Text whose character references, `&amp;`, `&eacute;`, `&#233;` or `&#xE9;`, are the characters they stand for. All
+// 2231 names of the standard are known; what is not a reference stays as it is, tags too.
+object UnescapedHtml {
+    has origin is string;
+
+    // Unescapes origin.
+    UnescapedHtml(origin is string) {
+        self.origin = origin;
+    }
+
+    // The text, each reference read once: `&amp;lt;` is `&lt;`.
+    string() is string {
+        HtmlReferences(origin, false).string();
+    }
+}
+
+// What a page consists of.
+enum HtmlEvent = (
+    // A start tag.
+    start(tag is HtmlTag),
+    // An end tag, by its name in lower case.
+    end(name is string),
+    // Text with its references read, that of `title` and `textarea` too.
+    text(text is string),
+    // The contents of `script`, `style`, `iframe`, `noembed`, `noframes`, `xmp` or `plaintext`, in which nothing is a tag
+    // or a reference.
+    raw(text is string),
+    // What stands between `<!--` and `-->`, or in what a browser takes for a comment, such as `<!x>`.
+    comment(text is string),
+    // What follows the word DOCTYPE.
+    doctype(text is string),
+    // `<?target data?>`.
+    instruction(target is string, data is string)
+);
+
+// A start tag, read from a page or made to be written.
+//
+//     HtmlTag("a", ["href": "/?q=1&page=2"]).string();       // <a href="/?q=1&amp;page=2">
+object HtmlTag {
+    has tag is string;
+    has values is %string:string;
+    has closing is bool;
+
+    // The tag name with attributes, their values as they are meant; self_closing writes `/>`, which only svg and math
+    // heed.
+    HtmlTag(
+        name is string,
+        attributes is %string:string = [:],
+        self_closing is bool = false,
+    ) {
+        confirm name =~ m/^[A-Za-z][^ \t\n\r\x{c}\/>]*$/
+            else throw InvalidArgument.because("not the name of an HTML tag: " + name);
+        for attributes.keys() -> key {
+            confirm key =~ m/^[^ \t\n\r\x{c}\/>][^ \t\n\r\x{c}\/>=]*$/
+                else throw InvalidArgument.because("not the name of an HTML attribute: " + key);
+        }
+        tag = name;
+        values = attributes;
+        closing = self_closing;
+    }
+
+    // Its name, in lower case when read from a page.
+    name() is string {
+        tag;
+    }
+
+    // The names of its attributes, sorted, in lower case when read from a page.
+    names() is @string {
+        values.keys();
+    }
+
+    // Whether it has the attribute.
+    has(name is string) is bool {
+        values.has(name);
+    }
+
+    // The value of the attribute, its references read; "" when it is written without one, and nothing when it is absent.
+    attribute(name is string) is Maybe<string> {
+        if values.has(name) {
+            Maybe.some(values[name]);
+        }
+        else {
+            Maybe.none;
+        }
+    }
+
+    // Whether it ends with `/>`.
+    self_closing() is bool {
+        closing;
+    }
+
+    // The tag as HTML, the values quoted and escaped.
+    string() is string {
+        let written = values.keys().reduce("<" + tag) -> text, key {
+            text + " " + key + "=\"" + EscapedHtml(values[key]).string() + "\"";
+        };
+        if closing {
+            written + " />";
+        }
+        else {
+            written + ">";
+        }
+    }
+}
+
+// A page as a sequence of events, read as the walk goes: a walk that stops early has read no further.
+object ParsedHtml does Iterating<HtmlEvent> {
+    has origin is string;
+
+    // The page.
+    ParsedHtml(origin is string) {
+        self.origin = origin;
+    }
+
+    // The start of a walk.
+    cursor() is Cursor<HtmlEvent> {
+        self.reader().cursor(0, "");
+    }
+
+    // All the events.
+    items() is @HtmlEvent {
+        self.map() -> event {
+            event;
+        };
+    }
+
+    // The start tags of that name, in order.
+    tags(name is string) is @HtmlTag {
+        let empty is @HtmlTag = [];
+        self.reduce(empty) -> found, event {
+            match event {
+                case HtmlEvent.start(tag) {
+                    if tag.name() == name {
+                        found + [tag];
+                    }
+                    else {
+                        found;
+                    }
+                }
+                else {
+                    found;
+                }
+            }
+        };
+    }
+
+    // All the text between the tags as it stands, the title's too, without scripts, styles and comments.
+    text() is string {
+        let text = TextBuffer();
+        for self -> event {
+            match event {
+                case HtmlEvent.text(part) {
+                    text.write(part);
+                }
+                else {}
+            }
+        }
+        text.string();
+    }
+
+    hidden reader() is HtmlReader {
+        // The standard reads CRLF and CR as LF before anything else.
+        let text = if origin.contains("\r") {
+            origin.replace("\r\n", "\n").replace("\r", "\n");
+        }
+        else {
+            origin;
+        };
+        HtmlReader(text);
+    }
+}
+
+// The event a walk stands at, and where the next one begins: inside which element, when its contents are not markup.
+hidden object HtmlCursor does Cursor<HtmlEvent> {
+    has reader is HtmlReader;
+    has event is Maybe<HtmlEvent>;
+    has after is int;
+    has element is string;
+
+    HtmlCursor(:reader, :event, :after, :element);
+
+    available() is bool {
+        match event {
+            case Maybe.some(_found): true;
+            case Maybe.none: false;
+        }
+    }
+
+    item() is HtmlEvent {
+        event else throw IterationEnded.ended;
+    }
+
+    successor() is Cursor<HtmlEvent> {
+        confirm self.available() else throw IterationEnded.ended;
+        reader.cursor(after, element);
+    }
+}
+
+// What stands between `<` and `>`, and the place after it.
+hidden object HtmlTagRead {
+    has tag is string;
+    has values is %string:string;
+    has closing is bool;
+    has after is int;
+
+    HtmlTagRead(:tag, :values, :closing, :after);
+
+    name() is string {
+        tag;
+    }
+
+    start() is HtmlEvent {
+        HtmlEvent.start(HtmlTag(tag, values, closing));
+    }
+
+    end() is int {
+        after;
+    }
+}
+
+// The tokenizer of the HTML standard, section 13.2.5. Every action goes forward from a place and answers with another:
+// no character is looked at again after a tag that does not end.
+hidden object HtmlReader {
+    has origin is string;
+    has codes is @char;
+    has size is int;
+    has nul is bool;
+
+    HtmlReader(origin is string) {
+        self.origin = origin;
+        let characters = origin.characters();
+        codes = characters;
+        size = characters.size();
+        nul = origin.contains("\u{0}");
+    }
+
+    // The event that begins at a place in the contents of element, or of nothing special.
+    cursor(at is int, element is string) is HtmlCursor {
+        if element != "" {
+            let end = self.contents_end(at, element);
+            if end > at {
+                let text = self.known(at, end);
+                return self.event(
+                    if element == "title" || element == "textarea" {
+                        HtmlEvent.text(HtmlReferences(text, false).string());
+                    }
+                    else {
+                        HtmlEvent.raw(text);
+                    },
+                    end
+                );
+            }
+        }
+        let end = self.text_end(at);
+        if end > at {
+            return self.text(at, end);
+        }
+        if at >= size {
+            return self.ended();
+        }
+        let c = codes[at + 1].code();
+        if c == 47 {
+            let second = codes[at + 2].code();
+            if second == 62 {
+                return self.cursor(at + 3, "");
+            }
+            if !self.letter(second) {
+                return self.comment(at + 2, self.find(at + 2, 62), 1);
+            }
+            let read = self.tag(at + 2) else return self.ended();
+            return self.event(HtmlEvent.end(read.name()), read.end());
+        }
+        if c == 33 {
+            if self.code(at + 2) == 45 && self.code(at + 3) == 45 {
+                return self.dashed(at + 4);
+            }
+            let end = self.find(at + 2, 62);
+            if end >= at + 9 && origin.slice(at + 2, at + 9).lower() == "doctype" {
+                return self.event(HtmlEvent.doctype(self.trimmed(at + 9, end)), end + 1);
+            }
+            return self.comment(at + 2, end, 1);
+        }
+        if c == 63 {
+            return self.instruction(at + 2);
+        }
+        let read = self.tag(at + 1) else return self.ended();
+        let name = read.name();
+        HtmlCursor(
+            reader: self,
+            event: Maybe.some(read.start()),
+            after: read.end(),
+            element: if HTML_CONTENTS.has(name) {
+                name;
+            }
+            else {
+                "";
+            }
+        );
+    }
+
+    // An event, and the place after it or the end of a page that stops in it.
+    hidden event(event is HtmlEvent, after is int) is HtmlCursor {
+        let place = if after < size {
+            after;
+        }
+        else {
+            size;
+        };
+        HtmlCursor(reader: self, event: Maybe.some(event), after: place, element: "");
+    }
+
+    hidden ended() is HtmlCursor {
+        HtmlCursor(reader: self, event: Maybe.none, after: size, element: "");
+    }
+
+    // The text from at to end, and what follows an empty end tag, `</>`, of which the standard makes nothing.
+    hidden text(at is int, end is int) is HtmlCursor {
+        if self.code(end + 1) != 47 || self.code(end + 2) != 62 {
+            return self.event(
+                HtmlEvent.text(HtmlReferences(origin.slice(at, end), false).string()),
+                end
+            );
+        }
+        let text = TextBuffer();
+        let from = Atomic(at);
+        let to = Atomic(end);
+        loop {
+            text.write(HtmlReferences(origin.slice(from.value(), to.value()), false).string());
+            last if self.code(to.value() + 1) != 47 || self.code(to.value() + 2) != 62;
+            from.replace(to.value() + 3);
+            to.replace(self.text_end(from.value()));
+        }
+        self.event(HtmlEvent.text(text.string()), to.value());
+    }
+
+    hidden comment(from is int, end is int, mark is int) is HtmlCursor {
+        self.event(HtmlEvent.comment(self.known(from, end)), end + mark);
+    }
+
+    // `<?target data?>` after its `<?`. `<?xml …?>` is a comment, as is what does not begin with a target.
+    hidden instruction(from is int) is HtmlCursor {
+        if from >= size {
+            return self.ended();
+        }
+        let first = codes[from].code();
+        if !self.letter(first) && first != 95 {
+            return self.comment(from - 1, self.find(from, 62), 1);
+        }
+        let named = self.target_end(from);
+        if named >= size {
+            return self.ended();
+        }
+        let target = origin.slice(from, named);
+        let c = codes[named].code();
+        let xml = target.lower() == "xml" || target.lower() == "xml-stylesheet";
+        if xml || !(c == 62 || c == 63 || self.space(c)) {
+            return self.comment(from - 1, self.find(named, 62), 1);
+        }
+        let begin = self.space_end(named);
+        let end = self.find(begin, 62);
+        if end >= size {
+            return self.ended();
+        }
+        let finish = if end > begin && codes[end - 1].code() == 63 {
+            end - 1;
+        }
+        else {
+            end;
+        };
+        self.event(HtmlEvent.instruction(target, origin.slice(begin, finish)), end + 1);
+    }
+
+    // A comment after its `<!--`: it ends at `-->` or `--!>`, and at once with `>` or `->`.
+    hidden dashed(from is int) is HtmlCursor {
+        if self.code(from) == 62 {
+            return self.comment(from, from, 1);
+        }
+        if self.code(from) == 45 && self.code(from + 1) == 62 {
+            return self.comment(from, from, 2);
+        }
+        for from..size -> at {
+            if codes[at].code() == 45 && self.code(at + 1) == 45 {
+                let c = self.code(at + 2);
+                if c == 62 {
+                    return self.comment(from, at, 3);
+                }
+                if c == 33 && self.code(at + 3) == 62 {
+                    return self.comment(from, at, 4);
+                }
+                // The beginning of an end that the page does not finish.
+                if at + 2 == size || (c == 33 && at + 3 == size) {
+                    return self.comment(from, at, size - at);
+                }
+            }
+        }
+        if size > from && codes[size - 1].code() == 45 {
+            return self.comment(from, size - 1, 1);
+        }
+        self.comment(from, size, 0);
+    }
+
+    // A tag from its name on; nothing when the page ends in it, for then the standard drops it.
+    hidden tag(from is int) is Maybe<HtmlTagRead> {
+        let end = self.name_end(from + 1);
+        let tag = self.lower(from, end);
+        let values is %string:string = [:];
+        self.attributes(end, tag, values);
+    }
+
+    hidden attributes(
+        from is int,
+        tag is string,
+        values is %string:string,
+    ) is Maybe<HtmlTagRead> {
+        let at = self.gap_end(from);
+        if at >= size {
+            return Maybe.none;
+        }
+        if codes[at].code() == 62 {
+            return Maybe.some(
+                HtmlTagRead(
+                    tag: tag,
+                    values: values,
+                    closing: at > from && codes[at - 1].code() == 47,
+                    after: at + 1
+                )
+            );
+        }
+        let end = self.key_end(at + 1);
+        let name = self.lower(at, end);
+        let sign = self.space_end(end);
+        if self.code(sign) != 61 {
+            return self.attributes(
+                sign,
+                tag,
+                self.valued(values, name, "")
+            );
+        }
+        let begin = self.space_end(sign + 1);
+        if begin >= size {
+            return Maybe.none;
+        }
+        let quote = codes[begin].code();
+        let quoted = quote == 34 || quote == 39;
+        let start = if quoted {
+            begin + 1;
+        }
+        else {
+            begin;
+        };
+        let finish = if quoted {
+            self.find(start, quote);
+        }
+        else {
+            self.word_end(start);
+        };
+        if finish >= size {
+            return Maybe.none;
+        }
+        let value = HtmlReferences(self.known(start, finish), true).string();
+        self.attributes(
+            if quoted {
+                finish + 1;
+            }
+            else {
+                finish;
+            },
+            tag,
+            self.valued(values, name, value)
+        );
+    }
+
+    // The first of two attributes of one name counts.
+    hidden valued(
+        values is %string:string,
+        name is string,
+        value is string,
+    ) is %string:string {
+        if values.size() == 0 {
+            return [name: value];
+        }
+        if values.has(name) {
+            values;
+        }
+        else {
+            values + [name: value];
+        }
+    }
+
+    hidden code(at is int) is int {
+        if at < size {
+            codes[at].code();
+        }
+        else {
+            -1;
+        }
+    }
+
+    hidden letter(c is int) is bool {
+        (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+    }
+
+    hidden space(c is int) is bool {
+        c == 32 || c == 10 || c == 9 || c == 12;
+    }
+
+    // Where markup begins: `<` before a letter, `!`, `?`, or `/` with something after it.
+    hidden text_end(from is int) is int {
+        for from..size -> at {
+            if codes[at].code() == 60 {
+                let c = self.code(at + 1);
+                if self.letter(c) || c == 33 || c == 63 || (c == 47 && at + 2 < size) {
+                    return at;
+                }
+            }
+        }
+        size;
+    }
+
+    hidden find(from is int, c is int) is int {
+        for from..size -> at {
+            if codes[at].code() == c {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden name_end(from is int) is int {
+        for from..size -> at {
+            let c = codes[at].code();
+            if c <= 62 && (c == 62 || c == 47 || self.space(c)) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden target_end(from is int) is int {
+        for from..size -> at {
+            let c = codes[at].code();
+            if !(self.letter(c) || (c >= 48 && c <= 57) || c == 45 || c == 95) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden key_end(from is int) is int {
+        for from..size -> at {
+            let c = codes[at].code();
+            if c <= 62 && (c == 61 || c == 62 || c == 47 || self.space(c)) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden word_end(from is int) is int {
+        for from..size -> at {
+            let c = codes[at].code();
+            if c <= 62 && (c == 62 || self.space(c)) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden space_end(from is int) is int {
+        for from..size -> at {
+            if !self.space(codes[at].code()) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Past the spaces and slashes before an attribute.
+    hidden gap_end(from is int) is int {
+        for from..size -> at {
+            let c = codes[at].code();
+            if c != 47 && !self.space(c) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // A part of the page outside plain text, where the standard shows a NUL as U+FFFD.
+    hidden known(from is int, end is int) is string {
+        let part = origin.slice(from, end);
+        if nul {
+            part.replace("\u{0}", "\u{fffd}");
+        }
+        else {
+            part;
+        }
+    }
+
+    hidden trimmed(from is int, end is int) is string {
+        self.known(from, end) =~ s/^[ \t\n\x{c}]+|[ \t\n\x{c}]+$//g;
+    }
+
+    // A name with its ASCII letters in lower case; the others keep theirs.
+    hidden lower(from is int, end is int) is string {
+        for from..end -> at {
+            let c = codes[at].code();
+            if c >= 65 && c <= 90 {
+                return self.lowered(self.known(from, end));
+            }
+        }
+        self.known(from, end);
+    }
+
+    hidden lowered(name is string) is string {
+        name.characters().map() -> letter {
+            if letter.code() >= 65 && letter.code() <= 90 {
+                (letter.code() + 32).char().string();
+            }
+            else {
+                letter.string();
+            }
+        }.join("");
+    }
+
+    // Where the end tag of an element begins whose contents are not markup.
+    hidden contents_end(from is int, element is string) is int {
+        if element == "plaintext" {
+            return size;
+        }
+        if element == "script" {
+            return self.script_end(from);
+        }
+        for from..size -> at {
+            if codes[at].code() == 60 && self.code(at + 1) == 47 && self.stands(at + 2, element) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Whether the name stands at a place, in any case, with its end after it.
+    hidden stands(at is int, name is string) is bool {
+        let end = at + name.length();
+        if end >= size {
+            return false;
+        }
+        let c = codes[end].code();
+        (c == 62 || c == 47 || self.space(c)) && origin.slice(at, end).lower() == name;
+    }
+
+    // `<!--` in a script hides the end tag of a script that is written inside it, until `-->`.
+    hidden script_end(from is int) is int {
+        let commented = Atomic(false);
+        let nested = Atomic(false);
+        for from..size -> at {
+            let c = codes[at].code();
+            if c == 60 {
+                if self.code(at + 1) == 47 {
+                    if self.stands(at + 2, "script") {
+                        if !nested.value() {
+                            return at;
+                        }
+                        nested.replace(false);
+                    }
+                }
+                else {
+                    if !commented.value() {
+                        commented.replace(
+                            self.code(at + 1) == 33
+                                && self.code(at + 2) == 45
+                                && self.code(at + 3) == 45
+                        );
+                    }
+                    else {
+                        if !nested.value() && self.stands(at + 1, "script") {
+                            nested.replace(true);
+                        }
+                    }
+                }
+            }
+            else {
+                if c == 62
+                    && commented.value()
+                    && at >= from + 2
+                    && codes[at - 1].code() == 45
+                    && codes[at - 2].code() == 45 {
+                    commented.replace(false);
+                    nested.replace(false);
+                }
+            }
+        }
+        size;
+    }
+}
+
+// Text with its references read. In an attribute, a name without its `;` is no reference when `=`, a letter or a digit
+// follows, so that `?a=1&copy=2` stays an address.
+hidden object HtmlReferences {
+    has origin is string;
+    has attribute is bool;
+
+    HtmlReferences(origin is string, attribute is bool) {
+        self.origin = origin;
+        self.attribute = attribute;
+    }
+
+    string() is string {
+        if !origin.contains("&") {
+            return origin;
+        }
+        let parts = origin.split("&");
+        let read is @string = (1..parts.size()).map() -> i {
+            let part = parts[i];
+            if part.starts_with("#") {
+                self.number(part);
+            }
+            else {
+                self.name(part);
+            }
+        };
+        parts[0] + read.join("");
+    }
+
+    // What begins with a name after its `&`.
+    hidden name(part is string) is string {
+        let end = part.find(";") else -1;
+        if end > 0 && end <= 32 {
+            let found = self.meaning(part.slice(0, end + 1));
+            if found != "" {
+                return found + part.slice(end + 1, part.length());
+            }
+        }
+        // The old names stand without `;` too, the longest first: `&notit` is `¬it`.
+        let longest = if part.length() < 6 {
+            part.length();
+        }
+        else {
+            6;
+        };
+        for 0..longest -> shorter {
+            let size = longest - shorter;
+            let found = self.meaning(part.slice(0, size));
+            if found != "" {
+                if attribute && size < part.length() && self.continues(part.slice(size, size + 1)) {
+                    last;
+                }
+                return found + part.slice(size, part.length());
+            }
+        }
+        "&" + part;
+    }
+
+    hidden continues(following is string) is bool {
+        following =~ m/^[A-Za-z0-9=]/;
+    }
+
+    // What a name stands for, "" when for nothing.
+    hidden meaning(name is string) is string {
+        match name {
+            case "amp;": "&";
+            case "lt;": "<";
+            case "gt;": ">";
+            case "quot;": "\"";
+            case "nbsp;": "\u{a0}";
+            case _: self.listed(name);
+        }
+    }
+
+    hidden listed(name is string) is string {
+        let names = HTML_NAMES[name.slice(0, 1)] else return "";
+        let key = "\n" + name + " ";
+        let at = names.find(key) else return "";
+        let begin = at + key.length();
+        // One character or two, and the last line ends as the others do.
+        let end = if names.slice(begin + 1, begin + 2) == "\n" {
+            begin + 1;
+        }
+        else {
+            begin + 2;
+        };
+        names.slice(begin, end);
+    }
+
+    // What begins with a number after its `&`: `#233` or `#xE9`.
+    hidden number(part is string) is string {
+        let codes = part.characters();
+        let hexadecimal = codes.size() > 1 && (codes[1].code() == 120 || codes[1].code() == 88);
+        let begin = if hexadecimal {
+            2;
+        }
+        else {
+            1;
+        };
+        let base = if hexadecimal {
+            16;
+        }
+        else {
+            10;
+        };
+        let value = Atomic(0);
+        let end = Atomic(codes.size());
+        for begin..codes.size() -> at {
+            let digit = self.digit(codes[at].code());
+            if digit >= base {
+                end.replace(at);
+                last;
+            }
+            // Past the last code point it stays past it.
+            if value.value() <= 1114111 {
+                value.replace(value.value() * base + digit);
+            }
+        }
+        if end.value() == begin {
+            return "&" + part;
+        }
+        let code = value.value();
+        let known = if code == 0 || code > 1114111 || (code >= 55296 && code <= 57343) {
+            "\u{fffd}";
+        }
+        else {
+            (HTML_WINDOWS[code] else code).char().string();
+        };
+        let rest = if end.value() < codes.size() && codes[end.value()].code() == 59 {
+            end.value() + 1;
+        }
+        else {
+            end.value();
+        };
+        known + part.slice(rest, codes.size());
+    }
+
+    hidden digit(c is int) is int {
+        if c >= 48 && c <= 57 {
+            return c - 48;
+        }
+        if c >= 97 && c <= 102 {
+            return c - 87;
+        }
+        if c >= 65 && c <= 70 {
+            return c - 55;
+        }
+        16;
+    }
+}
+
+// The elements whose contents are not markup.
+hidden const HTML_CONTENTS = [
+    "iframe": true,
+    "noembed": true,
+    "noframes": true,
+    "plaintext": true,
+    "script": true,
+    "style": true,
+    "textarea": true,
+    "title": true,
+    "xmp": true
+];
+
+// The numbers 128 to 159 mean what they do in Windows-1252.
+hidden const HTML_WINDOWS = [
+    128: 8364,
+    130: 8218,
+    131: 402,
+    132: 8222,
+    133: 8230,
+    134: 8224,
+    135: 8225,
+    136: 710,
+    137: 8240,
+    138: 352,
+    139: 8249,
+    140: 338,
+    142: 381,
+    145: 8216,
+    146: 8217,
+    147: 8220,
+    148: 8221,
+    149: 8226,
+    150: 8211,
+    151: 8212,
+    152: 732,
+    153: 8482,
+    154: 353,
+    155: 8250,
+    156: 339,
+    158: 382,
+    159: 376
+];
+
+// The names of the standard by their first letter: each on its line, a space, and what it stands for. One text a letter
+// and not a map of 2231 names, for a program that only escapes loads this too.
+hidden const HTML_NAMES = [
+    "A": "\nAElig \u{c6}\nAElig; \u{c6}\nAMP &\nAMP; &\nAacute \u{c1}\nAacute; \u{c1}\nAbreve; \u{102}\n" +
+        "Acirc \u{c2}\nAcirc; \u{c2}\nAcy; \u{410}\nAfr; \u{1d504}\nAgrave \u{c0}\nAgrave; \u{c0}\nAlpha; \u{391}\n" +
+        "Amacr; \u{100}\nAnd; \u{2a53}\nAogon; \u{104}\nAopf; \u{1d538}\nApplyFunction; \u{2061}\nAring \u{c5}\n" +
+        "Aring; \u{c5}\nAscr; \u{1d49c}\nAssign; \u{2254}\nAtilde \u{c3}\nAtilde; \u{c3}\nAuml \u{c4}\n" +
+        "Auml; \u{c4}\n",
+    "B": "\nBackslash; \u{2216}\nBarv; \u{2ae7}\nBarwed; \u{2306}\nBcy; \u{411}\nBecause; \u{2235}\n" +
+        "Bernoullis; \u{212c}\nBeta; \u{392}\nBfr; \u{1d505}\nBopf; \u{1d539}\nBreve; \u{2d8}\nBscr; \u{212c}\n" +
+        "Bumpeq; \u{224e}\n",
+    "C": "\nCHcy; \u{427}\nCOPY \u{a9}\nCOPY; \u{a9}\nCacute; \u{106}\nCap; \u{22d2}\n" +
+        "CapitalDifferentialD; \u{2145}\nCayleys; \u{212d}\nCcaron; \u{10c}\nCcedil \u{c7}\nCcedil; \u{c7}\n" +
+        "Ccirc; \u{108}\nCconint; \u{2230}\nCdot; \u{10a}\nCedilla; \u{b8}\nCenterDot; \u{b7}\nCfr; \u{212d}\n" +
+        "Chi; \u{3a7}\nCircleDot; \u{2299}\nCircleMinus; \u{2296}\nCirclePlus; \u{2295}\nCircleTimes; \u{2297}\n" +
+        "ClockwiseContourIntegral; \u{2232}\nCloseCurlyDoubleQuote; \u{201d}\nCloseCurlyQuote; \u{2019}\n" +
+        "Colon; \u{2237}\nColone; \u{2a74}\nCongruent; \u{2261}\nConint; \u{222f}\nContourIntegral; \u{222e}\n" +
+        "Copf; \u{2102}\nCoproduct; \u{2210}\nCounterClockwiseContourIntegral; \u{2233}\nCross; \u{2a2f}\n" +
+        "Cscr; \u{1d49e}\nCup; \u{22d3}\nCupCap; \u{224d}\n",
+    "D": "\nDD; \u{2145}\nDDotrahd; \u{2911}\nDJcy; \u{402}\nDScy; \u{405}\nDZcy; \u{40f}\nDagger; \u{2021}\n" +
+        "Darr; \u{21a1}\nDashv; \u{2ae4}\nDcaron; \u{10e}\nDcy; \u{414}\nDel; \u{2207}\nDelta; \u{394}\n" +
+        "Dfr; \u{1d507}\nDiacriticalAcute; \u{b4}\nDiacriticalDot; \u{2d9}\nDiacriticalDoubleAcute; \u{2dd}\n" +
+        "DiacriticalGrave; `\nDiacriticalTilde; \u{2dc}\nDiamond; \u{22c4}\nDifferentialD; \u{2146}\n" +
+        "Dopf; \u{1d53b}\nDot; \u{a8}\nDotDot; \u{20dc}\nDotEqual; \u{2250}\nDoubleContourIntegral; \u{222f}\n" +
+        "DoubleDot; \u{a8}\nDoubleDownArrow; \u{21d3}\nDoubleLeftArrow; \u{21d0}\nDoubleLeftRightArrow; \u{21d4}\n" +
+        "DoubleLeftTee; \u{2ae4}\nDoubleLongLeftArrow; \u{27f8}\nDoubleLongLeftRightArrow; \u{27fa}\n" +
+        "DoubleLongRightArrow; \u{27f9}\nDoubleRightArrow; \u{21d2}\nDoubleRightTee; \u{22a8}\n" +
+        "DoubleUpArrow; \u{21d1}\nDoubleUpDownArrow; \u{21d5}\nDoubleVerticalBar; \u{2225}\nDownArrow; \u{2193}\n" +
+        "DownArrowBar; \u{2913}\nDownArrowUpArrow; \u{21f5}\nDownBreve; \u{311}\nDownLeftRightVector; \u{2950}\n" +
+        "DownLeftTeeVector; \u{295e}\nDownLeftVector; \u{21bd}\nDownLeftVectorBar; \u{2956}\n" +
+        "DownRightTeeVector; \u{295f}\nDownRightVector; \u{21c1}\nDownRightVectorBar; \u{2957}\nDownTee; \u{22a4}\n" +
+        "DownTeeArrow; \u{21a7}\nDownarrow; \u{21d3}\nDscr; \u{1d49f}\nDstrok; \u{110}\n",
+    "E": "\nENG; \u{14a}\nETH \u{d0}\nETH; \u{d0}\nEacute \u{c9}\nEacute; \u{c9}\nEcaron; \u{11a}\nEcirc \u{ca}\n" +
+        "Ecirc; \u{ca}\nEcy; \u{42d}\nEdot; \u{116}\nEfr; \u{1d508}\nEgrave \u{c8}\nEgrave; \u{c8}\n" +
+        "Element; \u{2208}\nEmacr; \u{112}\nEmptySmallSquare; \u{25fb}\nEmptyVerySmallSquare; \u{25ab}\n" +
+        "Eogon; \u{118}\nEopf; \u{1d53c}\nEpsilon; \u{395}\nEqual; \u{2a75}\nEqualTilde; \u{2242}\n" +
+        "Equilibrium; \u{21cc}\nEscr; \u{2130}\nEsim; \u{2a73}\nEta; \u{397}\nEuml \u{cb}\nEuml; \u{cb}\n" +
+        "Exists; \u{2203}\nExponentialE; \u{2147}\n",
+    "F": "\nFcy; \u{424}\nFfr; \u{1d509}\nFilledSmallSquare; \u{25fc}\nFilledVerySmallSquare; \u{25aa}\n" +
+        "Fopf; \u{1d53d}\nForAll; \u{2200}\nFouriertrf; \u{2131}\nFscr; \u{2131}\n",
+    "G": "\nGJcy; \u{403}\nGT >\nGT; >\nGamma; \u{393}\nGammad; \u{3dc}\nGbreve; \u{11e}\nGcedil; \u{122}\n" +
+        "Gcirc; \u{11c}\nGcy; \u{413}\nGdot; \u{120}\nGfr; \u{1d50a}\nGg; \u{22d9}\nGopf; \u{1d53e}\n" +
+        "GreaterEqual; \u{2265}\nGreaterEqualLess; \u{22db}\nGreaterFullEqual; \u{2267}\nGreaterGreater; \u{2aa2}\n" +
+        "GreaterLess; \u{2277}\nGreaterSlantEqual; \u{2a7e}\nGreaterTilde; \u{2273}\nGscr; \u{1d4a2}\n" +
+        "Gt; \u{226b}\n",
+    "H": "\nHARDcy; \u{42a}\nHacek; \u{2c7}\nHat; ^\nHcirc; \u{124}\nHfr; \u{210c}\nHilbertSpace; \u{210b}\n" +
+        "Hopf; \u{210d}\nHorizontalLine; \u{2500}\nHscr; \u{210b}\nHstrok; \u{126}\nHumpDownHump; \u{224e}\n" +
+        "HumpEqual; \u{224f}\n",
+    "I": "\nIEcy; \u{415}\nIJlig; \u{132}\nIOcy; \u{401}\nIacute \u{cd}\nIacute; \u{cd}\nIcirc \u{ce}\n" +
+        "Icirc; \u{ce}\nIcy; \u{418}\nIdot; \u{130}\nIfr; \u{2111}\nIgrave \u{cc}\nIgrave; \u{cc}\nIm; \u{2111}\n" +
+        "Imacr; \u{12a}\nImaginaryI; \u{2148}\nImplies; \u{21d2}\nInt; \u{222c}\nIntegral; \u{222b}\n" +
+        "Intersection; \u{22c2}\nInvisibleComma; \u{2063}\nInvisibleTimes; \u{2062}\nIogon; \u{12e}\n" +
+        "Iopf; \u{1d540}\nIota; \u{399}\nIscr; \u{2110}\nItilde; \u{128}\nIukcy; \u{406}\nIuml \u{cf}\n" +
+        "Iuml; \u{cf}\n",
+    "J": "\nJcirc; \u{134}\nJcy; \u{419}\nJfr; \u{1d50d}\nJopf; \u{1d541}\nJscr; \u{1d4a5}\nJsercy; \u{408}\n" +
+        "Jukcy; \u{404}\n",
+    "K": "\nKHcy; \u{425}\nKJcy; \u{40c}\nKappa; \u{39a}\nKcedil; \u{136}\nKcy; \u{41a}\nKfr; \u{1d50e}\n" +
+        "Kopf; \u{1d542}\nKscr; \u{1d4a6}\n",
+    "L": "\nLJcy; \u{409}\nLT <\nLT; <\nLacute; \u{139}\nLambda; \u{39b}\nLang; \u{27ea}\nLaplacetrf; \u{2112}\n" +
+        "Larr; \u{219e}\nLcaron; \u{13d}\nLcedil; \u{13b}\nLcy; \u{41b}\nLeftAngleBracket; \u{27e8}\n" +
+        "LeftArrow; \u{2190}\nLeftArrowBar; \u{21e4}\nLeftArrowRightArrow; \u{21c6}\nLeftCeiling; \u{2308}\n" +
+        "LeftDoubleBracket; \u{27e6}\nLeftDownTeeVector; \u{2961}\nLeftDownVector; \u{21c3}\n" +
+        "LeftDownVectorBar; \u{2959}\nLeftFloor; \u{230a}\nLeftRightArrow; \u{2194}\nLeftRightVector; \u{294e}\n" +
+        "LeftTee; \u{22a3}\nLeftTeeArrow; \u{21a4}\nLeftTeeVector; \u{295a}\nLeftTriangle; \u{22b2}\n" +
+        "LeftTriangleBar; \u{29cf}\nLeftTriangleEqual; \u{22b4}\nLeftUpDownVector; \u{2951}\n" +
+        "LeftUpTeeVector; \u{2960}\nLeftUpVector; \u{21bf}\nLeftUpVectorBar; \u{2958}\nLeftVector; \u{21bc}\n" +
+        "LeftVectorBar; \u{2952}\nLeftarrow; \u{21d0}\nLeftrightarrow; \u{21d4}\nLessEqualGreater; \u{22da}\n" +
+        "LessFullEqual; \u{2266}\nLessGreater; \u{2276}\nLessLess; \u{2aa1}\nLessSlantEqual; \u{2a7d}\n" +
+        "LessTilde; \u{2272}\nLfr; \u{1d50f}\nLl; \u{22d8}\nLleftarrow; \u{21da}\nLmidot; \u{13f}\n" +
+        "LongLeftArrow; \u{27f5}\nLongLeftRightArrow; \u{27f7}\nLongRightArrow; \u{27f6}\nLongleftarrow; \u{27f8}\n" +
+        "Longleftrightarrow; \u{27fa}\nLongrightarrow; \u{27f9}\nLopf; \u{1d543}\nLowerLeftArrow; \u{2199}\n" +
+        "LowerRightArrow; \u{2198}\nLscr; \u{2112}\nLsh; \u{21b0}\nLstrok; \u{141}\nLt; \u{226a}\n",
+    "M": "\nMap; \u{2905}\nMcy; \u{41c}\nMediumSpace; \u{205f}\nMellintrf; \u{2133}\nMfr; \u{1d510}\n" +
+        "MinusPlus; \u{2213}\nMopf; \u{1d544}\nMscr; \u{2133}\nMu; \u{39c}\n",
+    "N": "\nNJcy; \u{40a}\nNacute; \u{143}\nNcaron; \u{147}\nNcedil; \u{145}\nNcy; \u{41d}\n" +
+        "NegativeMediumSpace; \u{200b}\nNegativeThickSpace; \u{200b}\nNegativeThinSpace; \u{200b}\n" +
+        "NegativeVeryThinSpace; \u{200b}\nNestedGreaterGreater; \u{226b}\nNestedLessLess; \u{226a}\n" +
+        "NewLine; \u{a}\nNfr; \u{1d511}\nNoBreak; \u{2060}\nNonBreakingSpace; \u{a0}\nNopf; \u{2115}\n" +
+        "Not; \u{2aec}\nNotCongruent; \u{2262}\nNotCupCap; \u{226d}\nNotDoubleVerticalBar; \u{2226}\n" +
+        "NotElement; \u{2209}\nNotEqual; \u{2260}\nNotEqualTilde; \u{2242}\u{338}\nNotExists; \u{2204}\n" +
+        "NotGreater; \u{226f}\nNotGreaterEqual; \u{2271}\nNotGreaterFullEqual; \u{2267}\u{338}\n" +
+        "NotGreaterGreater; \u{226b}\u{338}\nNotGreaterLess; \u{2279}\nNotGreaterSlantEqual; \u{2a7e}\u{338}\n" +
+        "NotGreaterTilde; \u{2275}\nNotHumpDownHump; \u{224e}\u{338}\nNotHumpEqual; \u{224f}\u{338}\n" +
+        "NotLeftTriangle; \u{22ea}\nNotLeftTriangleBar; \u{29cf}\u{338}\nNotLeftTriangleEqual; \u{22ec}\n" +
+        "NotLess; \u{226e}\nNotLessEqual; \u{2270}\nNotLessGreater; \u{2278}\nNotLessLess; \u{226a}\u{338}\n" +
+        "NotLessSlantEqual; \u{2a7d}\u{338}\nNotLessTilde; \u{2274}\nNotNestedGreaterGreater; \u{2aa2}\u{338}\n" +
+        "NotNestedLessLess; \u{2aa1}\u{338}\nNotPrecedes; \u{2280}\nNotPrecedesEqual; \u{2aaf}\u{338}\n" +
+        "NotPrecedesSlantEqual; \u{22e0}\nNotReverseElement; \u{220c}\nNotRightTriangle; \u{22eb}\n" +
+        "NotRightTriangleBar; \u{29d0}\u{338}\nNotRightTriangleEqual; \u{22ed}\nNotSquareSubset; \u{228f}\u{338}\n" +
+        "NotSquareSubsetEqual; \u{22e2}\nNotSquareSuperset; \u{2290}\u{338}\nNotSquareSupersetEqual; \u{22e3}\n" +
+        "NotSubset; \u{2282}\u{20d2}\nNotSubsetEqual; \u{2288}\nNotSucceeds; \u{2281}\n" +
+        "NotSucceedsEqual; \u{2ab0}\u{338}\nNotSucceedsSlantEqual; \u{22e1}\nNotSucceedsTilde; \u{227f}\u{338}\n" +
+        "NotSuperset; \u{2283}\u{20d2}\nNotSupersetEqual; \u{2289}\nNotTilde; \u{2241}\nNotTildeEqual; \u{2244}\n" +
+        "NotTildeFullEqual; \u{2247}\nNotTildeTilde; \u{2249}\nNotVerticalBar; \u{2224}\nNscr; \u{1d4a9}\n" +
+        "Ntilde \u{d1}\nNtilde; \u{d1}\nNu; \u{39d}\n",
+    "O": "\nOElig; \u{152}\nOacute \u{d3}\nOacute; \u{d3}\nOcirc \u{d4}\nOcirc; \u{d4}\nOcy; \u{41e}\n" +
+        "Odblac; \u{150}\nOfr; \u{1d512}\nOgrave \u{d2}\nOgrave; \u{d2}\nOmacr; \u{14c}\nOmega; \u{3a9}\n" +
+        "Omicron; \u{39f}\nOopf; \u{1d546}\nOpenCurlyDoubleQuote; \u{201c}\nOpenCurlyQuote; \u{2018}\n" +
+        "Or; \u{2a54}\nOscr; \u{1d4aa}\nOslash \u{d8}\nOslash; \u{d8}\nOtilde \u{d5}\nOtilde; \u{d5}\n" +
+        "Otimes; \u{2a37}\nOuml \u{d6}\nOuml; \u{d6}\nOverBar; \u{203e}\nOverBrace; \u{23de}\n" +
+        "OverBracket; \u{23b4}\nOverParenthesis; \u{23dc}\n",
+    "P": "\nPartialD; \u{2202}\nPcy; \u{41f}\nPfr; \u{1d513}\nPhi; \u{3a6}\nPi; \u{3a0}\nPlusMinus; \u{b1}\n" +
+        "Poincareplane; \u{210c}\nPopf; \u{2119}\nPr; \u{2abb}\nPrecedes; \u{227a}\nPrecedesEqual; \u{2aaf}\n" +
+        "PrecedesSlantEqual; \u{227c}\nPrecedesTilde; \u{227e}\nPrime; \u{2033}\nProduct; \u{220f}\n" +
+        "Proportion; \u{2237}\nProportional; \u{221d}\nPscr; \u{1d4ab}\nPsi; \u{3a8}\n",
+    "Q": "\nQUOT \u{22}\nQUOT; \u{22}\nQfr; \u{1d514}\nQopf; \u{211a}\nQscr; \u{1d4ac}\n",
+    "R": "\nRBarr; \u{2910}\nREG \u{ae}\nREG; \u{ae}\nRacute; \u{154}\nRang; \u{27eb}\nRarr; \u{21a0}\n" +
+        "Rarrtl; \u{2916}\nRcaron; \u{158}\nRcedil; \u{156}\nRcy; \u{420}\nRe; \u{211c}\nReverseElement; \u{220b}\n" +
+        "ReverseEquilibrium; \u{21cb}\nReverseUpEquilibrium; \u{296f}\nRfr; \u{211c}\nRho; \u{3a1}\n" +
+        "RightAngleBracket; \u{27e9}\nRightArrow; \u{2192}\nRightArrowBar; \u{21e5}\n" +
+        "RightArrowLeftArrow; \u{21c4}\nRightCeiling; \u{2309}\nRightDoubleBracket; \u{27e7}\n" +
+        "RightDownTeeVector; \u{295d}\nRightDownVector; \u{21c2}\nRightDownVectorBar; \u{2955}\n" +
+        "RightFloor; \u{230b}\nRightTee; \u{22a2}\nRightTeeArrow; \u{21a6}\nRightTeeVector; \u{295b}\n" +
+        "RightTriangle; \u{22b3}\nRightTriangleBar; \u{29d0}\nRightTriangleEqual; \u{22b5}\n" +
+        "RightUpDownVector; \u{294f}\nRightUpTeeVector; \u{295c}\nRightUpVector; \u{21be}\n" +
+        "RightUpVectorBar; \u{2954}\nRightVector; \u{21c0}\nRightVectorBar; \u{2953}\nRightarrow; \u{21d2}\n" +
+        "Ropf; \u{211d}\nRoundImplies; \u{2970}\nRrightarrow; \u{21db}\nRscr; \u{211b}\nRsh; \u{21b1}\n" +
+        "RuleDelayed; \u{29f4}\n",
+    "S": "\nSHCHcy; \u{429}\nSHcy; \u{428}\nSOFTcy; \u{42c}\nSacute; \u{15a}\nSc; \u{2abc}\nScaron; \u{160}\n" +
+        "Scedil; \u{15e}\nScirc; \u{15c}\nScy; \u{421}\nSfr; \u{1d516}\nShortDownArrow; \u{2193}\n" +
+        "ShortLeftArrow; \u{2190}\nShortRightArrow; \u{2192}\nShortUpArrow; \u{2191}\nSigma; \u{3a3}\n" +
+        "SmallCircle; \u{2218}\nSopf; \u{1d54a}\nSqrt; \u{221a}\nSquare; \u{25a1}\nSquareIntersection; \u{2293}\n" +
+        "SquareSubset; \u{228f}\nSquareSubsetEqual; \u{2291}\nSquareSuperset; \u{2290}\n" +
+        "SquareSupersetEqual; \u{2292}\nSquareUnion; \u{2294}\nSscr; \u{1d4ae}\nStar; \u{22c6}\nSub; \u{22d0}\n" +
+        "Subset; \u{22d0}\nSubsetEqual; \u{2286}\nSucceeds; \u{227b}\nSucceedsEqual; \u{2ab0}\n" +
+        "SucceedsSlantEqual; \u{227d}\nSucceedsTilde; \u{227f}\nSuchThat; \u{220b}\nSum; \u{2211}\nSup; \u{22d1}\n" +
+        "Superset; \u{2283}\nSupersetEqual; \u{2287}\nSupset; \u{22d1}\n",
+    "T": "\nTHORN \u{de}\nTHORN; \u{de}\nTRADE; \u{2122}\nTSHcy; \u{40b}\nTScy; \u{426}\nTab; \u{9}\nTau; \u{3a4}\n" +
+        "Tcaron; \u{164}\nTcedil; \u{162}\nTcy; \u{422}\nTfr; \u{1d517}\nTherefore; \u{2234}\nTheta; \u{398}\n" +
+        "ThickSpace; \u{205f}\u{200a}\nThinSpace; \u{2009}\nTilde; \u{223c}\nTildeEqual; \u{2243}\n" +
+        "TildeFullEqual; \u{2245}\nTildeTilde; \u{2248}\nTopf; \u{1d54b}\nTripleDot; \u{20db}\nTscr; \u{1d4af}\n" +
+        "Tstrok; \u{166}\n",
+    "U": "\nUacute \u{da}\nUacute; \u{da}\nUarr; \u{219f}\nUarrocir; \u{2949}\nUbrcy; \u{40e}\nUbreve; \u{16c}\n" +
+        "Ucirc \u{db}\nUcirc; \u{db}\nUcy; \u{423}\nUdblac; \u{170}\nUfr; \u{1d518}\nUgrave \u{d9}\n" +
+        "Ugrave; \u{d9}\nUmacr; \u{16a}\nUnderBar; _\nUnderBrace; \u{23df}\nUnderBracket; \u{23b5}\n" +
+        "UnderParenthesis; \u{23dd}\nUnion; \u{22c3}\nUnionPlus; \u{228e}\nUogon; \u{172}\nUopf; \u{1d54c}\n" +
+        "UpArrow; \u{2191}\nUpArrowBar; \u{2912}\nUpArrowDownArrow; \u{21c5}\nUpDownArrow; \u{2195}\n" +
+        "UpEquilibrium; \u{296e}\nUpTee; \u{22a5}\nUpTeeArrow; \u{21a5}\nUparrow; \u{21d1}\nUpdownarrow; \u{21d5}\n" +
+        "UpperLeftArrow; \u{2196}\nUpperRightArrow; \u{2197}\nUpsi; \u{3d2}\nUpsilon; \u{3a5}\nUring; \u{16e}\n" +
+        "Uscr; \u{1d4b0}\nUtilde; \u{168}\nUuml \u{dc}\nUuml; \u{dc}\n",
+    "V": "\nVDash; \u{22ab}\nVbar; \u{2aeb}\nVcy; \u{412}\nVdash; \u{22a9}\nVdashl; \u{2ae6}\nVee; \u{22c1}\n" +
+        "Verbar; \u{2016}\nVert; \u{2016}\nVerticalBar; \u{2223}\nVerticalLine; |\nVerticalSeparator; \u{2758}\n" +
+        "VerticalTilde; \u{2240}\nVeryThinSpace; \u{200a}\nVfr; \u{1d519}\nVopf; \u{1d54d}\nVscr; \u{1d4b1}\n" +
+        "Vvdash; \u{22aa}\n",
+    "W": "\nWcirc; \u{174}\nWedge; \u{22c0}\nWfr; \u{1d51a}\nWopf; \u{1d54e}\nWscr; \u{1d4b2}\n",
+    "X": "\nXfr; \u{1d51b}\nXi; \u{39e}\nXopf; \u{1d54f}\nXscr; \u{1d4b3}\n",
+    "Y": "\nYAcy; \u{42f}\nYIcy; \u{407}\nYUcy; \u{42e}\nYacute \u{dd}\nYacute; \u{dd}\nYcirc; \u{176}\n" +
+        "Ycy; \u{42b}\nYfr; \u{1d51c}\nYopf; \u{1d550}\nYscr; \u{1d4b4}\nYuml; \u{178}\n",
+    "Z": "\nZHcy; \u{416}\nZacute; \u{179}\nZcaron; \u{17d}\nZcy; \u{417}\nZdot; \u{17b}\nZeroWidthSpace; \u{200b}\n" +
+        "Zeta; \u{396}\nZfr; \u{2128}\nZopf; \u{2124}\nZscr; \u{1d4b5}\n",
+    "a": "\naacute \u{e1}\naacute; \u{e1}\nabreve; \u{103}\nac; \u{223e}\nacE; \u{223e}\u{333}\nacd; \u{223f}\n" +
+        "acirc \u{e2}\nacirc; \u{e2}\nacute \u{b4}\nacute; \u{b4}\nacy; \u{430}\naelig \u{e6}\naelig; \u{e6}\n" +
+        "af; \u{2061}\nafr; \u{1d51e}\nagrave \u{e0}\nagrave; \u{e0}\nalefsym; \u{2135}\naleph; \u{2135}\n" +
+        "alpha; \u{3b1}\namacr; \u{101}\namalg; \u{2a3f}\namp &\namp; &\nand; \u{2227}\nandand; \u{2a55}\n" +
+        "andd; \u{2a5c}\nandslope; \u{2a58}\nandv; \u{2a5a}\nang; \u{2220}\nange; \u{29a4}\nangle; \u{2220}\n" +
+        "angmsd; \u{2221}\nangmsdaa; \u{29a8}\nangmsdab; \u{29a9}\nangmsdac; \u{29aa}\nangmsdad; \u{29ab}\n" +
+        "angmsdae; \u{29ac}\nangmsdaf; \u{29ad}\nangmsdag; \u{29ae}\nangmsdah; \u{29af}\nangrt; \u{221f}\n" +
+        "angrtvb; \u{22be}\nangrtvbd; \u{299d}\nangsph; \u{2222}\nangst; \u{c5}\nangzarr; \u{237c}\n" +
+        "aogon; \u{105}\naopf; \u{1d552}\nap; \u{2248}\napE; \u{2a70}\napacir; \u{2a6f}\nape; \u{224a}\n" +
+        "apid; \u{224b}\napos; '\napprox; \u{2248}\napproxeq; \u{224a}\naring \u{e5}\naring; \u{e5}\n" +
+        "ascr; \u{1d4b6}\nast; *\nasymp; \u{2248}\nasympeq; \u{224d}\natilde \u{e3}\natilde; \u{e3}\nauml \u{e4}\n" +
+        "auml; \u{e4}\nawconint; \u{2233}\nawint; \u{2a11}\n",
+    "b": "\nbNot; \u{2aed}\nbackcong; \u{224c}\nbackepsilon; \u{3f6}\nbackprime; \u{2035}\nbacksim; \u{223d}\n" +
+        "backsimeq; \u{22cd}\nbarvee; \u{22bd}\nbarwed; \u{2305}\nbarwedge; \u{2305}\nbbrk; \u{23b5}\n" +
+        "bbrktbrk; \u{23b6}\nbcong; \u{224c}\nbcy; \u{431}\nbdquo; \u{201e}\nbecaus; \u{2235}\nbecause; \u{2235}\n" +
+        "bemptyv; \u{29b0}\nbepsi; \u{3f6}\nbernou; \u{212c}\nbeta; \u{3b2}\nbeth; \u{2136}\nbetween; \u{226c}\n" +
+        "bfr; \u{1d51f}\nbigcap; \u{22c2}\nbigcirc; \u{25ef}\nbigcup; \u{22c3}\nbigodot; \u{2a00}\n" +
+        "bigoplus; \u{2a01}\nbigotimes; \u{2a02}\nbigsqcup; \u{2a06}\nbigstar; \u{2605}\n" +
+        "bigtriangledown; \u{25bd}\nbigtriangleup; \u{25b3}\nbiguplus; \u{2a04}\nbigvee; \u{22c1}\n" +
+        "bigwedge; \u{22c0}\nbkarow; \u{290d}\nblacklozenge; \u{29eb}\nblacksquare; \u{25aa}\n" +
+        "blacktriangle; \u{25b4}\nblacktriangledown; \u{25be}\nblacktriangleleft; \u{25c2}\n" +
+        "blacktriangleright; \u{25b8}\nblank; \u{2423}\nblk12; \u{2592}\nblk14; \u{2591}\nblk34; \u{2593}\n" +
+        "block; \u{2588}\nbne; =\u{20e5}\nbnequiv; \u{2261}\u{20e5}\nbnot; \u{2310}\nbopf; \u{1d553}\n" +
+        "bot; \u{22a5}\nbottom; \u{22a5}\nbowtie; \u{22c8}\nboxDL; \u{2557}\nboxDR; \u{2554}\nboxDl; \u{2556}\n" +
+        "boxDr; \u{2553}\nboxH; \u{2550}\nboxHD; \u{2566}\nboxHU; \u{2569}\nboxHd; \u{2564}\nboxHu; \u{2567}\n" +
+        "boxUL; \u{255d}\nboxUR; \u{255a}\nboxUl; \u{255c}\nboxUr; \u{2559}\nboxV; \u{2551}\nboxVH; \u{256c}\n" +
+        "boxVL; \u{2563}\nboxVR; \u{2560}\nboxVh; \u{256b}\nboxVl; \u{2562}\nboxVr; \u{255f}\nboxbox; \u{29c9}\n" +
+        "boxdL; \u{2555}\nboxdR; \u{2552}\nboxdl; \u{2510}\nboxdr; \u{250c}\nboxh; \u{2500}\nboxhD; \u{2565}\n" +
+        "boxhU; \u{2568}\nboxhd; \u{252c}\nboxhu; \u{2534}\nboxminus; \u{229f}\nboxplus; \u{229e}\n" +
+        "boxtimes; \u{22a0}\nboxuL; \u{255b}\nboxuR; \u{2558}\nboxul; \u{2518}\nboxur; \u{2514}\nboxv; \u{2502}\n" +
+        "boxvH; \u{256a}\nboxvL; \u{2561}\nboxvR; \u{255e}\nboxvh; \u{253c}\nboxvl; \u{2524}\nboxvr; \u{251c}\n" +
+        "bprime; \u{2035}\nbreve; \u{2d8}\nbrvbar \u{a6}\nbrvbar; \u{a6}\nbscr; \u{1d4b7}\nbsemi; \u{204f}\n" +
+        "bsim; \u{223d}\nbsime; \u{22cd}\nbsol; \u{5c}\nbsolb; \u{29c5}\nbsolhsub; \u{27c8}\nbull; \u{2022}\n" +
+        "bullet; \u{2022}\nbump; \u{224e}\nbumpE; \u{2aae}\nbumpe; \u{224f}\nbumpeq; \u{224f}\n",
+    "c": "\ncacute; \u{107}\ncap; \u{2229}\ncapand; \u{2a44}\ncapbrcup; \u{2a49}\ncapcap; \u{2a4b}\n" +
+        "capcup; \u{2a47}\ncapdot; \u{2a40}\ncaps; \u{2229}\u{fe00}\ncaret; \u{2041}\ncaron; \u{2c7}\n" +
+        "ccaps; \u{2a4d}\nccaron; \u{10d}\nccedil \u{e7}\nccedil; \u{e7}\nccirc; \u{109}\nccups; \u{2a4c}\n" +
+        "ccupssm; \u{2a50}\ncdot; \u{10b}\ncedil \u{b8}\ncedil; \u{b8}\ncemptyv; \u{29b2}\ncent \u{a2}\n" +
+        "cent; \u{a2}\ncenterdot; \u{b7}\ncfr; \u{1d520}\nchcy; \u{447}\ncheck; \u{2713}\ncheckmark; \u{2713}\n" +
+        "chi; \u{3c7}\ncir; \u{25cb}\ncirE; \u{29c3}\ncirc; \u{2c6}\ncirceq; \u{2257}\ncirclearrowleft; \u{21ba}\n" +
+        "circlearrowright; \u{21bb}\ncircledR; \u{ae}\ncircledS; \u{24c8}\ncircledast; \u{229b}\n" +
+        "circledcirc; \u{229a}\ncircleddash; \u{229d}\ncire; \u{2257}\ncirfnint; \u{2a10}\ncirmid; \u{2aef}\n" +
+        "cirscir; \u{29c2}\nclubs; \u{2663}\nclubsuit; \u{2663}\ncolon; :\ncolone; \u{2254}\ncoloneq; \u{2254}\n" +
+        "comma; ,\ncommat; @\ncomp; \u{2201}\ncompfn; \u{2218}\ncomplement; \u{2201}\ncomplexes; \u{2102}\n" +
+        "cong; \u{2245}\ncongdot; \u{2a6d}\nconint; \u{222e}\ncopf; \u{1d554}\ncoprod; \u{2210}\ncopy \u{a9}\n" +
+        "copy; \u{a9}\ncopysr; \u{2117}\ncrarr; \u{21b5}\ncross; \u{2717}\ncscr; \u{1d4b8}\ncsub; \u{2acf}\n" +
+        "csube; \u{2ad1}\ncsup; \u{2ad0}\ncsupe; \u{2ad2}\nctdot; \u{22ef}\ncudarrl; \u{2938}\ncudarrr; \u{2935}\n" +
+        "cuepr; \u{22de}\ncuesc; \u{22df}\ncularr; \u{21b6}\ncularrp; \u{293d}\ncup; \u{222a}\ncupbrcap; \u{2a48}\n" +
+        "cupcap; \u{2a46}\ncupcup; \u{2a4a}\ncupdot; \u{228d}\ncupor; \u{2a45}\ncups; \u{222a}\u{fe00}\n" +
+        "curarr; \u{21b7}\ncurarrm; \u{293c}\ncurlyeqprec; \u{22de}\ncurlyeqsucc; \u{22df}\ncurlyvee; \u{22ce}\n" +
+        "curlywedge; \u{22cf}\ncurren \u{a4}\ncurren; \u{a4}\ncurvearrowleft; \u{21b6}\ncurvearrowright; \u{21b7}\n" +
+        "cuvee; \u{22ce}\ncuwed; \u{22cf}\ncwconint; \u{2232}\ncwint; \u{2231}\ncylcty; \u{232d}\n",
+    "d": "\ndArr; \u{21d3}\ndHar; \u{2965}\ndagger; \u{2020}\ndaleth; \u{2138}\ndarr; \u{2193}\ndash; \u{2010}\n" +
+        "dashv; \u{22a3}\ndbkarow; \u{290f}\ndblac; \u{2dd}\ndcaron; \u{10f}\ndcy; \u{434}\ndd; \u{2146}\n" +
+        "ddagger; \u{2021}\nddarr; \u{21ca}\nddotseq; \u{2a77}\ndeg \u{b0}\ndeg; \u{b0}\ndelta; \u{3b4}\n" +
+        "demptyv; \u{29b1}\ndfisht; \u{297f}\ndfr; \u{1d521}\ndharl; \u{21c3}\ndharr; \u{21c2}\ndiam; \u{22c4}\n" +
+        "diamond; \u{22c4}\ndiamondsuit; \u{2666}\ndiams; \u{2666}\ndie; \u{a8}\ndigamma; \u{3dd}\n" +
+        "disin; \u{22f2}\ndiv; \u{f7}\ndivide \u{f7}\ndivide; \u{f7}\ndivideontimes; \u{22c7}\ndivonx; \u{22c7}\n" +
+        "djcy; \u{452}\ndlcorn; \u{231e}\ndlcrop; \u{230d}\ndollar; $\ndopf; \u{1d555}\ndot; \u{2d9}\n" +
+        "doteq; \u{2250}\ndoteqdot; \u{2251}\ndotminus; \u{2238}\ndotplus; \u{2214}\ndotsquare; \u{22a1}\n" +
+        "doublebarwedge; \u{2306}\ndownarrow; \u{2193}\ndowndownarrows; \u{21ca}\ndownharpoonleft; \u{21c3}\n" +
+        "downharpoonright; \u{21c2}\ndrbkarow; \u{2910}\ndrcorn; \u{231f}\ndrcrop; \u{230c}\ndscr; \u{1d4b9}\n" +
+        "dscy; \u{455}\ndsol; \u{29f6}\ndstrok; \u{111}\ndtdot; \u{22f1}\ndtri; \u{25bf}\ndtrif; \u{25be}\n" +
+        "duarr; \u{21f5}\nduhar; \u{296f}\ndwangle; \u{29a6}\ndzcy; \u{45f}\ndzigrarr; \u{27ff}\n",
+    "e": "\neDDot; \u{2a77}\neDot; \u{2251}\neacute \u{e9}\neacute; \u{e9}\neaster; \u{2a6e}\necaron; \u{11b}\n" +
+        "ecir; \u{2256}\necirc \u{ea}\necirc; \u{ea}\necolon; \u{2255}\necy; \u{44d}\nedot; \u{117}\nee; \u{2147}\n" +
+        "efDot; \u{2252}\nefr; \u{1d522}\neg; \u{2a9a}\negrave \u{e8}\negrave; \u{e8}\negs; \u{2a96}\n" +
+        "egsdot; \u{2a98}\nel; \u{2a99}\nelinters; \u{23e7}\nell; \u{2113}\nels; \u{2a95}\nelsdot; \u{2a97}\n" +
+        "emacr; \u{113}\nempty; \u{2205}\nemptyset; \u{2205}\nemptyv; \u{2205}\nemsp13; \u{2004}\n" +
+        "emsp14; \u{2005}\nemsp; \u{2003}\neng; \u{14b}\nensp; \u{2002}\neogon; \u{119}\neopf; \u{1d556}\n" +
+        "epar; \u{22d5}\neparsl; \u{29e3}\neplus; \u{2a71}\nepsi; \u{3b5}\nepsilon; \u{3b5}\nepsiv; \u{3f5}\n" +
+        "eqcirc; \u{2256}\neqcolon; \u{2255}\neqsim; \u{2242}\neqslantgtr; \u{2a96}\neqslantless; \u{2a95}\n" +
+        "equals; =\nequest; \u{225f}\nequiv; \u{2261}\nequivDD; \u{2a78}\neqvparsl; \u{29e5}\nerDot; \u{2253}\n" +
+        "erarr; \u{2971}\nescr; \u{212f}\nesdot; \u{2250}\nesim; \u{2242}\neta; \u{3b7}\neth \u{f0}\neth; \u{f0}\n" +
+        "euml \u{eb}\neuml; \u{eb}\neuro; \u{20ac}\nexcl; !\nexist; \u{2203}\nexpectation; \u{2130}\n" +
+        "exponentiale; \u{2147}\n",
+    "f": "\nfallingdotseq; \u{2252}\nfcy; \u{444}\nfemale; \u{2640}\nffilig; \u{fb03}\nfflig; \u{fb00}\n" +
+        "ffllig; \u{fb04}\nffr; \u{1d523}\nfilig; \u{fb01}\nfjlig; fj\nflat; \u{266d}\nfllig; \u{fb02}\n" +
+        "fltns; \u{25b1}\nfnof; \u{192}\nfopf; \u{1d557}\nforall; \u{2200}\nfork; \u{22d4}\nforkv; \u{2ad9}\n" +
+        "fpartint; \u{2a0d}\nfrac12 \u{bd}\nfrac12; \u{bd}\nfrac13; \u{2153}\nfrac14 \u{bc}\nfrac14; \u{bc}\n" +
+        "frac15; \u{2155}\nfrac16; \u{2159}\nfrac18; \u{215b}\nfrac23; \u{2154}\nfrac25; \u{2156}\nfrac34 \u{be}\n" +
+        "frac34; \u{be}\nfrac35; \u{2157}\nfrac38; \u{215c}\nfrac45; \u{2158}\nfrac56; \u{215a}\nfrac58; \u{215d}\n" +
+        "frac78; \u{215e}\nfrasl; \u{2044}\nfrown; \u{2322}\nfscr; \u{1d4bb}\n",
+    "g": "\ngE; \u{2267}\ngEl; \u{2a8c}\ngacute; \u{1f5}\ngamma; \u{3b3}\ngammad; \u{3dd}\ngap; \u{2a86}\n" +
+        "gbreve; \u{11f}\ngcirc; \u{11d}\ngcy; \u{433}\ngdot; \u{121}\nge; \u{2265}\ngel; \u{22db}\ngeq; \u{2265}\n" +
+        "geqq; \u{2267}\ngeqslant; \u{2a7e}\nges; \u{2a7e}\ngescc; \u{2aa9}\ngesdot; \u{2a80}\ngesdoto; \u{2a82}\n" +
+        "gesdotol; \u{2a84}\ngesl; \u{22db}\u{fe00}\ngesles; \u{2a94}\ngfr; \u{1d524}\ngg; \u{226b}\n" +
+        "ggg; \u{22d9}\ngimel; \u{2137}\ngjcy; \u{453}\ngl; \u{2277}\nglE; \u{2a92}\ngla; \u{2aa5}\nglj; \u{2aa4}\n" +
+        "gnE; \u{2269}\ngnap; \u{2a8a}\ngnapprox; \u{2a8a}\ngne; \u{2a88}\ngneq; \u{2a88}\ngneqq; \u{2269}\n" +
+        "gnsim; \u{22e7}\ngopf; \u{1d558}\ngrave; `\ngscr; \u{210a}\ngsim; \u{2273}\ngsime; \u{2a8e}\n" +
+        "gsiml; \u{2a90}\ngt >\ngt; >\ngtcc; \u{2aa7}\ngtcir; \u{2a7a}\ngtdot; \u{22d7}\ngtlPar; \u{2995}\n" +
+        "gtquest; \u{2a7c}\ngtrapprox; \u{2a86}\ngtrarr; \u{2978}\ngtrdot; \u{22d7}\ngtreqless; \u{22db}\n" +
+        "gtreqqless; \u{2a8c}\ngtrless; \u{2277}\ngtrsim; \u{2273}\ngvertneqq; \u{2269}\u{fe00}\n" +
+        "gvnE; \u{2269}\u{fe00}\n",
+    "h": "\nhArr; \u{21d4}\nhairsp; \u{200a}\nhalf; \u{bd}\nhamilt; \u{210b}\nhardcy; \u{44a}\nharr; \u{2194}\n" +
+        "harrcir; \u{2948}\nharrw; \u{21ad}\nhbar; \u{210f}\nhcirc; \u{125}\nhearts; \u{2665}\n" +
+        "heartsuit; \u{2665}\nhellip; \u{2026}\nhercon; \u{22b9}\nhfr; \u{1d525}\nhksearow; \u{2925}\n" +
+        "hkswarow; \u{2926}\nhoarr; \u{21ff}\nhomtht; \u{223b}\nhookleftarrow; \u{21a9}\nhookrightarrow; \u{21aa}\n" +
+        "hopf; \u{1d559}\nhorbar; \u{2015}\nhscr; \u{1d4bd}\nhslash; \u{210f}\nhstrok; \u{127}\nhybull; \u{2043}\n" +
+        "hyphen; \u{2010}\n",
+    "i": "\niacute \u{ed}\niacute; \u{ed}\nic; \u{2063}\nicirc \u{ee}\nicirc; \u{ee}\nicy; \u{438}\niecy; \u{435}\n" +
+        "iexcl \u{a1}\niexcl; \u{a1}\niff; \u{21d4}\nifr; \u{1d526}\nigrave \u{ec}\nigrave; \u{ec}\nii; \u{2148}\n" +
+        "iiiint; \u{2a0c}\niiint; \u{222d}\niinfin; \u{29dc}\niiota; \u{2129}\nijlig; \u{133}\nimacr; \u{12b}\n" +
+        "image; \u{2111}\nimagline; \u{2110}\nimagpart; \u{2111}\nimath; \u{131}\nimof; \u{22b7}\nimped; \u{1b5}\n" +
+        "in; \u{2208}\nincare; \u{2105}\ninfin; \u{221e}\ninfintie; \u{29dd}\ninodot; \u{131}\nint; \u{222b}\n" +
+        "intcal; \u{22ba}\nintegers; \u{2124}\nintercal; \u{22ba}\nintlarhk; \u{2a17}\nintprod; \u{2a3c}\n" +
+        "iocy; \u{451}\niogon; \u{12f}\niopf; \u{1d55a}\niota; \u{3b9}\niprod; \u{2a3c}\niquest \u{bf}\n" +
+        "iquest; \u{bf}\niscr; \u{1d4be}\nisin; \u{2208}\nisinE; \u{22f9}\nisindot; \u{22f5}\nisins; \u{22f4}\n" +
+        "isinsv; \u{22f3}\nisinv; \u{2208}\nit; \u{2062}\nitilde; \u{129}\niukcy; \u{456}\niuml \u{ef}\n" +
+        "iuml; \u{ef}\n",
+    "j": "\njcirc; \u{135}\njcy; \u{439}\njfr; \u{1d527}\njmath; \u{237}\njopf; \u{1d55b}\njscr; \u{1d4bf}\n" +
+        "jsercy; \u{458}\njukcy; \u{454}\n",
+    "k": "\nkappa; \u{3ba}\nkappav; \u{3f0}\nkcedil; \u{137}\nkcy; \u{43a}\nkfr; \u{1d528}\nkgreen; \u{138}\n" +
+        "khcy; \u{445}\nkjcy; \u{45c}\nkopf; \u{1d55c}\nkscr; \u{1d4c0}\n",
+    "l": "\nlAarr; \u{21da}\nlArr; \u{21d0}\nlAtail; \u{291b}\nlBarr; \u{290e}\nlE; \u{2266}\nlEg; \u{2a8b}\n" +
+        "lHar; \u{2962}\nlacute; \u{13a}\nlaemptyv; \u{29b4}\nlagran; \u{2112}\nlambda; \u{3bb}\nlang; \u{27e8}\n" +
+        "langd; \u{2991}\nlangle; \u{27e8}\nlap; \u{2a85}\nlaquo \u{ab}\nlaquo; \u{ab}\nlarr; \u{2190}\n" +
+        "larrb; \u{21e4}\nlarrbfs; \u{291f}\nlarrfs; \u{291d}\nlarrhk; \u{21a9}\nlarrlp; \u{21ab}\n" +
+        "larrpl; \u{2939}\nlarrsim; \u{2973}\nlarrtl; \u{21a2}\nlat; \u{2aab}\nlatail; \u{2919}\nlate; \u{2aad}\n" +
+        "lates; \u{2aad}\u{fe00}\nlbarr; \u{290c}\nlbbrk; \u{2772}\nlbrace; {\nlbrack; [\nlbrke; \u{298b}\n" +
+        "lbrksld; \u{298f}\nlbrkslu; \u{298d}\nlcaron; \u{13e}\nlcedil; \u{13c}\nlceil; \u{2308}\nlcub; {\n" +
+        "lcy; \u{43b}\nldca; \u{2936}\nldquo; \u{201c}\nldquor; \u{201e}\nldrdhar; \u{2967}\nldrushar; \u{294b}\n" +
+        "ldsh; \u{21b2}\nle; \u{2264}\nleftarrow; \u{2190}\nleftarrowtail; \u{21a2}\nleftharpoondown; \u{21bd}\n" +
+        "leftharpoonup; \u{21bc}\nleftleftarrows; \u{21c7}\nleftrightarrow; \u{2194}\nleftrightarrows; \u{21c6}\n" +
+        "leftrightharpoons; \u{21cb}\nleftrightsquigarrow; \u{21ad}\nleftthreetimes; \u{22cb}\nleg; \u{22da}\n" +
+        "leq; \u{2264}\nleqq; \u{2266}\nleqslant; \u{2a7d}\nles; \u{2a7d}\nlescc; \u{2aa8}\nlesdot; \u{2a7f}\n" +
+        "lesdoto; \u{2a81}\nlesdotor; \u{2a83}\nlesg; \u{22da}\u{fe00}\nlesges; \u{2a93}\nlessapprox; \u{2a85}\n" +
+        "lessdot; \u{22d6}\nlesseqgtr; \u{22da}\nlesseqqgtr; \u{2a8b}\nlessgtr; \u{2276}\nlesssim; \u{2272}\n" +
+        "lfisht; \u{297c}\nlfloor; \u{230a}\nlfr; \u{1d529}\nlg; \u{2276}\nlgE; \u{2a91}\nlhard; \u{21bd}\n" +
+        "lharu; \u{21bc}\nlharul; \u{296a}\nlhblk; \u{2584}\nljcy; \u{459}\nll; \u{226a}\nllarr; \u{21c7}\n" +
+        "llcorner; \u{231e}\nllhard; \u{296b}\nlltri; \u{25fa}\nlmidot; \u{140}\nlmoust; \u{23b0}\n" +
+        "lmoustache; \u{23b0}\nlnE; \u{2268}\nlnap; \u{2a89}\nlnapprox; \u{2a89}\nlne; \u{2a87}\nlneq; \u{2a87}\n" +
+        "lneqq; \u{2268}\nlnsim; \u{22e6}\nloang; \u{27ec}\nloarr; \u{21fd}\nlobrk; \u{27e6}\n" +
+        "longleftarrow; \u{27f5}\nlongleftrightarrow; \u{27f7}\nlongmapsto; \u{27fc}\nlongrightarrow; \u{27f6}\n" +
+        "looparrowleft; \u{21ab}\nlooparrowright; \u{21ac}\nlopar; \u{2985}\nlopf; \u{1d55d}\nloplus; \u{2a2d}\n" +
+        "lotimes; \u{2a34}\nlowast; \u{2217}\nlowbar; _\nloz; \u{25ca}\nlozenge; \u{25ca}\nlozf; \u{29eb}\n" +
+        "lpar; (\nlparlt; \u{2993}\nlrarr; \u{21c6}\nlrcorner; \u{231f}\nlrhar; \u{21cb}\nlrhard; \u{296d}\n" +
+        "lrm; \u{200e}\nlrtri; \u{22bf}\nlsaquo; \u{2039}\nlscr; \u{1d4c1}\nlsh; \u{21b0}\nlsim; \u{2272}\n" +
+        "lsime; \u{2a8d}\nlsimg; \u{2a8f}\nlsqb; [\nlsquo; \u{2018}\nlsquor; \u{201a}\nlstrok; \u{142}\nlt <\n" +
+        "lt; <\nltcc; \u{2aa6}\nltcir; \u{2a79}\nltdot; \u{22d6}\nlthree; \u{22cb}\nltimes; \u{22c9}\n" +
+        "ltlarr; \u{2976}\nltquest; \u{2a7b}\nltrPar; \u{2996}\nltri; \u{25c3}\nltrie; \u{22b4}\nltrif; \u{25c2}\n" +
+        "lurdshar; \u{294a}\nluruhar; \u{2966}\nlvertneqq; \u{2268}\u{fe00}\nlvnE; \u{2268}\u{fe00}\n",
+    "m": "\nmDDot; \u{223a}\nmacr \u{af}\nmacr; \u{af}\nmale; \u{2642}\nmalt; \u{2720}\nmaltese; \u{2720}\n" +
+        "map; \u{21a6}\nmapsto; \u{21a6}\nmapstodown; \u{21a7}\nmapstoleft; \u{21a4}\nmapstoup; \u{21a5}\n" +
+        "marker; \u{25ae}\nmcomma; \u{2a29}\nmcy; \u{43c}\nmdash; \u{2014}\nmeasuredangle; \u{2221}\n" +
+        "mfr; \u{1d52a}\nmho; \u{2127}\nmicro \u{b5}\nmicro; \u{b5}\nmid; \u{2223}\nmidast; *\nmidcir; \u{2af0}\n" +
+        "middot \u{b7}\nmiddot; \u{b7}\nminus; \u{2212}\nminusb; \u{229f}\nminusd; \u{2238}\nminusdu; \u{2a2a}\n" +
+        "mlcp; \u{2adb}\nmldr; \u{2026}\nmnplus; \u{2213}\nmodels; \u{22a7}\nmopf; \u{1d55e}\nmp; \u{2213}\n" +
+        "mscr; \u{1d4c2}\nmstpos; \u{223e}\nmu; \u{3bc}\nmultimap; \u{22b8}\nmumap; \u{22b8}\n",
+    "n": "\nnGg; \u{22d9}\u{338}\nnGt; \u{226b}\u{20d2}\nnGtv; \u{226b}\u{338}\nnLeftarrow; \u{21cd}\n" +
+        "nLeftrightarrow; \u{21ce}\nnLl; \u{22d8}\u{338}\nnLt; \u{226a}\u{20d2}\nnLtv; \u{226a}\u{338}\n" +
+        "nRightarrow; \u{21cf}\nnVDash; \u{22af}\nnVdash; \u{22ae}\nnabla; \u{2207}\nnacute; \u{144}\n" +
+        "nang; \u{2220}\u{20d2}\nnap; \u{2249}\nnapE; \u{2a70}\u{338}\nnapid; \u{224b}\u{338}\nnapos; \u{149}\n" +
+        "napprox; \u{2249}\nnatur; \u{266e}\nnatural; \u{266e}\nnaturals; \u{2115}\nnbsp \u{a0}\nnbsp; \u{a0}\n" +
+        "nbump; \u{224e}\u{338}\nnbumpe; \u{224f}\u{338}\nncap; \u{2a43}\nncaron; \u{148}\nncedil; \u{146}\n" +
+        "ncong; \u{2247}\nncongdot; \u{2a6d}\u{338}\nncup; \u{2a42}\nncy; \u{43d}\nndash; \u{2013}\nne; \u{2260}\n" +
+        "neArr; \u{21d7}\nnearhk; \u{2924}\nnearr; \u{2197}\nnearrow; \u{2197}\nnedot; \u{2250}\u{338}\n" +
+        "nequiv; \u{2262}\nnesear; \u{2928}\nnesim; \u{2242}\u{338}\nnexist; \u{2204}\nnexists; \u{2204}\n" +
+        "nfr; \u{1d52b}\nngE; \u{2267}\u{338}\nnge; \u{2271}\nngeq; \u{2271}\nngeqq; \u{2267}\u{338}\n" +
+        "ngeqslant; \u{2a7e}\u{338}\nnges; \u{2a7e}\u{338}\nngsim; \u{2275}\nngt; \u{226f}\nngtr; \u{226f}\n" +
+        "nhArr; \u{21ce}\nnharr; \u{21ae}\nnhpar; \u{2af2}\nni; \u{220b}\nnis; \u{22fc}\nnisd; \u{22fa}\n" +
+        "niv; \u{220b}\nnjcy; \u{45a}\nnlArr; \u{21cd}\nnlE; \u{2266}\u{338}\nnlarr; \u{219a}\nnldr; \u{2025}\n" +
+        "nle; \u{2270}\nnleftarrow; \u{219a}\nnleftrightarrow; \u{21ae}\nnleq; \u{2270}\nnleqq; \u{2266}\u{338}\n" +
+        "nleqslant; \u{2a7d}\u{338}\nnles; \u{2a7d}\u{338}\nnless; \u{226e}\nnlsim; \u{2274}\nnlt; \u{226e}\n" +
+        "nltri; \u{22ea}\nnltrie; \u{22ec}\nnmid; \u{2224}\nnopf; \u{1d55f}\nnot \u{ac}\nnot; \u{ac}\n" +
+        "notin; \u{2209}\nnotinE; \u{22f9}\u{338}\nnotindot; \u{22f5}\u{338}\nnotinva; \u{2209}\n" +
+        "notinvb; \u{22f7}\nnotinvc; \u{22f6}\nnotni; \u{220c}\nnotniva; \u{220c}\nnotnivb; \u{22fe}\n" +
+        "notnivc; \u{22fd}\nnpar; \u{2226}\nnparallel; \u{2226}\nnparsl; \u{2afd}\u{20e5}\nnpart; \u{2202}\u{338}\n" +
+        "npolint; \u{2a14}\nnpr; \u{2280}\nnprcue; \u{22e0}\nnpre; \u{2aaf}\u{338}\nnprec; \u{2280}\n" +
+        "npreceq; \u{2aaf}\u{338}\nnrArr; \u{21cf}\nnrarr; \u{219b}\nnrarrc; \u{2933}\u{338}\n" +
+        "nrarrw; \u{219d}\u{338}\nnrightarrow; \u{219b}\nnrtri; \u{22eb}\nnrtrie; \u{22ed}\nnsc; \u{2281}\n" +
+        "nsccue; \u{22e1}\nnsce; \u{2ab0}\u{338}\nnscr; \u{1d4c3}\nnshortmid; \u{2224}\nnshortparallel; \u{2226}\n" +
+        "nsim; \u{2241}\nnsime; \u{2244}\nnsimeq; \u{2244}\nnsmid; \u{2224}\nnspar; \u{2226}\nnsqsube; \u{22e2}\n" +
+        "nsqsupe; \u{22e3}\nnsub; \u{2284}\nnsubE; \u{2ac5}\u{338}\nnsube; \u{2288}\nnsubset; \u{2282}\u{20d2}\n" +
+        "nsubseteq; \u{2288}\nnsubseteqq; \u{2ac5}\u{338}\nnsucc; \u{2281}\nnsucceq; \u{2ab0}\u{338}\n" +
+        "nsup; \u{2285}\nnsupE; \u{2ac6}\u{338}\nnsupe; \u{2289}\nnsupset; \u{2283}\u{20d2}\nnsupseteq; \u{2289}\n" +
+        "nsupseteqq; \u{2ac6}\u{338}\nntgl; \u{2279}\nntilde \u{f1}\nntilde; \u{f1}\nntlg; \u{2278}\n" +
+        "ntriangleleft; \u{22ea}\nntrianglelefteq; \u{22ec}\nntriangleright; \u{22eb}\nntrianglerighteq; \u{22ed}\n" +
+        "nu; \u{3bd}\nnum; #\nnumero; \u{2116}\nnumsp; \u{2007}\nnvDash; \u{22ad}\nnvHarr; \u{2904}\n" +
+        "nvap; \u{224d}\u{20d2}\nnvdash; \u{22ac}\nnvge; \u{2265}\u{20d2}\nnvgt; >\u{20d2}\nnvinfin; \u{29de}\n" +
+        "nvlArr; \u{2902}\nnvle; \u{2264}\u{20d2}\nnvlt; <\u{20d2}\nnvltrie; \u{22b4}\u{20d2}\nnvrArr; \u{2903}\n" +
+        "nvrtrie; \u{22b5}\u{20d2}\nnvsim; \u{223c}\u{20d2}\nnwArr; \u{21d6}\nnwarhk; \u{2923}\nnwarr; \u{2196}\n" +
+        "nwarrow; \u{2196}\nnwnear; \u{2927}\n",
+    "o": "\noS; \u{24c8}\noacute \u{f3}\noacute; \u{f3}\noast; \u{229b}\nocir; \u{229a}\nocirc \u{f4}\n" +
+        "ocirc; \u{f4}\nocy; \u{43e}\nodash; \u{229d}\nodblac; \u{151}\nodiv; \u{2a38}\nodot; \u{2299}\n" +
+        "odsold; \u{29bc}\noelig; \u{153}\nofcir; \u{29bf}\nofr; \u{1d52c}\nogon; \u{2db}\nograve \u{f2}\n" +
+        "ograve; \u{f2}\nogt; \u{29c1}\nohbar; \u{29b5}\nohm; \u{3a9}\noint; \u{222e}\nolarr; \u{21ba}\n" +
+        "olcir; \u{29be}\nolcross; \u{29bb}\noline; \u{203e}\nolt; \u{29c0}\nomacr; \u{14d}\nomega; \u{3c9}\n" +
+        "omicron; \u{3bf}\nomid; \u{29b6}\nominus; \u{2296}\noopf; \u{1d560}\nopar; \u{29b7}\noperp; \u{29b9}\n" +
+        "oplus; \u{2295}\nor; \u{2228}\norarr; \u{21bb}\nord; \u{2a5d}\norder; \u{2134}\norderof; \u{2134}\n" +
+        "ordf \u{aa}\nordf; \u{aa}\nordm \u{ba}\nordm; \u{ba}\norigof; \u{22b6}\noror; \u{2a56}\n" +
+        "orslope; \u{2a57}\norv; \u{2a5b}\noscr; \u{2134}\noslash \u{f8}\noslash; \u{f8}\nosol; \u{2298}\n" +
+        "otilde \u{f5}\notilde; \u{f5}\notimes; \u{2297}\notimesas; \u{2a36}\nouml \u{f6}\nouml; \u{f6}\n" +
+        "ovbar; \u{233d}\n",
+    "p": "\npar; \u{2225}\npara \u{b6}\npara; \u{b6}\nparallel; \u{2225}\nparsim; \u{2af3}\nparsl; \u{2afd}\n" +
+        "part; \u{2202}\npcy; \u{43f}\npercnt; %\nperiod; .\npermil; \u{2030}\nperp; \u{22a5}\npertenk; \u{2031}\n" +
+        "pfr; \u{1d52d}\nphi; \u{3c6}\nphiv; \u{3d5}\nphmmat; \u{2133}\nphone; \u{260e}\npi; \u{3c0}\n" +
+        "pitchfork; \u{22d4}\npiv; \u{3d6}\nplanck; \u{210f}\nplanckh; \u{210e}\nplankv; \u{210f}\nplus; +\n" +
+        "plusacir; \u{2a23}\nplusb; \u{229e}\npluscir; \u{2a22}\nplusdo; \u{2214}\nplusdu; \u{2a25}\n" +
+        "pluse; \u{2a72}\nplusmn \u{b1}\nplusmn; \u{b1}\nplussim; \u{2a26}\nplustwo; \u{2a27}\npm; \u{b1}\n" +
+        "pointint; \u{2a15}\npopf; \u{1d561}\npound \u{a3}\npound; \u{a3}\npr; \u{227a}\nprE; \u{2ab3}\n" +
+        "prap; \u{2ab7}\nprcue; \u{227c}\npre; \u{2aaf}\nprec; \u{227a}\nprecapprox; \u{2ab7}\n" +
+        "preccurlyeq; \u{227c}\npreceq; \u{2aaf}\nprecnapprox; \u{2ab9}\nprecneqq; \u{2ab5}\nprecnsim; \u{22e8}\n" +
+        "precsim; \u{227e}\nprime; \u{2032}\nprimes; \u{2119}\nprnE; \u{2ab5}\nprnap; \u{2ab9}\nprnsim; \u{22e8}\n" +
+        "prod; \u{220f}\nprofalar; \u{232e}\nprofline; \u{2312}\nprofsurf; \u{2313}\nprop; \u{221d}\n" +
+        "propto; \u{221d}\nprsim; \u{227e}\nprurel; \u{22b0}\npscr; \u{1d4c5}\npsi; \u{3c8}\npuncsp; \u{2008}\n",
+    "q": "\nqfr; \u{1d52e}\nqint; \u{2a0c}\nqopf; \u{1d562}\nqprime; \u{2057}\nqscr; \u{1d4c6}\n" +
+        "quaternions; \u{210d}\nquatint; \u{2a16}\nquest; ?\nquesteq; \u{225f}\nquot \u{22}\nquot; \u{22}\n",
+    "r": "\nrAarr; \u{21db}\nrArr; \u{21d2}\nrAtail; \u{291c}\nrBarr; \u{290f}\nrHar; \u{2964}\n" +
+        "race; \u{223d}\u{331}\nracute; \u{155}\nradic; \u{221a}\nraemptyv; \u{29b3}\nrang; \u{27e9}\n" +
+        "rangd; \u{2992}\nrange; \u{29a5}\nrangle; \u{27e9}\nraquo \u{bb}\nraquo; \u{bb}\nrarr; \u{2192}\n" +
+        "rarrap; \u{2975}\nrarrb; \u{21e5}\nrarrbfs; \u{2920}\nrarrc; \u{2933}\nrarrfs; \u{291e}\n" +
+        "rarrhk; \u{21aa}\nrarrlp; \u{21ac}\nrarrpl; \u{2945}\nrarrsim; \u{2974}\nrarrtl; \u{21a3}\n" +
+        "rarrw; \u{219d}\nratail; \u{291a}\nratio; \u{2236}\nrationals; \u{211a}\nrbarr; \u{290d}\n" +
+        "rbbrk; \u{2773}\nrbrace; }\nrbrack; ]\nrbrke; \u{298c}\nrbrksld; \u{298e}\nrbrkslu; \u{2990}\n" +
+        "rcaron; \u{159}\nrcedil; \u{157}\nrceil; \u{2309}\nrcub; }\nrcy; \u{440}\nrdca; \u{2937}\n" +
+        "rdldhar; \u{2969}\nrdquo; \u{201d}\nrdquor; \u{201d}\nrdsh; \u{21b3}\nreal; \u{211c}\nrealine; \u{211b}\n" +
+        "realpart; \u{211c}\nreals; \u{211d}\nrect; \u{25ad}\nreg \u{ae}\nreg; \u{ae}\nrfisht; \u{297d}\n" +
+        "rfloor; \u{230b}\nrfr; \u{1d52f}\nrhard; \u{21c1}\nrharu; \u{21c0}\nrharul; \u{296c}\nrho; \u{3c1}\n" +
+        "rhov; \u{3f1}\nrightarrow; \u{2192}\nrightarrowtail; \u{21a3}\nrightharpoondown; \u{21c1}\n" +
+        "rightharpoonup; \u{21c0}\nrightleftarrows; \u{21c4}\nrightleftharpoons; \u{21cc}\n" +
+        "rightrightarrows; \u{21c9}\nrightsquigarrow; \u{219d}\nrightthreetimes; \u{22cc}\nring; \u{2da}\n" +
+        "risingdotseq; \u{2253}\nrlarr; \u{21c4}\nrlhar; \u{21cc}\nrlm; \u{200f}\nrmoust; \u{23b1}\n" +
+        "rmoustache; \u{23b1}\nrnmid; \u{2aee}\nroang; \u{27ed}\nroarr; \u{21fe}\nrobrk; \u{27e7}\n" +
+        "ropar; \u{2986}\nropf; \u{1d563}\nroplus; \u{2a2e}\nrotimes; \u{2a35}\nrpar; )\nrpargt; \u{2994}\n" +
+        "rppolint; \u{2a12}\nrrarr; \u{21c9}\nrsaquo; \u{203a}\nrscr; \u{1d4c7}\nrsh; \u{21b1}\nrsqb; ]\n" +
+        "rsquo; \u{2019}\nrsquor; \u{2019}\nrthree; \u{22cc}\nrtimes; \u{22ca}\nrtri; \u{25b9}\nrtrie; \u{22b5}\n" +
+        "rtrif; \u{25b8}\nrtriltri; \u{29ce}\nruluhar; \u{2968}\nrx; \u{211e}\n",
+    "s": "\nsacute; \u{15b}\nsbquo; \u{201a}\nsc; \u{227b}\nscE; \u{2ab4}\nscap; \u{2ab8}\nscaron; \u{161}\n" +
+        "sccue; \u{227d}\nsce; \u{2ab0}\nscedil; \u{15f}\nscirc; \u{15d}\nscnE; \u{2ab6}\nscnap; \u{2aba}\n" +
+        "scnsim; \u{22e9}\nscpolint; \u{2a13}\nscsim; \u{227f}\nscy; \u{441}\nsdot; \u{22c5}\nsdotb; \u{22a1}\n" +
+        "sdote; \u{2a66}\nseArr; \u{21d8}\nsearhk; \u{2925}\nsearr; \u{2198}\nsearrow; \u{2198}\nsect \u{a7}\n" +
+        "sect; \u{a7}\nsemi; ;\nseswar; \u{2929}\nsetminus; \u{2216}\nsetmn; \u{2216}\nsext; \u{2736}\n" +
+        "sfr; \u{1d530}\nsfrown; \u{2322}\nsharp; \u{266f}\nshchcy; \u{449}\nshcy; \u{448}\nshortmid; \u{2223}\n" +
+        "shortparallel; \u{2225}\nshy \u{ad}\nshy; \u{ad}\nsigma; \u{3c3}\nsigmaf; \u{3c2}\nsigmav; \u{3c2}\n" +
+        "sim; \u{223c}\nsimdot; \u{2a6a}\nsime; \u{2243}\nsimeq; \u{2243}\nsimg; \u{2a9e}\nsimgE; \u{2aa0}\n" +
+        "siml; \u{2a9d}\nsimlE; \u{2a9f}\nsimne; \u{2246}\nsimplus; \u{2a24}\nsimrarr; \u{2972}\nslarr; \u{2190}\n" +
+        "smallsetminus; \u{2216}\nsmashp; \u{2a33}\nsmeparsl; \u{29e4}\nsmid; \u{2223}\nsmile; \u{2323}\n" +
+        "smt; \u{2aaa}\nsmte; \u{2aac}\nsmtes; \u{2aac}\u{fe00}\nsoftcy; \u{44c}\nsol; /\nsolb; \u{29c4}\n" +
+        "solbar; \u{233f}\nsopf; \u{1d564}\nspades; \u{2660}\nspadesuit; \u{2660}\nspar; \u{2225}\n" +
+        "sqcap; \u{2293}\nsqcaps; \u{2293}\u{fe00}\nsqcup; \u{2294}\nsqcups; \u{2294}\u{fe00}\nsqsub; \u{228f}\n" +
+        "sqsube; \u{2291}\nsqsubset; \u{228f}\nsqsubseteq; \u{2291}\nsqsup; \u{2290}\nsqsupe; \u{2292}\n" +
+        "sqsupset; \u{2290}\nsqsupseteq; \u{2292}\nsqu; \u{25a1}\nsquare; \u{25a1}\nsquarf; \u{25aa}\n" +
+        "squf; \u{25aa}\nsrarr; \u{2192}\nsscr; \u{1d4c8}\nssetmn; \u{2216}\nssmile; \u{2323}\nsstarf; \u{22c6}\n" +
+        "star; \u{2606}\nstarf; \u{2605}\nstraightepsilon; \u{3f5}\nstraightphi; \u{3d5}\nstrns; \u{af}\n" +
+        "sub; \u{2282}\nsubE; \u{2ac5}\nsubdot; \u{2abd}\nsube; \u{2286}\nsubedot; \u{2ac3}\nsubmult; \u{2ac1}\n" +
+        "subnE; \u{2acb}\nsubne; \u{228a}\nsubplus; \u{2abf}\nsubrarr; \u{2979}\nsubset; \u{2282}\n" +
+        "subseteq; \u{2286}\nsubseteqq; \u{2ac5}\nsubsetneq; \u{228a}\nsubsetneqq; \u{2acb}\nsubsim; \u{2ac7}\n" +
+        "subsub; \u{2ad5}\nsubsup; \u{2ad3}\nsucc; \u{227b}\nsuccapprox; \u{2ab8}\nsucccurlyeq; \u{227d}\n" +
+        "succeq; \u{2ab0}\nsuccnapprox; \u{2aba}\nsuccneqq; \u{2ab6}\nsuccnsim; \u{22e9}\nsuccsim; \u{227f}\n" +
+        "sum; \u{2211}\nsung; \u{266a}\nsup1 \u{b9}\nsup1; \u{b9}\nsup2 \u{b2}\nsup2; \u{b2}\nsup3 \u{b3}\n" +
+        "sup3; \u{b3}\nsup; \u{2283}\nsupE; \u{2ac6}\nsupdot; \u{2abe}\nsupdsub; \u{2ad8}\nsupe; \u{2287}\n" +
+        "supedot; \u{2ac4}\nsuphsol; \u{27c9}\nsuphsub; \u{2ad7}\nsuplarr; \u{297b}\nsupmult; \u{2ac2}\n" +
+        "supnE; \u{2acc}\nsupne; \u{228b}\nsupplus; \u{2ac0}\nsupset; \u{2283}\nsupseteq; \u{2287}\n" +
+        "supseteqq; \u{2ac6}\nsupsetneq; \u{228b}\nsupsetneqq; \u{2acc}\nsupsim; \u{2ac8}\nsupsub; \u{2ad4}\n" +
+        "supsup; \u{2ad6}\nswArr; \u{21d9}\nswarhk; \u{2926}\nswarr; \u{2199}\nswarrow; \u{2199}\n" +
+        "swnwar; \u{292a}\nszlig \u{df}\nszlig; \u{df}\n",
+    "t": "\ntarget; \u{2316}\ntau; \u{3c4}\ntbrk; \u{23b4}\ntcaron; \u{165}\ntcedil; \u{163}\ntcy; \u{442}\n" +
+        "tdot; \u{20db}\ntelrec; \u{2315}\ntfr; \u{1d531}\nthere4; \u{2234}\ntherefore; \u{2234}\ntheta; \u{3b8}\n" +
+        "thetasym; \u{3d1}\nthetav; \u{3d1}\nthickapprox; \u{2248}\nthicksim; \u{223c}\nthinsp; \u{2009}\n" +
+        "thkap; \u{2248}\nthksim; \u{223c}\nthorn \u{fe}\nthorn; \u{fe}\ntilde; \u{2dc}\ntimes \u{d7}\n" +
+        "times; \u{d7}\ntimesb; \u{22a0}\ntimesbar; \u{2a31}\ntimesd; \u{2a30}\ntint; \u{222d}\ntoea; \u{2928}\n" +
+        "top; \u{22a4}\ntopbot; \u{2336}\ntopcir; \u{2af1}\ntopf; \u{1d565}\ntopfork; \u{2ada}\ntosa; \u{2929}\n" +
+        "tprime; \u{2034}\ntrade; \u{2122}\ntriangle; \u{25b5}\ntriangledown; \u{25bf}\ntriangleleft; \u{25c3}\n" +
+        "trianglelefteq; \u{22b4}\ntriangleq; \u{225c}\ntriangleright; \u{25b9}\ntrianglerighteq; \u{22b5}\n" +
+        "tridot; \u{25ec}\ntrie; \u{225c}\ntriminus; \u{2a3a}\ntriplus; \u{2a39}\ntrisb; \u{29cd}\n" +
+        "tritime; \u{2a3b}\ntrpezium; \u{23e2}\ntscr; \u{1d4c9}\ntscy; \u{446}\ntshcy; \u{45b}\ntstrok; \u{167}\n" +
+        "twixt; \u{226c}\ntwoheadleftarrow; \u{219e}\ntwoheadrightarrow; \u{21a0}\n",
+    "u": "\nuArr; \u{21d1}\nuHar; \u{2963}\nuacute \u{fa}\nuacute; \u{fa}\nuarr; \u{2191}\nubrcy; \u{45e}\n" +
+        "ubreve; \u{16d}\nucirc \u{fb}\nucirc; \u{fb}\nucy; \u{443}\nudarr; \u{21c5}\nudblac; \u{171}\n" +
+        "udhar; \u{296e}\nufisht; \u{297e}\nufr; \u{1d532}\nugrave \u{f9}\nugrave; \u{f9}\nuharl; \u{21bf}\n" +
+        "uharr; \u{21be}\nuhblk; \u{2580}\nulcorn; \u{231c}\nulcorner; \u{231c}\nulcrop; \u{230f}\n" +
+        "ultri; \u{25f8}\numacr; \u{16b}\numl \u{a8}\numl; \u{a8}\nuogon; \u{173}\nuopf; \u{1d566}\n" +
+        "uparrow; \u{2191}\nupdownarrow; \u{2195}\nupharpoonleft; \u{21bf}\nupharpoonright; \u{21be}\n" +
+        "uplus; \u{228e}\nupsi; \u{3c5}\nupsih; \u{3d2}\nupsilon; \u{3c5}\nupuparrows; \u{21c8}\nurcorn; \u{231d}\n" +
+        "urcorner; \u{231d}\nurcrop; \u{230e}\nuring; \u{16f}\nurtri; \u{25f9}\nuscr; \u{1d4ca}\nutdot; \u{22f0}\n" +
+        "utilde; \u{169}\nutri; \u{25b5}\nutrif; \u{25b4}\nuuarr; \u{21c8}\nuuml \u{fc}\nuuml; \u{fc}\n" +
+        "uwangle; \u{29a7}\n",
+    "v": "\nvArr; \u{21d5}\nvBar; \u{2ae8}\nvBarv; \u{2ae9}\nvDash; \u{22a8}\nvangrt; \u{299c}\n" +
+        "varepsilon; \u{3f5}\nvarkappa; \u{3f0}\nvarnothing; \u{2205}\nvarphi; \u{3d5}\nvarpi; \u{3d6}\n" +
+        "varpropto; \u{221d}\nvarr; \u{2195}\nvarrho; \u{3f1}\nvarsigma; \u{3c2}\nvarsubsetneq; \u{228a}\u{fe00}\n" +
+        "varsubsetneqq; \u{2acb}\u{fe00}\nvarsupsetneq; \u{228b}\u{fe00}\nvarsupsetneqq; \u{2acc}\u{fe00}\n" +
+        "vartheta; \u{3d1}\nvartriangleleft; \u{22b2}\nvartriangleright; \u{22b3}\nvcy; \u{432}\nvdash; \u{22a2}\n" +
+        "vee; \u{2228}\nveebar; \u{22bb}\nveeeq; \u{225a}\nvellip; \u{22ee}\nverbar; |\nvert; |\nvfr; \u{1d533}\n" +
+        "vltri; \u{22b2}\nvnsub; \u{2282}\u{20d2}\nvnsup; \u{2283}\u{20d2}\nvopf; \u{1d567}\nvprop; \u{221d}\n" +
+        "vrtri; \u{22b3}\nvscr; \u{1d4cb}\nvsubnE; \u{2acb}\u{fe00}\nvsubne; \u{228a}\u{fe00}\n" +
+        "vsupnE; \u{2acc}\u{fe00}\nvsupne; \u{228b}\u{fe00}\nvzigzag; \u{299a}\n",
+    "w": "\nwcirc; \u{175}\nwedbar; \u{2a5f}\nwedge; \u{2227}\nwedgeq; \u{2259}\nweierp; \u{2118}\nwfr; \u{1d534}\n" +
+        "wopf; \u{1d568}\nwp; \u{2118}\nwr; \u{2240}\nwreath; \u{2240}\nwscr; \u{1d4cc}\n",
+    "x": "\nxcap; \u{22c2}\nxcirc; \u{25ef}\nxcup; \u{22c3}\nxdtri; \u{25bd}\nxfr; \u{1d535}\nxhArr; \u{27fa}\n" +
+        "xharr; \u{27f7}\nxi; \u{3be}\nxlArr; \u{27f8}\nxlarr; \u{27f5}\nxmap; \u{27fc}\nxnis; \u{22fb}\n" +
+        "xodot; \u{2a00}\nxopf; \u{1d569}\nxoplus; \u{2a01}\nxotime; \u{2a02}\nxrArr; \u{27f9}\nxrarr; \u{27f6}\n" +
+        "xscr; \u{1d4cd}\nxsqcup; \u{2a06}\nxuplus; \u{2a04}\nxutri; \u{25b3}\nxvee; \u{22c1}\nxwedge; \u{22c0}\n",
+    "y": "\nyacute \u{fd}\nyacute; \u{fd}\nyacy; \u{44f}\nycirc; \u{177}\nycy; \u{44b}\nyen \u{a5}\nyen; \u{a5}\n" +
+        "yfr; \u{1d536}\nyicy; \u{457}\nyopf; \u{1d56a}\nyscr; \u{1d4ce}\nyucy; \u{44e}\nyuml \u{ff}\n" +
+        "yuml; \u{ff}\n",
+    "z": "\nzacute; \u{17a}\nzcaron; \u{17e}\nzcy; \u{437}\nzdot; \u{17c}\nzeetrf; \u{2128}\nzeta; \u{3b6}\n" +
+        "zfr; \u{1d537}\nzhcy; \u{436}\nzigrarr; \u{21dd}\nzopf; \u{1d56b}\nzscr; \u{1d4cf}\nzwj; \u{200d}\n" +
+        "zwnj; \u{200c}\n"
+];
+
+// The events of a page, one line each, for the tests.
+hidden object HtmlLog {
+    has page is string;
+
+    HtmlLog(page is string) {
+        self.page = page;
+    }
+
+    lines() is @string {
+        ParsedHtml(page).map() -> event {
+            match event {
+                case HtmlEvent.start(tag): tag.string();
+                case HtmlEvent.end(name): "</" + name + ">";
+                case HtmlEvent.text(text): "text " + text;
+                case HtmlEvent.raw(text): "raw " + text;
+                case HtmlEvent.comment(text): "comment " + text;
+                case HtmlEvent.doctype(text): "doctype " + text;
+                case HtmlEvent.instruction(target, data): "instruction " + target + " " + data;
+            }
+        };
+    }
+}
+
+test "text is escaped for any place in HTML" {
+    test.is(
+        EscapedHtml("<a href=\"x\">Tom & 'Jerry'</a>").string(),
+        "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;"
+    );
+    test.is(EscapedHtml("&amp;").string(), "&amp;amp;");
+    test.is(EscapedHtml(origin: "\"é\" > 'я'", quotes: false).string(), "\"é\" &gt; 'я'");
+    test.is(EscapedHtml("é é 😀\t\r\n").string(), "é é 😀\t\r\n");
+    test.is(EscapedHtml("").string(), "");
+    // The mark stands at the ends and on both sides of a chunk of the native scan.
+    let long = "x".repeat(31);
+    test.is(
+        EscapedHtml("&" + long + "<" + long + ">").string(),
+        "&amp;" + long + "&lt;" + long + "&gt;"
+    );
+}
+
+test "unescaping reads each reference once and nothing else" {
+    let source = "<&amp;\"'é>";
+    test.is(UnescapedHtml(EscapedHtml(source).string()).string(), source);
+    test.is(UnescapedHtml("").string(), "");
+    test.is(UnescapedHtml("<b>&amp;lt;</b>").string(), "<b>&lt;</b>");
+    test.is(UnescapedHtml("<!--&copy;-->").string(), "<!--©-->");
+    test.is(UnescapedHtml("é\u{0}\r\n &amp;lt; <&copy;>").string(), "é\u{0}\r\n &lt; <©>");
+    test.is(UnescapedHtml("& &; &&amp;&").string(), "& &; &&&");
+}
+
+test "references by name: the longest one, in its own case, old ones without a semicolon" {
+    test.is(UnescapedHtml("&notin; &notit; &not &unknown;").string(), "∉ ¬it; ¬ &unknown;");
+    test.is(
+        UnescapedHtml("&NotEqualTilde; &fjlig; &AMP; &AMP &Amp; &acE;").string(),
+        "≂̸ fj & & &Amp; ∾̳"
+    );
+    test.is(
+        UnescapedHtml("&CounterClockwiseContourIntegral;&NewLine;&Tab;&bsol;&quot;&zwnj;").string(),
+        "∳\n\t\\\"\u{200c}"
+    );
+    test.is(UnescapedHtml("&copy&reg&eacute&frac12x").string(), "©®é½x");
+    test.is(UnescapedHtml("&nbsp;&lt&gt").string(), "\u{a0}<>");
+}
+
+test "references by number" {
+    test.is(UnescapedHtml("&#65 &#x41; &#X1F600;").string(), "A A 😀");
+    test.is(
+        UnescapedHtml("&#0;|&#xD7FF;|&#xD800;|&#xDFFF;|&#xE000;|&#x10FFFF;|&#x110000;").string(),
+        "�|\u{d7ff}|�|�|\u{e000}|\u{10ffff}|�"
+    );
+    test.is(
+        UnescapedHtml("&#999999999999999999999; &#xFFFFFFFFFFFFFFFF; &#00000000000000000065;")
+            .string(),
+        "� � A"
+    );
+    test.is(UnescapedHtml("&#; &#x; &#Xz; &#-1; &#65z &#").string(), "&#; &#x; &#Xz; &#-1; Az &#");
+    test.is(
+        UnescapedHtml("&#128; &#129; &#130; &#159; &#160; &#13;").string(),
+        "€ \u{81} ‚ Ÿ \u{a0} \r"
+    );
+}
+
+test "events come in the order of the page" {
+    test.is(
+        HtmlLog(
+            "<!DOCTYPE html><P Class='a &amp; b' hidden>Fish &amp; chips<br/><!-- c --></p><?go now?>"
+        ).lines(),
+        [
+            "doctype html",
+            "<p class=\"a &amp; b\" hidden=\"\">",
+            "text Fish & chips",
+            "<br />",
+            "comment  c ",
+            "</p>",
+            "instruction go now"
+        ]
+    );
+    test.is(HtmlLog("").lines().size(), 0);
+}
+
+test "a tag answers by the names of its attributes" {
+    let tags = ParsedHtml("<A HREF='/?a=1&amp;b=2' Title=\"\" download><b><a>").tags("a");
+    test.is(tags.size(), 2);
+    test.is(tags[0].name(), "a");
+    test.is(tags[0].names(), ["download", "href", "title"]);
+    test.is(tags[0].attribute("href") else "-", "/?a=1&b=2");
+    test.is(tags[0].attribute("download") else "-", "");
+    test.is(tags[0].attribute("class") else "-", "-");
+    test.ok(tags[0].has("title") && !tags[0].has("class"));
+    test.ok(!tags[0].self_closing());
+    test.is(tags[1].names().size(), 0);
+    test.ok(ParsedHtml("<p/>").tags("p")[0].self_closing());
+}
+
+test "a tag is written with its values escaped, and read back the same" {
+    let tag = HtmlTag("a", ["href": "/?q=\"x\"&copy=<2>", "title": "it's"]);
+    test.is(
+        tag.string(),
+        "<a href=\"/?q=&quot;x&quot;&amp;copy=&lt;2&gt;\" title=\"it&#39;s\">"
+    );
+    test.is(ParsedHtml(tag.string()).tags("a"), [tag]);
+    test.is(HtmlTag("br").string(), "<br>");
+    test.is(
+        HtmlTag(name: "path", attributes: ["d": "M0"], self_closing: true).string(),
+        "<path d=\"M0\" />"
+    );
+    for ["", "1", "a b", "a>", "a/", " a"] -> name {
+        test.throws(InvalidArgument) {
+            HtmlTag(name);
+        };
+    }
+    for ["", "a b", "a=", "a>", "a/", "a\n"] -> name {
+        test.throws(InvalidArgument) {
+            HtmlTag("p", [name: "x"]);
+        };
+    }
+}
+
+test "the text of a page is what stands between its tags" {
+    test.is(
+        ParsedHtml(
+            "<title>A &amp; <b></title><style>p {}</style><p>One <b>two</b></p><script>x</script><!--c--> three"
+        ).text(),
+        "A & <b>One two three"
+    );
+}
+
+test "a walk begins anew each time and reads no further than it is asked" {
+    let page = ParsedHtml("x<p>y");
+    let first = page.cursor();
+    let second = first.successor();
+    test.is(page.items().size(), 3);
+    test.is(HtmlLog("x<p>y").lines(), ["text x", "<p>", "text y"]);
+    test.ok(second.available() && first.available());
+    let end = second.successor().successor();
+    test.ok(!end.available());
+    test.throws(IterationEnded) {
+        end.item();
+    };
+    test.throws(IterationEnded) {
+        end.successor();
+    };
+}
+
+// The pages of this test and the next ones are those of the tokenizer tests of html5lib, or like them.
+test "attributes: the first of a name counts, a slash separates, odd names stand" {
+    test.is(
+        HtmlLog("<p A=1 a='2' hidden empty='' tail=x/ >").lines(),
+        ["<p a=\"1\" empty=\"\" hidden=\"\" tail=\"x/\">"]
+    );
+    test.is(
+        HtmlLog("<h a='b'c=d/e><h/a/b=1/ >").lines(),
+        ["<h a=\"b\" c=\"d/e\">", "<h a=\"\" b=\"1/\">"]
+    );
+    test.is(HtmlLog("<a =x ==y b= >t").lines(), ["<a =x=\"=y\" b=\"\">", "text t"]);
+    test.is(
+        HtmlLog("<z/0  <><z \"><z a=\"'\" b='\"'>").lines(),
+        ["<z 0=\"\" <=\"\">", "<z \"=\"\">", "<z a=\"&#39;\" b=\"&quot;\">"]
+    );
+    test.is(
+        HtmlLog("<Pİ\tÄ\n=\u{c}é\u{a0}A=😀></PİA junk='>'>").lines(),
+        ["<pİ Ä=\"é\u{a0}A=😀\">", "</pİa>"]
+    );
+}
+
+test "a reference in an attribute without its semicolon is one only where nothing goes on" {
+    test.is(
+        HtmlLog("<p a='&notit; &amp= &copyx &copy;z &#65x &copy' b=?x&copy=1&lt>").lines(),
+        ["<p a=\"&amp;notit; &amp;amp= &amp;copyx ©z Ax ©\" b=\"?x&amp;copy=1&lt;\">"]
+    );
+    test.is(HtmlLog("&notit; &amp= &copyx").lines(), ["text ¬it; &= ©x"]);
+}
+
+test "a tag that the page does not finish is not there" {
+    for ["<", "</", "< a", "<1", "<=>"] -> text {
+        test.is(HtmlLog(text).lines(), ["text " + text]);
+    }
+    for [
+        "<a",
+        "<a b",
+        "<a b=",
+        "<a b='",
+        "<a b='>",
+        "<a b=c",
+        "<a/",
+        "</a",
+        "</a b",
+        "<?",
+        "<?x y"
+    ] -> tag {
+        test.is(HtmlLog("x" + tag).lines(), ["text x"]);
+    }
+    test.is(HtmlLog("a</>b</>c<b>").lines(), ["text abc", "<b>"]);
+    test.is(HtmlLog("</></>").lines().size(), 0);
+}
+
+test "comments end where a browser ends them" {
+    test.is(
+        HtmlLog("<!--a&copy;--><!-->b<!--->c<!---->d<!--a--!>e<!--a--b---->f").lines(),
+        [
+            "comment a&copy;",
+            "comment ",
+            "text b",
+            "comment ",
+            "text c",
+            "comment ",
+            "text d",
+            "comment a",
+            "text e",
+            "comment a--b--",
+            "text f"
+        ]
+    );
+    for ["<!--a", "<!--a-", "<!--a--", "<!--a--!"] -> open {
+        test.is(HtmlLog(open).lines(), ["comment a"]);
+    }
+    for ["<!--", "<!---", "<!----"] -> open {
+        test.is(HtmlLog(open).lines(), ["comment "]);
+    }
+    test.is(HtmlLog("</ a='>'>").lines(), ["comment  a='", "text '>"]);
+    test.is(
+        HtmlLog("<!x><!><![CDATA[a]]><!").lines(),
+        ["comment x", "comment ", "comment [CDATA[a]]", "comment "]
+    );
+}
+
+test "declarations and instructions" {
+    test.is(
+        HtmlLog("<!doctype HTML ><!DOCTYPE><!DOCTYPE html PUBLIC \"x>\"").lines(),
+        ["doctype HTML", "doctype ", "doctype html PUBLIC \"x", "text \""]
+    );
+    test.is(
+        HtmlLog("<?a?><?a  b c ??><?a-b_1>x").lines(),
+        ["instruction a ", "instruction a b c ?", "instruction a-b_1 ", "text x"]
+    );
+    test.is(
+        HtmlLog("<?xml version='1.0'?><?1?><?a:b c?><?>").lines(),
+        ["comment ?xml version='1.0'?", "comment ?1?", "comment ?a:b c?", "comment ?"]
+    );
+}
+
+test "contents that are not markup end at their own end tag" {
+    test.is(
+        HtmlLog(
+            "<STYLE>&amp;<x></stylex></ style></STYLE >a<title>&amp;<b></b></title><textarea><p>"
+        ).lines(),
+        [
+            "<style>",
+            "raw &amp;<x></stylex></ style>",
+            "</style>",
+            "text a",
+            "<title>",
+            "text &<b></b>",
+            "</title>",
+            "<textarea>",
+            "text <p>"
+        ]
+    );
+    test.is(
+        HtmlLog("<script/>a<b></ſcript></script/x><iframe></iframe><xmp><b></xmp").lines(),
+        [
+            "<script />",
+            "raw a<b></ſcript>",
+            "</script>",
+            "<iframe>",
+            "</iframe>",
+            "<xmp>",
+            "raw <b></xmp"
+        ]
+    );
+    test.is(
+        HtmlLog("<plaintext></plaintext><b>").lines(),
+        ["<plaintext>", "raw </plaintext><b>"]
+    );
+}
+
+test "a script hides a script in its comment" {
+    for [
+        "<!--<script></script>-->",
+        "<!--<SCRIPT ></script/><script></script>",
+        "<!-- a --> <script>",
+        "<!--><script>",
+        "<!---><script>",
+        "<!--<scriptx>"
+    ] -> script {
+        test.is(
+            HtmlLog("<script>" + script + "</script><b>").lines(),
+            ["<script>", "raw " + script, "</script>", "<b>"]
+        );
+    }
+    test.is(
+        HtmlLog("<script><!--<script></script><b>").lines(),
+        ["<script>", "raw <!--<script></script><b>"]
+    );
+}
+
+test "line ends are LF and a NUL outside of text is U+FFFD" {
+    test.is(HtmlLog("a\r\nb\rc<p a='\r\n'>").lines(), ["text a\nb\nc", "<p a=\"\n\">"]);
+    test.is(
+        HtmlLog("\u{0}<a\u{0} b\u{0}=\u{0}><!--\u{0}-->").lines(),
+        ["text \u{0}", "<a\u{fffd} b\u{fffd}=\"\u{fffd}\">", "comment \u{fffd}"]
+    );
+}
+
+test "a hostile page takes time in proportion to its length" {
+    for ["<a ", "</a ", "<a b='", "</>", "<!-", "<script><!--", "&", "&#", "<?"] -> part {
+        test.ok(ParsedHtml(part.repeat(2000)).items().size() < 4001);
+    }
+    let many = (0..500).map() -> i {
+        "a" + i.string() + "=1";
+    };
+    test.is(ParsedHtml("<p " + many.join(" ") + ">").tags("p")[0].names().size(), 500);
+}

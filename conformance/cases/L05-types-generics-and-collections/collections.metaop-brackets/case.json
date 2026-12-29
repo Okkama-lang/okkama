@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-brackets",
+  "title": "collections.metaop-brackets",
+  "purpose": "Negative and nested array literals, maps, indexing, slices, array patterns, regexes and a statement after a block keep their meaning beside bracketed metaoperators.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 6,
+    "stdout": {
+      "text": "2 -1 -7 2\n0 0 -1\n9 3 3 2\n7 5 3\n14\n12 5\ntrue true\nstarts with 1\nblock\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "Negative and nested array literals, maps, indexing, slices, array patterns, regexes and a statement after a block keep their meaning beside bracketed metaoperators."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

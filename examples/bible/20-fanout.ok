@@ -4,9 +4,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
 import "time/duration" take Duration;
-import "collections/sequence" take Sequencing;
 
 object Supplier {
     has name is string;
@@ -32,18 +30,15 @@ object Courier {
 }
 
 async main() is int {
-    let quotes is @Future<int> = [
+    let prices = await AllFutures(
         Supplier(name: "mill", price: 40).quote(),
         Supplier(name: "farm", price: 35).quote(),
         Supplier(name: "port", price: 52).quote(),
-    ];
-    let all is AllFutures<int> = AllFutures(origins: quotes);
-    let prices is Sequencing<int> = await all.results();
+    ).results();
     Stdout().writeln("quotes: " + prices.size().string());
     let bounded is Within<int> = Within(
         origin: Courier(never: Event()).eta(),
         limit: Duration(seconds: rat(20, 1000)),
-        clock: SystemClock(),
     );
     let eta = try {
         await bounded.outcome();

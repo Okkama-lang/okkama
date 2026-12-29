@@ -8,7 +8,7 @@ use super::*;
 /// `Vault` has a destroy; `Box` holds an array of them, `Shelf` a map of them; neither has a destroy of its own, so
 /// each gets an identity only when a field may reach one (`created_built`, machine code's inline test).
 const PROGRAM: &str = r#"
-sparrow 21
+sparrow 22
 module "p1444" "1.0.0"
 type t0 int
 type t1 object obj0

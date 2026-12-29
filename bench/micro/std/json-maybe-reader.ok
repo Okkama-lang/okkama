@@ -14,7 +14,7 @@ object Bench {
         let root = ParsedJson("{\"id\":" + x + ",\"name\":\"n" + x + "\",\"ok\":true,\"price\":" + x + ".5,\"none\":null," +
             "\"tags\":[\"a\",\"b\"],\"inner\":{\"k\":" + x + "}}").root();
         let inner = root.maybe("inner");
-        let total = (root.maybe("id").int() else 0) + (root.maybe("id").integer() else 0)
+        let total = (root.maybe("id").int() else 0) + (root.maybe("id").int() else 0)
             + (if root.maybe("ok").boolean() else false { 1; } else { 0; }) + (root.maybe("tags").list() else []).size()
             + (inner.maybe("k").int() else 0) + (if inner.node() == Maybe.none { 0; } else { 1; })
             + (root.maybe("price").number() else root.number("id")).string().length()

@@ -1,158 +1,71 @@
-//! Binary integer/float wire formats. Conversion uses Rust byte primitives and
-//! num-bigint directly, retaining the public width and signedness contracts.
+//! `runtime/binary`: numbers as bytes (#1721), and the mask of WebSocket.
 use crate::host::*;
-use num_bigint::{BigInt, Sign};
-use num_traits::{Signed, ToPrimitive};
+use num_bigint::BigInt;
+use num_traits::Signed;
 use okkama_runtime_abi::{Native, NativeFailure};
+
 pub(crate) fn handles(native: Native) -> bool {
     use Native::*;
-    matches!(
-        native,
-        BinaryBinaryIntegerFits
-            | BinaryBinaryIntegerBytes
-            | BinaryBinaryIntegerFromBytesFits
-            | BinaryBinaryIntegerFromBytes
-            | BinaryBinaryFloatFits
-            | BinaryBinaryFloatBytes
-            | BinaryBinaryFloatFinite
-            | BinaryBinaryFloatFromBytes
-            | BinaryBinaryMaskedSlice
-    )
+    matches!(native, BinaryBinaryInteger | BinaryBinaryFloat | BinaryBinaryMaskedSlice)
 }
-fn failed(native: Native) -> Error {
-    Error(format!("Native invocation \"{}\" failed", native.symbol()))
-}
-/// The integer borrowed from the heap: a big one's digits are not copied (#451).
-fn big(heap: &Heap, value: Slot) -> Result<std::borrow::Cow<'_, BigInt>, Error> {
-    heap.bigint(value)
-}
-fn fits(native: Native, value: &BigInt, size: &BigInt, signedness: &str) -> Result<bool, Error> {
-    if size <= &BigInt::from(0) {
-        return Ok(false);
-    }
-    let size = size
-        .to_u64()
-        .filter(|n| *n <= 1 << 20)
-        .ok_or_else(|| failed(native))?;
-    let bits = 8 * size;
-    let magnitude = value.magnitude();
-    match signedness {
-        "unsigned" => Ok(!value.is_negative() && magnitude.bits() <= bits),
-        "signed" if !value.is_negative() => Ok(magnitude.bits() < bits),
-        "signed" => Ok(magnitude.bits() < bits
-            || magnitude.bits() == bits && (magnitude - 1u8).bits() == bits - 1),
-        _ => Err(failed(native)),
-    }
-}
-fn order(native: Native, bytes: &mut [u8], order: &str) -> Result<(), Error> {
-    match order {
-        "big" => {}
-        "little" => bytes.reverse(),
-        _ => return Err(failed(native)),
+
+/// `value` in `size` bytes, big-endian, if they hold it.
+fn integer(value: &BigInt, size: usize, signed: bool) -> Option<Vec<u8>> {
+    let (fill, digits) = match (signed, value.is_negative()) {
+        (false, true) => return None,
+        (false, false) => (0, value.magnitude().to_bytes_be()),
+        (true, negative) => (if negative { 255 } else { 0 }, value.to_signed_bytes_be()),
     };
-    Ok(())
+    // Zero is one byte of zero.
+    let mut bytes = vec![fill; size.checked_sub(digits.len())?];
+    bytes.extend(digits);
+    Some(bytes)
 }
-fn from_bytes(native: Native, bytes: &[u8], signedness: &str) -> Result<BigInt, Error> {
-    if bytes.is_empty() {
-        return Err(failed(native));
-    }
-    match signedness {
-        "signed" => Ok(BigInt::from_signed_bytes_be(bytes)),
-        "unsigned" => Ok(BigInt::from_bytes_be(Sign::Plus, bytes)),
-        _ => Err(failed(native)),
-    }
+
+/// The same for the numbers and sizes of ordinary formats, with no big integer.
+fn small_integer(value: i64, size: usize, signed: bool) -> Option<Vec<u8>> {
+    let spare = 64 - 8 * size as u32;
+    let fits = if signed { value << spare >> spare == value } else { value >= 0 && value.leading_zeros() >= spare };
+    fits.then(|| value.to_be_bytes()[8 - size..].to_vec())
 }
-fn width(heap: &Heap, native: Native, value: Slot) -> Result<u32, Error> {
-    match heap.int64(value)? {
-        Some(32) => Ok(32),
-        Some(64) => Ok(64),
-        _ => Err(failed(native)),
-    }
-}
-fn float_bytes(value: f64, width: u32) -> Vec<u8> {
-    if width == 32 {
-        (value as f32).to_be_bytes().to_vec()
-    } else {
-        value.to_be_bytes().to_vec()
-    }
-}
-fn float_value(bytes: &[u8], width: u32) -> Option<f64> {
-    let value = if width == 32 {
-        f32::from_be_bytes(bytes.try_into().ok()?) as f64
-    } else {
-        f64::from_be_bytes(bytes.try_into().ok()?)
-    };
-    value.is_finite().then_some(value)
-}
+
 impl Heap {
-    pub(crate) fn native_binary(
-        &mut self,
-        native: Native,
-        args: &[Slot],
-    ) -> Result<Outcome, Error> {
+    pub(crate) fn native_binary(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
         use Native::*;
-        let value = match native {
-            BinaryBinaryIntegerFits | BinaryBinaryIntegerBytes => {
-                let number = big(self, args[0])?;
-                let size = big(self, args[1])?;
-                let fits = fits(native, &number, &size, self.text(args[2])?)?;
-                if native == BinaryBinaryIntegerFits {
-                    Slot::boolean(fits)
-                } else {
-                    if !fits {
-                        return Err(failed(native));
-                    }
-                    let width = size.to_usize().expect("validated width");
-                    let significant = number.to_signed_bytes_be();
-                    let mut bytes = vec![if number.is_negative() { 255 } else { 0 }; width];
-                    let count = significant.len().min(width);
-                    bytes[width - count..]
-                        .copy_from_slice(&significant[significant.len() - count..]);
-                    order(native, &mut bytes, self.text(args[3])?)?;
-                    self.native_byte_array(bytes)?
+        match native {
+            BinaryBinaryInteger => {
+                // A size past this is a mistake, not a format.
+                let size = self.int64(args[1])?.filter(|size| (1..=1 << 20).contains(size));
+                let signed = args[2].bits != 0;
+                let bytes = match (size, self.int64(args[0])?) {
+                    (Some(size @ 1..=8), Some(value)) => small_integer(value, size as usize, signed),
+                    (Some(size), _) => integer(self.bigint(args[0])?.as_ref(), size as usize, signed),
+                    (None, _) => None,
+                };
+                let Some(mut bytes) = bytes else {
+                    return self.refused(native, "The integer does not fit".into());
+                };
+                if args[3].bits == 0 {
+                    bytes.reverse();
                 }
+                self.native_byte_array(bytes).map(Outcome::Value)
             }
-            BinaryBinaryIntegerFromBytesFits | BinaryBinaryIntegerFromBytes => {
-                let mut bytes = self.native_bytes(args[0])?;
-                order(native, &mut bytes, self.text(args[2])?)?;
-                if native == BinaryBinaryIntegerFromBytesFits && bytes.is_empty() {
-                    Slot::boolean(false)
-                } else {
-                    let number = from_bytes(native, &bytes, self.text(args[1])?)?;
-                    let small = number.to_i64();
-                    if native == BinaryBinaryIntegerFromBytesFits {
-                        Slot::boolean(small.is_some())
-                    } else {
-                        Slot::small(small.ok_or_else(|| failed(native))?)
-                    }
-                }
-            }
-            BinaryBinaryFloatFits | BinaryBinaryFloatBytes => {
+            BinaryBinaryFloat => {
                 if args[0].kind() != FLOAT {
                     return Err(Error("expected float slot".into()));
                 }
-                let width = width(self, native, args[1])?;
-                let mut bytes = float_bytes(f64::from_bits(args[0].bits), width);
-                if native == BinaryBinaryFloatFits {
-                    Slot::boolean(float_value(&bytes, width).is_some())
+                let value = f64::from_bits(args[0].bits);
+                let mut bytes = if args[1].bits != 0 {
+                    value.to_be_bytes().to_vec()
+                } else if (value as f32).is_finite() {
+                    (value as f32).to_be_bytes().to_vec()
                 } else {
-                    order(native, &mut bytes, self.text(args[2])?)?;
-                    self.native_byte_array(bytes)?
+                    return self.refused(native, "The float does not fit".into());
+                };
+                if args[2].bits == 0 {
+                    bytes.reverse();
                 }
-            }
-            BinaryBinaryFloatFinite | BinaryBinaryFloatFromBytes => {
-                let width = width(self, native, args[1])?;
-                let mut bytes = self.native_bytes(args[0])?;
-                order(native, &mut bytes, self.text(args[2])?)?;
-                let value = float_value(&bytes, width);
-                if native == BinaryBinaryFloatFinite {
-                    Slot::boolean(value.is_some())
-                } else {
-                    Slot {
-                        tag: FLOAT,
-                        bits: value.ok_or_else(|| failed(native))?.to_bits(),
-                    }
-                }
+                self.native_byte_array(bytes).map(Outcome::Value)
             }
             BinaryBinaryMaskedSlice => {
                 let bytes = self.native_bytes(args[0])?;
@@ -180,12 +93,39 @@ impl Heap {
                     operation: native.symbol().into(),
                     message: "invalid bounded byte mask coordinates".into(),
                 })?;
-                return self
-                    .failure_new(crate::host::FailureKind::Native(payload))
-                    .map(Outcome::Failure);
+                self.failure_new(crate::host::FailureKind::Native(payload))
+                    .map(Outcome::Failure)
             }
-            _ => return Err(Error("invalid binary provider".into())),
-        };
-        Ok(Outcome::Value(value))
+            _ => Err(Error("invalid binary provider".into())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The short way and the exact one agree at every edge of every size.
+    #[test]
+    fn small_integers_are_the_exact_ones() {
+        for size in 1..=8usize {
+            for shift in 0..64 {
+                for edge in [1i64 << shift, i64::MIN >> shift, i64::MAX >> shift] {
+                    for value in [edge.wrapping_sub(1), edge, edge.wrapping_add(1), -edge.max(-i64::MAX)] {
+                        for signed in [true, false] {
+                            assert_eq!(
+                                small_integer(value, size, signed),
+                                integer(&BigInt::from(value), size, signed),
+                                "{value} {size} {signed}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(small_integer(0, 1, false).unwrap(), [0]);
+        assert_eq!(integer(&(BigInt::from(1) << 64), 9, false).unwrap(), [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(integer(&(BigInt::from(1) << 64), 8, false), None);
+        assert_eq!(integer(&BigInt::from(-2), 10, true).unwrap(), [255, 255, 255, 255, 255, 255, 255, 255, 255, 254]);
     }
 }

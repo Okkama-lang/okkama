@@ -29,7 +29,7 @@ responses that keeps some state between them. The standard library's
 value:
 
 - **A route table** (`web/routing`) says which method and path reach which
-  endpoint. It is declared, like `cli/command`'s commands in Chapter 23, and
+  endpoint. It is declared, like `cli`'s commands in Chapter 23, and
   it is checked when it is built: two routes for the same method with the same shape are refused,
   a known path with the wrong method answers 405 with `Allow`, and `HEAD`
   falls back to `GET` when no `HEAD` route applies.
@@ -371,18 +371,21 @@ doer of the same role, in a module of its own:
 {{example:notes/postgres}}
 
 - **It holds a pool, not a connection.** `DbPool` (`db/pool`) hands out
-  connections and takes them back. Each action takes one, and
-  `defer db.close()` returns it to the pool on every way out, a failure
-  included (Chapter 11). Requests run concurrently, and one connection runs
-  one statement at a time, so a store that held one connection would make
-  every request wait for the others.
+  connections and takes them back. A statement asked of the pool itself, as
+  here, takes one for as long as it runs. Requests run concurrently, and one
+  connection runs one statement at a time, so a store that held one
+  connection would refuse every request that came while another was at work.
+- **It does not know that it is a pool.** The field is a `DbExecuting`, the
+  role of whatever runs statements: the pool, one connection, or an open
+  transaction. A test can run the store inside a transaction and roll it
+  back.
 - **Parameters are never SQL text.** `$1` and `$2` are PostgreSQL's
   placeholders, and the values travel separately, as `DbInteger(id)` and
   `DbText(title)`. A title such as `'); DROP TABLE notes; --` is a strange
   note and nothing more.
 - **The database decides uniqueness.** The table declares `title` `UNIQUE`,
   and an insert of a taken title fails with SQLSTATE 23505, which the driver
-  reports as `DbFailure.detailed` with that code. `added` catches it, throws
+  reports as `DbError.failed` with that code. `added` catches it, throws
   the role's `StoreRefusal.duplicate`, and rethrows every other failure with
   a bare `throw;` (Section 10.6). There is no read-then-write, and no race
   between two servers: the constraint is checked where the data lives.
@@ -392,7 +395,7 @@ doer of the same role, in a module of its own:
   earlier pages. `LIMIT` bounds this query's rows; `.all(count)` also
   refuses a result that exceeds its bound.
 - **Each read takes only what it needs.** `.maybe()` is at most one row,
-  `.one()` exactly one, `.all(max_rows)` a bounded list (`db/row`). `removed`
+  `.one()` exactly one, `.all(limit)` a bounded list (`db`). `removed`
   asks for the deleted row back, `RETURNING id`, so "was there a note" is the
   presence of a row and not a count to compare.
 
@@ -408,21 +411,16 @@ Wiring is a different `main` (Section 24.11), and it is the only place that
 names PostgreSQL:
 
 ```typescript okkama
-let pool = DbPool(
-    origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
-    options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
-        lifetime: Duration(seconds: (30 * 60).rat()), acquisition_timeout: Duration(seconds: 5.rat())),
-    clock: SystemClock(),
-);
+let pool = DbPool(PostgresDatabase("postgresql://notes@127.0.0.1:5432/notes"), PoolOptions(maximum: 8));
 defer pool.close();
-let service = NotesService(api: NotesApi(store: PostgresStore(pool: pool)));
+let service = NotesService(api: NotesApi(store: PostgresStore(pool)));
 ```
 
 Building the pool opens nothing; the first connection is made when the
 first request needs one. `PoolOptions` bounds the pool, at most eight
-connections here, retired on reuse after five idle minutes or thirty in
-service (a connection in use is not interrupted), and
-a request that cannot get a connection within five seconds fails with
+connections here. The rest are its defaults: a connection is retired on reuse
+after ten idle minutes or thirty in service (a connection in use is not interrupted), and
+a request that cannot get a connection within thirty seconds fails with
 `TimedOut`, which reaches the client as a 503, not as a hang.
 
 The tests of this chapter run over `MemoryStore`, in the book's sandbox, with
@@ -459,12 +457,12 @@ routes, their arounds and exception scopes, and comes back as the same
   body, the very value the server writes, after the arounds have seen the error pass.
   Five errors that the server answers from the state of its connection reach
   the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
-  `InvalidHttpMessage` and `Http1LimitExceeded`.
+  `HttpError` and `Http1LimitExceeded`.
 
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run
 (Section 20.4); four of them run concurrently against one service, and
-`AllFutures(origins:).results()` waits for all four. The test then reads the
+`AllFutures(posting...).results()` waits for all four. The test then reads the
 list and expects identifiers 1 to 4. A lost update would show here: notes
 are keyed by identifier, so two creations that got the same one would leave
 three notes, not four.
@@ -507,6 +505,33 @@ in `main` and passed down. A database password does not belong in a URL that
 a log might print: `PostgresDatabase(url:, password:)` takes it separately,
 as `SecretBytes`. HTTPS takes a TLS identity, `listen(address:, port:, tls:)`,
 and then offers HTTP/2 and HTTP/1.1 to clients.
+
+### More than one CPU
+
+The code of one process runs on one CPU, however many the machine has. The
+application can serve from several processes behind one port:
+
+```ok ignore
+let app = WebApplication(routes: routes, prefork: Prefork(processes: 4));
+await app.listen(address: "127.0.0.1", port: 8000);
+```
+
+`Prefork()` without a number is one process for each CPU. The process that
+called `listen` then answers no request itself: it starts the program four more
+times and hands each new connection to the copy that has the fewest open. Each
+copy runs `main` from the start and serves when it comes to `listen`; the first
+starts alone and the others once it listens, so a wrong setting is reported
+once, and tables that `main` creates are there. A copy that dies is replaced.
+SIGTERM to the first process lets all of them finish as above, within thirty
+seconds, and none outlives it.
+
+What the processes do not share is memory. `MemoryStore` would become four
+stores with a quarter of the notes in each, and the same holds for sessions,
+rate limits and caches kept in an `Atomic` or an owner task. State that every
+request must see belongs in the database of Section 24.9; each process has a
+pool of its own there, so the database sees four times `maximum` connections. A
+job that must run once, such as a nightly cleanup, runs in the process whose
+`OKKAMA_WORKER` variable is `1`.
 
 ## 24.12 What the design costs
 

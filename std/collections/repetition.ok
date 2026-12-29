@@ -10,14 +10,14 @@ import "size" take Sizing;
 // Repeating is infinite. Its cursor is always available, so consumers must
 // impose their own stopping condition:
 //
-//     for Repeating(value: "tick") -> value {
+//     for Repeating("tick") -> value {
 //         output.writeln(value);
 //         last if clock.expired();
 //     }
 //
 // Repeated is finite, indexed and sized:
 //
-//     let padding = Repeated(value: " ", count: 4);
+//     let padding = Repeated(" ", 4);
 //     // padding.size() == 4
 //     // padding.item(2) == " "
 //
@@ -25,16 +25,15 @@ import "size" take Sizing;
 // bounds and throws OutOfRange. first() and last() throw EmptySequence when
 // count is zero.
 //
-// Cycled repeatedly traverses a finite Sequencing value:
+// Cycled walks a finite collection again and again:
 //
-//     let turns = Cycled(origin: players);
+//     let turns = Cycled(players);
 //     for turns -> player {
 //         player.move();
 //         last if game.finished();
 //     }
 //
-// Cycling an empty sequence is finite and immediately exhausted. Cycling a
-// non-empty sequence is infinite. Every cursor is immutable.
+// Cycling an empty collection gives nothing; cycling any other never ends. Every cursor is immutable.
 
 // One value over and over, without end; take some with Taken.
 object Repeating<T> does Iterating<T> {
@@ -52,18 +51,16 @@ object Repeating<T> does Iterating<T> {
 }
 
 hidden object RepeatingCursor<T> does Cursor<T> {
-    has origin is T;
+    has value is T;
 
-    RepeatingCursor(value is T) {
-        origin = value;
-    }
+    RepeatingCursor(:value);
 
     available() is bool {
         true;
     }
 
     item() is T {
-        origin;
+        value;
     }
 
     successor() is Cursor<T> {
@@ -86,7 +83,7 @@ object Repeated<T> does Sequencing<T>, Iterating<T>, Sizing {
 
     // Walks the items.
     cursor() is Cursor<T> {
-        RepeatedCursor(value: origin, position: 0, count: amount);
+        RepeatedCursor(value: origin, remaining: amount);
     }
 
     // count.
@@ -115,112 +112,67 @@ object Repeated<T> does Sequencing<T>, Iterating<T>, Sizing {
 }
 
 hidden object RepeatedCursor<T> does Cursor<T> {
-    has origin is T;
-    has position is int;
-    has amount is int;
+    has value is T;
+    has remaining is int;
 
-    RepeatedCursor(value is T, position is int, count is int) {
-        confirm count >= 0
-            else throw InvalidArgument.because("repeat count cannot be negative");
-        confirm position >= 0 && position <= count
-            else throw InvalidArgument.because("repeat cursor position is invalid");
-        origin = value;
-        self.position = position;
-        amount = count;
-    }
+    RepeatedCursor(:value, :remaining);
 
     available() is bool {
-        position < amount;
+        remaining > 0;
     }
 
     item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        origin;
+        confirm remaining > 0 else throw IterationEnded.ended;
+        value;
     }
 
     successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        RepeatedCursor(
-            value: origin,
-            position: position + 1,
-            count: amount,
-        );
+        confirm remaining > 0 else throw IterationEnded.ended;
+        RepeatedCursor(value: value, remaining: remaining - 1);
     }
 }
 
-// The items of origin over and over, without end.
+// The items of origin over and over, without end; an empty origin gives none.
 object Cycled<T> does Iterating<T> {
-    has origin is Sequencing<T>;
+    has origin is Iterating<T>;
 
     // Cycles origin.
-    Cycled(:origin);
+    Cycled(origin is Iterating<T>) {
+        self.origin = origin;
+    }
 
     // Walks the items.
     cursor() is Cursor<T> {
-        if origin.size() == 0 {
-            EmptyCycleCursor(origin: origin);
-        }
-        else {
-            CycledCursor(origin: origin, position: 0);
-        }
+        CycledCursor(origin: origin, at: origin.cursor());
     }
 }
 
+// Every round is a walk of the origin from its beginning.
 hidden object CycledCursor<T> does Cursor<T> {
-    has origin is Sequencing<T>;
-    has position is int;
+    has origin is Iterating<T>;
+    has at is Cursor<T>;
 
-    CycledCursor(origin is Sequencing<T>, position is int) {
-        confirm origin.size() > 0
-            else throw InvalidArgument.because("cannot create an active cursor for an empty cycle");
-        confirm position >= 0 && position < origin.size()
-            else throw InvalidArgument.because("cycle cursor position is invalid");
-        self.origin = origin;
-        self.position = position;
-    }
+    CycledCursor(:origin, :at);
 
     available() is bool {
-        true;
+        at.available();
     }
 
     item() is T {
-        origin.item(position);
+        at.item();
     }
 
     successor() is Cursor<T> {
+        let following = at.successor();
         CycledCursor(
             origin: origin,
-            position: if position + 1 < origin.size() {
-                position + 1;
+            at: if following.available() {
+                following;
             }
             else {
-                0;
+                origin.cursor();
             },
         );
-    }
-}
-
-hidden object EmptyCycleCursor<T> does Cursor<T> {
-    has origin is Sequencing<T>;
-
-    EmptyCycleCursor(origin is Sequencing<T>) {
-        confirm origin.size() == 0
-            else throw InvalidArgument.because(
-                "cannot create an empty cursor for a non-empty cycle"
-            );
-        self.origin = origin;
-    }
-
-    available() is bool {
-        false;
-    }
-
-    item() is T {
-        throw IterationEnded.ended;
-    }
-
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
     }
 }
 
@@ -230,8 +182,8 @@ test "repeating is endless, repeated is finite, cycled goes round" {
             current.successor();
         };
     };
-    test.is(step(Repeating(value: "tick").cursor(), 1000).item(), "tick");
-    let padding = Repeated(value: " ", count: 4);
+    test.is(step(Repeating("tick").cursor(), 1000).item(), "tick");
+    let padding = Repeated(" ", 4);
     test.is(padding.size(), 4);
     test.is(padding.item(2), " ");
     test.is(
@@ -267,9 +219,9 @@ test "repeating is endless, repeated is finite, cycled goes round" {
         },
         -1
     );
-    let turns = Cycled(origin: ["a", "b"]).cursor();
+    let turns = Cycled(["a", "b"]).cursor();
     test.is(step(turns, 4).item(), "a");
     test.is(step(turns, 5).item(), "b");
     let nothing is @string = [];
-    test.ok(!Cycled(origin: nothing).cursor().available());
+    test.ok(!Cycled(nothing).cursor().available());
 }

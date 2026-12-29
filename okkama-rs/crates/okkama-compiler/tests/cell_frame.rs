@@ -371,7 +371,7 @@ fn cell_capture_std_users_remain_valid() {
     let found = std_messages(
         r#"
         import "toml/parse"; import "config/ini"; import "mail/smtp_session";
-        import "url/value"; import "http/cookie_date"; import "db/postgres/wire";
+        import "url/value"; import "http/internal/cookie_date"; import "db/internal/postgres_wire";
         import "db/postgres"; import "json"; import "i18n/gettext"; import "diff";
         main() is int { 0; }
     "#,
@@ -753,7 +753,7 @@ fn reject_cell_role_narrowing() {
 }
 
 /// The `once let` effect pass (#998): a kept value that reaches a host native, directly or through an
-/// action of its own object, is refused, including runtime/locale, signal, snapshot and input_state;
+/// action of its own object, is refused, including runtime/locale, signal and snapshot;
 /// a call through a role is trusted.
 #[test]
 fn once_let_refuses_values_that_reach_effects() {

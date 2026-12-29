@@ -28,13 +28,13 @@ module io/stdout v1.0.0;
 //
 // # Errors
 //
-// A write the system takes only in part throws IncompleteWrite.after(written)
+// A write the system takes only in part throws IoError.incomplete(written)
 // with the bytes taken; nothing is retried. A write or flush the system
 // refuses (the reader of a pipe has gone, the disk is full) throws a
 // NativeFailure of domain "core.stdio" with the I/O code, such as
 // "broken_pipe", which a program catches like any other failure.
 
-import "io/stream" take Writing, WritingText, ByteSource, IncompleteWrite;
+import "io/stream" take ByteSource, IoError, Writing, WritingText;
 import "encoding/utf" take Utf8Encoded;
 import "runtime/stdio" take stdout_write, stderr_write, stdout_flush;
 
@@ -84,7 +84,7 @@ object Stdout does Writing, WritingText {
 
     hidden write_bytes(value is @byte) is void {
         let written is int = stdout_write(value);
-        confirm written == value.size() else throw IncompleteWrite.after(written);
+        confirm written == value.size() else throw IoError.incomplete(written);
     }
 }
 
@@ -131,7 +131,7 @@ object Stderr does Writing, WritingText {
 
     hidden write_bytes(value is @byte) is void {
         let written is int = stderr_write(value);
-        confirm written == value.size() else throw IncompleteWrite.after(written);
+        confirm written == value.size() else throw IoError.incomplete(written);
     }
 }
 

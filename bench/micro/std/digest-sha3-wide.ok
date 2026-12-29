@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "digest/sha3" take Sha3_384, Sha3_512;
+import "digest" take Sha3_384, Sha3_512;
 
 // The first hex digit of a digest.
 hidden object First {

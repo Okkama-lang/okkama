@@ -81,7 +81,23 @@ pub enum EventRef {
 #[derive(Debug, Default)]
 pub struct Event {
     pub set: bool,
-    pub waiters: Vec<Word>,
+    pub waiters: VecDeque<Word>,
+}
+
+/// The frames waiting for an Event object, oldest first.
+#[derive(Debug, Default)]
+struct EventWaiters(VecDeque<Word>);
+
+impl crate::heap::Payload for EventWaiters {
+    fn trace(&self, visit: &mut dyn FnMut(Word, Repr)) {
+        self.0.iter().for_each(|&waiter| visit(waiter, Repr::Ref));
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 }
 
 #[derive(Debug, Default)]
@@ -152,12 +168,57 @@ pub struct Group {
     pub sealed: bool,
     pub cancelled: bool,
     pub entries: Vec<Word>,
+    /// The entries again, once there are too many of them to look through at every `start()` (`lists`).
+    pub(crate) index: std::collections::HashSet<Word, crate::word::FastBuild>,
     /// Cancelled by the group itself (its Cancelled failure is not reported).
     pub owned: Vec<bool>,
     pub result: Option<Result<Word, Word>>,
     /// #1291 (`DiscardingFutureGroup`): a member that settles with no waiter is let go between turns (unlisted, and
     /// closed when the group's packet owns it) instead of staying listed until the group closes.
     pub discarding: bool,
+}
+
+/// A frame, listed at most once, leaves a queue. Those that leave are mostly the oldest (their time ran out) or the
+/// newest, so both ends are looked at first: cancelling a long queue is not quadratic.
+pub(crate) fn leave(queue: &mut VecDeque<Word>, frame: Word) {
+    if queue.front() == Some(&frame) {
+        queue.pop_front();
+    } else if queue.back() == Some(&frame) {
+        queue.pop_back();
+    } else if let Some(at) = queue.iter().position(|&waiter| waiter == frame) {
+        queue.remove(at);
+    }
+}
+
+/// Up to this many entries, looking through the list costs less than a hash.
+const LISTED: usize = 32;
+
+impl Group {
+    /// Does the group list `future`?
+    pub fn lists(&self, future: Word) -> bool {
+        if self.index.is_empty() { self.entries.contains(&future) } else { self.index.contains(&future) }
+    }
+
+    /// Lists a future it does not list yet.
+    pub fn list(&mut self, future: Word) {
+        self.entries.push(future);
+        self.owned.push(false);
+        if !self.index.is_empty() {
+            self.index.insert(future);
+        } else if self.entries.len() > LISTED {
+            self.index.extend(&self.entries);
+        }
+    }
+
+    /// Takes a future off the list; the order of the others stays.
+    pub fn unlist(&mut self, future: Word) {
+        if !self.lists(future) { return; }
+        if let Some(at) = self.entries.iter().position(|&entry| entry == future) {
+            self.entries.remove(at);
+            self.owned.remove(at);
+            self.index.remove(&future);
+        }
+    }
 }
 
 impl State {
@@ -240,28 +301,21 @@ impl Runtime {
         }
     }
 
+    /// Lists a frame that is not listed yet.
     pub fn event_wait(&mut self, event: &EventRef, frame: Word) {
         match event {
             EventRef::Cell(object) => {
                 let list = match self.heap.field(*object, 2) {
                     UNBOUND => {
-                        let list = self.heap.allocate_payload(Box::new(tasks::Waiters::default()));
+                        let list = self.heap.allocate_payload(Box::new(EventWaiters::default()));
                         self.heap.set_field(*object, 2, list);
                         list
                     }
                     list => list,
                 };
-                let waiters = &mut self.heap.payload_mut::<tasks::Waiters>(list).expect("waiters").0;
-                if !waiters.contains(&frame) {
-                    waiters.push(frame);
-                }
+                self.heap.payload_mut::<EventWaiters>(list).expect("waiters").0.push_back(frame);
             }
-            EventRef::Shared(event) => {
-                let mut event = event.borrow_mut();
-                if !event.waiters.contains(&frame) {
-                    event.waiters.push(frame);
-                }
-            }
+            EventRef::Shared(event) => event.borrow_mut().waiters.push_back(frame),
         }
     }
 
@@ -270,10 +324,10 @@ impl Runtime {
             EventRef::Cell(object) => {
                 let list = self.heap.field(*object, 2);
                 if list != UNBOUND {
-                    self.heap.payload_mut::<tasks::Waiters>(list).expect("waiters").0.retain(|&w| w != frame);
+                    leave(&mut self.heap.payload_mut::<EventWaiters>(list).expect("waiters").0, frame);
                 }
             }
-            EventRef::Shared(event) => event.borrow_mut().waiters.retain(|&w| w != frame),
+            EventRef::Shared(event) => leave(&mut event.borrow_mut().waiters, frame),
         }
     }
 
@@ -285,8 +339,8 @@ impl Runtime {
                 }
                 self.heap.set_field(*object, 1, 1);
                 match self.heap.field(*object, 2) {
-                    UNBOUND => Vec::new(),
-                    list => std::mem::take(&mut self.heap.payload_mut::<tasks::Waiters>(list).expect("waiters").0),
+                    UNBOUND => VecDeque::new(),
+                    list => std::mem::take(&mut self.heap.payload_mut::<EventWaiters>(list).expect("waiters").0),
                 }
             }
             EventRef::Shared(event) => {
@@ -508,5 +562,42 @@ impl Runtime {
 
     pub fn is_cancelled(&self, failure: Word) -> bool {
         matches!(self.failure(failure).map(|f| &f.kind), Some(crate::runtime::FailureKind::Cancelled))
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::{Group, LISTED};
+
+    #[test]
+    fn a_frame_leaves_a_queue_from_anywhere() {
+        let mut queue: std::collections::VecDeque<u64> = (1..=6).collect();
+        for (frame, left) in [(1, vec![2, 3, 4, 5, 6]), (6, vec![2, 3, 4, 5]), (4, vec![2, 3, 5]), (9, vec![2, 3, 5])] {
+            super::leave(&mut queue, frame);
+            assert_eq!(queue, left);
+        }
+    }
+
+    #[test]
+    fn a_group_lists_each_future_once_in_order_at_any_size() {
+        let mut group = Group::default();
+        let count = LISTED as u64 * 3;
+        for future in 1..=count {
+            assert!(!group.lists(future * 8));
+            group.list(future * 8);
+            assert!(group.lists(future * 8) && group.lists(8) && !group.lists(future * 8 + 1));
+        }
+        for future in (1..=count).filter(|future| future % 2 == 0) {
+            group.unlist(future * 8);
+            group.unlist(future * 8);
+            assert!(!group.lists(future * 8));
+        }
+        assert_eq!(group.entries, (1..=count).filter(|future| future % 2 == 1).map(|future| future * 8).collect::<Vec<_>>());
+        assert_eq!(group.owned.len(), group.entries.len());
+        for future in group.entries.clone() {
+            group.unlist(future);
+        }
+        group.list(16);
+        assert!(group.lists(16) && !group.lists(8));
     }
 }

@@ -1,6 +1,6 @@
 ; Map literals with guards (#1569): `mbuilder.insert` puts entry N of the literal; a key the builder
 ; already has fails the literal (sparrow-core's maps_954_tests check that failure).
-sparrow 21
+sparrow 22
 module "mnemonics-guarded-map" "1.0.0"
 type t0 int
 type t1 str

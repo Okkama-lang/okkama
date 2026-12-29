@@ -37,6 +37,1408 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **Action delegation (#1794).** Replace `uses` with `by` after the signature, e.g. `close() is void by origin;`.
   The old spelling is a syntax error. Both words remain available as identifiers.
 
+- **Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661).** `[+] [-] [*] [/] [%] [&]
+  [|] [^]` fold a flat array or an integer range into `Maybe<T>`; `[<] [<=] [>] [>=]` compare adjacent elements into
+  a `bool`: `[+] prices else 0`, `if [<=] versions { … }`. Only the spelling changes: meaning, precedence, the lazy
+  `else` and speed are those of 0.12. Breaking: `@+ xs` (0.12.1) and `xs[+]` (0.12.0) are errors; the message and its
+  quick fix give the new form. `[ + ] xs`, an unsupported operator (`[==] xs`) and a missing collection have messages
+  of their own. Arrays such as `[-1]`, indexing, selections, patterns and `@int` types are unaffected.
+- Flat keyed object actions: `text(=> "hello", name is string) is string { ... }`.
+  A family has one key type (`string`, `int`, `char`, `bool` or payload-free enum)
+  and one result type. Visible consts select the same canonical values as literals;
+  optional declaration-only `as name` binds a local constant. Calls select one
+  direct method before ordinary argument checking, without a hidden key argument.
+  Formatting, documentation and editor tools show flat signatures (#1629).
+- A default value that calls its own action, directly or through another action, is a compile error at the default instead of a compiler crash (#1638).
+
+### Standard library
+
+- **Logging has one logger, and a destination is put together from objects that say what they do (#1785).**
+
+  ```okkama
+  import "logging/logger" take Logger;
+  import "logging/file" take LogFile, SizeRotation;
+  import "logging/redact" take RedactedLogs;
+  import "logging/stream" take StreamLogs;
+
+  let file = LogFile(path: "app.log", rotation: SizeRotation(10000000));
+  let log = Logger(name: "shop", destination: RedactedLogs(StreamLogs(file), "password", "card"));
+  log.error("payment failed", failure, JsonField("order", 17));   // with the error that caused it
+  let request = log + JsonField("request", id);                   // every record has the field
+  let db = log.child("db");                                       // "shop.db"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `NamedLogging(name:, destination:, clock:, fields:)`, `FieldLogging(origin: log, fields: LogFields(JsonField("request", id)))` | `Logger(name:, destination:, level:, fields:, clock:, process:)`, `log + JsonField("request", id)` |
+  | `LogFields(…)`, `EmptyLogFields()`, `CombinedLogFields(base:, added:)` | a `Json` object; of two fields with one name the later counts, it was an error |
+  | `LogName("shop", "db")`, `ChildLogName(origin:, segment:).name()` | the text `"shop.db"`, `log.child("db")` |
+  | `LogLevelFromName(text).level()`, `LogLevelOrder(left:, right:).order()` | `LogLevelName(text).level()`; two `LogLevelName` compare |
+  | `LogRecord(occurred:, level:, message:, context: LogContext(name:, fields:, process:), cause:)` | `LogRecord(time:, level:, name:, message:, fields:, process:, cause:)` |
+  | `record.context().fields().values()`, `record.context().name().string()`, `record.has_cause()` and `record.cause()` | `record::Entry::fields`, `::name`, `::cause`, a `Maybe<Error>` |
+  | `TextLogLine(origin: record, zone: z).string()`, `JsonLogLine(record).string()` | `record.text_line(z)`, `record.json_line()` |
+  | `TextStreamLogs(origin:, zone:)`, `JsonStreamLogs(stream)` | `StreamLogs(origin:, zone:)`, `StreamLogs(origin:, json: true)` |
+  | `TextTerminalLogs`, `JsonTerminalLogs`, `LogStyles([LogStyle(level:, style:)])` | `TerminalLogs(output)`, which has styles; others are a map from `LogLevel` |
+  | `LevelThresholds(fallback:, overrides: [LevelOverride(name:, level:)])` | `LogLevels(level:, overrides: ["shop.db": LogLevel.debug])`, or `level:` and `overrides:` of `AllowedLogs` |
+  | `RedactedLogs(origin:, names: ["password"])` | `RedactedLogs(logs, "password")`; `replacement:` when wanted |
+  | `LogFile(path: Path("app.log"), options: FileLogOptions(permissions:, flush_each:, sync_each:))` | `LogFile("app.log")`; `permissions:` and `sync:` when wanted |
+  | `RotatingLogFile(path:, options:, rotation: SizeRotating(n), backups:, clock:)`, `IntervalRotating` | `LogFile(path:, rotation: SizeRotation(n))`, `IntervalRotation(interval, zone)`; five old files are kept unless `backups:` says |
+  | `QueuedLogs(…, options: LogQueueOptions(…))`, `SynchronousLogDelivery(logs)`, role `LogDraining` | `QueuedLogs(origin: logs, scope:)`; `capacity:` and `overflow:` when wanted |
+  | `SyslogLogs(…, options: SyslogOptions(…))` | `SyslogLogs(origin:, application:, scope:)`; `host:`, `facility:`, `limit:` when wanted |
+  | `InvalidLogName`, `InvalidLogRotation`, `InvalidSyslogOptions` and sixteen more | `LogError`; `InvalidArgument` and `InvalidState` of `error` |
+
+  `IntervalRotation` follows the periods of the clock in its zone and the time of the file, so a program started every day rotates a daily log.
+  A line with two fields takes 1.25 µs to standard error instead of 1.74, 1.08 to a stream instead of 1.79, and 4.0 to a file that rotates
+  instead of 8.4.
+- **Lists, case and sorting in a language: `LocaleLists`, `LocaleCase`, `LocaleSorting` (#1784).**
+
+  ```okkama
+  import "locale/list" take LocaleLists, ListKind;
+  import "locale/case" take LocaleCase;
+  import "locale/sorting" take LocaleSorting, SortKey, SortStrength;
+
+  LocaleLists("en").text(["tea", "milk", "bread"]);                  // "tea, milk, and bread"
+  LocaleCase("tr").upper("istanbul");                                // "İSTANBUL"
+  LocaleSorting("de").sorted(["Zebra", "Äpfel", "Birne"]);           // ["Äpfel", "Birne", "Zebra"]
+  LocaleSorting("de", SortStrength.letters).same("ÄPFEL", "apfel");  // true
+  SortedBy(people, (person is Person) is SortKey { german.key(person.name()); });
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `LocalizedList(values: xs, locale: l, kind: ListKind.conjunction, style: ListStyle.long).string()` | `LocaleLists(l).text(xs)`; the kind and the style may be given |
+  | `LocalizedCase(text: t, locale: l).upper()`, `lower()`, `title()` | `LocaleCase(l).upper(t)`, `lower(t)`, `title(t)` |
+  | `locale/collation` | `locale/sorting` |
+  | `CollatedString(origin: a, locale: l, options: o).order(CollatedString(origin: b, …))` | `LocaleSorting(l).order(a, b)`; `sorted(texts)`, `same(a, b)` |
+  | `CollatedString(…).key()` | `LocaleSorting(l).key(t)`, a `SortKey` that compares; `key(t).bytes()` |
+  | `CollationOptions(strength:, case_first:, numeric:, normalization:)` | the same words of `LocaleSorting`, when they are not the usual ones |
+  | `CollationStrength.primary`, `secondary`, `tertiary`, `quaternary`, `identical` | `SortStrength.letters`, `accents`, `cases`, `punctuation`, `everything` |
+  | `CollationCaseFirst.locale_default` | `SortCase.automatic` |
+  | `CollationDataVersion` | gone; `SortKey.rules()` has the version |
+  | `InvalidLocalizedList`, `InvalidCollation`, `UnavailableCollation`, `IncompatibleCollation` | `LocaleError.sorting(reason)`, `LocaleError.unavailable(reason)`, `InvalidArgument` |
+
+  Sorting 1000 names takes 1.0 ms instead of 2.0, a list 0.18 µs instead of 2.4, 1200 characters to title case 104 µs instead of 931 and
+  to lower case 0.3 instead of 92.
+- **Dates and times in a language: `LocaleDates` (#1783).**
+
+  ```okkama
+  import "locale/date" take LocaleDates, DateStyle, NameWidth;
+
+  let german = LocaleDates("de");
+  german.text(Date(2026, 11, 12));                          // "12.11.2026"
+  german.text(TimeOfDay(9, 30, 0, 0));                      // "09:30:00"
+  german.text(ZonedDateTime(now, Zone("Europe/Berlin")));   // "12.11.2026, 09:30:00"
+  LocaleDates("fr", DateStyle.long).text(day);              // "12 novembre 2026"
+  german.month(8);                                          // "August"
+  german.weekday(Weekday.monday, NameWidth.narrow);         // "M"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `locale/date_time` | `locale/date` |
+  | `LocalizedDate(origin: d, locale: l, style: DateStyle.long).string()`, `LocalizedTime`, `LocalizedLocalDateTime` | `LocaleDates(l, DateStyle.long).text(d)`; the styles are medium unless given |
+  | `LocalizedInstant(origin: i, zone: z, locale: l, style: s).string()` | `LocaleDates(l, …).text(ZonedDateTime(i, z))` |
+  | `TimeStyle`, `DateTimeStyle(date: DateStyle.long, time: TimeStyle.short)` | `LocaleDates(l, DateStyle.long, DateStyle.short)` |
+  | `GregorianLocaleData(l).month(8, 4, true)`, `weekday(day, 4, true)`, `era(4)`, `period(time, 3, false)` | `LocaleDates(l).month(8)`, `weekday(day)`, `era()`, `period(time)`; the width is a `NameWidth`, `in_date: true` for the form inside a date |
+  | `LocalizedZoneName(origin: LocalizedZoneObservation(zone: z, instant: i), data: …, wide: true).string()` | `LocaleDates(l).zone(ZonedDateTime(i, z))` |
+  | `LocalizedGmtOffset(offset: o, data: …, table: …, wide: true).string()` | `LocaleDates(l).offset(o)` |
+  | `InvalidLocalizedDateTime` | `InvalidArgument` for a month that is none or an offset of a day |
+
+  A locale that asks for another calendar, as `th-u-ca-buddhist`, gets the Gregorian one; it was an error. A date takes 0.7 µs from an
+  object that is kept and 6 µs with a new one, instead of 16.8.
+- **Numbers and money in a language: `LocaleNumbers` and `LocaleMoney` (#1781).**
+
+  ```okkama
+  import "locale/number" take LocaleNumbers, LocaleMoney, NumberFormat, NumberNotation;
+
+  let german = LocaleNumbers("de");
+  german.text(1234567.891);                     // "1.234.567,891"; also an int or a Decimal
+  german.percent(0.256);                        // "26 %"
+  german.number("1.234,5");                     // Decimal("1234.5"), as a person types it
+  LocaleNumbers("de", NumberFormat(fraction: 2)).text(5);                                   // "5,00"
+  LocaleNumbers("en", NumberFormat(notation: NumberNotation.compact_short)).text(1234567);  // "1.2M"
+  LocaleMoney("de", "EUR").text(Decimal("-1234.5"));                                        // "-1.234,50 €"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `LocalizedDecimal(origin: x, locale: l, format: f).string()`, `LocalizedInteger`, `LocalizedBigInteger`, `LocalizedFloat`, `LocalizedSpecialNumber` | `LocaleNumbers(l, f).text(x)`; the format may be left out |
+  | `LocalizedPercent(origin: x, locale: l, format: f, scale: PercentScale.percent)` | `LocaleNumbers(l, f).percent(x)`, `per_mille(x)` |
+  | `LocalizedDecimalFromString(origin: s, locale: l, format: f).decimal()` | `LocaleNumbers(l).number(s)` |
+  | `LocalizedIntegerFromString(origin: s, locale: l, grouping: g).integer()` | `LocaleNumbers(l).int(s)` |
+  | `NumberFormat(notation:, grouping:, sign:, precision: NumberPrecision(minimum_integer:, minimum_fraction:, maximum_fraction:, rounding:))` | `NumberFormat()`, `NumberFormat(fraction: 2)`, `NumberFormat(minimum_fraction: 0, maximum_fraction: 2)`; `integer:`, `rounding:`, `grouping:`, `sign:`, `notation:` when they are not the usual ones |
+  | `locale/currency` | `locale/number` |
+  | `LocalizedCurrency(amount: x, currency: Currency("EUR"), locale: l, format: CurrencyFormat(numbers:, display:, accounting:, currency_digits: true)).string()` | `LocaleMoney(l, "EUR").text(x)`; `format:`, `display:`, `accounting:` when wanted |
+  | `Currency("XAU").digits()` throwing | `Currency(code).digits()`, a `Maybe<int>` |
+  | `CurrencyDataVersion` | `LocaleDataVersion` of `locale` |
+  | `NumberLocaleData(l).symbol(0)`, `localized(text)` | `LocaleNumbers(l)::Symbols::decimal`, `digits(text)` |
+  | `InvalidLocalizedNumber`, `InvalidNumberFormat`, `InvalidCurrency` | `LocaleError.number(text, reason)`, `InvalidArgument`, `LocaleError.currency(code)` |
+  | `NumberPrinting`, `NumberMagnitude`, `NumberQuantized`, `NumberPattern`, `NumberZeroes` and the other parts of the printing | internal |
+
+  The object keeps the data of the language, so one is made for many numbers: a decimal takes 1.8 µs instead of 14.3, an amount
+  0.8 instead of 23.4, reading 1.8 instead of 14.1. A number is read with any kind of space, apostrophe and minus, with the digits
+  0 to 9 too, and with as many digits as it has. Digits that are not decimal, as in `zh-u-nu-hant`, give way to the usual ones
+  of the language; they were an error. The name of a currency is written in Central Kurdish too.
+- **`locale`: a locale answers for itself, and `Locales` chooses one (#1780).**
+
+  ```okkama
+  import "locale" take Locale, Locales;
+  import "locale/system" take SystemLocales;
+
+  let supported = Locales("en", "de", "fr");
+  let locale = supported.best("de-CH", "en") else Locale("en");     // de
+  supported.best(SystemLocales().items());                          // what the user of the computer wants
+  Locale("th-TH-u-ca-buddhist").keyword("ca") else "gregory";       // "buddhist"
+  Locale(language: "zh", region: "TW").likely();                    // zh-Hant-TW
+  Locale("de-CH").fallbacks();                                      // ["de-CH", "de", "root"]
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `locale/tag`, `locale/data`, `locale/likely`, `locale/match` | `locale` |
+  | `Locale("de", "CH")`, `Locale("sr", "Latn", "RS", [])` | `Locale("de-CH")` or `Locale(language: "de", region: "CH")`; the script, the region and the variants may be left out |
+  | `LocaleFromLanguageTag(tag).locale()`, `CompleteLanguageTag(tag).tag()` | `Locale(tag)` |
+  | `script()`, `region()`, `language()` throwing `MissingLocaleSubtag` | the same, `""` without one |
+  | `LocaleExtensions(locale).unicode()`, `UnicodeLocaleKeyword` | `locale.keyword("ca")`, `locale.keywords()` |
+  | `LocaleExtensions(locale).attributes()`, `transformations()`, `private_use()` | `locale.attributes()`, `locale.extension("t")`, `locale.private_use()` |
+  | `locale.extensions()` of `LanguageExtension` | `locale.extensions()`, the keys, and `locale.extension(key)` |
+  | `locale.base_tag()`, `locale.suffix()` | `locale.base()`, a locale; `suffix()` is gone |
+  | `LikelyLocale(locale).locale()` | `locale.likely()` |
+  | `LocaleFallbacks(locale)` of `LocaleDataKey` | `locale.fallbacks()`, tags |
+  | `LookedUpLocale(requested: […], available: […], fallback: x).locale()` | `Locales(…).best(…) else x` |
+  | `FilteredLocales(requested: […], available: […])` | `Locales(…).matching(…)` |
+  | `BasicLanguageRange(range).matches(locale)` | `locale.matches(range)` |
+  | `PreferredLocales(Environment())` | `SystemLocales()`; `SystemLocales(environment)` reads the variables alone |
+  | `PreferredLanguageReading`, `FixedLanguagePreferences`, `SystemLanguagePreferences`, `PreferredLocalePolicy` | `Locales` and `best` |
+  | `InvalidLocale`, `InvalidLanguageRange`, `InvalidLocaleSelection`, `InvalidPreferredLocales`, `PreferredLocaleUnavailable`, `InvalidLocaleData`, `MissingDataLocale` | `LocaleError.tag(text, offset, reason)`, `range(text)`, `system(reason)` |
+
+  When nothing is set, or `LC_ALL=C`, `SystemLocales` is empty; it was `und`. `sr_RS@latin` is `sr-Latn-RS`. The limits of 128
+  ranges and 512 locales are gone. Choosing one of four locales takes 0.33 µs; it took 2.3 µs.
+- **`http` is one module for the words of every message: requests, responses, methods, statuses, fields, targets, bodies
+  (#1739).**
+
+  ```okkama
+  import "http" take Request, Response, Method, Status, Headers, Header, TextBody, JsonBody, RequestTarget;
+
+  let fields = Headers(Header("Accept", "text/html"), Header("Age", "0"));
+  if fields.has("accept") { fields.text("Accept"); }
+  (fields + Header("Vary", "Accept") - "Age").items();
+  RequestTarget("/search?q=okkama").path();
+  await request.json();                            // also text() and bytes(), at most 1 MiB unless told
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `http/header`, `http/method`, `http/status`, `http/target`, `http/version`, `http/body`, `http/message` | `http` |
+  | `HeaderName("Vary")` as an argument | `"Vary"` |
+  | `headers.first(name)`, `membership(name)`, `entries()`, `addition(field)` | `text(name)`, `has(name)`, `items()`, `headers + Header(…)` |
+  | `HeadersWithout(origin: headers, names: […]).headers()` | `headers - "Age" - "Vary"` |
+  | `ReplacedHeader(origin: headers, entry: field).headers()` | `headers.replaced(field)` |
+  | `field.name().string()`, `field.name().lowercase()` | `field.name()`, `field.lowercase()`; `field.named("vary")` compares |
+  | `ParsedRequestTarget(origin: text, method: m).target()` | `RequestTarget(text, m)`; the method is GET unless given |
+  | `OriginTarget(path:, query:)`, `AbsoluteTarget(parts)`, `AuthorityTarget(parts)`, `AsteriskTarget()` | `RequestTarget(path:, query:)`, `RequestTarget(url: parts)` for both, `RequestTarget("*", Method.options)` |
+  | `RequestTargetMethod(method, kind).valid()` | `target.suits(method)` |
+  | `MethodSemantics(method).safe()`, `idempotent()` | `MethodName(method).safe()`, `idempotent()` |
+  | `ParsedHttp1Version(text).version()`, `Http1VersionText(version).string()` | `VersionName(text).version()`, `VersionName(version).string()` |
+  | `body.length()` throwing `UnknownBodyLength` | `body.length() is Maybe<int>` |
+  | `request.bytes(limit)`, `request.text(limit)`, no JSON | the limit is 1 MiB unless given; `request.json()` |
+  | `InvalidHeader`, `MissingHeader`, `HeaderLimitExceeded` | `HttpError.field(name, reason)`, `missing_field(name)`, `too_many(what)` |
+  | `InvalidMethod`, `InvalidStatus`, `UnsupportedHttpVersion` | `HttpError.method(text)`, `status(code)`, `version(reason)` |
+  | `InvalidRequestTarget`, `WrongRequestTargetKind` | `HttpError.target(reason)`, `target_kind(expected, actual)` |
+  | `InvalidHttpMessage`, `ConflictingContentType`, `BodyLimitExceeded` | `HttpError.message(reason)`, `content_type(declared, content)`, `body_limit(limit)` |
+  | `BodyClosed`, `BodyAlreadyOpened`, `TrailersUnavailable` | `InvalidState` of `error` |
+  | `HttpAsciiLowercase(text).string()` | `text.lower()` |
+  | `RequestCoordinates`, `RequestTargetSnapshot`, `Http2Headers` | gone; they were steps of the constructors and of HTTP/2 |
+
+  Reading a request target takes 0.58 µs instead of 0.99, adding and removing fields 1.04 instead of 1.68, an answer from the
+  cache 29.5 instead of 37.8.
+- **Media types, what a client accepts, codings and dates of `http` are said in strings (#1741).**
+
+  ```okkama
+  import "http" take MediaType;
+  import "http/negotiation" take AcceptedMediaTypes, AcceptedCodings;
+  import "http/coding" take EncodedBody;
+  import "http/date" take HttpDate;
+
+  MediaType("text/html; charset=UTF-8").parameter("charset") else "";                       // utf-8
+  AcceptedMediaTypes(request::Head::headers).preferred("application/json", "text/html");    // Maybe<string>
+  EncodedBody(body, AcceptedCodings("gzip;q=0.8, br").preferred("br", "gzip") else "identity");
+  HttpDate("Sun, 06 Nov 1994 08:49:37 GMT").instant();
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `http/media_type`, `http/token` | `http` |
+  | `HttpMediaType(text)`, `type.parameters().first("charset")` | `MediaType(text)`, `type.parameter("charset")`, a `Maybe` |
+  | `HttpMediaType(name, HttpMediaParameters(…))` | `MediaType("multipart/form-data", ["boundary": "a b"])` |
+  | `MediaRange(text).matches(type)` | `MediaType("text/*").includes(type)` |
+  | `HttpToken(text)` throwing `InvalidToken` | `HttpToken(text).valid()` |
+  | `ParsedHttpDate(text).instant()`, `ParsedHttpDate(origin:, reference:)`, `HttpDate(origin: instant)` | `HttpDate(text)`, `HttpDate(text, received)`, `HttpDate(instant)` |
+  | `AcceptedContentCodings` | `AcceptedCodings` |
+  | `accepted.preference([ContentCoding("br"), ContentCoding("gzip")])` throwing `NoAcceptableValue` | `accepted.preferred("br", "gzip") is Maybe<string>` |
+  | `accepted.quality(HttpMediaType("text/html")).weight()`, `acceptable()` | `accepted.quality("text/html")`, a float; `accepted.accepts("text/html")` |
+  | the four objects made from a text | from `Headers`, from a text, or from `Preference("text/html"), Preference("*/*", 0.1)` |
+  | `Quality`, `ParsedQuality`, `WeightedValue`, `WeightedLanguageRange`, `CharsetName`, `MediaSpecificity`, `MediaMatch`, `NegotiationLimits`, `MediaNegotiationLimits` | `Preference`, or gone |
+  | `http/body_coding`: `GzipEncodedBody(body)`, `BrotliEncodedBody(body)` | `http/coding`: `EncodedBody(body, "gzip")`, `EncodedBody(body, "br", level: 5)` |
+  | `GzipDecodedBody(body, limit)`, `BrotliDecodedBody(body, limit)` | `DecodedBody(body, coding, limit)`, the coding as `Content-Encoding` has it |
+  | `ContentCoding(text)` of `http/content_coding` | a string |
+  | `InvalidHttpMediaType`, `HttpMediaLimitExceeded` | `HttpError.media_type(text)` |
+  | `InvalidHttpDate`, `HttpDateReferenceRequired` | `HttpError.date(text)` |
+  | `InvalidNegotiation`, `InvalidQuality`, `InvalidWeightedValue`, `InvalidContentCoding`, `NegotiationLimitExceeded` | `HttpError.field(name, reason)`, `HttpError.too_many(name)` |
+  | `NoAcceptableValue`, `MissingNegotiationField`, `MissingHttpMediaParameter` | `Maybe`; a field that was not sent accepts everything |
+
+  Of types a client wants equally the program's first is taken, not the client's. A body that is coded while it is read can be
+  read again when its source can. Reading an `Accept-Language` and choosing takes 2.3 µs instead of 7.5, an HTTP date is
+  written in 0.8 instead of 2.8 and read in 0.9 instead of 2.1.
+- **One way to send credentials, and a proxy as a part of the client (#1745).**
+
+  ```okkama
+  import "http/auth" take Authorizing, BearerAuthorization;
+  import "http/client" take HttpClient;
+  import "http/digest" take DigestAuthorization;
+  import "http/proxy" take EnvironmentProxy, Proxy;
+
+  let api = HttpClient(Authorizing(HttpClient(), "https://api.example.com/v1/", BearerAuthorization(token)));
+  await api.get("https://api.example.com/v1/items");
+
+  HttpClient(proxy: Proxy("http://proxy.internal:3128"), redirects: 5);
+  HttpClient(proxy: EnvironmentProxy());        // http_proxy, https_proxy, all_proxy, no_proxy
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `BearerExchanging(origin:, scope: ParsedUrl("https://…").parts(), authorization: BearerAuthorization(SecretBytes(token)))` | `Authorizing(origin, "https://…", BearerAuthorization(token))` |
+  | `BasicExchanging(…, credentials: BasicCredentials(username:, password:))` | `Authorizing(origin, "https://…", BasicAuthorization("ann", password))` |
+  | `DigestExchanging(…, credentials: DigestCredentials(username:, password:), random: SecureRandom())` | `Authorizing(origin, "https://…", DigestAuthorization("ann", password))` |
+  | `ScopedAuthorization` with a role `HttpAuthorizing` that gives a header | `Authorizing` with a role `Authorization`: `response(request, origin)`, which may ask more than once |
+  | `BasicCredentials.authorization()` | `BasicAuthorization.header()`, `proxy_header()` |
+  | `AuthenticationChallenges(headers.text("WWW-Authenticate")).values()` | `AuthenticationChallenges(headers).items()`, `maybe("digest")` |
+  | `challenge.present(name)`, `parameter(name)` that throws, `quoted(name)`, `AuthenticationParameter` | `challenge.parameter(name) is Maybe<string>`, `parameters()` |
+  | `challenge::Challenge::token68`, `""` for none | `challenge::Challenge::token`, a `Maybe` |
+  | `Proxied(proxy: ProxyPolicy(url), resolver:, tls:, policy:, clock:)` | `HttpClient(proxy: Proxy("http://proxy.internal:3128"))` |
+  | `ProxyPolicy(origin: url, credentials: BasicCredentials(…))` | `Proxy(url, "ann", password)`, or both in the URL |
+  | `EnvironmentProxy(Environment()).proxy(url)` that throws `MissingProxy` | `HttpClient(proxy: EnvironmentProxy())`; `proxy(url) is Maybe<Proxy>` |
+  | | `Proxying`: the program chooses the proxy for a URL; `NoProxy` |
+  | | `request + field`: a request with one more field |
+  | `InvalidAuthentication`, `InvalidProxy` | `InvalidArgument` |
+  | `AuthenticationConflict`, `ProxyAuthorizationConflict`, `InvalidProxyRequest` | `ClientError.request(reason)` |
+  | `InvalidAuthenticationChallenge` | `HttpError.field("WWW-Authenticate", reason)` |
+  | `ProxyConnectRejected.status(status)` | `ClientError.proxy(status)` |
+  | a wrong proof of the server, `InvalidAuthentication` | `ClientError.authentication(reason)` |
+  | `UnsupportedDigestChallenge`, `MissingProxy`, `MissingProxyCredentials` | gone |
+  | `http/auth_challenge`; `http/proxy_policy`, `http/environment_proxy` | `http/auth`; `http/proxy` |
+  | `http/proxy_connection`, `http/proxy_tunnel`, `http/proxy_request`, `DigestChallenge`, `DigestServerProof` | `http/internal/…` |
+  | `HttpTransport(…, routing:)` | `HttpTransport(…, proxy:)` |
+
+  Digest answers with the nonce it has, so a request takes one round trip and not two. A user name and a password of Basic may
+  be in UTF-8. A challenge that cannot be answered leaves the 401 as the response. The address of a proxy is no longer checked
+  against `endpoints`, so a proxy inside the network works with a client's defaults; an address in the URL of a request is.
+
+- **The files of a form come through `for await`, a table of routes takes its patterns as text, and serving files needs only
+  the directory (#1759).**
+
+  ```okkama
+  for await MultipartForm(request) -> part {
+      match part::Part::filename {
+          case Maybe.some(_) { (await part.saved()).preserve(place); }        // a temporary file with the content
+          case Maybe.none { log.info(part::Part::name + ": " + await part.text()); }
+      }
+  }
+  let fields = await request.form();                                      // a form without files
+
+  Routes(Route(Method.get, "/users/:id", ShowUser()), Route("/health", Health()));
+  StaticFiles(root: root, policy: StaticPolicy(precompressed: true));
+  ```
+
+  | Was | Is |
+  |---|---|
+  | the boundary out of `Content-Type` by hand, `ParsedMultipartForm(origin:, boundary:, limits:).parts()`, `parts.part()` until `MultipartFormEnded` | `for await MultipartForm(request) -> part`; `MultipartForm(origin:, boundary:, limits:)` for another source |
+  | `FormText(part).text()`, `FormText(part, charset, maximum)` | `part.text()`, `part.text(charset: "latin1")`; also `part.bytes()`, `part.saved()`, `part.body()` |
+  | `part.name()`, `part.file()`, `part.filename()` | `part::Part::name`, `part::Part::filename`, a `Maybe` that a field has not |
+  | `ParsedUrlEncodedForm(origin:, limits:).parameters()` | `await request.form(limit: 65536)`, 1 MiB unless told |
+  | `FormLimits(…)`, all or none | any of them: `FormLimits(files: 5)` |
+  | `InvalidFormLimits`; `InvalidMultipartForm`, `FormLimitExceeded`, `UnsupportedFormCharset`; `MultipartFormClosed`, `MultipartPartUnread` | `InvalidArgument`; `HttpError` (`message`, `too_many`, `body_limit`, `media_type`); `InvalidState` |
+  | `Route(method:, pattern: RoutePattern("/a"), handling:)` | `Route(Method.get, "/a", handler)` |
+  | `route.method()`, `method_token()`, `pattern()`, `name()` | `route::Entry::method`, a `Maybe`; `route::Entry::pattern`, `route::Entry::name` |
+  | `pattern.match(path)` with `matched()` and `parameters()` | `pattern.match(path)`, a `Maybe` of the parameters |
+  | `Routes(routes:, fallback:)`, `Routes(routes:, fallback:, rejection:, slashes:)` | the same with 404 for `fallback` and any of the rest left out, or the routes one by one |
+  | `StaticPolicy()`, `(indexes, listing, precompressed)`, seven arguments | any of them: `StaticPolicy(listing: true)` |
+  | `StaticFiles(root:, media: StandardMediaTypes(), policy: StaticPolicy())` | `StaticFiles(root)` |
+  | `files.response(request, now)`, `files.file_response(request, path)` | `files.response(request)`, `files.response(request, path)` |
+  | `InvalidRoute`, `InvalidStaticPolicy` | `InvalidArgument` |
+
+  New is `RoutePattern.path(["id": "a b"])`, the path that a pattern would match with these parameters, and
+  `RoutePattern.names()`. What a program does not read of a part is skipped, and closing one part no longer closes the form. A
+  field without a charset is UTF-8, as browsers send it. A file of 8 MB in a form is read in 1.2 ms, before in 23.6.
+
+- **WebSocket: one message, one error, and every part has a default (#1761).**
+
+  ```okkama
+  let connection = await WebSocketConnecting("wss://example.com/chat").connection();
+  await connection.send("hello");                       // also bytes, Json and a message that came
+  for await connection -> message {
+      out.writeln(message.text());
+  }
+  await connection.close();
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `TextWebSocketMessage(text)`, `BinaryWebSocketMessage(bytes)` | `WebSocketMessage(text)`, `WebSocketMessage(bytes)` |
+  | `message.kind()` | `message::Message::kind` |
+  | `send_text(text)`, `send_bytes(bytes)`, `send_json(value)`, `send(message)`, each giving the connection | `send(…)` for all four, giving nothing |
+  | `ping(bytes)`, `close(code, reason)` | also `ping()` and `close()`, which is 1000 |
+  | `WebSocketFailure`, `WebSocketClosed`, `WebSocketMessageIsNotText`, `WebSocketMessageIsNotBinary` | `WebSocketError.violation(code, reason)`, `closed(code, reason)`, `binary`; `bytes()` of a text message is its UTF-8 |
+  | a refusal of the server as `WebSocketFailure` | `WebSocketError.refused(status)`, and `handshake(reason)` for a wrong 101 |
+  | `WebSocketFailure` for a wrong argument | `InvalidArgument` |
+  | `WebSocketLimits()` or all three, `limits.message_bytes()` | `WebSocketLimits(message_bytes: 1048576)`, `limits::Limits::message_bytes` |
+  | `WebSocketConnecting(url: ParsedUrl(url).parts(), …, policy: WebSocketPolicy(limits:, opening:, closing:, access:))` | `WebSocketConnecting(url: url, …, limits:, opening:, closing:, endpoints:)`; `WebSocketPolicy` is gone |
+  | `connection()` gives the same connection each time | opens a new one each time |
+  | `protocols: ["v2", "v1"]`, and the choice was not told | `protocols: WebSocketProtocols("v2", "v1")`, `connection.protocol()` |
+  | `WebSocketUpgrade(…, deadline:)` | `WebSocketUpgrade(…, opening:, closing:)` |
+
+  `http/websocket_origin` has two more policies: `ListedOriginWebSockets("https://app.example.com")` and
+  `AnyOriginWebSockets()`. `WebSocket(path:, application:)` of `web/routing` takes `protocols:`, `limits:` and `access:`.
+  A request that opens no connection is answered: 426, 400, or 403 for its origin. A connection is closed with 1007 for text that
+  is not UTF-8, 1009 for a message that is too long, 1011 when the application fails. A short message to a server and back takes
+  46 µs instead of 71, one of a stream of them 24 µs instead of 60. `http/websocket_session` and `http/websocket_handshake` are
+  internal now.
+
+- **Server-sent events: a handler answers with the channel, a client walks the response (#1764).**
+
+  ```okkama
+  return EventStream(events.receiving());                                    // in a handler
+  await sending.send(ServerEvent(data: "{}", event: "update", id: "42"));
+
+  for await ServerEvents(response) -> event {                                // in a client
+      out.writeln(event::Event::data);
+  }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Response(…, headers: EventStreamHeaders().headers(), body: EventBody(events))` | `EventStream(events)`, also with `headers:` and `heartbeat:` |
+  | `await events.event()` until it throws `EventStreamEnded` | `for await events -> event`, or `next()` that gives none |
+  | `ServerEvents(response.body().reading())` | also `ServerEvents(response)`, which checks the status and the type |
+  | `ServerEvent(data)` or all of `event:`, `identifier:`, `retry:` | any of `event:`, `id:`, `retry:`, `comment:` |
+  | `ServerEvent(comment: text, keep_alive: true)` | the heartbeat of the stream, or `comment:` of an event |
+  | `event::Event::identifier`, `identifier_supplied`, `event.retry()` | `event::Event::id`, `event::Event::retry` (`Maybe`), and `event.json()` |
+  | `events.last_identifier()` | `events.last_id()`, `events.retry()` |
+  | `InvalidServerEvent`, `EventStreamLimit`, `EventStreamBusy`, `EventStreamEnded`, `MissingEventRetry` | `ServerEventsError.too_long(limit)`, `refused(status)`, `media_type(name)`; `InvalidArgument` |
+
+  A stream sends an empty comment when it was quiet for 15 seconds, so that proxies keep the connection and the server notices a
+  client that has gone; `EventsReply` of `web/reply` does it too. An event may have 16 Mi characters, or as many as `limit:` says.
+  Reading an event takes 1.1 µs instead of 3.0, thirty that came together 0.6 µs each, writing one 1.5 µs instead of 2.3.
+- **`json`: arrays of scalars as they are, `+` and `-` for members, `float()`, and streams read by `for` (#1778).**
+
+  ```okkama
+  import "json" take Json, JsonField, JsonItems;
+
+  let order = Json(JsonField("id", 4711), JsonField("price", 12.5), JsonField("tags", ["new", "vip"]));
+  let paid = order + JsonField("state", "paid") - "tags";
+  paid.float("price");
+  for paid.fields() -> field { field::Member::name; }
+  for JsonItems(file) -> item { item.int("id"); }     // for await over a stream that is waited for
+  log <- paid <- "\n";
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Json(items: [Json("new"), Json("vip")])` | `Json(["new", "vip"])`; strings, ints, floats, `Decimal`s and bools, in `JsonField(name, …)` too |
+  | `json.integer()`, `integer(name)`; `int()` up to 64 bits | `int()`, `int(name)`, of up to 4096 bits, and `number()` for more; the readers of `maybe` and `presence` and `RequestJson` follow |
+  | `json.number(name).float()` | `json.float(name)`, also `float()`, in the readers of `maybe` and `presence`, and in `RequestJson` |
+  | `json.merged(Json(JsonField("state", "paid")))` | `json + JsonField("state", "paid")`; `json - "tags"` takes one out; `merged(other)` joins two objects |
+  | `names()`, then `get(name)` for each | `fields()` |
+  | `file <- json.string()` | `file <- json`; `Json` is a `ByteSource` |
+  | `pretty(2)` | `pretty()`; another indentation is `pretty(4)` |
+  | `JsonItems` of an `AsyncReading` | of a `Reading` too |
+  | `JsonItems(…, maximum_item: 0)`, `ParsedJson(text, 0)`: `JsonError.invalid`; `JsonError.invalid_indentation` | `InvalidArgument` of `error` |
+
+  `cbor` takes arrays of scalars in the same way: `Cbor(["new", "vip"])`.
+
+  137 KB are parsed in 0.54 ms instead of 0.93, a thousand lines of NDJSON are read in 1.1 ms instead of 2.5, `float(name)` takes
+  0.04 µs instead of 0.77, and one more member 0.39 µs instead of 2.5.
+- **`io`: bytes in memory are one object, a line at the end of the input is `none`, and one module has all that wraps a stream (#1777).**
+
+  ```okkama
+  import "io" take ByteBuffer, TextInput;
+  import "io/stdin" take Stdin;
+
+  let buffer = ByteBuffer();
+  buffer <- "hello" <- packet;
+  buffer.bytes(2);                                // taken from the front
+  buffer.content();                               // what is left, not taken
+
+  let command = Stdin().line() else return 0;
+  let rest = Stdin().text();
+  for TextInput(reading) -> line { … }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `io/buffer`, `io/decorators`, `io/input`, `io/text`, `io/transfer`; `Utf8Input` of `io/stdin` | `io` |
+  | `buffer.writing().write(b)`, `buffer.reading().bytes(n)`, `buffer.content().bytes()`, `content().size()`, `buffer.closing().close()` | `buffer.write(b)`, `buffer.bytes(n)`, `buffer.content()`, `buffer.size()`, `buffer.close()`; the buffer itself goes where a `Reading` or a `Writing` is wanted |
+  | `Utf8Input(origin: r)`, `input.content()` | `TextInput(r)`, `input.text()`; `for` walks its lines, `lenient: true` puts U+FFFD for bad bytes |
+  | `Utf8Output(origin: w)` | `TextOutput(w)` |
+  | `Utf8Input(origin: Stdin()).content()` in a `try` | `Stdin().text()`, empty for an empty input |
+  | `Stdin(decoding: InputDecoding.lenient)` | `Stdin(lenient: true)` |
+  | `Stdin().line()`, `Utf8Input.line()`, `OpenFile.line()` throwing `EndOfInput` | `Maybe<string>` |
+  | `OpenFile.byte()` throwing `EndOfInput`, `OpenFile.content()` | `Maybe<byte>`, `text()` |
+  | the role `ReadingText` with `line()` and `content()` | with `line() is Maybe<string>` and `text()` |
+  | `ChainedReading([a, b])`, `TeeWriting([a, b])` | `ChainedReading(a, b)`, `TeeWriting(a, b)` |
+  | `TimedAsyncReading(origin, limit, clock)` | `TimedAsyncReading(origin, limit)`; the clock is the system's unless given |
+  | `Stdin().chunks(n)` only | `Chunks(reading, n)` for any `Reading` |
+  | `BufferedReading(r).close()` | `r.close()`: a wrapper does not close its source |
+  | `IncompleteWrite.after(n)`, `LineTooLong.after(n)`, `ReadLimitExceeded.limit(n)`, `InvalidReading`, `BrokenAsyncWriting` | `IoError.incomplete(written)`, `too_long(limit)`, `excess(limit, given)`, `broken` |
+  | `InvalidReadLimit`; `ClosedBuffer`, `ClosedInput`, `ClosedReading` | `InvalidArgument`, `InvalidState` of `error` |
+
+  A line of text is read in 0.09 µs instead of 0.30, a whole text of 440 KB in 0.31 ms instead of 0.62, and 16 bytes through a limit and
+  a buffer in 0.14 µs instead of 0.28.
+- **`i18n`: a message is an id and a text, a count is an int, and a `.po` file is a catalog too (#1776).**
+
+  ```okkama
+  import "i18n" take Message, PluralForms, Translations;
+  import "i18n/gettext" take GettextCatalog;
+
+  let english = Translations("en",
+      Message("unread", PluralForms(one: "letter", other: "letters"))
+  );
+  let texts = Translations(english, GettextCatalog(File("ru.po").bytes()));    // the later wins
+  texts.text("unread", 21);                       // письмо
+  texts.text("Open", "menu");                     // Open of a menu, not of a door
+  texts.maybe("Save") else "Save";
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `i18n/catalog` | `i18n` |
+  | `MessageCatalog(locale: Locale("ru"), entries: [SingularMessage(key: MessageKey(context: "menu", identity: "Open"), text: "Открыть")])` | `Translations("ru", Message("Open", "Открыть", "menu"))` |
+  | `PluralMessage(key: k, forms: [PluralForm(category: PluralCategory.one, text: "…"), …])` | `Message("unread", PluralForms(one: "…", other: "…"))`; `ordinal: true` for places |
+  | `catalog.text(MessageKey(context: "", identity: "Save"))` | `texts.text("Save")` |
+  | `catalog.plural(key, PluralNumber("21"))` | `texts.text("unread", 21)`, or `PluralNumber("1.5")` as the count |
+  | `catalog.membership(key)`; no way to ask without an error | `texts.has("Save")`; `texts.maybe("Save") else "Save"` |
+  | `FallbackTranslation(primary: a, fallback: b)` | `Translations(b, a)`, of any number |
+  | the role `Translating` with `membership`, `text`, `plural` | `Translating` with `has(id, context)` and `translation(id, context, count)` |
+  | `PluralCategoryOf(origin: PluralNumber("21"), locale: Locale("ru"), kind: PluralKind.cardinal).category()` | `PluralRules("ru").category(21)`, `ordinal(2)` |
+  | `i18n/operands`, `number.operand("i")`, `number.relation(…)` | the cap `Operands` of `PluralNumber`: `whole`, `visible`, `fraction`, `significant` |
+  | `ParsedPo(text).document()`, `ParsedPo(origin:, charset:)`, `ParsedMo(bytes).document()`, `GettextCatalog(origin: bytes, locale: l)` | `GettextCatalog(text)`, `GettextCatalog(bytes)` for `.po` and `.mo` alike |
+  | `PoDocument`, `document.entries()`, `trailing_comments()`, `PoString(document).string()` | `GettextCatalog`, `items()`, `ending()`, `string()`; `mo()` writes a `.mo` file, `catalog + entry` changes one |
+  | `PoEntry`, `PoComments`, `PoComment`, `PoCommentKind` | `GettextEntry` with `comments(kind)`, `flagged("fuzzy")`; `GettextComment`, `GettextCommentKind` |
+  | `GettextMetadata`, `GettextHeader`, `GettextCharset` | `catalog.header("Language")`; `Charset` of `encoding/charset` |
+  | `rule.index(Decimal("5"))` | `rule.index(5)` |
+  | `MissingMessage`, `WrongMessageEntry` | `TranslationError.missing(id, context)`, `uncounted(id, context)` |
+  | `InvalidCatalog.located(offset, reason)` | `GettextError.po(line, reason)`, `mo(offset, reason)`, `rule(reason)` |
+  | `InvalidPluralNumber`, `InvalidMessageCatalog` | `InvalidArgument` of `error` |
+
+  A fuzzy or empty translation is not shown. Obsolete entries (`#~`) are read and kept, a `.po` file is decoded by the charset of its
+  header, and the limits of 4097 messages and 1 MiB are gone. A catalog of 1000 messages is read in 4.5 ms from `.po` (was 21)
+  and in 0.74 from `.mo` (was 2.1), and written in 1.1 (was 3.8); a text is found in 0.19 µs (was 0.33), one with a count in 0.24
+  (was 1.17). The category of a number takes 0.02 µs with the rules at hand (was 12), and 1.1 with
+  the locale read first (was 13).
+- **HTTP/2 is two to three times as fast, and what it is made of belongs to the client and the server alone (#1775).**
+
+  | Was | Is |
+  |---|---|
+  | `http/http2_server`, `http/http2_session`, `http/http2_settings` | internal; a program uses `HttpClient` and `HttpServer`, with `protocols:` where it matters |
+  | `Http2SessionClosed`, `Http2ServerClosed`, `Http2Unprocessed`, `InvalidHttp2Settings` | `InvalidState`, `HttpError.message(reason)`, `ClientError` |
+
+  | | Before | Now |
+  |---|---|---|
+  | A request after another on one connection | 271 µs | 113 µs |
+  | A hundred requests at once, each | 207 µs | 70 µs |
+  | A download of 7 MB | 24 ms | 11 ms |
+  | An upload of 7 MB | 21 ms | 10 ms |
+
+  An error that a handler does not catch has the same status over HTTP/2 as over HTTP/1.1: a malformed body is 400 and not 500, one
+  that comes too slowly 408, too many trailers 413. A request that the server cannot take is answered with 431, 413, 417 or 400,
+  where its stream was reset. A response of known length says it.
+- **What HTTP/1.1 is made of belongs to the client and the server alone (#1771).**
+
+  | Was | Is |
+  |---|---|
+  | `http/http1_head`, `http1_framing`, `http1_reading`, `http1_writing`, `http1_message_writing`, `http1_body`, `http1_body_writing`, `http1_body_check`, `http1_chunk`, `http1_continue`, `http1_session` | internal; a program uses `HttpClient` and `HttpServer` |
+  | `Http1Limits(head_bytes:, line_bytes:, fields:, body_bytes:)`, `limits.http1()` | `HttpLimits(header_bytes:, line_bytes:, body_bytes:)`; a head has at most 128 fields |
+  | `Http1LimitExceeded` | `HttpError.body_limit(limit)`, `HttpError.too_many(what)` |
+  | `UnsupportedTransferCoding`, `MissingHttp1Host`, `Http1SessionClosed` | `HttpError.message(reason)`, `InvalidState` |
+  | no way from a message to its head | `request.head()`, `response.head()`: `Request(head: request.head(), body: …)` |
+  | `OneShotBody(reading)` | also `OneShotBody(reading, length)` |
+
+  A small response is a value at once, and its connection is free before it is read. A server says `Connection: close` whenever it
+  closes after a response. A 204 with a `Content-Length` is read, not refused, and a 204 is sent without one. Bytes after a
+  response close the connection and leave the response as it is. A body over the limit is answered with 413 over HTTP/2 too.
+  An exchange over a kept connection costs the client 23 µs instead of 60, a request to a server 44 instead of 56.
+- **An XML-RPC value is one object that reads as `Json` does, and a fault is an error (#1768).**
+
+  ```okkama
+  let rpc = XmlRpcClient(origin: HttpClient(), url: "https://example.com/RPC2");
+  let order = await rpc.result(XmlRpcCall("order", XmlRpcValue(4711)));
+  order.text("customer");
+  order.maybe("note").text() else "";
+  order.list("lines").map() -> line { line.int("quantity"); };
+
+  Route("/RPC2", XmlRpcHandling(Orders()));        // Orders returns a value or throws XmlRpcError.fault(code, message)
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `XmlRpcInteger(7)`, `XmlRpcText("a")`, `XmlRpcBoolean(true)`, `XmlRpcFloat(1.5)`, `XmlRpcDouble(d)`, `XmlRpcDateTime(t)` | `XmlRpcValue(…)` |
+  | `XmlRpcBinary(bytes)`, `XmlRpcArray(a, b)`, `XmlRpcNil()` | `XmlRpcValue(bytes: bytes)`, `XmlRpcValue(items: [a, b])`, `XmlRpcValue()` |
+  | `XmlRpcStruct(XmlRpcMember("id", XmlRpcInteger(7)))` | `XmlRpcValue(XmlRpcField("id", 7))` |
+  | `value.item(0)`, `value.member("id").int()`, `values()` | `value.at(0)`, `value.int("id")` or `value.get("id")`, `items()`, `names()` |
+  | `bool()`, `decimal()`, `local_date_time()` | `boolean()`, `number()`, `datetime()` |
+  | `XmlRpcWriting`, `value.print(writer)` | `value.kind()` and the reads; `value.string()` is its XML |
+  | `XmlRpcCall(method: "sum", parameters: [a, b])`, `call.method()`, `call.parameter(0)` | also `XmlRpcCall("sum", a, b)`; `call::Call::method`, `call.at(0)` |
+  | `XmlRpcCallWire(call, limits).bytes()`, `ParsedXmlRpcCall(bytes, limits).call()` | `call.string()`, `ParsedXmlRpc(bytes).call()`; `ParsedXmlRpc(text).result()` reads a response |
+  | `XmlRpcResult`, `XmlRpcSuccess(value)`, `XmlRpcFailure(XmlRpcFault(code:, message:))`, `result.kind()` | the value itself; `throw XmlRpcError.fault(code, message)` |
+  | `XmlRpcClient(origin:, endpoint: ParsedUrl(url).parts(), limits: XmlRpcLimits())` | `XmlRpcClient(origin:, url: url)`, also with `headers:` |
+  | `XmlRpcHandling(path: "/RPC2", calling: service, limits: XmlRpcLimits())` | `Route("/RPC2", XmlRpcHandling(service))`; `limit:` is the size of a call, 1 MiB unless given |
+  | `InvalidXmlRpc`, `XmlRpcLimitExceeded`, `WrongXmlRpcValue`, `WrongXmlRpcResult`, `XmlRpcHttpFailed` | `XmlRpcError`; `InvalidArgument` for a value that cannot be written |
+
+  A parameter that a service reads and does not find is answered with the fault -32602, not with a status 500. Ints of up to 64 bits
+  go as `i8`, `nil` needs no permission, and what other implementations send is read: doubles with an exponent, dates with dashes,
+  documents that are not UTF-8. A large response is read 15 times as fast, a call is written 3 times as fast.
+- **`http/robots` answers for one crawler, and `Redirecting` only counts (#1767).**
+
+  ```okkama
+  let robots = await FetchedRobots(origin: client, site: "https://example.com", agent: "okkabot").policy();
+  robots.allowed("https://example.com/private/x");
+  robots.delay() else Duration(seconds: 1.rat());
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `RobotsPolicy(text)`, `policy.allowed("okkabot", ParsedUrl(url).parts())` | `RobotsPolicy(text: text, agent: "okkabot")`, `policy.allowed(url)` with text or parts |
+  | `policy.delay("okkabot")`, `MissingCrawlDelay` | `policy.delay()`, a `Maybe` |
+  | `policy.sitemaps()` as URL parts | as text |
+  | `policy.selected(agent)`, `FetchedRobots.fetch()` | gone: `policy()` is all |
+  | `FetchedRobots(origin:, site: ParsedUrl(url).parts(), agent:)` | `FetchedRobots(origin:, site: url, agent:)`, also with `headers:` |
+  | `InvalidRobots`, `RobotsLimitExceeded`, `RobotsFetchFailed` | `RobotsError.refused(status)`; there is no file that cannot be read |
+
+  A group is for a crawler when its name is the crawler's, not a part of it: the rules for `bot` are not for `okkabot`. Up to five
+  redirects are followed to a `robots.txt`, as RFC 9309 has it. Reading a file and asking about a URL take half the time. A
+  redirect to a URL seen before is followed within the limit.
+- **A handler answers with a `Response`, and a server's policy has a default for each part (#1757).**
+
+  ```okkama
+  object Hello does Handling {
+      Hello();
+
+      async handling(request is Request, context is HttpRequestContext) is Answering {
+          Response(status: Status.ok, content: TextBody(text: "hello"));
+      }
+  }
+
+  WebSocketUpgrade(application: chat, context: context);        // the other answer
+  HttpServer(listener: listener, handling: Hello(), policy: ServerPolicy(connections: 256));
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `handling(…) is HandlingResult` with `ResponseHandling(Response(…))` | `handling(…) is Answering` with `Response(…)` |
+  | `WebSocketHandlingResult(origin: WebSocketUpgrade(protocols:, limits:, access:, deadline:), application: chat)` | `WebSocketUpgrade(application: chat, context: context)`; the rest has defaults |
+  | `result.kind() == HandlingKind.websocket`, `WrongHandlingKind` | `answer.upgrading()`, a `Maybe`; `answer.response()` always answers |
+  | `WebSocketHandling.handle(…) is WebSocketHandling`, ending with `self` | `handle(…) is void` |
+  | `RouteRejecting.malformed`, `disallowed` give a `HandlingResult` | a `Response` |
+  | `ServerPolicy(protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]), limits:, timeouts:, connections:, ranges:)`, all or none | `ServerPolicy(protocols: HttpProtocols.both, limits:, timeouts:, connections:)`, any of them; `ranges` did nothing, `StaticPolicy` has them |
+  | `policy.timeouts().keep_alive_timeout()` | `policy::Policy::timeouts::Timeouts::keep_alive` |
+  | `InvalidServerPolicy`; `HttpError.version` and `BadRequest` of a server's constructor | `InvalidArgument`; `InvalidState` for a server that serves already |
+
+  With `tls:` a server offers HTTP/2 as well as HTTP/1.1 unless its policy names one. Code around a WebSocket route of `web`
+  sees the answer 101, and may refuse the upgrade after it as well as before.
+
+- **A client with a cache is `HttpClient(Caching(HttpClient()))` (#1756).**
+
+  ```okkama
+  import "http/cache" take Caching, MemoryCache;
+  import "http/cache_control" take CacheControl;
+  import "http/client" take HttpClient;
+
+  let client = HttpClient(Caching(HttpClient()));
+  await client.get("https://example.com/logo.png");       // from the server
+  await client.get("https://example.com/logo.png");       // from memory, as long as max-age or Expires says
+
+  Headers(CacheControl("public, max-age=3600"));
+  CacheControl(response::Head::headers).maybe("max-age").int() else 0;
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `Caching(origin: client, cache: MemoryHttpCache(clock: SystemClock(), maximum: 67108864), clock: SystemClock())` | `Caching(client)`; also `store:`, `largest:`, `authorized:`, `clock:` |
+  | `MemoryHttpCache(clock:, maximum:, authenticated:)` | `MemoryCache(maximum:)`, 64 MiB unless told; `authorized:` is of `Caching` |
+  | the role `ResponseCaching`: `entry`, `response`, `store`, `conditional_store`, `invalidate`, `revision`, `budget` | the role `CacheStoring`: `kept(url)`, `store(response)`, `forget(url)` |
+  | `memory.invalidate(request)`; `size()`, `budget()` | `store.forget(url)`; `store::Usage::responses`, `store::Usage::bytes`; `clear()` |
+  | `CachedHttpEntry(request, result, timing, bytes, trailers)` | `CachedResponse(response:, received:, delay:).holding(bytes, trailers)` |
+  | `entry.key()`, `cost()`, `matches(request)`, `freshness().fresh(now)` | `kept::Head::url`, `size()`, `suits(request)`, `answers(request, now)` |
+  | `CacheValidation(request, entry).refreshed(result, timing)` | `kept.refreshed(answer, received, delay)`, a `Maybe` |
+  | `control.present("no-store")`, `count(name)` | `control.has("no-store")` |
+  | `control.seconds("max-age")`, `arguments(name)`, `CacheDeltaSeconds(text)` | `control.int("max-age")`, `text(name)`, `maybe(name)` |
+  | `Header(name: "Cache-Control", value: "public, max-age=60")` | the same, or `CacheControl("public, max-age=60")`, which is a field and is checked |
+  | `MissingCachedResponse` for `only-if-cached` | `ClientError.uncached(url)` |
+  | `CacheClosed`; `InvalidCacheControl` | `InvalidState`; `HttpError.field` |
+  | `http/cache_memory`, `cache_freshness`, `cache_validation`, `cache_admission`, `http/internal/scanning` | `http/cache`; the rules are in `http/internal/cache_rules` |
+
+  A full store drops what was not asked for the longest time, not what came first. A response that cannot be used again, without
+  a lifetime and without a validator, is no longer kept; `Expires: 0` with an ETag is, and is asked about. A POST makes the cache
+  drop what is on its way from its own URL and nothing else. Requests with `Authorization` no longer wait for each other. A body
+  that is in memory already, a kept one above all, is given by `bytes()`, `text()` and `json()` without a copy.
+
+- **A handler can answer 304 and 412: the preconditions of a request (#1755).**
+
+  ```okkama
+  import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
+
+  let tag = EntityTag("v42");
+  match Preconditions(request).status(tag) {
+      case Maybe.some(status) { Response(status: status, headers: Headers(tag)); }      // 304 or 412
+      else { Response(status: Status.ok, headers: Headers(tag), body: body); }
+  }
+  ByteRanges("bytes=0-99, -100").within(1000);
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `EntityTag(value: "v42", weak: false)` | `EntityTag("v42")`; `EntityTag(value: "v42", weak: true)`; `EntityTag(headers)` reads the field ETag |
+  | `Header(name: "ETag", value: tag.string())` | the tag is a field: `Headers(tag)` |
+  | `tag::Tag::opaque` | `tag::Tag::value` |
+  | `ParsedEntityTags(text).tags()`, `EntityTags(values)`, `EntityTags()` for `*` | `EntityTags(text)`, `EntityTags(tag, other)`, `EntityTags("*")` |
+  | `tags.values()`, a `Sequencing`; `wildcard()` | `items()`; `any()` |
+  | `ByteRanges(text, ConditionalLimits(bytes:, entries:))` | `ByteRanges(text: text, maximum: 16)` |
+  | `ranges.ranges(size)`, a `Sequencing<ByteRange>` | `ranges.within(size)` |
+  | no ranges to send | `Headers(ByteRanges(ByteRange(0, 99)))` |
+  | `range.start()`, `end()`, `size()` | `range::Bounds::start`, `end`, `size` |
+  | conditions only inside `StaticFiles` | `Preconditions(request).status(tag, modified)`, `status()` when there is nothing yet, `ranged(tag)` |
+  | `InvalidEntityTag`, `InvalidRange`, `ConditionalLimitExceeded` | `HttpError.field`, `HttpError.too_many`; `InvalidArgument` for a wrong argument |
+  | `ConditionalLimits`, `ConditionalItems` | gone: the limits of `Headers` bound the text |
+
+  `StaticFiles` sends a range for an `If-Range` with the tag of the same content, answers `bytes=-5` of an empty file with the
+  empty file and not 416, and takes a list of tags that it cannot read for one that matches nothing, not for a 400.
+
+- **Cookies by name, in a jar that is asked with a URL (#1747).**
+
+  ```okkama
+  import "http/client" take HttpClient;
+  import "http/cookie" take Cookies, SetCookie;
+  import "http/cookie_jar" take MemoryCookieJar;
+
+  Headers(SetCookie(name: "theme", value: "dark", http_only: false, same_site: SameSite.strict));
+  Cookies(request).maybe("theme").text() else "light";
+
+  let jar = MemoryCookieJar();
+  let client = HttpClient(cookies: jar);
+  jar.cookies("https://example.com/").text("sid");       // what a request there would send
+  File("cookies").replace(jar.saved());
+  MemoryCookieJar(saved: File("cookies").text());
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `SetCookie(Cookie(name:, value:, attributes: CookieAttributes(domain: "", path: "/", expiry: CookieExpiry(), same_site: SameSite.lax, flags: OrderedSet([CookieFlag.secure]))))` | `SetCookie(name:, value:, http_only: false)`; also `domain:`, `path:`, `same_site:`, `secure:`, `partitioned:` |
+  | `CookieExpiry(instant)` | `SetCookie(name:, value:, expires: instant)`, as `max_age:` |
+  | `ExpiredCookie(name)`, for Path=/ only | `ExpiredCookie(name:, domain:, path:)` |
+  | `RequestCookies(request)` | `Cookies(request)`, `Cookies(headers)`; also `has(name)`, `items()` |
+  | `Header(name: "Cookie", value: "a=1; b=2")` | `Cookies(Cookie(name: "a", value: "1"), Cookie(name: "b", value: "2"))`, a field |
+  | `cookie.pair()` | `cookie.string()` |
+  | `jar.cookies(url, CookieContext(site: url, top_level: true, method: Method.get))`, a `Sequencing<Cookie>` | `jar.cookies("https://example.com/")`, a `Cookies`: `.text("sid")` |
+  | `jar.store(url, headers, context)` | `jar.store(headers, context)` |
+  | `CookieContext(site:, top_level:, method:)` | `CookieContext(request)`, `CookieContext("https://…")`; `CookieContext(request:, site:, top_level:)` for another site's page |
+  | `MemoryCookieJar(clock:, limits: CookieLimits(total:, per_domain:))` | `MemoryCookieJar(clock:, total:, per_domain:)` |
+  | `SavedCookieJar(origin: jar, destination: file).file()`, `jar.persisted_text()` | `file.replace(jar.saved())` |
+  | `LoadedCookieJar(origin: file, clock: SystemClock()).jar()`, `jar.restored(text)` | `MemoryCookieJar(saved: file.text())` |
+  | `CookieExchanging(origin:, jar: MemoryCookieJar(), contexts: FirstPartyCookies(), conflict:)` | `CookieExchanging(client)`; `jar:`, `contexts:`, `caller:` |
+  | `InvalidCookie` | `InvalidArgument`; `CookieError.value(name, reason)` for a value that is read |
+  | `MissingCookie.name(name)` | `CookieError.missing(name)` |
+  | `InvalidCookieStore` | `CookieError.saved(reason)`, with the line |
+  | `CookieJarClosed` | `InvalidState` |
+  | `CallerCookieConflict`, `CookieExchangeLimit` | `ClientError.request(reason)`; the limits of `Headers` |
+  | `http/cookie_client`; `http/cookie_policy` | `http/cookie_jar`; `http/cookie_context` |
+  | `http/cookie_date`, `ParsedSetCookie`, `CookieOrigin`, `CookiePathMatch`, `CookieDomainMatch` | `http/internal/…` |
+
+  A saved jar is read after an update of Okkama too; it was refused as a whole when the list of public suffixes had changed.
+  A jar keeps what servers set in practice (#1746), and `х` at the end of a value (#1748). What a jar adds to a request takes
+  1.2 µs instead of 19.4 when it is empty and 2.8 instead of 36.5 with 300 cookies of a hundred sites.
+
+- **The HTTP client repeats what may be repeated, and every wrapped client has its verbs (#1742).**
+
+  ```okkama
+  import "http" take Headers, Header, JsonBody;
+  import "http/client" take HttpClient;
+  import "http/client_policy" take ClientTimeouts, HttpProtocols;
+  import "http/exchange" take ClientError;
+
+  let client = HttpClient(redirects: 5, protocols: HttpProtocols.both,
+      timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())));
+  await client.get(url, Headers(Header("Accept", "text/csv")));
+  try { await client.get(url); } catch ClientError.timeout(phase) { … }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `client.get(url)`, `head`, `options`, `delete` without headers | `client.get(url, headers)`, and so for every verb |
+  | `Retrying(HttpClient())` of `http/retry` | `HttpClient()` |
+  | a decorator has `response(request)` only | `HttpClient(Caching(…)).get(url)`: a client around any `Exchanging` |
+  | `HttpClient(redirects: Redirects(limit: 5))` | `HttpClient(redirects: 5)` |
+  | `Redirecting(client, Redirects(limit: 5, https_downgrade: true))` | `Redirecting(origin: client, limit: 5, https_downgrade: true)` |
+  | `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` | `protocols: HttpProtocols.both`, or `http_1_1`, `http_2` |
+  | `ClientTimeouts(connection:, headers:, body_idle:)`, `HttpLimits(header_bytes:, line_bytes:, body_bytes:)`, `ClientPolicy(…)`: every argument or none | each argument has a default |
+  | `limits.body_bytes()`, `timeouts.connection_timeout()`, `policy.access()` | `limits::Limits::body_bytes`, `timeouts::Timeouts::connection`, `policy::Policy::endpoints` |
+  | `ListedNetworks([a, b])` | `ListedNetworks(a, b)` |
+  | `details.tls()` throwing `PlainHttpHasNoTls` | `details.tls() is Maybe<TlsDetails>`, in `request_context` too |
+  | `HttpTimeout.phase(name)` | `ClientError.timeout(phase)` |
+  | `EndpointDenied` | `ClientError.denied(host)` |
+  | `HttpStaleConnection` | `ClientError.stale(reason)` |
+  | `InvalidHttpEndpoint`, `EndpointSelectionLimit`, `InvalidClientRequest` | `ClientError.request(reason)` |
+  | `TooManyRedirects`, `RedirectLoop`, `NonReplayableRedirect`, `UnsafeRedirect` | `ClientError.redirect(reason)` |
+  | `ClientClosed`, `HttpConversationUnavailable` | `InvalidState` |
+  | `InvalidClientPolicy` | `InvalidArgument` |
+  | `UnsupportedBodyCharset` | `EncodingError.unknown(charset)` |
+  | `http/connection`, `http/conversation`, `http/selected_connection`, `http/transport_observation`, `http/client_request`, `http/client_protocols`, `HttpClientKey`, `RedirectResponseCleanup` | `http/internal/…` |
+  | `http/http2_connection`, `http/http2_tls`, `http/tls_session`, `Http1ClientProtocols` | gone; `HttpTransport` connects for every version |
+
+  A GET no longer fails because the server closed a kept connection in the meantime; a POST then is `ClientError.stale` and is
+  not sent twice. An address is looked up in the IANA registries in 0.4 µs instead of 2.8.
+- **`html` is one module, and it reads a page as a browser does (#1737).**
+
+  ```okkama
+  import "html" take ParsedHtml, HtmlEvent, HtmlTag, EscapedHtml;
+
+  for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }
+  ParsedHtml(page).text();                         // the words, without scripts and styles
+  for ParsedHtml(page) -> event {
+      match event {
+          case HtmlEvent.start(tag) { tag.name(); }
+          case HtmlEvent.text(text) { text; }
+          else {}
+      }
+  }
+  HtmlTag("a", ["href": "/?a=1&b=2"]).string();    // <a href="/?a=1&amp;b=2">
+  EscapedHtml(text).string();                      // the quotes too
+  ```
+
+  | Before | After |
+  |---|---|
+  | `import "html/entities"`, `"html/events"` | `import "html"` |
+  | `EscapedHtml(text)` | `EscapedHtml(origin: text, quotes: false)` |
+  | `EscapedHtml(origin: text, quotes: true)` | `EscapedHtml(text)` |
+  | `for HtmlEvents(page) -> event { event.dispatch(handler); }`, `HandlingHtmlEvent`, `HtmlEventKind` | `for ParsedHtml(page) -> event { match event { … } }` |
+  | `HtmlStartTag`, `HtmlAttribute`, `tag.attributes()` | `HtmlTag`, `tag.attribute(name)`, `has(name)`, `names()` |
+  | `HtmlEndTag`, `HtmlText`, `HtmlComment`, `HtmlDeclaration`, `HtmlProcessingInstruction` and their roles | `HtmlEvent.end(name)`, `text`, `raw`, `comment`, `doctype`, `instruction(target, data)` |
+
+  Tags are split by the tokenizer of the HTML standard: the contents of `title`, `textarea`, `script` and `style` are not
+  tags, a tag that the page does not finish is dropped, the first of two attributes of one name counts. Markup without `>`
+  no longer takes quadratic time. A program that escapes HTML, and so every one with templates or static files, starts 3 ms
+  sooner; escaping a short text takes half the time.
+- **`fs` is one module: a file and a directory are named by a string, and each does everything that can be done to it
+  (#1725).**
+
+  ```okkama
+  import "fs" take File, Directory, FileMode;
+
+  File("notes.txt").text();                        // opened, read and closed; also lines() and bytes()
+  File("notes.txt").write("hello");                // also append(…); replace(…) in one step, durable
+  File("notes.txt").copy("notes.bak");             // move, remove, link, exists, size, kind, stat, change_mode
+
+  let log = File("app.log").opened(FileMode.appending);
+  defer log.close();
+  log.writeln("started");                          // text and bytes in any order, buffered until flush() or close()
+
+  let source = Directory("src");
+  source.directory("css").create(parents: true);
+  for source.entries() -> entry { entry.name(); entry.kind(); }
+  source.matching("**/*.ok");                      // descendants(), file("a.ok"), move, remove(contents: true)
+  ```
+
+  A small file is read in 11.8 µs (was 13.6), a megabyte of bytes in 58 µs (was 2.4 ms), 10,000 lines are written in 1.4 ms (was
+  19.7), a tree of 1020 entries is walked in 0.85 ms (was 4.6). Breaking:
+  - `fs/file`, `fs/directory`, `fs/entry`, `fs/error`, `fs/stat`, `fs/temp`, `fs/link`, `fs/lock` and `fs/glob` are `fs`;
+    `fs/path`, `fs/root` and `fs/watch` stay;
+  - `File(path: Path("a"), mode: m).text()` and `.binary()` are `File("a").opened(m)`, one `OpenFile` for text and bytes; a
+    file is opened with a `Charset`, not with the name of an encoding;
+  - `FileEntry` is `File` (`existence()` is `exists()`), `HardLink(a, b).create()` is `File(a).link(b)`;
+  - `DirectoryEntries(origin: d)`, `Descendants(origin: d)` and `MatchingPaths(root: d, pattern: p)` are `d.entries()`,
+    `d.descendants()` and `d.matching(p)`; `DirectoryTree(d).remove()` is `d.remove(contents: true)`;
+  - `stat().times().modification()` is `stat().modified()`, also `accessed()`, `changed()` and `created()`, a `Maybe`, all to
+    the nanosecond; `stat().identity().same(…)` is `stat().same(…)`;
+  - `TemporaryDirectory.file(name)` is a `File`; a temporary file in it is `TemporaryFile(directory: scratch)`;
+  - `FileError.invalid_operation(message)` and `failed(code, message)` are `refused(path, reason)` and
+    `failed(path, code, message)`; new are `not_directory`, `is_directory`, `permission_denied` and `invalid_pattern`, which
+    was `InvalidGlobPattern`; `InvalidPath` and `InvalidPermissionMode` are `InvalidArgument`;
+  - `event.previous_path()` of `fs/watch` is `previous()`, a `Maybe`; `NativePathStyle().style()` is
+    `path::Grammar::style`.
+- **`encoding`: one error, usual defaults, a charset by its name, and faster codecs (#1721).**
+
+  ```okkama
+  import "encoding/base64" take Base64Decoded;
+  import "encoding/binary" take IntegerBytes, ByteRange;
+  import "encoding/charset" take Charset;
+  import "encoding/error" take EncodingError;
+  import "encoding/utf" take Utf8Decoded;
+
+  try { Utf8Decoded(Base64Decoded(text).bytes()).string(); }
+  catch EncodingError.malformed(encoding, offset) { … }        // one catch for the whole chain
+
+  Base64Decoded(origin: token, padding: false).bytes();        // without =
+  Utf8Decoded(log).lenient();                                  // U+FFFD in place of what is not UTF-8
+  Charset("iso-8859-1").decoded(body);
+  IntegerBytes(8080, 2).bytes();                               // unsigned and big-endian unless told
+  ByteRange(frame, 2, 6).float();
+  ```
+
+  Of 64 KB: Base64 is read in 24 µs (was 298), hex in 29 µs (was 382), UTF-16 in 6.7 µs (was 212). Breaking:
+  - `InvalidHex`, `InvalidBase64`, `InvalidBase32`, `InvalidBase85`, `InvalidUtf8`, `InvalidUtf16`, `InvalidUtf32`,
+    `InvalidQuotedPrintable`, `InvalidPem`, `InvalidByteDecimal` and `InvalidAsciiByte` are
+    `EncodingError.malformed(encoding, offset)`; `UnrepresentableAsciiCharacter` and `UnrepresentableLatin1Character` are
+    `EncodingError.unrepresentable(encoding, offset)`;
+  - `encoding/single_byte` is `encoding/charset`, `encoding/bytes` is part of `encoding/binary`;
+  - `Binary(bytes, order).int(signedness)` is `ByteRange(bytes).int(signedness, order)`, `float(width)` is `float(order)`:
+    the length says the width; `ByteRange.integer(…)` is `int(…)`.
+
+  Everything that makes bytes here is a `ByteSource`. A request body may be in any charset that `Charset` knows.
+- **`digest` is one module, and all of it runs in the runtime (#1720).**
+
+  ```okkama
+  import "digest" take Sha256, Blake2b, ReadDigest;
+
+  Sha256("hello world").hex();
+  Sha256().state(head).state(rest).bytes();
+  ReadDigest(file.binary(), Sha256()).hex();       // a file or a stream
+  Blake2b(origin: data, length: 20).hex();         // any length up to 64, 64 unless given
+  ```
+
+  MD5 and SHA-1 were computed in Okkama: SHA-1 of 64 KB takes 27 µs (was 12 ms), MD5 93 µs (was 1.6 ms). SHA-256 of a
+  short text takes 0.28 µs (was 0.57). Breaking:
+  - `digest/sha2`, `sha3`, `shake`, `blake2`, `legacy`, `read` and `state` are `digest`; `digest/host` and `digest/blocks`,
+    which were insides, are gone;
+  - `Blake2b(length, text)` is `Blake2b(text, length)`, `Blake2s` the same;
+  - `Blake2bMac` and `Blake2sMac` are in `crypto/blake2`, next to `crypto/hmac`, and have `matches(tag)`;
+  - `AsyncReadDigest.result()` is `digest()`; `ReadDigest` has `bytes()` and `hex()` and reads its source once;
+    `continued(digest)` is the argument `digest`;
+  - `InvalidShakeLength` and `InvalidBlake2Length` are `InvalidArgument`; `DigestInputTooLong`, `InvalidDigestBlock` and
+    `InvalidDigestPadding` are gone.
+- **`diff` compares texts of any size and writes a patch (#1719).**
+
+  ```okkama
+  import "diff" take Diff, DiffLine;
+
+  let changes = Diff(before, after);          // two texts, or two arrays of lines
+  changes.unified();                          // as `diff -u`, "" when nothing changed
+  Diff(before: old, after: new, from: "a/app.ok", to: "b/app.ok").unified();   // for `git apply`
+
+  for changes.lines() -> line {
+      match line {
+          case DiffLine.kept(text, before, after) { … }
+          case DiffLine.removed(text, before) { … }
+          case DiffLine.added(text, after) { … }
+      }
+  }
+  ```
+
+  It refused more than 512 lines or a line over 4096 characters, always had `left` and `right` in the header, and could
+  not tell a text without a last line feed. 500 lines with 50 changes take 54 µs (was 148), 10,000 lines with 100 changes
+  0.9 ms. A new block among like ones is shown whole, from its first line to its last. Breaking: `Diff(left:, right:)` is
+  `Diff(before, after)`; `edits()` is `lines()`, `DiffEdit` and `DiffEditKind` are `DiffLine`, whose numbers begin with 1;
+  `InvalidDiff`, `DiffLimitExceeded` and `UnavailableDiff` are gone, a negative context is `InvalidArgument`.
+  `okkama fmt --check` compares files the same way. A failed `TextEquals` of `testing/check` shows the changed lines of a
+  text of any size, under `--- expected` and `+++ actual`.
+- **`debug`: `Dump` shows any value, on one line where it fits (#1717).**
+
+  ```okkama
+  import "debug" take Dump;
+
+  Dump(order).string();
+  // Order {
+  //     id: 7,
+  //     lines: @Line (2) [
+  //         [0] Line { sku: "A-1", count: 2 },
+  //         [1] Line { sku: "B-9", count: 1 }
+  //     ],
+  //     status: Status.sent("DHL", 3)
+  // }
+  Dump(order).line();                       // the same on one line, for a log
+  Dump(value: order, depth: 2, items: 10);  // bounds, 8 levels and 100 items unless given
+  ```
+
+  Enums with data, `Maybe` and ranges were `<native>` and are shown as they are written. An empty array or map has its
+  type (`@string (0) []`, was `@?`), a float always shows that it is one (`42.0`) with all its digits, and a field
+  that a constructor has not set yet is `<not bound>` instead of an error. An object of two fields takes 0.8 µs (was
+  5.5), the first ten of 20,000 numbers 1.4 µs (was 6 ms). Breaking: module `debug/dumper` is `debug`, `Dumper` is
+  `Dump`; `all()` is `string()`; `max_depth(n)` and `max_items(n)` are the arguments `depth` and `items`; `render`,
+  `array`, `map`, `object` and `more` were insides and are gone.
+- **`db`: one module, one error, a pool of any database, a transaction around a block (#1715).**
+
+  ```okkama
+  let pool = DbPool(PostgresDatabase("postgres://app:secret@db/shop"));      // or SqliteDatabase(Path("app.db"))
+  await pool.query("SELECT name FROM users WHERE id = $1", DbInteger(7)).one();
+
+  for await (await db.query("SELECT id FROM big").rows()) -> row { row.int("id"); }
+
+  let id = await Committed(db, async (change is Transaction) is int {        // rolled back if it throws
+      let row = await change.query("INSERT INTO moves(amount) VALUES (10) RETURNING id").one();
+      row.int("id");
+  }).outcome();
+  ```
+
+  Before, a program imported from six modules to read a row, a pool took an adapter of each driver and all five of its
+  options, a transaction was rolled back by hand, and a boolean had another name in each database. Reading rows is twice as
+  fast on SQLite and PostgreSQL, one row by its key twice as fast on SQLite. Breaking:
+  - `db/value`, `db/statement`, `db/row`, `db/read`, `db/query`, `db/connection`, `db/transaction`, `db/prepared`, `db/error`
+    and `db/acquisition` are `db`; `db/sqlite/{backup,blob,script}` are `connection.backup`, `blob` and `script`;
+  - values follow the SQL: `execution(sql, a, b)`, `query(sql, a, b)`, `prepared.query(a)`; a list is `values...`;
+  - `SqliteConnector`, `SqliteAcquiring`, `PostgresConnector`, `PostgresAcquiring` and `DbPreparedPool` are gone: a pool takes
+    the database, and everything that runs statements prepares them;
+  - `connection.rows(statement)` and `Query(origin:, statement:)` are `db.query(sql).rows()`, for `for await`;
+  - `integer`, `floating`, `flag` are `int`, `float`, `boolean`, which read both databases; `presence(name)` is `has(name)`;
+    `affected_rows()` is `affected()`, a `Maybe<int>`; a `DbValue` of one's own says its `cell()`;
+  - about twenty errors are `DbError`: `failed(kind, operation, code, message)`, `closed`, `busy`, `ended`, `indeterminate`,
+    `no_rows`, `too_many_rows`, `over_limit(limit, what)`, `missing_column(name)`, `ambiguous_column(name)`,
+    `malformed(column, expected, found)`; a wrong option is `InvalidArgument`;
+  - `SqliteTransactions(db, mode)` is `SqliteOptions(transactions: mode)`; `PgTransport` and `PgCancelRoute` are
+    `PostgresTransport`.
+
+  New: `pool.execution` and `pool.query` for one statement, defaults for every option, `row.item(index)`.
+- **`csv`: one module, LF and CRLF alike, streams walked with `for`, one error (#1714).**
+
+  ```okkama
+  for CsvRecords(text) -> record { record.int("age"); }
+  for CsvReading(file.reading()) -> record { record.text("name"); }      // any length; for await for an upload
+  Csv().row("name", "age").row("Ada", 36).string();                      // "name,age\r\nAda,36\r\n"
+  ```
+
+  Before, a text with LF line ends was `InvalidCsv` unless a dialect said LF, the byte order mark of a spreadsheet became a
+  part of the first column's name, a stream stopped at 10,000 rows or 4 MiB and was read with `row()` until `EndOfCsv`, and a
+  row could be written from strings only. Reading is 4 to 6 times faster, writing 15 times. Breaking:
+  - `csv/input` and `csv/stream` are `csv`; `CsvInput(reading).read()` is `CsvReading(reading)`, or `CsvRows(bytes).items()`;
+    `CsvStream(origin)` and `CsvRecords(origin: upload)` are `CsvReading(origin)`, which gives records, `record.values()` a row;
+  - `CsvString(rows)` is `Csv(rows)`; `CsvRecord(fields: row).string()` is `Csv([row]).string()`; `CsvField` is gone;
+  - `CsvDialect(";", "\"", "\n")` is `CsvDialect(delimiter: ";", line_ending: "\n")`, and its scanner is hidden;
+  - the limits are one `CsvLimits(total_size:, rows:, row_size:, columns:, field_size:)`; there is none on the number of rows,
+    nor on what is written, unless given;
+  - twelve errors are `CsvError`: `invalid(offset, line, column, message)`, `over_limit(line, message)`,
+    `missing_column(column)`, `missing(row, column)`, `malformed(row, column, expected, value)`, `empty_row(row)`; a wrong
+    dialect or limit is `InvalidArgument`;
+  - `record.maybe(name)` of a column that is not there is absent; `CsvRecords` passes blank lines over; an unclosed quote is
+    reported where it opens; a row of one empty field is written as `""`.
+
+  New: `float`, `number`, `has`, `names`, `values` and `row` of a record, `names:` for a text without a row of names,
+  `items()` of `CsvRecords` and `CsvRows`, both from bytes too.
+- **`crypto/x509`: one module, a certificate from its PEM text, a check in one line (#1712).**
+
+  ```okkama
+  let certificate = Certificate(pem);
+  certificate.names();                      // ["example.com", "www.example.com"]
+  certificate.ends();
+  certificate.subject().string();           // "C=US, O=Example, CN=example.com"
+
+  VerifiedCertificateChain(CertificateChain(pem), "example.com").leaf();      // CertificateError says why not
+  ```
+
+  Before, the check took a `CertificateChain`, a `TrustStore`, a `DnsCertificateIdentity(HostName("example.com"))`, an
+  `Instant` and a `CertificatePurpose("1.3.6.1.5.5.7.3.1")`, from five modules. Breaking:
+  - `crypto/x509/certificate`, `name`, `trust` and `value` are `crypto/x509`;
+  - `ParsedCertificate(der).certificate()` is `Certificate(der)`, or `Certificate(pem)`; `der()` is `bytes()`, and there is
+    `pem()`; `validity().starts()` and `ends()` are `starts()` and `ends()`; `names().dns()` and `ips()` are `names()` and
+    `addresses()`;
+  - what `extensions()` answered the certificate answers itself: `key_usages()`, `purposes()`, `authority()`,
+    `path_limit()` as a `Maybe`, `extension(oid)` as a `Maybe`; `extensions()` is an array of `CertificateExtension`;
+  - `DistinguishedName`, `RelativeDistinguishedName` and `NameAttribute` are `CertificateName` and
+    `CertificateNameAttribute`: `common_name()`, `values(oid)`, `string()`, `groups()`;
+  - `PemTrustStore(pem)` is `TrustedCertificates(pem)`; `DnsCertificateIdentity` and `IpCertificateIdentity` are
+    `CertificateIdentity`, from a text, a `HostName` or an `IpAddress`; `CertificatePurpose` is an enum: `server`, `client`;
+  - `VerifiedCertificateChain(chain, host, trust, purpose, at)`: the system's roots, a server and now unless told; `path()` is
+    `certificates()`;
+  - `CertificateVerificationFailed`, `CertificateFailure` and ten other errors are `CertificateError`; `invalid_chain(rule)`
+    says which rule a chain breaks;
+  - `ParsedPublicKey` of `crypto/key`, which `public_key()` answers, is a `PublicKey`: `spki()` is `bytes()`.
+
+  A certificate is read 9 times faster and the roots of the system 12 times. A TLS client that trusts the system spent
+  9 ms of every new connection on checking the signatures of all the roots; now it checks those that the server's chain
+  names, in 0.4 ms.
+- **`crypto`: a cipher that keeps its own nonce, keys from PEM files, one error (#1711).**
+
+  ```okkama
+  let key = SecretBytes(32);                                // a new random key
+  let cipher = XChaCha20Poly1305(key);
+  let sealed = cipher.sealed("balance: 42", "record 7");    // a fresh nonce stands in front
+  cipher.opened_text(sealed, "record 7");
+
+  Hmac(key, body).matches(request.header().text("X-Signature"));
+  PasswordCheck(PasswordHash("correct horse").string(), attempt).matches();
+
+  let token = JwtToken(claims, JwtKey(Ed25519PrivateKey(pem)), lifetime).string();
+  JwtVerified(token, JwtKey(ParsedPublicKey(public_pem).verifying_key())).claims();
+  ```
+
+  Before, a program drew the nonce itself with `RandomNonce(entropy: SystemEntropy(), size: 12)`, kept it beside the
+  message and gave it back to `opened(nonce, aad, sealed)`. Breaking:
+  - `crypto` has what every module needs: `SecretBytes`, `Entropy`, `SystemEntropy`, `ConstantTimeEqual`, `SecureHash`,
+    `CryptoError`. `crypto/cipher` has the ciphers, `crypto/key` all keys that sign. `crypto/error`, `secret`, `nonce`,
+    `constant_time`, `aead`, `aes_gcm`, `chacha20_poly1305`, `ed25519`, `ecdsa`, `rsa` and `key_format` are gone;
+  - `AesGcm(key)`, `ChaCha20Poly1305(key)` and `XChaCha20Poly1305(key)` put a new nonce in front of every message:
+    `sealed(message, context)`, `opened(sealed, context)`. For a protocol with nonces of its own, `AesGcm(key, nonce)` adds
+    nothing to the message. The role `Sealing` is `Cipher`;
+  - `export_bytes()` of a secret is `bytes()`, and there is `text()`; `ExportedSecret` and `RandomNonce` are gone:
+    `entropy.bytes(12)`;
+  - `Hmac(key, message)` is HMAC-SHA-256, another hash comes last: `Hmac(key, message, SecureHash.sha512)`; `HmacHash`,
+    `KdfHash` and `RsaHash` are one `SecureHash`; `HkdfSecret` is `Hkdf(input, info, salt)`, `Pbkdf2Secret` is
+    `Pbkdf2(password, salt, rounds)`;
+  - `PasswordHash` and `PasswordCheck` take the password as text or as a secret; the policy and the entropy have defaults.
+    `Argon2Policy(memory:, iterations:, parallelism:)`;
+  - a private or public key is made from the text of a PEM file or from its document, and `pem()` writes it back;
+    `PrivateKeyPem`, `PublicKeyPem` and the curve beside a document are gone. The operations of RSA take no entropy: the
+    host never used it. An RSA key of a PEM file signs by PKCS #1 v1.5 with SHA-256, it refused before;
+  - one `JwtKey` for every kind of key, which says the algorithm itself, instead of `JwtHmacKey`, `JwtRsaKey`, `JwtEcdsaKey`
+    and `JwtEd25519Key` with a `JwtAlgorithm`; `JwtKeys.key(id)` is `get(id)`;
+  - `InvalidCryptoInput`, `AuthenticationFailed` and `CryptoUnavailable` are `CryptoError.invalid`,
+    `authentication_failed` and `unsupported`; nine errors of JWT are `JwtError`; a wrong argument is `InvalidArgument`, a
+    closed secret `InvalidState`;
+  - `X25519PrivateKey()` makes a key; `raw()` of the public one is `bytes()`.
+
+  New: JWT with RSA-PSS (PS256, PS384, PS512), HMAC tags compared as hex, HKDF and PBKDF2 over SHA-224 and SHA-3.
+- **`config`: settings from everywhere they can be given, read by a dotted name (#1709).**
+
+  ```okkama
+  let settings = Settings(
+      Setting("server.port", 8080),                         // a default
+      TomlSettings(text, "app.toml"),
+      EnvironmentSettings(["APP_PORT": "server.port"]),
+      call.settings(),                                      // the command line
+  );
+  settings.int("server.port");
+  settings.maybe("server.debug").boolean() else false;
+  settings.get("server").text("host");
+  settings.source("server.port");                           // "$APP_PORT"
+  ```
+
+  Before, a name was `SettingKey("server", "port")`, an environment variable `EnvironmentBinding(name:, key:)`, a source
+  `SettingSource(kind: SettingSourceKind.document, name: "app.toml")`, and the layers a `LayeredSettings`. Breaking:
+  - `config/key`, `config/source` and `config/value` are `config`; `SettingKey`, `SettingEntry`, `SettingOverlay`,
+    `LayeredSettings`, `ScalarSetting`, `ScalarSettingOr` and `EnvironmentBinding` are gone: `Setting` and `Settings` do
+    their work, and anything with `entries()` is a source, `SettingSource`;
+  - `int(name)`, `text(name)`, `float(name)` require the setting; one that may be absent is read by `maybe(name)`. `bool`
+    is `boolean`, `texts` is `list`, `membership` is `has`;
+  - `TomlSettings`, `JsonSettings` and `IniSettings` take the text or the parsed document, and a name; a JSON `null` is no
+    setting, it was the text "null";
+  - `ParsedIni(text).root()` is the document, `get(section)` a section, read as settings are: `int(name)`,
+    `maybe(name).boolean()`. `document.string()` writes it, with quotes only where they are needed; `IniContent`,
+    `IniWriting`, `IniString` and the size limits are gone;
+  - in `cli` the `key` of an `Option`, a `Flag` and an `Operand` is a string: `Option(name: "port", key: "server.port")`;
+  - seven errors are `SettingError`, ten of INI `IniError`. A failure names the full key, the value and its source.
+
+  New: `EnvironmentSettings("APP_")` takes every variable of a prefix, `APP_SERVER__PORT` as `server.port`. A TOML file of
+  100 settings is read in 75 µs instead of 178, one setting in 0.11 instead of 1.20.
+- **`compression`: text in and out, one kind of codec, writing through it (#1708).** The five formats are used alike:
+
+  ```okkama
+  let packed = GzipCompressed("tea ".repeat(1000)).bytes();
+  GzipDecompressed(packed).text();
+  let tar = TarWriting(CodedWriting(file, GzipCompressor()));        // a .tar.gz
+  for TarReading(CodedReading(file, GzipDecompressor())) -> entry { … }
+  ```
+
+  Before, text went through `Utf8Encoded(text).bytes()` and back through `Utf8Decoded(…).string()`, a limit was required,
+  and nothing wrote through a codec. Breaking:
+  - `Compressing` and `Decompressing` are the role `Coding`: `write(piece)` gives the bytes that are ready and `finish()`
+    the last ones. `output()`, `finished()`, `close()` and `closed()` are gone, and so is what stood behind them,
+    `CompressionOutput` and `DecompressionBudget`;
+  - `CompressedReading(origin:, compressor:)` and `DecompressedReading(origin:, decompressor:)` are
+    `CodedReading(origin, codec)`; new is `CodedWriting(sink, codec)`, whose `close()` writes the end of the stream;
+  - `compression/state` and `compression/read` are `compression`;
+  - `CompressionLimitExceeded`, `InvalidCompressedData` and `UnsupportedCompression` are `CompressionError.over_limit`,
+    `damaged` and `unsupported`, beside `not_text`; `InvalidCompressionLimit` is `InvalidArgument`.
+
+  A limit is 1 GiB unless told another. Unpacking gzip, zlib and deflate takes less than half the time: 883 KB of log lines
+  0.46 ms instead of 1.10, a JSON text of 85 bytes 1.5 µs instead of 4.0.
+- **`compare` has a descending key and a key of two: `Descending(key)` and `Keys(first, second)` (#1707).** By club, the
+  slowest of a club first:
+
+  ```okkama
+  SortedBy(runners, (r is Runner) is Keys<string, Descending<int>> {
+      Keys(r.club(), Descending(r.minutes()));
+  });
+  ```
+
+  Before, each such order was an object of its own with an `order` action. They nest, keep the places of equal items and
+  work in `SortedBy`, `ExtremesBy`, `Heap` and with `<`. Keys made of numbers and texts are compared by the runtime:
+  10 000 items by two integers take 0.5 ms, with the object written by hand 3.1 ms.
+- **`archive` is one module with one way to use it (#1675).** Making and reading an archive takes what it says and
+  nothing more, and TAR and ZIP have the same actions:
+
+  ```okkama
+  let bytes = ZipArchive(ArchiveDirectory("docs"), ArchiveFile("docs/a.txt", "hello")).bytes();
+  ParsedZip(bytes).get("docs/a.txt").text();
+  for TarReading(input) -> entry { … }
+  ```
+
+  Before, one file was `ArchiveFile(path: ArchivePath("docs/a.txt"), metadata: ArchiveMetadata(modified: …, comment: ""),
+  text: "hello")`, and what was read from a TAR archive gave its bytes only to a visitor of six actions. Breaking:
+  - `archive/entry`, `/limits`, `/metadata`, `/path` and `/stream` are `archive`;
+  - an entry has a `string` path and `kind()`, `size()`, `bytes()`, `text()`, `target()`, `device()` instead of
+    `accept(visitor)`; `ArchiveSymbolicLink` and `ArchiveHardLink` are `ArchiveLink`, `ArchiveEntryKind` is `ArchiveKind`;
+  - metadata and limits have defaults; times are `Instant`; `mode()` and `owner()` are `Maybe`; `ArchiveOwnership` is
+    `ArchiveOwner(user:, group:, user_id:, group_id:)`;
+  - `ParsedTar(bytes)` and the new `ParsedZip(bytes)` have `entries()`, `get(path)` and `has(path)`; `ZipArchive(entries)`
+    now makes an archive, as `TarArchive` does; reading a ZIP entry needs no `await`;
+  - `TarWriting` and `ZipWriting` have `add(entry)` and `close()`; `TarReading` is walked by `for`;
+  - `ZipCompression` is `smallest`, `stored` or `deflated(level)`;
+  - thirteen error enums are one, `ArchiveError`.
+
+  New: ZIP entries keep permissions, times, comments and symbolic links; archives made by `tar` on macOS and by
+  `tar -C dir -c .` are read, they were refused. A TAR archive of 4000 small files is written in 24 ms instead of 415
+  and read in 15 instead of 318. Every changed name: `docs/std-revision-log.md`.
+- **`async` takes futures as they are and is walked by `for await` (#1679).**
+
+  ```okkama
+  let pages = await AllFutures(first.page(), second.page()).results();   // pages[0]
+  for await FutureCompletions(jobs...) -> done { … }
+  for await SelectedReceiving(shop.receiving(), phone.receiving()) -> order { … }
+  await Within(origin: client.request(), limit: limit).outcome();
+  ```
+
+  Before, the futures had to be in an array of a declared type, `AllFutures(origins: pending)`, the results were a
+  `Sequencing<T>` read with `item(1)`, and every deadline named `clock: SystemClock()`. `origins:`, `receivers:` and
+  `clock:` still work. Breaking: `AllFutures.results()` is `@T`; a wrong argument of `Channel`, `SelectedReceiving`,
+  `Semaphore` and `Barrier` is `InvalidArgument` and a second `item()` of a selection `InvalidState`, instead of
+  `InvalidChannelCapacity`, `EmptyChannelSelection`, `DuplicateChannelReceiver`, `InvalidPermitCount`,
+  `InvalidPartyCount` and `ConcurrentChannelSelection`.
+- Groups and queues of many tasks are linear (#1679): starting 80 000 tasks that wait for one `Event` took 7463 ns a task
+  and takes 195; cancelling 40 000 that wait for a `Lock`, 28042 and 262, for a `Channel`, 28330 and 370.
+- **`calendar` is `Year`, `Month`, `Week` and `IsoWeek`, each made from its numbers or from a date (#1685).**
+
+  ```okkama
+  for Month(2026, 8) -> date { … }
+  Month(today).shifted(1).last();
+  month.weeks();                       // rows of a wall calendar; weeks(Weekday.sunday)
+  IsoWeek(today).string();             // "2026-W33"
+  ```
+
+  Before, a month could not list its dates, `MonthDates(origin: YearMonth(year: 2026, month: 8))` did, the rows were
+  `CalendarMonth(origin: month, first_weekday: Weekday.monday)`, and the ISO week of a date could not be asked for.
+  New: `shifted`, `contains` and text for months and weeks, `Month(date)`, `Year(date)`, `Week(date)`, `IsoWeek(date)`,
+  a year walks its months and an ISO week its dates. Breaking: `YearMonth` and `MonthDates` are `Month`; `CalendarMonth`
+  is `month.weeks(first)`; `CalendarWeek(start)` is `Week(date, first)`, which begins on Monday unless told otherwise;
+  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 1.5 µs
+  instead of 59, its dates 0.6 instead of 1.0.
+- **`cbor` reads members by key as `json` does (#1689).** `order.int("id")`, `text`, `float`, `rat`, `boolean`, `bytes`
+  and `list` take a text or an integer key; before, it was `order.get("id").int()`. An entry with an integer key takes
+  scalars: `CborEntry(1, -7)`, before `CborEntry(1, Cbor(-7))`. An error names the place of the value as an RFC 6901
+  pointer, `CborError.wrong_kind("/orders/1/id", …)`, and so does the new `value.pointer()`. Breaking:
+  `CborError.missing_key(key)` and `missing_index(index, size)` are `missing(pointer)`; `wrong_kind` and
+  `unrepresentable` begin with the pointer; a key repeated in a map being built is `duplicate_key(key)`, was
+  `repeated_key`, and in decoded bytes `duplicate_key_at(offset)`, was `duplicate_key`; a wrong limit is
+  `InvalidArgument`, was `CborError.invalid_limit`; `CborMaybeReader.items()` is `list()`. Reading a member takes 59 ns
+  instead of 220.
+- Whole division `(a / b).int()` and `int(a / b)` of integers is one machine operation (#1686), not a rational that is
+  then truncated: 3 ns instead of 49. The result and the error of a zero divisor are the same. Dates gain most: the date
+  of a day number took 583 ns and takes 49. Bytecode is SPB 22 (`int.div`): rebuild `.spb` files.
+- `fs/stat`: `PermissionMode.bits()` gives the number back (#1675).
+- Bytes go to and from the natives of compression, checksums, digests, HPACK and JSON lines as one copy of memory, not one
+  value at a time (#1674). For 9 MB: CRC-32 67 → 0.35 ms, deflate 56 → 8, inflate 39 → 7.
+- `template` is now a Mojolicious-style runtime template engine instead of the Mustache one (#1647). `TextTemplate`
+  and `HtmlTemplate` take a source, `includes` (name → source) and custom `filters`, and render `%string:string`
+  values: `<%= key %>` (HTML-escaped in `HtmlTemplate`), `<%== key %>` (raw), filters left to right
+  (`<%= q | url %>`), `<%= include "footer" %>`, `<%# … %>`, `<%%` and `=%>`, the tag syntax of `template2`.
+  Shipped filters in `template/filter`: `html`, `url`, `json`, `js`, `safe_url`; custom ones implement
+  `TemplateFilter`. No context refusals or implicit checks. `HtmlTemplate.rendering(values)` goes into `HtmlReply`.
+  Breaking: the Mustache modules (`template/compile`, `engine`, `html`, `html_library`, `json`, `library`, `model`,
+  `path`, `render`, `sections`, `tree`) are gone; sections and loops move to `template2`.
+- `template2` takes the same filters (#1647): `<%= expr | url %>`, `%= expr | f("a", 3)`, custom ones declared with
+  `% filter slug = filters.Slug();`; bitwise OR inside a tag needs parentheses, `<%= (a | b) %>`. The generator no
+  longer refuses values by HTML context (event and `style` attributes, `<script>`, unquoted and raw attributes) and
+  no longer checks URLs implicitly: `href="<%= link %>"` is escaped and written as is, `| safe_url` checks it on
+  request. `<%= %>` also escapes quotes everywhere. `template/html_state` is gone.
+- `template2` generator fixes (#1653): multi-line strings inside tags keep their exact text; malformed `% params`
+  and stray `}` are generation errors at the template position instead of crashes; `qw` words, regexes with spaces
+  between parts and non-nesting block comments are scanned like the Okkama lexer; a wrapper call without arguments
+  generates valid code.
+
+- New `representation`: one way for application data to describe itself to any consumer. `Record(Field("name", "Ada"))`,
+  `Sequence(…)` and `Rows(orders, (o is Order) is @Field { … })` (a row is projected only when it is entered) compose
+  service results without a page class, builder, reflection or JSON tree. `representation/checked` enforces the
+  protocol (exactly one delivery, unique names, no reentry, depth and member bounds); `representation/json` writes
+  JSON straight from the description and reads an existing `Json`. `JsonReply(value: page)` in `web/reply` answers
+  with it. See `docs/representation.md` (#1644, #1646).
+- `template2` compiles each `.tok` to one flat keyed action, called as
+  `Template2().render(=> "posts", :posts)` through `import "template2" take Template2;`.
+  `% params` retains types, imports and defaults; unknown keys and invalid arguments
+  are compile errors. Mojo-style escaping, named includes/layouts,
+  captures, streaming `write`, `.html()` and source maps remain available.
+  Blade owns generation and regeneration; editor completion, signatures,
+  definitions, typo fixes and “Add key” work with source templates (#1622, #1626, #1629).
+- `std/web/app`: `WebApplication(routes: routes, prefork: Prefork(processes: 4))` lets `listen()` serve from four
+  processes that share the port, so a server uses more than one CPU: a blog page with SQLite, 4 CPUs, 60 connections went
+  from 3800 to 14800 requests a second. `Prefork()` is one process for each CPU; without it nothing changes. The
+  processes share no memory: sessions, limits and caches kept in it are each process's own. `OKKAMA_WORKER` is a
+  process's number. Dead processes are replaced, with a limit; SIGTERM lets requests finish; none outlives the first
+  process. Linux and macOS; TCP only (#1670).
+- `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render(=> "feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
+- `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
+- **`checksum` is one module, and a checksum is a digest too (#1691).**
+
+  ```okkama
+  import "checksum" take Crc32;
+
+  Crc32("123456789").hex();                                  // "cbf43926"
+  Crc32(head).state(rest).bytes();                           // four bytes, the highest first
+  ReadDigest(origin: file, digest: Crc32()).digest().hex();  // of a file or a stream
+  ```
+
+  Before, text had to be encoded first and `checksum()`, an `int`, was the only answer. Breaking: `checksum/crc`,
+  `checksum/adler32` and `checksum/state` are `checksum`; a wrong initial value is `InvalidArgument` instead of
+  `InvalidChecksumInitial`. CRC-16 takes 261 µs a megabyte instead of 2561, Adler-32 74 instead of 328, and a
+  CRC-32 of 16 bytes 28 ns instead of 127.
+- **`cli`: help on every command and reports ready to print (#1695).**
+
+  ```okkama
+  import "cli" take CliCommand, CliFailure;
+
+  try {
+      let call = todo.invocation();                   // the arguments of the process
+      if call.command() == done { close(call.int("ID") else 0); }
+      0;
+  }
+  catch CliFailure.help(usage) { Stdout().write(usage); 0; }
+  catch CliFailure.mistake(report, _) { Stderr().write(report); 2; }
+  ```
+
+  Every command answers `--help` and `-h`, a subcommand with a required operand too; it used to answer "missing
+  required operand". A report names the whole command: `todo done: ID is missing`, then `Try 'todo done --help'.`
+  `call.text`, `int`, `float`, `bool` and `texts` read operands by name, and `call.mistake("top", "expected 0 or
+  more")` is the program's own refusal in the same words. Usage has two columns wrapped at words. Any number of
+  arguments is read; reading four takes 2.0 µs instead of 3.7.
+
+  Breaking: `cli/command` is `cli`; a declared `help` flag is refused, remove it; `CliFailure.detailed(index, token,
+  message)` is `CliFailure.mistake(report, index)`; `usage(program:, width:)` is `usage(width)` and
+  `completion(program:, shell:)` is `completion(shell)`; `InvalidCommandSyntax`, `UndeclaredCliName` and
+  `InvalidHelpWidth` are `InvalidArgument`; `InvalidArgumentEncoding` and `ArgumentLimitExceeded` are
+  `ArgumentFailure.encoding(index, offset)` and `ArgumentFailure.limit`.
+- **`collections`: sets with `+` and `-`, a heap that can be walked, and counts by frequency (#1702).**
+
+  ```okkama
+  let names = OrderedSet(["Ada", "Lin"]) + "Grace" - "Lin";
+  "Grace" in names;                                     // true
+  Frequencies(words).common()[0].item();                // the most frequent word
+  for Heap(jobs) + urgent -> job { … }                  // from the least to the greatest
+  for Chained(header, rows, footer) -> line { … }
+  Taken(Filtered(users, active), 10);                   // arguments by place or by name
+  ```
+
+  Before, `set.addition(x)` gave a `Set<T>` wrapped around the old one, `heap.top()` and `heap.remainder()` were the only
+  way through a heap, and the most frequent word took a loop. Breaking:
+  - `addition` and `difference` of a set are `+` and `-`; `SetWith`, `SetWithout`, `AbsentFrom`, `DifferentFrom` and
+    `DistinctList` are gone;
+  - `OrderedSet` and `Frequencies` take values that can be map keys; `LinearSet` and `LinearFrequencies` take the others,
+    such as arrays; `KeyedFrequencies(xs)` is `Frequencies(xs).counts()`;
+  - `Heap.top`, `remainder`, `addition` are `first`, `tail`, `+`;
+  - `Chained(origins: parts)` is `Flattened(parts)`, and `Flattened` is in `collections/combining`;
+  - `EmptyListAccess` and `EmptyDequeAccess` are `EmptySequence`; `EnumerationOverflow` is gone.
+
+  At 10 000 items, ns an item: taking all from a `Heap` 59 instead of 650, making a `KeyedSet` 101 instead of 617,
+  `Frequencies` 60 instead of 301, `SortedBy` an integer 27 instead of 311, a queue on `Deque` 83 instead of 726.
+  Every changed name: `docs/std-revision-log.md`.
+
+### Tools
+
+- The guides of `okkama agents` are at Application Design v0.7, Project Layout v0.5 and Design Evaluation v0.3 (#1789), with
+  the same idioms, criteria, scales, IDs and commands. A claim about excess authority names the consumer, the path and the
+  promise: a permitted call counts even when nobody makes it, and creating another object is an independent path that counts only
+  if the promise covers it (`design AD-03`, `evaluate OI-013`). `design AD-05` tries removal before a new boundary, `design
+  AD-09` matches the evidence to the claim. `layout PL-02` and `PL-06` compare a file of the same build module with an import and
+  ask which tests the command reaches. `evaluate D-08` tells a longer search from two places that must change together.
+- The long guides of `okkama agents` can be read in pieces, by a tool that shows only so much of an output (#1736):
+  `okkama agents language --index` lists the sections with their sizes and the steps to read the guide in, each at most
+  24 KiB and ending with the command of the next one. `okkama agents language 3.5`, `style 1.2` or `design 0-5` prints a
+  section or a range, `okkama agents std http` one group of std's modules, `okkama agents idioms OI-013 --accepted` the
+  accepted text alone. The entry page, the help and the start of each long guide give the size and the first step.
+  Before, `language` printed 90 KB at once. The full guides, IDs, names and JSON fields stay; the JSON gains `bytes`,
+  `index` and `reading`.
+- `okkama agents`, its workflow, the evaluation protocol and the written `AGENTS.md` separate a change from a review
+  (#1736): a request for a review is no permission to edit or to run the project. A table says which commands only read
+  (`check`, `lint`, `fmt --check`) and which may write or run code (`blade check` and `blade test` run generators).
+  `okkama agents init --check` reports an `AGENTS.md` written before this.
+- The `accessor` note of `okkama lint` asks instead of ordering (#1736): "Does the caller need the promised value, or is it
+  making a decision that belongs to `Invoice`? A semantic query can legitimately return a stored value." The code, the
+  severity, the place and the idiom are as before. `okkama --help` says that lint exits 1 for errors and warnings and 0
+  for notes alone, and that `fmt --check` exits 1 when a file would change.
+- The evaluation guide is at revision 0.2.1 (#1736), with the same scales: two neighbouring OI marks that fit the same facts
+  give the lower one, a missing fact stays insufficient evidence, and D-08 shows a one-file program at 8, 9 and 10.
+- `okkama agents idioms` prints the 18 accepted idioms, offline (#1730): a short definition of each with when it applies,
+  the question to ask and its limit; `idioms OI-013` the accepted text with an example, a counterexample and exceptions;
+  `--checklist` one question per idiom; each also as JSON with the revision of the catalogue. The entry page, the help,
+  `AGENTS.md` and `CLAUDE.md` send an agent there before it proposes a design or a verdict. `okkama agents init --check`
+  now also tells a file that an earlier build of the same version wrote.
+- `okkama agents evaluate` prints Design Evaluation v0.2, a method to review and compare designs by hand (#1734): the
+  protocol, a card for each of the 18 idioms and of ten design properties with levels from 0 to 10, scoring, calibration and
+  the form of the report. `evaluate D-04`, `evaluate OI-013`, `evaluate protocol`, `--checklist`, each also as JSON. It only
+  prints: the reviewer reads the code and gives the scores.
+- `okkama agents design` is Application Design v0.6 (#1732): five questions to the object model, relations between
+  constructor arguments, what each side of a contract may claim, grounds for a stronger result. Every section names its
+  idioms.
+- `okkama agents layout` is Project Layout v0.4 (#1733): what each boundary costs, one owner for paired operations,
+  agreements that imports do not show, the price of making a name public.
+- `blade new` makes a project with a first test: `src/main.ok` has an object, `main` and a `test` block, so `blade test`
+  passes at once and shows where tests go. It used to end in "Test run requires at least one test", exit status 4
+  (#1683).
+- `okkama agents` teaches application design and project layout offline (#1680): `okkama agents design` and
+  `okkama agents layout`, their checklists alone (`--checklist`) or the section of one (`design AD-06`,
+  `layout PL-03`), each also as JSON. The entry page, `AGENTS.md` and `CLAUDE.md` route an agent by task, and
+  `okkama agents init --check` also checks a `CLAUDE.md` it wrote.
+- The language reference, the style guide and the workflow of `okkama agents` were audited against the accepted
+  idioms (#1680): construction, caps, roles, fakes, keyed actions, equality and successors now say what the catalogue
+  says; the workflow covers Blade projects and running the tests of every module, which `blade test` does not.
+- `okkama man` and `okkama agents std` list the top-level std modules once, before the directories; `okkama agents
+  std` leaves out std's internal modules. `okkama lint --help` names the two word-list rules.
+- `okkama lint` takes the files of a module together, as `okkama check` does: `okkama lint shop/*.ok`. A file whose
+  siblings were given with it no longer reports their names as unknown, and each finding is printed once (#1640).
+- `okkama lint`, `okkama check` and the editor keep the findings of a file with a syntax error for the declarations that
+  parsed. One missing bracket used to hide every finding of the file until it was fixed (#1641).
+- A default value is linted where it is declared. Its findings appeared again at every call that left the argument out,
+  and an unused default had none (#1642).
+- Blade runs a project's own generator again when a module it imports changes, not only when its main file does (#1625).
+- A program too large for the numbers in its bytecode is a compile error that names the table and the limit, never a
+  damaged program (#1630).
+- VS Code extension 0.15.3 highlights `[+] xs` and the other bracketed metaoperators (#1661).
+- VS Code extension 0.15.2 highlights `% filter name = …` in `.tok` templates (#1647).
+- Stack traces and compiler diagnostics name a keyed action as declared, `Box.at(=> K)`: `okkama run`, `okkama exec` (with or without the map), `OKKAMA_TRACE=vm`, infinite recursion, endless specialization and an action called before its object is built (#1643).
+- New lint note `keyed-forwarding` (OI-060): every public variant of a keyed family, three or more, only hands its parameters unchanged to an ordinary public action of another public object, over at least three objects and three actions. It asks whether the keys name one behavior; adapted arguments, shared verbs, catalogues, queries and executors with their own steps stay quiet. A note never changes lint's exit status (#1635).
+- `okkama lint` and the editor link an idiom finding to its page in the Okkama idiom catalogue: `accessor` (OI-002), `hidden-error` (OI-038) and `non-exhaustive-match` (OI-028). Lint prints `    = idiom OI-NNN (title): URL` under the finding; the editor sets the diagnostic's `codeDescription`. A generated file (first line `// Generated by … Do not edit.`) gets no lint finding; its errors still show (#1633).
+- `okkama lint` and the editor name a keyed action as its declaration spells it, `get(=> "email")`, in the `accessor`, `unused-hidden` and `hidden-error` findings, never by an internal name (#1634).
+- The compiler checks and lowers objects with many actions in linear time: 100,000 actions in one object build in under a second (#1631).
+- Blade writes generated modules to `target/generated/`, mirroring input paths. Project imports and LSP overlays resolve these build artifacts without committing them; a source module beside its template conflicts with its generated module (#1628).
+
+- Editor support for `.tok` templates: HTML and Okkama highlighting in VS Code 0.15.0; source-mapped diagnostics, hover, completion, signature help, definitions and template symbols in `okkama lsp` (#1624).
+- Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
+
+### Fixed
+
+- A log file that rotates goes on after a write or a rotation failed. The first error was thrown at every later record, so a disk
+  that was full for a second ended the log until the program was started again (#1786).
+- `QueuedLogs` and `SyslogLogs` go on after a record that was not delivered: it is counted in `dropped()`, and the next one is sent.
+  One record too long for a datagram, or a restart of the syslog daemon, ended logging for good (#1787).
+- `RedactedLogs` hides a field at any depth. A password inside another field, as in `{"user": {"password": …}}`, was written
+  as it is (#1788).
+- The REPL goes on after an error enum with data in two or more cases, such as `JsonError`. Every input after `import "json"`
+  with a use of it failed: "the session program repeats the object name" (#1779).
+- A `.gz` file made of several streams (`cat a.gz b.gz`, `pigz`, `bgzip`) and a `.zst` file of several frames were
+  "damaged": what followed the first one was an error. They are read as one, as RFC 1952 and RFC 8878 have it (#1708).
+- A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
+  step copied the whole array: two in and one out took 72 µs a step at 100 000 items and take 0.12 (#1703).
+- Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a
+  `reduce` that starts from `[:]` grows the map in place although the block reads it; every step copied a path of the
+  map. Counting 100 000 items takes 56 ns an item instead of 630 (#1698).
+- Bytes gathered with `+` one part at a time take linear time, as arrays and strings do; every step copied all of them.
+  Gathering 200 KB two bytes at a time takes 26 ns a step instead of 6979. A slice that keeps at least half of a long
+  `@byte` shares its bytes, so taking heads off a buffer is linear too (#1690).
+- `Instant.string()` takes about a fourteenth of the time it took: it went through `LocalDateTime` arithmetic in big
+  rationals, and now asks the runtime for the text, as `Rfc3339` has done since #1180. The text and the errors are the
+  same (#1668).
+- A thread that spins for another one's answer offers its CPU while it does (#1669). The scheduler and a SQLite worker
+  spin up to 50 µs for each other; when more threads had work than there were CPUs, those spins kept it waiting. Four
+  processes of a web server with SQLite on four CPUs now answer 2.6 times as many requests; one process as before.
+- A server under a CPU quota (`docker --cpus`, a Kubernetes CPU limit) is no longer stopped for the time it spins. Spins
+  now take only what the program's work leaves of the quota. With two CPUs of quota on a machine with four, a blog page
+  with SQLite answers about a fifth more requests at 8 and 60 connections, and as many as before at one (#1672).
+  A quota of one CPU on a machine with several is treated the same way (#1706): a program that sends SQLite one query
+  after another takes about a fifth less time than without spins, and a busy server answers as many requests.
+
 ## [0.12.6] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of
@@ -686,7 +2088,6 @@ Nothing a program may write changes; one default behaves as it was documented to
   seconds, as documented: the request is cut off and the program goes on. Before, the drain's `TimedOut` escaped
   `listen()`, and with a request logger the cut-off request's cancellation was reported after `main` returned, so the
   process ended with 1 (#1509).
-
 
 ## [0.8.1] — 2026-12-13
 
@@ -2038,7 +3439,6 @@ failure path closed the wrong regions, and a `return`, `next` or `last` inside a
   programs byte-identical). Not in this release, each with its own error: literals and payload-free enum cases
   inside a variant pattern (#1241), case guards (`Case guards are not supported`, #1242), nested patterns in `catch`;
   a match too large to check is refused with `Match is too complex to check; split it into nested matches`.
-
 
 ### Fixed
 
@@ -5776,7 +7176,6 @@ fake fields; role fakes and their ordinary typed fields remain available.
   Independent audits found no unsound acceptance; their findings are fixed
   or ticketed (#653–#656, #666–#670).
 
-
 - **Champ coverage, wave 4 (#601, #622, #676, #689, #692, #695–#700, #711, #712).**
   On Champ the conformance suite rose from 673 to 908 of 1040 cases (CI on
   616048635), and no case fails on either engine.
@@ -8733,7 +10132,6 @@ suite 50 630 checks per configuration (68 new).
   100 000) and 4–10% faster in the micro programs; integer keys do not
   change. The key's type is borrowed instead of copied on every map
   instruction.
-
 
 ## [0.5.1] — 2026-11-10
 

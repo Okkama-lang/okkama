@@ -280,6 +280,12 @@ pub(crate) fn thrown(runtime: &mut Runtime, function: usize, index: usize, field
     FailureKind::Thrown(runtime.heap.object_new(descriptor, fields))
 }
 
+/// The std error `index` of the function, whose payload is the text of the reason (`InvalidArgument.because`).
+pub(crate) fn refused(runtime: &mut Runtime, function: usize, index: usize, reason: &str) -> FailureKind {
+    let reason = runtime.heap.allocate_text(reason);
+    thrown(runtime, function, index, &[reason])
+}
+
 /// A float result of #192, or the failure of a result that is not finite.
 fn float_result(result: Result<f64, String>) -> Outcome {
     match result {
@@ -481,12 +487,12 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
         ChannelNew => {
             let Some(capacity) = runtime.small_or_big(args[0]).filter(|&n| n >= 0) else {
                 if runtime.big_value(args[0]).sign() == num_bigint::Sign::Minus {
-                    return Fail(thrown(runtime, function, 1, &[args[0]]));
+                    return Fail(refused(runtime, function, 1, "channel capacity cannot be negative"));
                 }
-                return program_failure("Channel capacity is too large");
+                return Fail(refused(runtime, function, 1, "channel capacity is too large"));
             };
             if capacity > i64::from(i32::MAX) {
-                return program_failure("Channel capacity is too large");
+                return Fail(refused(runtime, function, 1, "channel capacity is too large"));
             }
             let object = new(runtime, &[]);
             let channel = primitives::Channel {
@@ -519,7 +525,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
         SelectionNew => {
             let endpoints = runtime.heap.elements(args[0]).into_owned();
             if endpoints.is_empty() {
-                return Fail(thrown(runtime, function, 1, &[]));
+                return Fail(refused(runtime, function, 1, "a selection needs at least one receiver"));
             }
             let mut seen = crate::word::FastSet::default();
             let mut channels = Vec::with_capacity(endpoints.len());
@@ -528,7 +534,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                     return program_failure("Invalid channel endpoint");
                 };
                 if !seen.insert(Rc::as_ptr(&channel) as usize) {
-                    return Fail(thrown(runtime, function, 2, &[]));
+                    return Fail(refused(runtime, function, 1, "two receivers of a selection share one channel"));
                 }
                 channels.push(channel);
             }
@@ -559,7 +565,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             let Some(group) = runtime.group_mut(receiver) else {
                 return program_failure("Invalid future group");
             };
-            let known = group.entries.contains(&future);
+            let known = group.lists(future);
             if group.sealed && !known {
                 return Fail(thrown(runtime, function, 0, &[]));
             }
@@ -572,8 +578,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             // a finished one releases its outcome at the call, a running one detaches to the root.
             let orphan = !known && dead;
             if !known {
-                group.entries.push(future);
-                group.owned.push(false);
+                group.list(future);
                 if !orphan {
                     runtime.group_own(receiver, future);
                     if discarding {
@@ -1133,16 +1138,142 @@ pub(crate) fn sort_natural(runtime: &Runtime, items: &mut [Word], order: Natural
         {
             return Err(what);
         }
-        Ok(match order {
-            // Without allocating for small integers (#1009).
-            NaturalOrder::Int => integer_order(runtime, a, b),
-            NaturalOrder::Float => f64::from_bits(a).partial_cmp(&f64::from_bits(b)).unwrap_or(Ordering::Equal),
-            NaturalOrder::Rat => runtime.rational(a).compare(runtime.rational(b)),
-            NaturalOrder::Str => runtime.heap.text(a).cmp(runtime.heap.text(b)),
-            NaturalOrder::Raw => a.cmp(&b),
-        })
+        Ok(natural_compare(runtime, order, a, b))
     })
     .map(|()| false)
+}
+
+fn natural_compare(runtime: &Runtime, order: NaturalOrder, a: Word, b: Word) -> Ordering {
+    match order {
+        // Without allocating for small integers (#1009).
+        NaturalOrder::Int => integer_order(runtime, a, b),
+        NaturalOrder::Float => f64::from_bits(a).partial_cmp(&f64::from_bits(b)).unwrap_or(Ordering::Equal),
+        NaturalOrder::Rat => runtime.rational(a).compare(runtime.rational(b)),
+        NaturalOrder::Str => runtime.heap.text(a).cmp(runtime.heap.text(b)),
+        NaturalOrder::Raw => a.cmp(&b),
+    }
+}
+
+/// The natural order of values of type `ty`, when it has one.
+fn natural_order(program: &okkama_sparrow::Program, ty: okkama_sparrow::TypeRef) -> Option<NaturalOrder> {
+    match program.ty(ty)? {
+        Type::Int => Some(NaturalOrder::Int),
+        Type::Float => Some(NaturalOrder::Float),
+        Type::Rat => Some(NaturalOrder::Rat),
+        Type::Str => Some(NaturalOrder::Str),
+        Type::Byte | Type::Char => Some(NaturalOrder::Raw),
+        _ => None,
+    }
+}
+
+/// One natural key of an element: the fields that lead to it, its order, and whether the order is turned around.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeyPart {
+    path: Vec<usize>,
+    order: NaturalOrder,
+    descending: bool,
+}
+
+/// How many natural keys one element may be sorted by without its `order` action.
+const KEY_PARTS: usize = 8;
+
+/// The natural keys that decide the order of `element`, first to last, when the objects of std it is made of compare
+/// nothing else (#1702, #1707): the key of a `Ranked`, the reverse of a `Descending`, the two of a `Keys`. Sorting by
+/// them then runs no action for a comparison. None when a key has an order of its own.
+fn key_parts(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef) -> Option<Vec<KeyPart>> {
+    fn collect(
+        program: &okkama_sparrow::Program,
+        ty: okkama_sparrow::TypeRef,
+        path: &mut Vec<usize>,
+        descending: bool,
+        parts: &mut Vec<KeyPart>,
+    ) -> Option<()> {
+        if let Some(order) = natural_order(program, ty) {
+            parts.push(KeyPart { path: path.clone(), order, descending });
+            return (parts.len() <= KEY_PARTS).then_some(());
+        }
+        let Type::Object(object) = program.ty(ty)? else { return None };
+        let declared = &program.objects[object.0 as usize];
+        let mut inner = |index: usize, descending: bool| {
+            path.push(index);
+            let found = collect(program, declared.fields[index].1, path, descending, parts);
+            path.pop();
+            found
+        };
+        let fields: Vec<&str> = declared.fields.iter().map(|(name, _)| name.as_str()).collect();
+        match (declared.name.split('<').next()?, &fields[..]) {
+            ("collections.ordering::Ranked", ["origin", "ranking"]) => inner(1, descending),
+            ("compare::Descending", ["key"]) => inner(0, !descending),
+            ("compare::Keys", ["first", "second"]) => {
+                inner(0, descending)?;
+                inner(1, descending)
+            }
+            _ => None,
+        }
+    }
+    let mut parts = Vec::new();
+    collect(program, element, &mut Vec::new(), false, &mut parts)?;
+    Some(parts)
+}
+
+/// Items by their natural keys, stably; a long sort stops as [`sort_natural`] does.
+fn sort_keyed(runtime: &Runtime, items: &mut [Word], parts: &[KeyPart]) -> Result<(), crate::budget::Exhausted> {
+    let key = |item: Word, part: &KeyPart| part.path.iter().fold(item, |at, &index| runtime.heap.field(at, index));
+    let width = parts.len();
+    let mut keys: Vec<Word> = Vec::with_capacity(items.len() * width);
+    for &item in items.iter() {
+        keys.extend(parts.iter().map(|part| key(item, part)));
+    }
+    // Small ints order as their tagged words, and the complement of a word turns the order around.
+    let smalls = !runtime.polled()
+        && parts.iter().all(|part| part.order == NaturalOrder::Int)
+        && keys.iter().all(|&word| word & 1 == 1);
+    if smalls {
+        for row in keys.chunks_exact_mut(width) {
+            for (word, part) in row.iter_mut().zip(parts) {
+                if part.descending {
+                    *word = !*word;
+                }
+            }
+        }
+    }
+    let sorted: Vec<Word> = if smalls && width == 1 {
+        let mut keyed: Vec<(i64, Word)> = keys.iter().map(|&word| word as i64).zip(items.iter().copied()).collect();
+        keyed.sort_by_key(|&(word, _)| word);
+        keyed.into_iter().map(|(_, item)| item).collect()
+    } else if smalls && width == 2 {
+        let mut keyed: Vec<(i64, i64, Word)> =
+            keys.as_chunks().0.iter().zip(items.iter()).map(|(&[a, b], &item)| (a as i64, b as i64, item)).collect();
+        keyed.sort_by_key(|&(first, second, _)| (first, second));
+        keyed.into_iter().map(|(_, _, item)| item).collect()
+    } else {
+        // The first key beside the row: most comparisons end with it.
+        let mut rows: Vec<(Word, usize)> = keys.chunks_exact(width).map(|row| row[0]).zip(0..).collect();
+        let mut compared = 0u32;
+        let ordered = |part: &KeyPart, left: Word, right: Word| {
+            if smalls {
+                return (left as i64).cmp(&(right as i64));
+            }
+            let order = natural_compare(runtime, part.order, left, right);
+            if part.descending { order.reverse() } else { order }
+        };
+        sort_or_stop(&mut rows, |&(left, a), &(right, b)| {
+            compared = compared.wrapping_add(1);
+            if compared.is_multiple_of(SORT_POLL)
+                && runtime.polled()
+                && let Some(what) = runtime.over_budget()
+            {
+                return Err(what);
+            }
+            let first = ordered(&parts[0], left, right);
+            Ok(parts[1..].iter().zip(1..).fold(first, |order, (part, at)| {
+                order.then_with(|| ordered(part, keys[a * width + at], keys[b * width + at]))
+            }))
+        })?;
+        rows.into_iter().map(|(_, row)| items[row]).collect()
+    };
+    items.copy_from_slice(&sorted);
+    Ok(())
 }
 
 /// A stable bottom-up merge sort whose comparison says whether the left element is greater than the right
@@ -1180,7 +1311,8 @@ pub(crate) fn merge_order(mut items: Vec<Word>, mut greater: impl FnMut(Word, Wo
 }
 
 /// Stable ordering of an array: natural order for scalars and text, otherwise
-/// a bottom-up merge sort over `compare::Comparing<T>.order`.
+/// a bottom-up merge sort over `compare::Comparing<T>.order`; items ordered by
+/// keys that are scalars or texts go by those keys.
 fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word) -> Word {
     let program = &runtime.loaded.program;
     let f = &program.functions[function];
@@ -1189,14 +1321,8 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
     };
     let kind = Kind::of(program, element);
     let mut items = runtime.heap.elements(source).to_vec();
-    let natural = match program.ty(element) {
-        Some(Type::Int) => Some(NaturalOrder::Int),
-        Some(Type::Float) => Some(NaturalOrder::Float),
-        Some(Type::Rat) => Some(NaturalOrder::Rat),
-        Some(Type::Str) => Some(NaturalOrder::Str),
-        Some(Type::Byte | Type::Char) => Some(NaturalOrder::Raw),
-        _ => None,
-    };
+    let natural = natural_order(program, element);
+    let keyed = if natural.is_none() { key_parts(program, element) } else { None };
     let repr = kind.repr();
     if let Some(natural) = natural {
         let smalls = match sort_natural(runtime, &mut items, natural) {
@@ -1213,6 +1339,12 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
             runtime.heap.mark_smalls(array);
         }
         return array;
+    }
+    if let Some(parts) = keyed {
+        return match sort_keyed(runtime, &mut items, &parts) {
+            Ok(()) => runtime.heap.allocate_array(repr, &items),
+            Err(what) => runtime.exhaust(unsafe { &mut *ctx }, what),
+        };
     }
     let Some((role, slot, greater)) = comparing(runtime, element) else {
         let ctx = unsafe { &mut *ctx };
@@ -1317,7 +1449,7 @@ mod sort_tests {
     fn ints_sort_in_value_order_small_or_big() {
         use crate::word;
         let program = okkama_sparrow::assemble(
-            "sparrow 21\nmodule \"sort\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
+            "sparrow 22\nmodule \"sort\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
         )
         .unwrap();
         let mut runtime = crate::runtime::Runtime::new(crate::program::Loaded::new(program)).unwrap();

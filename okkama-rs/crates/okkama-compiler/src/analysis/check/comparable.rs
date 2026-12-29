@@ -175,7 +175,7 @@ impl Checker<'_, '_> {
                 super::Kind::CapField => "cap field",
                 _ => "default",
             };
-            format!("{}.{}", info.name, method.map_or(fallback, |method| method.name.as_str()))
+            format!("{}.{}", self.type_name(&Ty::Object(object, Vec::new())), method.map_or(fallback, |method| method.decl.map_or(method.name.as_str(), |decl| decl.name.text.as_str())))
         }).unwrap_or_else(|| "a body".into());
         let text = format!("comparison of {}", self.type_name(ty));
         for (param, path) in required {

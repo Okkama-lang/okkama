@@ -1,24 +1,24 @@
 module async/collect v1.0.0;
 
 import "collections/sequence" take Sequencing;
+import "async/atomic" take Atomic;
 import "async/event" take Event;
 
 // Structured collection of futures.
 //
 // `AllFutures<T>` starts every supplied future and publishes results in input
-// order only after every future succeeds. The input may be any `Sequencing`
-// object; it is read when `results()` starts, not during construction.
+// order only after every future succeeds:
 //
-//     let pending is @Future<int> = [
-//         Worker(id: 1).run(),
-//         Worker(id: 2).run(),
-//         Worker(id: 3).run(),
-//     ];
-//     let collected is AllFutures<int> = AllFutures(origins: pending);
-//     let values is Sequencing<int> = await collected.results();
+//     let values = await AllFutures(first.run(), second.run()).results();
 //
-// The returned sequence preserves input order rather than completion order. An
-// empty input completes immediately with an empty sequence.
+// Futures already in an array are spread; any other `Sequencing` is named. It
+// is read when `results()` starts, not during construction:
+//
+//     let values = await AllFutures(pending...).results();
+//     let others = await AllFutures(origins: queue).results();
+//
+// The array preserves input order rather than completion order. An empty input
+// completes immediately with an empty array.
 //
 // If one future fails, unfinished siblings are cancelled and their cleanup is
 // awaited. The observed failure remains primary; the other failures follow as
@@ -32,16 +32,14 @@ import "async/event" take Event;
 // settlement remains a failure; the race does not wait for a later success.
 // Every loser is cancelled and fully cleaned before the result settles:
 //
-//     let race is Raced<Response> = Raced(origins: requests);
+//     let race is Raced<Response> = Raced(requests...);
 //     let response = await race.winner();
 //
 // `FirstSuccessful<T>` instead ignores failed attempts while success is still
 // possible. If all inputs fail, the first failure in completion order remains
 // primary and later failures become ordered secondary diagnostics:
 //
-//     let attempts is FirstSuccessful<Response> = FirstSuccessful(
-//         origins: requests,
-//     );
+//     let attempts is FirstSuccessful<Response> = FirstSuccessful(requests...);
 //     let response = await attempts.outcome();
 //
 // Neither selector accepts an empty input; both throw `NoFutures`. A successful
@@ -54,7 +52,7 @@ import "async/event" take Event;
 // holds that message. Keep the origins and await them afterwards:
 //
 //     let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
-//     let first = await Raced(origins: origins).winner();
+//     let first = await Raced(origins...).winner();
 //     for origins -> origin {
 //         try {
 //             out.writeln((await origin).string());
@@ -76,21 +74,16 @@ import "async/event" take Event;
 // `Cancelled` too. To share one outcome, keep the Future a call returned and
 // await it wherever it is needed:
 //
-//     let winning = Raced(origins: requests).winner();
+//     let winning = Raced(requests...).winner();
 //     let response = await winning;
 //     audit.record(await winning);  // the same response
 //
 // `FutureCompletions<T>` exposes settlement order without turning a suspending
-// operation into a synchronous cursor. `completion()` returns the original,
-// already-settled `Future<T>` rather than extracting its value or failure:
+// operation into a synchronous cursor. It is walked with `for await`, and each
+// step is the original, already-settled `Future<T>` rather than its value or
+// failure:
 //
-//     let stream is FutureCompletions<Response> = FutureCompletions(
-//         origins: requests,
-//     );
-//
-//     loop {
-//         last if stream.remaining_count() == 0;
-//         let completed = await stream.completion();
+//     for await FutureCompletions(requests...) -> completed {
 //         try {
 //             let response = await completed;
 //             responses.write(response);
@@ -102,8 +95,9 @@ import "async/event" take Event;
 //
 // Every input position is returned once, including duplicate future identities.
 // Concurrent completion requests and simultaneous settlements are paired FIFO;
-// already-settled inputs are ordered by their input positions. Calling
-// `completion()` after exhaustion throws `NoFutures`. Cancelling a pending
+// already-settled inputs are ordered by their input positions. `completion()`
+// is one step by itself; after exhaustion it throws `NoFutures`, where `next()`
+// is none. Cancelling a pending
 // completion request cancels the stream's unfinished inputs and waits for their
 // cleanup; that request, and every request after it, fails with the
 // cancellation (cleanup failures attached), not `NoFutures`.
@@ -113,11 +107,16 @@ import "async/event" take Event;
 object AllFutures<T> {
     has origins is Sequencing<Future<T>>;
 
+    // The futures one by one: AllFutures(first, second).
+    AllFutures(origins is ...Future<T>) {
+        self.origins = origins...;
+    }
+
     // Runs origins.
     AllFutures(:origins);
 
     // The results in input order.
-    async results() is Sequencing<T> {
+    async results() is @T {
         panic "AllFutures.results is a VM intrinsic";
     }
 }
@@ -126,6 +125,11 @@ object AllFutures<T> {
 // A loser that had already finished keeps its outcome in its own future.
 object Raced<T> {
     has origins is Sequencing<Future<T>>;
+
+    // The futures one by one: Raced(first, second).
+    Raced(origins is ...Future<T>) {
+        self.origins = origins...;
+    }
 
     // Races origins; an empty list is NoFutures.
     Raced(:origins);
@@ -141,6 +145,11 @@ object Raced<T> {
 object FirstSuccessful<T> {
     has origins is Sequencing<Future<T>>;
 
+    // The futures one by one: FirstSuccessful(first, second).
+    FirstSuccessful(origins is ...Future<T>) {
+        self.origins = origins...;
+    }
+
     // Runs origins.
     FirstSuccessful(:origins);
 
@@ -150,9 +159,15 @@ object FirstSuccessful<T> {
     }
 }
 
-// Futures handed out in the order they finish.
+// Futures handed out in the order they finish:
+// `for await FutureCompletions(first, second) -> completed`.
 object FutureCompletions<T> {
     has origins is Sequencing<Future<T>>;
+
+    // The futures one by one: FutureCompletions(first, second).
+    FutureCompletions(origins is ...Future<T>) {
+        self.origins = origins...;
+    }
 
     // Watches origins.
     FutureCompletions(:origins);
@@ -162,13 +177,25 @@ object FutureCompletions<T> {
         panic "FutureCompletions.remaining_count is a VM intrinsic";
     }
 
-    // The next future to finish.
+    // The next future to finish; NoFutures when all have been handed out.
     async completion() is Future<T> {
         throw NoFutures.none;
+    }
+
+    // The next future to finish, or none when all have been handed out.
+    async next() is Maybe<Future<T>> {
+        try {
+            Maybe.some(await self.completion());
+        }
+        catch exhausted is NoFutures {
+            Maybe<Future<T>>.none;
+        }
     }
 }
 
 // There were no futures to race.
+//
+// - `none`: no futures were given, or all have been handed out.
 enum NoFutures is Error = (none);
 
 async test "all futures, races and first successes" {
@@ -232,7 +259,7 @@ hidden object CollectedOutcome {
         }
     }
 
-    async results(outcome is Future<Sequencing<int>>) is string {
+    async results(outcome is Future<@int>) is string {
         try {
             (await outcome).size().string();
         }
@@ -342,4 +369,37 @@ async test "completions are handed out in settlement order and counted down" {
         },
         "none"
     );
+}
+
+async test "futures are given one by one, spread or as a sequence" {
+    let gate = Event(ready: true);
+    let input = CollectedInput(gate: gate);
+    let values = await AllFutures(input.value(3), input.value(1), input.value(2)).results();
+    test.is(values, [3, 1, 2]);
+    let pending is @Future<int> = [input.value(5), input.value(4)];
+    test.is(await AllFutures(pending...).results(), [5, 4]);
+    test.is(await AllFutures(origins: pending).results(), [5, 4]);
+    test.is(await Raced(input.never(), input.value(6)).winner(), 6);
+    test.is(await FirstSuccessful(input.fails(), input.value(7)).outcome(), 7);
+    let nothing is @Future<int> = [];
+    test.is((await AllFutures(nothing...).results()).size(), 0);
+}
+
+async test "completions are walked with for await" {
+    let gate = Event();
+    let input = CollectedInput(gate: gate);
+    let late = input.value(1);
+    let failing = input.fails();
+    let early = CollectedInput(gate: Event(ready: true)).value(2);
+    let seen = Atomic("");
+    for await FutureCompletions(late, failing, early) -> completed {
+        seen.replace(seen.value() + await CollectedOutcome().winner(completed) + ",");
+        gate.set();
+    }
+    test.is(seen.value(), "2,1,failed,");
+    let nothing is @Future<int> = [];
+    for await FutureCompletions(nothing...) -> _completed {
+        test.fail("nothing to hand out");
+    }
+    test.is(seen.value(), "2,1,failed,");
 }

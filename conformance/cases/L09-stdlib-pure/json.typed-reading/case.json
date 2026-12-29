@@ -29,7 +29,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - text member\nok 2 - int member\nok 3 - exact big integer\nok 4 - big integer is not int\nok 5 - array items\nchecks: 5, failed: 0\n"
+      "text": "ok 1 - text member\nok 2 - int member\nok 3 - exact big integer\nok 4 - fraction is not int\nok 5 - array items\nchecks: 5, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -41,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "json: integer() is exact at any size; int() requires signed 64-bit and reports JsonError.invalid_number with the RFC 6901 pointer /n."
+    "expected_basis": "json: int() is exact, 64 bits or more; a number that is no integer is JsonError.invalid_number with the RFC 6901 pointer /n."
   },
   "status": "mandatory"
 }

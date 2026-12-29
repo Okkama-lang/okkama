@@ -1,0 +1,18 @@
+module keyed_order;
+import "io/stdout" take Stdout;
+object Trace {
+    Trace();
+    step(value is string) is string { Stdout().write(value); value; }
+    receiver() is Target { Stdout().write("receiver;"); Target(); }
+}
+object Target {
+    Target();
+    text(=> "pair", first is string, second is string, third is string = Trace().step("default;")) is string {
+            first + second + third;
+    }
+}
+main() is int {
+    let result = Trace().receiver().text(=> "pair", second: Trace().step("second;"), first: Trace().step("first;"));
+    Stdout().writeln(result);
+    0;
+}

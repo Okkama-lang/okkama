@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.template.shipped-filters",
+  "title": "Shipped template filters html, url, json, js, safe_url and custom TemplateFilter objects",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.TEMPLATE.FILTER",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - html\nok 2 - url keeps only unreserved\nok 3 - json string literal\nok 4 - js string content\nok 5 - safe_url http\nok 6 - safe_url relative\nok 7 - safe_url mailto\nok 8 - safe_url tel\nok 9 - safe_url javascript\nok 10 - safe_url mixed case and spaces\nok 11 - safe_url control inside scheme\nok 12 - safe_url network path\nok 13 - safe_url data\nok 14 - names\nok 15 - left to right\nok 16 - right to left differs\nok 17 - custom filter with decoded arguments\nok 18 - custom filter validate refuses\nok 19 - built-in filter refuses arguments\nok 20 - built-in name cannot be registered again\nok 21 - validate directly\nchecks: 21, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/template/filter.ok",
+    "RFC 3986 section 2.3",
+    "RFC 8259 section 7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1647 from the cited contract text",
+    "expected_basis": "url: UTF-8 bytes outside ALPHA/DIGIT/-._~ are percent-encoded with uppercase hex (é = C3 A9); json: RFC 8259 string with < & ' replaced by \\u003c \\u0026 \\u0027; js: non-alphanumerics as \\xHH below 256 and UTF-16 \\uHHHH units above (U+1F600 = D83D DE00); safe_url keeps relative (not //host), http, https, mailto, tel and replaces anything else with about:invalid#unsafe; filters compose left to right."
+  },
+  "status": "mandatory"
+}

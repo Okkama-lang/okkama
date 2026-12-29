@@ -1,7 +1,8 @@
 server.host = 0.0.0.0  (app.ini)
-server.port = 9090  (environment)
-server.workers = 8  (argv)
-cors.origins = https://example.com
+server.port = 9090  ($APP_PORT)
+server.workers = 8  (--workers)
+cors.origins = https://example.com  (app.ini)
+threads at two per worker: 16
 server.timeout = 30s
-workers as a number: 16 threads at two per worker
 app.ini:1:8: missing ]
+$APP_PORT: port: expected an integer, not many

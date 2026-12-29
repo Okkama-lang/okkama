@@ -68,7 +68,7 @@ okkama env
 
 `make install` also tries to install the VS Code extension when VS Code and
 npm are available. ICU 76.1 is optional: build it with
-`tools/build-icu-collation.sh` before installation to enable `locale/collation`;
+`tools/build-icu-collation.sh` before installation to enable `locale/sorting`;
 otherwise those natives report `unsupported`. `okkama` finds the standard
 library and any installed ICU relative to its executable. `okkama env` shows
 the installed locations.

@@ -253,6 +253,8 @@ instructions! {
     IntMul = 12, "int.mul" { dst: Dst, left: Register, right: Register }
     /// Остаток усечённого деления; делитель 0 — программная ошибка.
     IntMod = 13, "int.mod" { dst: Dst, left: Register, right: Register }
+    /// Частное, усечённое к нулю: `(a / b).int()` без дроби (#1686); делитель 0 — программная ошибка.
+    IntDiv = 166, "int.div" { dst: Dst, left: Register, right: Register }
     IntAnd = 14, "int.and" { dst: Dst, left: Register, right: Register }
     IntOr = 15, "int.or" { dst: Dst, left: Register, right: Register }
     IntXor = 16, "int.xor" { dst: Dst, left: Register, right: Register }

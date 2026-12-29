@@ -1,0 +1,198 @@
+module debug v1.0.0;
+
+// What a value holds, for a look while debugging: its type and everything
+// inside, private fields too.
+//
+//     Dump(order).string();   // many lines where one is not enough
+//     Dump(order).line();     // one line, for a log
+//
+//     Order {
+//         id: 7,
+//         lines: @Line (2) [
+//             [0] Line { sku: "A-1", count: 2 },
+//             [1] Line { sku: "B-9", count: 1 }
+//         ],
+//         status: Status.sent("DHL", 3)
+//     }
+//
+// What fits in 80 columns stands on one line; numbers fill their lines, each
+// begins with the index of its first. `(2)` is the size of an array or a map. Actions, futures and native objects are `<action>`, `<future>` and
+// `<native>`. The text is for people: it may change, do not parse it.
+
+import "error" take InvalidArgument;
+import "runtime/debug" take data_text, data_kind, data_type, data_size, data_names;
+
+// A look inside a value.
+object Dump {
+    has value is any;
+    has depth is int;
+    has items is int;
+
+    // Values nested deeper than `depth` levels (0 to 64) are shown as `...`; an
+    // array or a map shows its first `items` items and how many more there are.
+    Dump(value is any, depth is int = 8, items is int = 100) {
+        if depth < 0 || depth > 64 {
+            throw InvalidArgument.because("depth must be 0 to 64, got " + depth.string());
+        }
+        if items < 0 {
+            throw InvalidArgument.because("items must not be negative, got " + items.string());
+        }
+        value = value;
+        depth = depth;
+        items = items;
+    }
+
+    // The whole value; a line for each part of what does not fit on one. A
+    // value without parts is followed by its type: `42 (int)`.
+    string() is string {
+        data_text(value, depth, items, true);
+    }
+
+    // The same on one line, however long.
+    line() is string {
+        data_text(value, depth, items, false);
+    }
+
+    // The type: `Point`, `Box<int>`, `@int`, `%string:int`, `Maybe<string>`.
+    type() is string {
+        data_type(value);
+    }
+
+    // int, float, rat, bool, byte, char, string, enum, array, map, object,
+    // range, action, future or native.
+    kind() is string {
+        data_kind(value);
+    }
+
+    // Items of an array or a map, characters of a string, fields of an object;
+    // 0 for other values.
+    size() is int {
+        data_size(value);
+    }
+
+    // The names of an object's fields, as declared; empty for other values.
+    fields() is @string {
+        data_names(value);
+    }
+}
+
+hidden enum Sent = (waiting, sent(to is string, codes is @int), nested(rest is Sent));
+
+hidden object Parcel {
+    has id is int;
+    has state is Sent;
+    has note is Maybe<string>;
+
+    Parcel(:id, :state, :note);
+
+    twice() is int {
+        once let doubled = id * 2;
+        doubled;
+    }
+}
+
+test "a value without parts is followed by its type" {
+    test.is(Dump(42).string(), "42 (int)");
+    test.is(Dump(42.0).string(), "42.0 (float)");
+    test.is(Dump(0.1 + 0.2).string(), "0.30000000000000004 (float)");
+    test.is(Dump(1 / 2).string(), "1/2 (rat)");
+    test.is(Dump(true).string(), "true (bool)");
+    test.is(Dump(7.byte()).string(), "7 (byte)");
+    test.is(Dump('\'').string(), "'\\'' (char)");
+    test.is(Dump("a\né").string(), "\"a\\né\" (string, 3 chars)");
+    test.is(Dump(1..=5).string(), "1..=5 (range)");
+    test.is(Dump(2.pow(70)).line(), "1180591620717411303424 (int)");
+}
+
+test "an enum shows its case and what it carries" {
+    test.is(Dump(Sent.waiting).string(), "Sent.waiting (Sent)");
+    test.is(Dump(Sent.sent("DHL", [1, 2])).string(), "Sent.sent(\"DHL\", @int (2) [1, 2]) (Sent)");
+    test.is(Dump(Maybe<int>.some(3)).string(), "Maybe.some(3) (Maybe<int>)");
+    test.is(Dump(Maybe<int>.none).line(), "Maybe.none (Maybe<int>)");
+}
+
+test "arrays, maps and objects show their type, size and parts" {
+    test.is(Dump([1, 2, 3]).string(), "@int (3) [1, 2, 3]");
+    test.is(
+        Dump(["b": true, "a": false]).string(),
+        "%string:bool (2) { \"a\": false, \"b\": true }"
+    );
+    test.is(
+        Dump(Parcel(id: 7, state: Sent.waiting, note: Maybe.some("x"))).string(),
+        "Parcel { id: 7, state: Sent.waiting, note: Maybe.some(\"x\") }"
+    );
+    let empty is @string = [];
+    test.is(Dump(empty).string(), "@string (0) []");
+    let mixed is @any = [1, "two"];
+    test.is(Dump(mixed).string(), "@any (2) [1, \"two\"]");
+}
+
+test "what does not fit on a line has a line for each part" {
+    let words = ["first": "a text of forty characters, or about so", "second": "and one more"];
+    test.is(
+        Dump(["all": words]).string(),
+        "%string:%string:string (1) {\n    \"all\": %string:string (2) {\n        \"first\": \"a text of forty characters, or about so\",\n        \"second\": \"and one more\"\n    }\n}"
+    );
+    let numbers = [111111111111111, 222222222222222, 333333333333333, 444444444444444, 5555];
+    test.is(
+        Dump(numbers).string(),
+        "@int (5) [\n    [0] 111111111111111, 222222222222222, 333333333333333, 444444444444444,\n    [4] 5555\n]"
+    );
+    test.is(
+        Dump(numbers).line(),
+        "@int (5) [111111111111111, 222222222222222, 333333333333333, 444444444444444, 5555]"
+    );
+}
+
+test "depth and items bound what is shown" {
+    test.is(
+        Dump(value: [[1], [2]], depth: 1).string(),
+        "@@int (2) [@int (1) [...], @int (1) [...]]"
+    );
+    test.is(Dump(value: [[1], [2]], depth: 0).string(), "@@int (2) [...]");
+    test.is(Dump(value: [1, 2, 3], items: 1).string(), "@int (3) [1, ... 2 more]");
+    test.is(Dump(value: ["a": 1, "b": 2], items: 0).line(), "%string:int (2) { ... 2 more }");
+    let deep = Sent.nested(Sent.nested(Sent.sent("x", [1])));
+    test.is(Dump(value: deep, depth: 0).string(), "Sent.nested(...) (Sent)");
+    test.is(Dump(value: Maybe.some(3), depth: 0).string(), "Maybe.some(3) (Maybe<int>)");
+    test.throws(InvalidArgument) {
+        Dump(value: 1, depth: -1);
+    };
+    test.throws(InvalidArgument) {
+        Dump(value: 1, depth: 65);
+    };
+    test.throws(InvalidArgument) {
+        Dump(value: 1, items: -1);
+    };
+}
+
+test "type, kind, size and fields answer about the value" {
+    let parcel = Parcel(id: 7, state: Sent.waiting, note: Maybe.none);
+    parcel.twice();
+    let dump = Dump(parcel);
+    test.is(dump.type(), "Parcel");
+    test.is(dump.kind(), "object");
+    test.is(dump.size(), 3);
+    test.is(dump.fields(), ["id", "state", "note"]);
+    test.is(Dump(["a": 1]).type(), "%string:int");
+    test.is(Dump(["a": 1]).kind(), "map");
+    test.is(Dump([Maybe.some(1)]).type(), "@Maybe<int>");
+    test.is(Dump("héllo").size(), 5);
+    test.is(Dump(Sent.waiting).kind(), "enum");
+    test.is(Dump(Sent.nested(Sent.waiting)).kind(), "enum");
+    test.is(Dump(3).fields().size(), 0);
+}
+
+hidden object Step {
+    has name is string;
+    has work is (int) is int;
+
+    Step(:name, :work);
+}
+
+test "what is not looked into is named" {
+    let step = Step(name: "double", work: (n is int) is int {
+        n * 2;
+    });
+    test.is(Dump(step).string(), "Step { name: \"double\", work: <action> }");
+}

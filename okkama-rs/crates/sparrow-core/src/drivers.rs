@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 
 use crate::heap::Payload;
-use crate::intrinsics::{Intrinsic, call_function, call_role, thrown};
+use crate::intrinsics::{Intrinsic, call_function, call_role, refused, thrown};
 use crate::primitives::{COMPLETED, REFUSED, State, WAITING};
 use crate::program::Kind;
 use crate::runtime::{Ctx, FAILED, FailureKind, OK, Runtime};
@@ -265,13 +265,18 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
                 return fail(runtime, FailureKind::Program(message.into()));
             };
             if deliver {
-                runtime.event_unwait(&event, frame);
+                if resume(frame) != 0 {
+                    runtime.event_unwait(&event, frame);
+                }
                 return cancelled(runtime);
             }
             if runtime.event_ready(&event) {
                 return Done(receiver);
             }
-            runtime.event_wait(&event, frame);
+            if resume(frame) == 0 {
+                runtime.event_wait(&event, frame);
+                wait(frame, 0);
+            }
             Pending
         }
         LockGuard | SemaphorePermit => {
@@ -292,7 +297,7 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
                 }
                 COMPLETED => true,
                 _ if deliver => {
-                    pool.borrow_mut().queue.retain(|&w| w != frame);
+                    crate::primitives::leave(&mut pool.borrow_mut().queue, frame);
                     return cancelled(runtime);
                 }
                 _ => false,
@@ -393,8 +398,7 @@ fn channel(runtime: &mut Runtime, frame: Word, function: usize, send: bool, deli
         REFUSED => return Failed(failure_of(runtime, function, 0)),
         _ if deliver => {
             let mut c = channel.borrow_mut();
-            c.senders.retain(|&w| w != frame);
-            c.receivers.retain(|&w| w != frame);
+            crate::primitives::leave(if send { &mut c.senders } else { &mut c.receivers }, frame);
             drop(c);
             return cancelled(runtime);
         }
@@ -481,7 +485,7 @@ impl Runtime {
         let selector = param(self, frame, function, 0);
         let channels = self.selection_mut(selector).expect("selection").channels.clone();
         for channel in channels.iter() {
-            channel.borrow_mut().receivers.retain(|&w| w != frame);
+            crate::primitives::leave(&mut channel.borrow_mut().receivers, frame);
         }
     }
 
@@ -550,7 +554,8 @@ fn selection(runtime: &mut Runtime, frame: Word, function: usize, deliver: bool)
         _ => {}
     }
     if s.pending.is_some() {
-        return Failed(failure_of(runtime, function, 2));
+        let kind = refused(runtime, function, 2, "another item() of this selection is pending");
+        return Failed(runtime.failure_new(kind));
     }
     let channels = s.channels.clone();
     let start = s.next;
@@ -1446,26 +1451,18 @@ fn collect_finish(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
     }
     if strategy == Strategy::All {
         let values: Vec<Word> = entries.iter().map(|&e| tasks::get(e, RESULT)).collect();
-        // The program's `Wrap` helper makes the `Sequencing<T>` result.
         let program = &runtime.loaded.program;
-        let owner = program.functions[function].intrinsic.as_ref().expect("intrinsic").objects[0].0;
-        let items = program.objects[owner as usize].fields[0].1;
-        let Some(okkama_sparrow::Type::Array(element)) = program.ty(items) else {
+        let result = program.functions[function].result;
+        let Some(okkama_sparrow::Type::Array(element)) = result.and_then(|ty| program.ty(ty)) else {
             return fail(runtime, FailureKind::Program("invalid collection result".into()));
         };
         let kind = Kind::of(program, *element);
-        let array = if kind == Kind::Byte {
+        return Done(if kind == Kind::Byte {
             let bytes: Vec<u8> = values.iter().map(|&w| w as u8).collect();
             runtime.heap.allocate_bytes(&bytes)
         } else {
             runtime.heap.allocate_array(kind.repr(), &values)
-        };
-        let result = runtime.heap.object_new(owner, &[array]);
-        // Like obj.new, register the wrapper's identity so the awaiter's
-        // region can adopt its result graph. An unregistered object stops
-        // the ownership walk, leaving its resources free for later callees.
-        runtime.created(owner as usize, result);
-        return Done(result);
+        });
     }
     match winner {
         Some(winner) => Done(winner),

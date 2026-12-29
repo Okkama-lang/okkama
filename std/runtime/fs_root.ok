@@ -22,8 +22,8 @@ native file_root_closed(root is FileRootState) is bool;
 // Closes the root.
 native file_root_close(root is FileRootState) is bool;
 
-// The entry's facts.
-native rooted_entry_stat(entry is RootedEntryState) is %string:int;
+// The entry's facts, as path_facts of runtime/fs gives them.
+native rooted_entry_facts(entry is RootedEntryState) is @int;
 
 // At most limit bytes from offset.
 native rooted_entry_read(entry is RootedEntryState, offset is int, limit is int) is @byte;

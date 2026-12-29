@@ -1,7 +1,8 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, Receiving, ChannelClosed, InvalidChannelCapacity;
+import "error" take InvalidArgument;
+import "async/channel" take Channel, Sending, Receiving, ChannelClosed;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/collect" take AllFutures, Raced, NoFutures;
@@ -55,10 +56,10 @@ async main() is int {
         let channel is Channel<int> = Channel(capacity: -1);
         let s = channel.sending();
         await s.send(1);
-        0;
-    } catch InvalidChannelCapacity.capacity(capacity) {
-        capacity;
+        "made";
+    } catch InvalidArgument.because(reason) {
+        reason;
     };
-    out.writeln(r.string());
+    out.writeln(r);
     0;
 }

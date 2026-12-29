@@ -159,6 +159,9 @@ enum Repr {
     /// Читаемый, а не меняемый trie сплющивается: после прохода чтений его
     /// элементы — плоская копия в `flat`.
     Trie { trie: okkama_persistent::Trie<Value>, reads: Cell<usize>, flat: std::cell::OnceCell<Vec<Value>> },
+    /// Bytes as bytes (#1674): what the engine hands a native and takes from it, copied as memory. Whoever asks for
+    /// the elements gets them as values, in a copy.
+    Bytes(Vec<u8>),
 }
 
 impl Default for Repr {
@@ -295,6 +298,19 @@ impl Array {
         Array::flat(items, Chain::None, None)
     }
 
+    /// An array of bytes, packed (see [`Repr::Bytes`]).
+    pub fn packed(bytes: Vec<u8>) -> Array {
+        Array(Repr::Bytes(bytes), Plain::known(Some(true)))
+    }
+
+    /// The bytes of a packed array, in place; `None` for any other array.
+    pub fn as_packed(&self) -> Option<&[u8]> {
+        match &self.0 {
+            Repr::Bytes(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
     fn flat(items: Vec<Value>, chain: Chain, plain: Option<bool>) -> Array {
         Array(Repr::Flat { items, chain }, Plain::known(plain))
     }
@@ -316,7 +332,7 @@ impl Array {
             }
             Repr::View { buffer, .. } => buffer.plain(),
             Repr::Slice { origin, .. } => origin.plain(),
-            Repr::Trie { .. } => true,
+            Repr::Trie { .. } | Repr::Bytes(_) => true,
         }
     }
 
@@ -368,6 +384,7 @@ impl Array {
                 Some(items) => Items::Flat(items),
                 None => Items::Owned(trie.to_vec()),
             },
+            Repr::Bytes(bytes) => Items::Owned(bytes.iter().copied().map(Value::Byte).collect()),
         }
     }
 
@@ -381,6 +398,7 @@ impl Array {
             }
             Repr::Slice { origin, start, len } => return if index < *len { origin.get(start + index) } else { None },
             Repr::Trie { trie, reads, flat } => (trie, reads, flat),
+            Repr::Bytes(bytes) => return bytes.get(index).copied().map(Value::Byte),
         };
         if let Some(items) = flat.get() {
             return items.get(index).cloned();
@@ -401,6 +419,7 @@ impl Array {
             Repr::Flat { items, .. } => items.len(),
             Repr::View { len, .. } | Repr::Slice { len, .. } => *len,
             Repr::Trie { trie, .. } => trie.len(),
+            Repr::Bytes(bytes) => bytes.len(),
         }
     }
 
@@ -416,7 +435,7 @@ impl Array {
             Repr::Flat { .. } => Storage::Items,
             Repr::View { buffer, .. } => Storage::Buffer(buffer),
             Repr::Slice { origin, .. } => Storage::Origin(origin),
-            Repr::Trie { .. } => Storage::Items,
+            Repr::Trie { .. } | Repr::Bytes(_) => Storage::Items,
         }
     }
 
@@ -517,7 +536,7 @@ pub fn slice_shared(array: &Rc<Array>, range: std::ops::Range<usize>) -> Option<
             .then(|| Repr::Slice { origin: origin.clone(), start: start + range.start, len: range.len() })?,
         Repr::View { buffer, start, .. } => (2 * range.len() >= buffer.capacity)
             .then(|| Repr::View { buffer: buffer.clone(), start: start + range.start, len: range.len() })?,
-        Repr::Trie { .. } => return None,
+        Repr::Trie { .. } | Repr::Bytes(_) => return None,
     };
     Some(Value::Array(Rc::new(Array(shared, Plain::known(None)))))
 }
@@ -885,6 +904,7 @@ fn release(value: Value, pending: &mut Vec<Value>) {
                         take_deep(&mut origin, pending);
                     }
                     Repr::Trie { trie, flat, .. } => release_trie(trie, flat, pending),
+                    Repr::Bytes(_) => {}
                 }
             }
         }
@@ -975,7 +995,7 @@ impl Drop for Array {
         match &mut self.0 {
             Repr::Flat { items, .. } => take_deep(items, &mut pending),
             // Буфер и источник освобождают своё сами, тоже без рекурсии.
-            Repr::View { .. } | Repr::Slice { .. } => {}
+            Repr::View { .. } | Repr::Slice { .. } | Repr::Bytes(_) => {}
             Repr::Trie { .. } => {
                 if let Repr::Trie { trie, flat, .. } = std::mem::take(&mut self.0) {
                     release_trie(trie, flat, &mut pending);
@@ -1169,7 +1189,7 @@ impl ArrayHeap {
     }
 
     pub fn utf8(&self, text: &str) -> Value {
-        self.allocate(text.bytes().map(Value::Byte).collect())
+        self.allocate_bytes(text.as_bytes().to_vec())
     }
 
     pub fn characters(&self, text: &str) -> Value {
@@ -1198,6 +1218,20 @@ impl ArrayHeap {
 
     pub fn allocate(&self, elements: Vec<Value>) -> Value {
         Value::Array(Rc::new(Array::new(elements)))
+    }
+
+    /// An array of bytes, packed (#1674).
+    pub fn allocate_bytes(&self, bytes: Vec<u8>) -> Value {
+        Value::Array(Rc::new(Array::packed(bytes)))
+    }
+
+    /// The bytes of an `@byte`: in place when it is packed, copied otherwise.
+    pub fn bytes<'a>(&self, array: &'a Value) -> Result<std::borrow::Cow<'a, [u8]>, ValueError> {
+        let array = self.array(array)?;
+        match array.as_packed() {
+            Some(bytes) => Ok(bytes.into()),
+            None => array.items().iter().map(Value::as_byte).collect::<Result<Vec<_>, _>>().map(Into::into),
+        }
     }
 
     pub fn elements<'a>(&self, array: &'a Value) -> Result<Items<'a>, ValueError> {
@@ -1524,6 +1558,28 @@ impl ObjectHeap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1674: a packed array of bytes answers as the same bytes held as values do.
+    #[test]
+    fn packed_bytes_are_the_same_array() {
+        let bytes: Vec<u8> = (0..=255).chain(0..40).collect();
+        let packed = ArrayHeap.allocate_bytes(bytes.clone());
+        let plain = ArrayHeap.allocate(bytes.iter().copied().map(Value::Byte).collect());
+        let (Value::Array(left), Value::Array(right)) = (&packed, &plain) else { panic!("arrays") };
+        assert_eq!(left.len(), right.len());
+        assert!(left.plain() && !left.holds_nodes());
+        assert_eq!(left.items().iter().map(|v| v.as_byte().unwrap()).collect::<Vec<_>>(), bytes);
+        assert_eq!(left.get(255).unwrap().as_byte().unwrap(), 255);
+        assert!(left.get(bytes.len()).is_none());
+        assert!(matches!(ArrayHeap.bytes(&packed).unwrap(), std::borrow::Cow::Borrowed(b) if b == bytes));
+        assert_eq!(*ArrayHeap.bytes(&plain).unwrap(), *bytes);
+        assert!(ArrayHeap.bytes(&ArrayHeap.allocate(vec![Value::Bool(true)])).is_err());
+        let changed = left.replaced(3, Value::Byte(9));
+        assert_eq!(ArrayHeap.bytes(&changed).unwrap()[..5], [0, 1, 2, 9, 4]);
+        assert!(slice_shared(left, 0..200).is_none());
+        let longer = concat_flat(&[left, right], [left.items().to_vec(), right.items().to_vec()].concat());
+        assert_eq!(*ArrayHeap.bytes(&longer).unwrap(), *[bytes.clone(), bytes].concat());
+    }
 
     /// Chains of `replaced` (#335, #250): a trie from the second replacement
     /// of a large array of plain values, every version unchanged, reads by

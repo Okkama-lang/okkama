@@ -913,8 +913,9 @@ fn continues_chain(runtime: &Runtime, array: Word, header: u64) -> bool {
 
 /// A slice (and `take`, `drop`, which lower to it) that shares its origin's
 /// storage (#249): a view of the flat array, or of the buffer of a view,
-/// when the slice keeps at least half of that storage, so a slice never
-/// keeps alive more than twice what it holds. Views always point at the
+/// when the slice keeps at least half of that storage (a quarter of a
+/// buffer's room), so a slice never keeps alive more than twice (four
+/// times) what it holds. Views always point at the
 /// storage itself, never at another view. Smaller slices, short ones and
 /// slices of tries are copied, as before. `rest = items.drop(1)` in a loop
 /// shares until half is left, copies that half once, and so on: O(n) in all.
@@ -926,8 +927,15 @@ fn slice_shared(runtime: &mut Runtime, array: Word, repr: Repr, range: std::ops:
     }
     let (storage, start, kept) = if header & SHARED != 0 {
         let (buffer, start) = runtime.heap.shared(array);
-        let (used, capacity) = runtime.heap.buffer_room(buffer);
-        (buffer, start, capacity.max(used))
+        // Of a view over a flat array, what that array holds; of one in a
+        // buffer half of its room (#1703): a new buffer has up to four times
+        // the room of its elements, and `queue.drop(1) + [x]` must stay in it.
+        let kept = if runtime.heap.is_buffer(buffer) {
+            runtime.heap.buffer_room(buffer).1 / 2
+        } else {
+            payload(runtime.heap.header_of(buffer)) as usize
+        };
+        (buffer, start, kept)
     } else {
         (array, 0, payload(header) as usize)
     };
@@ -935,6 +943,26 @@ fn slice_shared(runtime: &mut Runtime, array: Word, repr: Repr, range: std::ops:
         return None;
     }
     Some(runtime.heap.allocate_view(repr, storage, start + range.start, range.len()))
+}
+
+/// A slice of a byte array (#1690), with the rule of [`slice_shared`]: a view when it keeps at least half of the
+/// storage (a quarter of a buffer's room) and is not short, else a copy.
+fn slice_bytes(runtime: &mut Runtime, array: Word, range: std::ops::Range<usize>) -> Word {
+    use crate::heap::{SHARED, SLICE_MIN, payload};
+    if shared_arrays() && range.len() >= SLICE_MIN {
+        let header = runtime.heap.header_of(array);
+        let (storage, start) = if header & SHARED != 0 { runtime.heap.bytes_shared(array) } else { (array, 0) };
+        let kept = if runtime.heap.is_buffer(storage) {
+            runtime.heap.buffer_room(storage).1 / 2
+        } else {
+            payload(runtime.heap.header_of(storage)) as usize
+        };
+        if 2 * range.len() >= kept {
+            return runtime.heap.allocate_byte_view(storage, start + range.start, range.len());
+        }
+    }
+    let bytes = runtime.heap.bytes(array)[range].to_vec();
+    runtime.heap.allocate_bytes(&bytes)
 }
 
 /// `… + [x] + items` when `items` continues a chain of prepends (#247): the
@@ -969,19 +997,61 @@ fn prepend_shared(runtime: &mut Runtime, repr: Repr, words: &[Word], size: usize
     Some(runtime.heap.allocate_view(repr, buffer, room, size))
 }
 
+/// `a + b + …` on byte arrays: a chain of appends writes at the frontier of a byte buffer (#1690), with the rules of
+/// strings ([`concat_text`]): a long result of `+` is marked, the next `+` to it takes a buffer twice the size when
+/// what is added is at most half of it, and the mark is spent, so that later versions made from the same array copy.
+fn concat_bytes(runtime: &mut Runtime, words: &[Word], size: usize) -> Word {
+    use crate::heap::{APPENDED, SHARED, TEXT_CHAIN_MIN, payload};
+    let first = words[0];
+    let header = runtime.heap.header_of(first);
+    let length = payload(header) as usize;
+    let added = size - length;
+    let chains = shared_arrays() && 2 * size <= u32::MAX as usize && words.iter().all(|&w| runtime.heap.is_bytes(w));
+    if chains && length >= added {
+        let storage = (header & SHARED != 0).then(|| runtime.heap.bytes_shared(first)).filter(|&(storage, _)| runtime.heap.is_buffer(storage));
+        let mut grows = header & APPENDED != 0;
+        if let Some((buffer, start)) = storage {
+            let (used, capacity) = runtime.heap.buffer_room(buffer);
+            grows = start + length == used;
+            if grows && used + added <= capacity {
+                for &part in &words[1..] {
+                    runtime.heap.byte_buffer_extend(buffer, part);
+                }
+                return runtime.heap.allocate_byte_view(buffer, start, size);
+            }
+        }
+        let capacity = (2 * size).next_power_of_two();
+        if grows && 2 * added <= length && !runtime.would_exceed(capacity as u64) {
+            let buffer = {
+                let parts: Vec<*const [u8]> = words.iter().map(|&w| runtime.heap.bytes(w) as *const [u8]).collect();
+                // SAFETY: allocation neither moves nor collects the parts.
+                let parts: Vec<&[u8]> = parts.iter().map(|&part| unsafe { &*part }).collect();
+                runtime.heap.allocate_byte_buffer(&parts, capacity)
+            };
+            runtime.heap.unmark(first, APPENDED);
+            return runtime.heap.allocate_byte_view(buffer, 0, size);
+        }
+    }
+    let mut packed = Vec::with_capacity(size);
+    for &w in words {
+        packed.extend_from_slice(&runtime.heap.byte_view(w));
+    }
+    let array = runtime.heap.allocate_bytes(&packed);
+    if chains && length >= TEXT_CHAIN_MIN {
+        runtime.heap.mark(array, APPENDED);
+    }
+    array
+}
+
 /// `a + b + …` on arrays (#826): a chain of appends
 /// (#246) or prepends (#247) writes into a shared buffer; anything else is
 /// copied flat once, for the sum of the parts' lengths, and marked so that
 /// the next append or prepend to a long result starts a chain. A byte array
-/// (`bytes`, `@byte`) is packed and always copied.
+/// (`@byte`) is packed and has buffers of its own ([`concat_bytes`]).
 pub(crate) fn concat_arrays(runtime: &mut Runtime, repr: Repr, bytes: bool, words: &[Word]) -> Word {
     let size: usize = words.iter().map(|&w| crate::heap::payload(runtime.heap.header_of(w)) as usize).sum();
     if bytes {
-        let mut packed = Vec::with_capacity(size);
-        for &w in words {
-            packed.extend_from_slice(&runtime.heap.byte_view(w));
-        }
-        return runtime.heap.allocate_bytes(&packed);
+        return concat_bytes(runtime, words, size);
     }
     if let Some(array) = append_shared(runtime, repr, words, size) {
         return array;
@@ -1018,8 +1088,7 @@ pub(crate) fn slice_array(runtime: &mut Runtime, array: Word, start: Word, end: 
     let length = crate::heap::payload(runtime.heap.header_of(array)) as usize;
     let range = slice_bounds(runtime, length, start, end)?;
     if runtime.heap.is_bytes(array) {
-        let bytes = runtime.heap.bytes(array)[range].to_vec();
-        return Ok(runtime.heap.allocate_bytes(&bytes));
+        return Ok(slice_bytes(runtime, array, range));
     }
     let repr = element_repr(runtime, array);
     if let Some(view) = slice_shared(runtime, array, repr, range.clone()) {
@@ -2941,6 +3010,12 @@ pub(crate) fn byte_from(runtime: &mut Runtime, kind: Kind, word: Word, context: 
 #[path = "key_depth_tests.rs"]
 mod key_depth_tests;
 
+#[cfg(test)]
+#[path = "bytes_1690_tests.rs"]
+mod bytes_1690_tests;
+#[cfg(test)]
+#[path = "queue_1703_tests.rs"]
+mod queue_1703_tests;
 #[cfg(test)]
 #[path = "strings_1177_tests.rs"]
 mod strings_1177_tests;

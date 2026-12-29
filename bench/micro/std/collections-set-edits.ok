@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "async/atomic" take Atomic;
 import "collections/iteration" take Cursor;
-import "collections/set" take OrderedSet, SetWith, SetWithout, KeyedSet, DistinctList;
+import "collections/set" take OrderedSet, KeyedSet, LinearSet;
 
 hidden object Sum {
     has cursor is Cursor<int>;
@@ -21,7 +21,7 @@ hidden object Sum {
     }
 }
 
-// A set with one value added and one removed; a keyed set and a distinct list of the same values.
+// A set with one value added and one removed; a keyed set and a linear set of the same values.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -30,12 +30,11 @@ object Bench {
         let xs is @int = [v, 1, v, 4, 2, 4];
         let ys is @int = [2, v, 9];
         let left = OrderedSet(values: xs);
-        let right = OrderedSet(values: ys);
 
-        let more = SetWith(left, 7);
-        let less = SetWithout(left, 1);
+        let more = left + 7;
+        let less = left - 1;
         let total = Sum(more.cursor()).total() + more.size() + Sum(less.cursor()).total() + less.size()
-            + Sum(KeyedSet(values: xs).cursor()).total() + DistinctList(values: xs).list().size();
+            + Sum(KeyedSet(values: xs).cursor()).total() + (LinearSet(xs) + ys[0] - 1).size();
         self.run(i + 1, n, acc + total % 7);
     }
 }

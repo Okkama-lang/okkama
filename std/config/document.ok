@@ -1,360 +1,252 @@
 module config/document v1.0.0;
 
-// Settings read from a parsed JSON, TOML or INI document.
+// Settings from a TOML, JSON or INI document.
 //
-//     let file = SettingSource(kind: SettingSourceKind.document, name: "app.toml");
-//     let settings = TomlSettings(document: ParsedToml(text).root(), source: file);
-//     settings.membership(SettingKey("server", "port"));
+//     let settings = Settings(
+//         Setting("server.port", 8080),
+//         TomlSettings(await File("app.toml").text(), "app.toml"),
+//     );
 //
-// Nested tables and sections become dotted keys; arrays become several values.
-// Combine them with environment and command-line settings in LayeredSettings.
+// A table and its member, a section and its entry make a dotted key: `[server]` with `port = 8080` is server.port, and so
+// is `{"server.port": 8080}`. An array of scalars is a setting with several values. The name of the document is the source
+// of its settings and stands in every failure.
 
-import "collections/sequence" take Sequencing;
 import "async/atomic" take Atomic;
-import "config/key" take SettingKey;
-import "config/source" take SettingReading, SettingEntry, SettingSource, SettingSourceKind,
-    Settings, DuplicateSetting, SettingLimitExceeded;
-import "compare" take Order;
-import "json" take Json, JsonKind, ParsedJson;
+import "collections/sequence" take Sequencing;
+import "config" take Setting, SettingSource, Settings, SettingError;
+import "config/ini" take IniDocument, ParsedIni, IniError;
+import "json" take Json, JsonKind, JsonError, ParsedJson;
+import "toml/parse" take ParsedToml, InvalidToml;
 import "toml/value" take TomlTable, TomlValue, TomlVisitor, TomlMember, TomlLocalDate,
     TomlLocalTime, TomlLocalDateTime, TomlOffsetDateTime;
-import "config/ini" take IniDocument;
 
-// Strings keep decoded text. Other scalars use canonical source-format text.
-// Native file access and decoding are explicitly outside these adapters.
-hidden object SettingDocumentEntries {
-    has origin is Atomic<@SettingEntry>;
+// A TOML document as settings. Dates, times and numbers are their text.
+object TomlSettings does SettingSource {
+    has text, name is string;
+    has table is Maybe<TomlTable>;
 
-    SettingDocumentEntries() {
-        let empty is @SettingEntry = [];
-        origin = Atomic(empty);
+    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    TomlSettings(text is string, name is string) {
+        self.text = text;
+        self.name = name;
+        table = Maybe<TomlTable>.none;
     }
 
-    append(entry is SettingEntry) is void {
-        let old = origin.value();
-        confirm old.size() < 4096 else throw SettingLimitExceeded.exceeded;
-        for old -> previous {
-            confirm previous.key().order(entry.key()) != Order.equal
-                else throw DuplicateSetting.key(entry.key().string());
+    // A document that was read already.
+    TomlSettings(document is TomlTable, name is string) {
+        text = "";
+        self.name = name;
+        table = Maybe.some(document);
+    }
+
+    // The settings, in the order of the document.
+    entries() is @Setting {
+        let walk = TomlWalk(key: "", source: name);
+        self.document().accept(walk);
+        walk.settings();
+    }
+
+    hidden document() is TomlTable {
+        match table {
+            case Maybe.some(document): document;
+            case Maybe.none {
+                try {
+                    ParsedToml(text).root();
+                }
+                catch InvalidToml.located(offset, line, column, message) {
+                    throw SettingError.invalid(name, line, column, message);
+                }
+            }
         }
-        let revised is @SettingEntry = old + [entry];
-        origin.replace(revised);
-    }
-
-    settings() is Settings {
-        Settings(origin.value());
     }
 }
 
-// A JSON object as settings: nested members extend the key path, an array
-// of scalars is one multi-value entry, other scalars are single entries.
-object JsonSettings does SettingReading {
-    has origin is Settings;
+// A JSON object as settings. A null is no setting: an earlier source keeps its say.
+object JsonSettings does SettingSource {
+    has text, name is string;
+    has value is Maybe<Json>;
 
-    // The settings of document, from source.
-    JsonSettings(document is Json, source is SettingSource) {
+    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    JsonSettings(text is string, name is string) {
+        self.text = text;
+        self.name = name;
+        value = Maybe<Json>.none;
+    }
+
+    // A document that was read already.
+    JsonSettings(document is Json, name is string) {
+        text = "";
+        self.name = name;
+        value = Maybe.some(document);
+    }
+
+    // The settings, in the order of the document.
+    entries() is @Setting {
+        let document = self.document();
         confirm document.kind() == JsonKind.object_value
-            else throw InvalidSettingDocument.because("settings document must be a JSON object");
-        let entries = SettingDocumentEntries();
-        JsonSettingTree(path: [], source: source, entries: entries, depth: 64).add(document);
-        origin = entries.settings();
+            else throw SettingError.unsupported("", "the document is not an object", name);
+        JsonWalk(key: "", source: name).members(document);
     }
 
-    // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
-
-    // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
-
-    // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
+    hidden document() is Json {
+        match value {
+            case Maybe.some(document): document;
+            case Maybe.none {
+                try {
+                    ParsedJson(text).root();
+                }
+                catch JsonError.invalid(offset, line, column, message) {
+                    throw SettingError.invalid(name, line, column, message);
+                }
+                catch JsonError.duplicate_member_at(member, offset, line, column) {
+                    throw SettingError.invalid(name, line, column, "duplicate member " + member);
+                }
+            }
+        }
     }
 }
 
-hidden object JsonSettingTree {
-    has path is @string;
-    has source is SettingSource;
-    has entries is SettingDocumentEntries;
-    has depth is int;
+// An INI document as settings. An entry before the first section has its own name for a key.
+object IniSettings does SettingSource {
+    has text, name is string;
+    has ini is Maybe<IniDocument>;
 
-    JsonSettingTree(
-        path is @string,
-        source is SettingSource,
-        entries is SettingDocumentEntries,
-        depth is int
-    ) {
-        confirm depth > 0 else throw InvalidSettingDocument.because("document nesting exceeds 64");
-        self.path = path;
-        self.source = source;
-        self.entries = entries;
-        self.depth = depth;
+    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    IniSettings(text is string, name is string) {
+        self.text = text;
+        self.name = name;
+        ini = Maybe<IniDocument>.none;
     }
 
-    add(value is Json) is void {
-        match value.kind() {
-            case JsonKind.object_value {
-                confirm value.size() <= 4096 else throw SettingLimitExceeded.exceeded;
-                for value.names() -> name {
-                    let child is @string = path + [name];
-                    JsonSettingTree(path: child, source: source, entries: entries, depth: depth - 1)
-                        .add(
-                            value.get(name)
-                        );
-                }
-            }
-            case JsonKind.array_value {
-                let items = value.items();
-                confirm items.size() <= 1024 else throw SettingLimitExceeded.exceeded;
-                let texts is @string = items.map() -> item {
-                    JsonSettingText(item).text();
-                };
-                entries.append(SettingEntry(key: SettingKey(path), values: texts, source: source));
+    // A document that was read already.
+    IniSettings(document is IniDocument, name is string) {
+        text = "";
+        self.name = name;
+        ini = Maybe.some(document);
+    }
+
+    // The settings, in the order of the document.
+    entries() is @Setting {
+        let nothing is @Setting = [];
+        self.document().sections().reduce(nothing) -> all, section {
+            let start = if section::Section::name == "" {
+                "";
             }
             else {
-                entries.append(
-                    SettingEntry(
-                        key: SettingKey(path),
-                        values: [JsonSettingText(value).text()],
-                        source: source
-                    )
-                );
-            }
-        }
-    }
-}
-
-// Canonical text of a scalar setting; arrays and objects inside arrays are not settings.
-hidden object JsonSettingText {
-    has origin is Json;
-
-    JsonSettingText(origin is Json) {
-        self.origin = origin;
-    }
-
-    text() is string {
-        match origin.kind() {
-            case JsonKind.null_value {
-                "null";
-            }
-            case JsonKind.boolean_value {
-                if origin.boolean() {
-                    "true";
-                }
-                else {
-                    "false";
-                }
-            }
-            case JsonKind.number_value {
-                origin.string();
-            }
-            case JsonKind.string_value {
-                origin.text();
-            }
-            case JsonKind.array_value {
-                throw InvalidSettingDocument.because("nested arrays are not settings");
-            }
-            else {
-                throw InvalidSettingDocument.because("object-valued arrays are not settings");
-            }
-        }
-    }
-}
-
-// Settings read from a TOML table.
-object TomlSettings does SettingReading {
-    has origin is Settings;
-
-    // The settings of document, from source.
-    TomlSettings(document is TomlTable, source is SettingSource) {
-        let entries = SettingDocumentEntries();
-        let visitor = TomlSettingVisitor(path: [], source: source, entries: entries, depth: 64);
-        document.accept(visitor);
-        visitor.valid();
-        origin = entries.settings();
-    }
-
-    // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
-
-    // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
-
-    // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
-    }
-}
-
-hidden object TomlSettingVisitor does TomlVisitor {
-    has path is @string;
-    has source is SettingSource;
-    has entries is SettingDocumentEntries;
-    has depth is int;
-    has emission is SettingEmission;
-
-    TomlSettingVisitor(
-        path is @string,
-        source is SettingSource,
-        entries is SettingDocumentEntries,
-        depth is int
-    ) {
-        confirm depth > 0 else throw InvalidSettingDocument.because("document nesting exceeds 64");
-        self.path = path;
-        self.source = source;
-        self.entries = entries;
-        self.depth = depth;
-        emission = SettingEmission();
-    }
-
-    text(value is string) is void {
-        self.scalar(value);
-    }
-
-    integer(value is int) is void {
-        self.scalar(value.string());
-    }
-
-    real(value is float) is void {
-        self.scalar(value.string());
-    }
-
-    infinity(negative is bool) is void {
-        self.scalar(if negative {
-            "-inf";
-        }
-        else {
-            "inf";
-        });
-    }
-
-    not_a_number() is void {
-        self.scalar("nan");
-    }
-
-    boolean(value is bool) is void {
-        self.scalar(if value {
-            "true";
-        }
-        else {
-            "false";
-        });
-    }
-
-    local_date(value is TomlLocalDate) is void {
-        self.scalar(value.string());
-    }
-
-    local_time(value is TomlLocalTime) is void {
-        self.scalar(value.string());
-    }
-
-    local_datetime(value is TomlLocalDateTime) is void {
-        self.scalar(value.string());
-    }
-
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        self.scalar(value.string());
-    }
-
-    elements(values is Sequencing<TomlValue>) is void {
-        self.once();
-        try {
-            let size = values.size();
-            confirm size >= 0 && size <= 1024 else throw SettingLimitExceeded.exceeded;
-            let texts is @string = (0..size).map() -> index {
-                let scalar = TomlSettingScalar();
-                values.item(index).accept(scalar);
-                scalar.text();
+                section::Section::name + ".";
             };
-            entries.append(SettingEntry(key: SettingKey(path), values: texts, source: source));
-        }
-        catch e is Error {
-            emission.poison();
-            throw e;
-        }
+            all + section.entries().map() -> entry {
+                Setting(key: start + entry::Entry::name, value: entry::Entry::value, source: name);
+            };
+        };
     }
 
-    members(members is Sequencing<TomlMember>) is void {
-        self.once();
-        try {
-            let size = members.size();
-            confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
-            for (0..size) -> index {
-                let member = members.item(index);
-                let child is @string = path + [member.name()];
-                let visitor = TomlSettingVisitor(
-                    path: child,
-                    source: source,
-                    entries: entries,
-                    depth: depth - 1
-                );
-                member.value().accept(visitor);
-                visitor.valid();
+    hidden document() is IniDocument {
+        match ini {
+            case Maybe.some(document): document;
+            case Maybe.none {
+                try {
+                    ParsedIni(text).root();
+                }
+                catch IniError.invalid(line, column, message) {
+                    throw SettingError.invalid(name, line, column, message);
+                }
             }
-        }
-        catch e is Error {
-            emission.poison();
-            throw e;
-        }
-    }
-
-    valid() is void {
-        emission.valid();
-    }
-
-    hidden once() is void {
-        emission.start();
-    }
-
-    hidden scalar(text is string) is void {
-        self.once();
-        try {
-            entries.append(SettingEntry(key: SettingKey(path), values: [text], source: source));
-        }
-        catch e is Error {
-            emission.poison();
-            throw e;
         }
     }
 }
 
-hidden object TomlSettingScalar does TomlVisitor {
-    has origin is Atomic<string>;
-    has emission is SettingEmission;
+// The settings below one place of a JSON document.
+hidden object JsonWalk {
+    has key, source is string;
 
-    TomlSettingScalar() {
-        origin = Atomic("");
-        emission = SettingEmission();
+    JsonWalk(key is string, source is string) {
+        self.key = key;
+        self.source = source;
     }
 
-    text() is string {
-        emission.valid();
-        origin.value();
+    members(value is Json) is @Setting {
+        let names = value.names();
+        let values = value.values();
+        let start = if key == "" {
+            "";
+        }
+        else {
+            key + ".";
+        };
+        let nothing is @Setting = [];
+        (0..names.size()).reduce(nothing) -> all, at {
+            all + JsonWalk(key: start + names[at], source: source).settings(values[at]);
+        };
+    }
+
+    settings(value is Json) is @Setting {
+        match value.kind() {
+            case JsonKind.object_value: self.members(value);
+            case JsonKind.null_value: [];
+            case JsonKind.array_value {
+                [
+                    Setting(
+                        key: key,
+                        values: value.items().map() -> item {
+                            self.scalar(item);
+                        },
+                        source: source
+                    )
+                ];
+            }
+            else {
+                [Setting(key: key, value: self.scalar(value), source: source)];
+            }
+        }
+    }
+
+    hidden scalar(value is Json) is string {
+        match value.kind() {
+            case JsonKind.string_value: value.text();
+            case JsonKind.boolean_value: value.boolean().string();
+            case JsonKind.number_value: value.string();
+            else {
+                throw SettingError.unsupported(
+                    key,
+                    "an array of settings holds only texts, numbers and booleans",
+                    source
+                );
+            }
+        }
+    }
+}
+
+// The settings below one place of a TOML document: the visitor of the value that stands there.
+hidden object TomlWalk does TomlVisitor {
+    has key, source is string;
+    has found is Atomic<@Setting>;
+
+    TomlWalk(key is string, source is string) {
+        self.key = key;
+        self.source = source;
+        let nothing is @Setting = [];
+        found = Atomic(nothing);
+    }
+
+    settings() is @Setting {
+        found.value();
     }
 
     text(value is string) is void {
-        self.scalar(value);
+        found.replace([Setting(key: key, value: value, source: source)]);
     }
 
     integer(value is int) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     real(value is float) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     infinity(negative is bool) is void {
-        self.scalar(if negative {
+        self.text(if negative {
             "-inf";
         }
         else {
@@ -363,131 +255,225 @@ hidden object TomlSettingScalar does TomlVisitor {
     }
 
     not_a_number() is void {
-        self.scalar("nan");
+        self.text("nan");
     }
 
     boolean(value is bool) is void {
-        self.scalar(if value {
-            "true";
-        }
-        else {
-            "false";
-        });
+        self.text(value.string());
     }
 
     local_date(value is TomlLocalDate) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     local_time(value is TomlLocalTime) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     local_datetime(value is TomlLocalDateTime) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     offset_datetime(value is TomlOffsetDateTime) is void {
-        self.scalar(value.string());
+        self.text(value.string());
     }
 
     elements(values is Sequencing<TomlValue>) is void {
-        emission.poison();
-        throw InvalidSettingDocument.because("nested arrays are not settings");
+        let texts is @string = values.map() -> value {
+            let item = TomlScalar(key: key, source: source);
+            value.accept(item);
+            item.string();
+        };
+        found.replace([Setting(key: key, values: texts, source: source)]);
     }
 
     members(members is Sequencing<TomlMember>) is void {
-        emission.poison();
-        throw InvalidSettingDocument.because("object-valued arrays are not settings");
-    }
-
-    hidden scalar(text is string) is void {
-        emission.start();
-        origin.replace(text);
-    }
-}
-
-// Settings read from an INI document: `section.key`.
-object IniSettings does SettingReading {
-    has origin is Settings;
-
-    // The settings of document, from source.
-    IniSettings(document is IniDocument, source is SettingSource) {
-        let entries = SettingDocumentEntries();
-        for document.sections() -> section {
-            for section.entries() -> entry {
-                entries.append(
-                    SettingEntry(
-                        key: SettingKey(section.name(), entry.name()),
-                        values: [entry.value()],
-                        source: source
-                    )
-                );
+        let start = if key == "" {
+            "";
+        }
+        else {
+            key + ".";
+        };
+        let nothing is @Setting = [];
+        found.replace(
+            members.reduce(nothing) -> all, member {
+                let below = TomlWalk(key: start + member.name(), source: source);
+                member.value().accept(below);
+                all + below.settings();
             }
-        }
-        origin = entries.settings();
-    }
-
-    // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
-
-    // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
-
-    // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
+        );
     }
 }
 
-// A document that cannot be read as settings; reason says why.
-enum InvalidSettingDocument is Error = (because(reason is string));
+// The text of one value of an array, which is no array and no table.
+hidden object TomlScalar does TomlVisitor {
+    has key, source is string;
+    has found is Atomic<string>;
 
-// Seals a nominal printer observation, including errors the producer catches.
-// Returned Settings never remain writable through a retained visitor alias.
-hidden object SettingEmission {
-    has called, failed, sealed is Atomic<bool>;
-
-    SettingEmission() {
-        called = Atomic(false);
-        failed = Atomic(false);
-        sealed = Atomic(false);
+    TomlScalar(key is string, source is string) {
+        self.key = key;
+        self.source = source;
+        found = Atomic("");
     }
 
-    start() is void {
-        if called.value() || sealed.value() {
-            failed.replace(true);
-            throw InvalidSettingDocument.because("multiple or late value emissions");
+    string() is string {
+        found.value();
+    }
+
+    text(value is string) is void {
+        found.replace(value);
+    }
+
+    integer(value is int) is void {
+        found.replace(value.string());
+    }
+
+    real(value is float) is void {
+        found.replace(value.string());
+    }
+
+    infinity(negative is bool) is void {
+        found.replace(if negative {
+            "-inf";
         }
-        called.replace(true);
+        else {
+            "inf";
+        });
     }
 
-    poison() is void {
-        failed.replace(true);
+    not_a_number() is void {
+        found.replace("nan");
     }
 
-    valid() is void {
-        confirm called.value() && !failed.value()
-            else throw InvalidSettingDocument.because("invalid or missing document emission");
-        sealed.replace(true);
+    boolean(value is bool) is void {
+        found.replace(value.string());
+    }
+
+    local_date(value is TomlLocalDate) is void {
+        found.replace(value.string());
+    }
+
+    local_time(value is TomlLocalTime) is void {
+        found.replace(value.string());
+    }
+
+    local_datetime(value is TomlLocalDateTime) is void {
+        found.replace(value.string());
+    }
+
+    offset_datetime(value is TomlOffsetDateTime) is void {
+        found.replace(value.string());
+    }
+
+    elements(values is Sequencing<TomlValue>) is void {
+        throw self.refusal();
+    }
+
+    members(members is Sequencing<TomlMember>) is void {
+        throw self.refusal();
+    }
+
+    hidden refusal() is SettingError {
+        SettingError.unsupported(
+            key,
+            "an array of settings holds only texts, numbers, booleans and dates",
+            source
+        );
     }
 }
 
-test "a JSON document becomes settings: nested members extend the key, arrays are values" {
-    let settings = JsonSettings(
-        document: ParsedJson(
-            "{\"db\":{\"host\":\"h\",\"port\":5432},\"tags\":[\"a\",\"b\"],\"on\":true}"
-        ).root(),
-        source: SettingSource(kind: SettingSourceKind.document, name: "test.json")
+test "a TOML document becomes settings" {
+    let text = "name = \"shop\"\nratio = 0.5\nbig = inf\n[server.tls]\ncert = \"a.pem\"\nfrom = 2026-01-02\n" +
+        "[cors]\norigins = [\"a\", \"b\"]\nports = [1, 2]\nempty = []\n";
+    let settings = Settings(TomlSettings(text, "app.toml"));
+    test.is(settings.text("name"), "shop");
+    test.is(settings.float("ratio"), 0.5);
+    test.is(settings.text("big"), "inf");
+    test.is(settings.get("server.tls").text("cert"), "a.pem");
+    test.is(settings.text("server.tls.from"), "2026-01-02");
+    test.is(settings.list("cors.origins"), ["a", "b"]);
+    test.is(settings.list("cors.ports"), ["1", "2"]);
+    test.is(settings.has("cors.empty"), true);
+    test.is(settings.maybe("cors.empty").text() else "none given", "none given");
+    test.is(settings.source("name"), "app.toml");
+    test.is(
+        TomlSettings(ParsedToml(text).root(), "app.toml").entries() == settings.entries(),
+        true
     );
-    test.is(settings.entry(SettingKey("db", "host")).values().item(0), "h");
-    test.is(settings.entry(SettingKey("db", "port")).values().item(0), "5432");
-    test.is(settings.entry(SettingKey("tags")).values().size(), 2);
-    test.is(settings.entry(SettingKey("tags")).values().item(1), "b");
-    test.is(settings.membership(SettingKey("on")), true);
-    test.is(settings.membership(SettingKey("db")), false);
+}
+
+test "a JSON document becomes settings, and null is none" {
+    let text = "{\"db\": {\"host\": \"h\", \"port\": 5432, \"user\": null}, \"server.port\": 80," +
+        " \"tags\": [\"a\", 1, true], \"on\": true, \"none\": {}}";
+    let settings = Settings(Setting("db.user", "ada"), JsonSettings(text, "app.json"));
+    test.is(settings.keys(), ["db.user", "db.host", "db.port", "server.port", "tags", "on"]);
+    test.is(settings.text("db.user"), "ada");
+    test.is(settings.int("db.port"), 5432);
+    test.is(settings.get("server").int("port"), 80);
+    test.is(settings.list("tags"), ["a", "1", "true"]);
+    test.is(settings.boolean("on"), true);
+    test.is(JsonSettings(ParsedJson("{\"a\": 1}").root(), "x").entries()[0]::Entry::key, "a");
+}
+
+test "an INI document becomes settings" {
+    let text = "debug = true\n[server.tls]\ncert = a.pem\n";
+    let settings = Settings(IniSettings(text, "app.ini"));
+    test.is(settings.boolean("debug"), true);
+    test.is(settings.text("server.tls.cert"), "a.pem");
+    test.is(IniSettings(ParsedIni(text).root(), "app.ini").entries().size(), 2);
+}
+
+test "a document that cannot be read names itself and the place" {
+    let failure = (source is SettingSource) is SettingError {
+        test.throws(SettingError) {
+            Settings(source).keys();
+        };
+    };
+    match failure(TomlSettings("a = 1\nb = \n", "app.toml")) {
+        case SettingError.invalid(source, line, column, message) {
+            test.is(source, "app.toml");
+            test.is(line, 2);
+        }
+        else {
+            test.ok(false);
+        }
+    }
+    match failure(JsonSettings("{\"a\": }", "app.json")) {
+        case SettingError.invalid(source, line, column, message): test.is(source, "app.json");
+        else {
+            test.ok(false);
+        }
+    }
+    test.is(
+        failure(JsonSettings("{\"a\": 1, \"a\": 2}", "app.json")),
+        SettingError.invalid("app.json", 1, 10, "duplicate member a")
+    );
+    test.is(
+        failure(IniSettings("[s", "app.ini")),
+        SettingError.invalid("app.ini", 1, 3, "missing ]")
+    );
+    test.is(
+        failure(JsonSettings("[1]", "app.json")),
+        SettingError.unsupported("", "the document is not an object", "app.json")
+    );
+    test.is(
+        failure(JsonSettings("{\"a\": {\"b\": 1}, \"a.b\": 2}", "app.json")),
+        SettingError.duplicate("a.b", "app.json")
+    );
+    test.is(
+        failure(JsonSettings("{\"a\": [{}]}", "app.json")),
+        SettingError.unsupported(
+            "a",
+            "an array of settings holds only texts, numbers and booleans",
+            "app.json"
+        )
+    );
+    test.is(
+        failure(TomlSettings("[[a]]\nb = 1\n", "app.toml")),
+        SettingError.unsupported(
+            "a",
+            "an array of settings holds only texts, numbers, booleans and dates",
+            "app.toml"
+        )
+    );
 }

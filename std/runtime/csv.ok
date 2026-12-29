@@ -1,0 +1,90 @@
+module runtime/csv v1.0.0;
+
+// The native layer under csv (#1714): the calls that module makes into the
+// host runtime. Programs use csv instead; these declarations may change with
+// the runtime.
+//
+// A table is the rows read from a text, immutable. A row index outside the
+// table is native invalid_input. Limits are five numbers: bytes in all, rows,
+// bytes in a row, fields in a row, bytes in a field.
+
+// Rows read, with the failure that stopped the reading, if any did.
+native object CsvTableState;
+
+// A stream's parser: it holds the row it is in the middle of.
+native object CsvParserState;
+
+// Reads a whole text.
+native csv_table(
+    origin is string,
+    delimiter is string,
+    quote is string,
+    limits is @int
+) is CsvTableState;
+
+// Reads a whole text of UTF-8 bytes.
+native csv_bytes_table(
+    origin is @byte,
+    delimiter is string,
+    quote is string,
+    limits is @int
+) is CsvTableState;
+
+// A parser of a stream of UTF-8 bytes.
+native csv_parser(delimiter is string, quote is string, limits is @int) is CsvParserState;
+
+// The rows that bytes complete; no bytes end the text. After a failure every
+// table is empty and has that failure.
+native csv_feed(parser is CsvParserState, bytes is @byte) is CsvTableState;
+
+// Whether the text has ended well.
+native csv_ended(parser is CsvParserState) is bool;
+
+// Why the reading stopped, "" when it did not.
+native csv_failure(table is CsvTableState) is string;
+
+// Where it stopped: the byte offset from 0, the line and the column from 1,
+// and 1 when a limit was passed, 0 when the text is wrong.
+native csv_failure_place(table is CsvTableState) is @int;
+
+// How many rows there are, blank lines among them.
+native csv_size(table is CsvTableState) is int;
+
+// The first row from an index on that is not a blank line, or the size.
+native csv_filled(table is CsvTableState, from is int) is int;
+
+// The fields of a row; a blank line is one empty field.
+native csv_row(table is CsvTableState, row is int) is @string;
+
+// A field, "" past the end of its row.
+native csv_field(table is CsvTableState, row is int, column is int) is string;
+
+// Rows as text; a field is quoted when it has to be.
+native csv_written(
+    rows is @@string,
+    delimiter is string,
+    quote is string,
+    line_ending is string
+) is string;
+
+test "a table keeps the rows before a failure" {
+    let limits = [1000, 10, 100, 10, 50];
+    let table = csv_table("a,b\n\n1,\"2\"\"\"\nx\"", ",", "\"", limits);
+    test.is(csv_size(table), 3);
+    test.is(csv_row(table, 1), [""]);
+    test.is(csv_filled(table, 1), 2);
+    test.is(csv_field(table, 2, 1), "2\"");
+    test.is(csv_field(table, 2, 7), "");
+    test.is(csv_failure(table), "a quote inside a field that does not begin with one");
+    test.is(csv_failure_place(table), [14, 4, 2, 0]);
+}
+
+test "a parser gives the rows that are complete" {
+    let parser = csv_parser(",", "\"", [1000, 10, 100, 10, 50]);
+    test.is(csv_size(csv_feed(parser, [byte(97), byte(10), byte(98)])), 1);
+    test.ok(!csv_ended(parser));
+    let rest = csv_feed(parser, @byte());
+    test.is(csv_row(rest, 0), ["b"]);
+    test.ok(csv_ended(parser));
+    test.is(csv_written([["a", "b,c"], [""]], ",", "\"", "\n"), "a,\"b,c\"\n\"\"\n");
+}

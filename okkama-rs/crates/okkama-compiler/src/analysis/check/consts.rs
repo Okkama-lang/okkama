@@ -466,6 +466,11 @@ fn tree(value: &Value) -> ConstValue {
     }
 }
 
+/// Evaluate an already checked static selector with ordinary constant semantics.
+pub(super) fn action_selector(reg: &Registry<'_>, expr: &Expr) -> Option<ConstValue> {
+    (Eval { reg }).expr(expr).ok().map(|value| tree(&value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -149,11 +149,11 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         // #1197: a group of std modules (`regex` for `regex/…`) that is not a module itself lists its modules.
         // #1196: a builtin type's spelling is its page (which names a module of that name); `array` and `map` are
         // one when no module has the word.
-        [target] if builtin_spelling(target) => builtin_page(&loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
-        [target, name] if builtin_spelling(target) => builtin_page(&loader, target, Some(name), format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target] if builtin_spelling(target) => builtin_page(&mut loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target, name] if builtin_spelling(target) => builtin_page(&mut loader, target, Some(name), format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
         [target] => match module_page(&mut loader, target, None, format, &style, &mut warnings) {
             Err(_) if format != Format::Json && std_group(&loader, target) => group_index(&loader, target, format, &style),
-            Err(message) if resolve(&loader, target).is_err() => builtin_page(&loader, target, None, format).unwrap_or(Err(message)),
+            Err(message) if resolve(&mut loader, target).is_err() => builtin_page(&mut loader, target, None, format).unwrap_or(Err(message)),
             page => page,
         },
         [target, name] => module_page(&mut loader, target, Some(name), format, &style, &mut warnings),
@@ -185,7 +185,7 @@ fn builtin_spelling(target: &str) -> bool {
 
 /// The page of a builtin type (#1196): its actions with their signatures from the compiler's own table, and the
 /// forms with a block; with `name`, that one action. `None` when `target` names no builtin type.
-fn builtin_page(loader: &FileLoader, target: &str, name: Option<&str>, format: Format) -> Option<Result<String, String>> {
+fn builtin_page(loader: &mut FileLoader, target: &str, name: Option<&str>, format: Format) -> Option<Result<String, String>> {
     use okkama_compiler::analysis::check::{BuiltinAction, builtin_type_page};
     let mut page = builtin_type_page(target)?;
     let shown = page.shown;
@@ -329,7 +329,8 @@ fn group_index(loader: &FileLoader, target: &str, format: Format, style: &Style)
 
 /// The index of these std module paths with their one-line summaries.
 fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: &Style) -> Result<String, String> {
-    paths.sort();
+    // The top-level modules first, as one group, then each directory.
+    paths.sort_by_key(|path| (path.contains('/'), path.clone()));
     let entries: Vec<IndexEntry> = paths
         .into_iter()
         .map(|path| {
@@ -348,12 +349,18 @@ fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: 
     })
 }
 
-/// #1190: the index of std (every module with its one-line summary) for `okkama agents std`, as `okkama man` prints
-/// it without a module, in Markdown or plain text at 100 columns.
-pub(crate) fn std_index(markdown: bool) -> Result<String, String> {
+/// #1190: the index of std for `okkama agents std`: every public module with its one-line summary, in Markdown as
+/// `okkama man` prints it. std's own modules (`internal/` and `runtime/`) are left out (#1680).
+pub(crate) fn std_public_index() -> Result<String, String> {
     let loader = FileLoader::from_env();
     let style = Style { width: 100, ansi: false };
-    index(&loader, if markdown { Format::Markdown } else { Format::Text }, &style)
+    let mut paths = Vec::new();
+    collect(&loader.stdlib, &loader.stdlib, &mut paths);
+    paths.retain(|path| !path.starts_with("runtime/") && !path.split('/').any(|part| part == "internal"));
+    if paths.is_empty() {
+        return Err(format!("no std found in {}", loader.stdlib.display()));
+    }
+    index_of(&loader, paths, Format::Markdown, &style)
 }
 
 /// The documentation of the std file `path`, read and parsed (tests skipped).
@@ -559,7 +566,7 @@ fn export(loader: &mut FileLoader, format: Format, directory: &Path, warnings: &
 
 /// The source file of `target`: a file path as it is, a module path through
 /// the importer's search.
-fn resolve(loader: &FileLoader, target: &str) -> Result<PathBuf, String> {
+fn resolve(loader: &mut FileLoader, target: &str) -> Result<PathBuf, String> {
     let as_file = target.ends_with(".ok")
         || target.starts_with("./")
         || target.starts_with("../")
@@ -580,8 +587,8 @@ fn resolve(loader: &FileLoader, target: &str) -> Result<PathBuf, String> {
     if std_only {
         return in_std.ok_or_else(|| format!("no std module {path} in {}", loader.stdlib.display()));
     }
-    let (file, dirs) = loader.candidates(path, "<input>");
-    let found = locate(&file, &dirs);
+    let (file, dirs) = loader.candidates(path, "<input>")?;
+    let found = loader.locate_overlay(&file, &dirs);
     match (found, in_std) {
         (Some(found), Some(std)) if found != std => Err(format!(
             "{path} is both {} and a std module; say ./{path}.ok or std/{path}",

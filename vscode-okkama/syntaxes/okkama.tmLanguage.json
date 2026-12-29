@@ -533,6 +533,14 @@
     "declarations": {
       "patterns": [
         {
+          "comment": "#1629: optional constant binding in a flat keyed action declaration.",
+          "match": "\\b(as)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*[,\\)])",
+          "captures": {
+            "1": { "name": "keyword.declaration.okkama" },
+            "2": { "name": "variable.parameter.key.okkama" }
+          }
+        },
+        {
           "match": "\\b(by)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
           "captures": {
             "1": { "name": "keyword.declaration.by.okkama" },
@@ -804,6 +812,9 @@
     "arraySubscriptBody": {
       "patterns": [
         {
+          "include": "#metaoperators"
+        },
+        {
           "begin": "\\[",
           "beginCaptures": {
             "0": {
@@ -849,9 +860,13 @@
     },
     "metaoperators": {
       "patterns": [
-        { "name": "keyword.operator.arithmetic.okkama", "match": "@[+*/%\\-]" },
-        { "name": "keyword.operator.bitwise.okkama", "match": "@[&|^]" },
-        { "name": "keyword.operator.comparison.okkama", "match": "@[<>]=?" }
+        {
+          "comment": "#1661: an operator alone in brackets, not after a value, where the brackets would index it.",
+          "name": "meta.metaoperator.okkama keyword.operator.arithmetic.okkama",
+          "match": "(?<![\\w)\\]\"'])\\[[+*/%\\-]\\]"
+        },
+        { "name": "meta.metaoperator.okkama keyword.operator.bitwise.okkama", "match": "(?<![\\w)\\]\"'])\\[[&|^]\\]" },
+        { "name": "meta.metaoperator.okkama keyword.operator.comparison.okkama", "match": "(?<![\\w)\\]\"'])\\[[<>]=?\\]" }
       ]
     },
     "operators": {
@@ -883,7 +898,7 @@
         },
         {
           "name": "keyword.operator.arrow.okkama",
-          "match": "->"
+          "match": "=>|->"
         },
         {
           "name": "keyword.operator.logical.okkama",

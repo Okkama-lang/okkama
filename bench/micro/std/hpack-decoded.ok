@@ -1,22 +1,21 @@
-// #244: HPACK literal header encode/decode.
+// A field out of the encoder and back.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "http/internal/hpack" take HpackBudget, HpackDecodedBlock, HpackDecoder, HpackEncoded;
-import "http/internal/hpack_tables" take HpackField;
-
-
+import "http/internal/hpack" take HpackDecoder, HpackEncoded, HpackField;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 251 + 1;
         let x = v.string();
-        let data = HpackEncoded([HpackField("x-id",x)],HpackBudget()).bytes();
-        let value = HpackDecoder().decoded(data,HpackBudget()).fields()[0];
-        let contribution = value.name().length()+value.value().length();
+        let block = HpackEncoded([HpackField("x-id", x)]).bytes();
+        let field = HpackDecoder().fields(block, 1000)[0];
+        let contribution = field::Field::name.length() + field::Field::value.length();
         self.run(i + 1, n, acc + contribution);
     }
 }

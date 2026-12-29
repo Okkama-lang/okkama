@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "compare" take Order;
-import "fs/path" take Path, PathStyle, NativePathStyle;
+import "fs/path" take Path, PathStyle;
 
 // POSIX paths joined, normalized, made relative, compared; stems and replaced extensions.
 object Bench {
@@ -18,7 +18,7 @@ object Bench {
         let total = (if path.absolute() { 1; } else { 0; }) + 10 * path.child("k" + x).string().length()
             + 100 * path.extension_replaced("bak").string().length() + 1000 * path.normalized().string().length()
             + (if path.order(base) == Order.less { 10000; } else { 20000; }) + 100000 * Path("/srv/app/data/q" + x).relative_to(base).string().length()
-            + 1000000 * path.stem().length() + (if NativePathStyle().style() == PathStyle.posix { 10000000; } else { 0; });
+            + 1000000 * path.stem().length() + (if path::Grammar::style == PathStyle.posix { 10000000; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

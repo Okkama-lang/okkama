@@ -4,9 +4,10 @@ import "compare" take Comparing, Order;
 import "operators" take Adding, Subtracting;
 import "time/duration" take Duration;
 import "time/local_datetime" take LocalDateTime;
-import "time/date" take Date;
+import "time/date" take Date, InvalidDate;
 import "time/day" take TimeOfDay;
 import "runtime/time" take wall_clock, monotonic_clock, clock_domain, sleep_nanoseconds;
+import "runtime/time_zone" take rfc3339_text;
 
 // Wall-clock and monotonic time are deliberately different nominal values.
 //
@@ -39,6 +40,11 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
 
     // RFC 3339 in UTC: "2026-12-01T08:00:00Z". Rfc3339 writes other offsets.
     string() is string {
+        // One native call writes it; the calendar below reports what it refuses, as in time/rfc3339.
+        let written = rfc3339_text(origin::Span::seconds, 0.rat());
+        if written != "" {
+            return written;
+        }
         let epoch = LocalDateTime(
             date: Date(year: 1970, month: 1, day: 1),
             time: TimeOfDay(hour: 0, minute: 0, second: 0, nanosecond: 0),
@@ -232,4 +238,40 @@ test "an instant writes itself in RFC 3339 UTC" {
         Instant(origin: Duration(seconds: rat(1786451445125, 1000))).string(),
         "2026-08-11T12:30:45.125Z"
     );
+}
+
+test "an instant's text is the calendar's local date and time in UTC" {
+    let epoch = LocalDateTime(
+        date: Date(year: 1970, month: 1, day: 1),
+        time: TimeOfDay(hour: 0, minute: 0, second: 0, nanosecond: 0),
+    );
+    let earliest = (-62135596800).rat();
+    let latest = 253402300799.rat();
+    let instants is @rat = [
+        0.rat(),
+        1797379200.rat(),
+        rat(1700000000123456789, 1000000000),
+        rat(17000000005, 10),
+        rat(-1, 1000000000),
+        rat(-1000000001, 1000000000),
+        951782399.rat(),
+        951782400.rat(),
+        rat(9223372036854775807, 1000000000),
+        rat(9223372036854775808, 1000000000),
+        earliest,
+        latest,
+        latest + rat(999999999, 1000000000)
+    ];
+    for instants -> seconds {
+        test.is(
+            Instant(origin: Duration(seconds: seconds)).string(),
+            epoch.plus(Duration(seconds: seconds)).string() + "Z"
+        );
+    }
+    test.throws(InvalidDate) {
+        Instant(origin: Duration(seconds: earliest - 1.rat())).string();
+    };
+    test.throws(InvalidDate) {
+        Instant(origin: Duration(seconds: latest + 1.rat())).string();
+    };
 }

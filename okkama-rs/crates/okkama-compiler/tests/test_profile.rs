@@ -40,9 +40,8 @@ fn lower(text: &str, name: &str) -> Result<ir::Module, String> {
 #[test]
 fn migrated_fakes_and_their_inline_tests_lower_and_verify() {
     for path in [
-        "std/archive/stream.ok",
-        "std/compression/read.ok",
-        "std/compression/state.ok",
+        "std/archive.ok",
+        "std/compression.ok",
         "conformance/cases/L04-objects-roles-caps-successors/fakes.failing-assertion/main.ok",
         "conformance/cases/L04-objects-roles-caps-successors/fakes.missing-rejected.control/main.ok",
     ] {

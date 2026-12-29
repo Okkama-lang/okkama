@@ -92,7 +92,7 @@ fn replace(
     match crate::host::native_fs::injected_fault("rename").and_then(|()| fs::rename(&state.path, &destination)) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => {
-            return Err(fail(n, "invalid_input", "Cannot replace a directory with a file"));
+            return Err(fail(n, "is_directory", "Cannot replace a directory with a file"));
         }
         Err(e) => return Err(host(n, e)),
     }
@@ -325,7 +325,7 @@ mod tests {
         else {
             panic!("a directory is not replaced by a file");
         };
-        assert_eq!(failure.code, "invalid_input");
+        assert_eq!(failure.code, "is_directory");
         assert_eq!(fs::read(destination.join("inside")).unwrap(), b"kept");
         assert!(name.exists() && state.delete_on_close.is_some());
         state.close(Native::FsFileStateClose).unwrap();

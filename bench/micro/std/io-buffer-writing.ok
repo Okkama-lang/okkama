@@ -2,10 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "io/buffer" take ByteBuffer;
-import "io/decorators" take TeeWriting;
-import "io/stream" take Writing;
-import "io/text" take Utf8Output;
+import "io" take ByteBuffer, TeeWriting, TextOutput;
 
 object Bench {
     Bench();
@@ -18,17 +15,16 @@ object Bench {
         let x = v.string();
         let a = ByteBuffer();
         let b = ByteBuffer();
-        let outputs is @Writing = [a.writing(), b.writing()];
-        let tee = TeeWriting(outputs);
+        let tee = TeeWriting(a, b);
         tee.write([byte(v)]);
         tee.flush();
-        let text = Utf8Output(origin: a.writing());
+        let text = TextOutput(origin: a);
         text.write(x);
         text.writeln(x);
-        b.writing().write([byte(v + 1)]);
-        let result = a.reading().bytes(64).reduce(0) -> s, b {
+        b.write([byte(v + 1)]);
+        let result = a.bytes(64).reduce(0) -> s, b {
             s + b.int();
-        } + b.content().bytes().reduce(0) -> s, b {
+        } + b.content().reduce(0) -> s, b {
             s + b.int();
         };
         self.run(i + 1, n, acc + result);

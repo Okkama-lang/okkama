@@ -1,0 +1,2 @@
+module keyed;
+main() is int { [42].map() -> x { x; }[0]; 0; }

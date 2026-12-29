@@ -1,8 +1,7 @@
 module bible/directory v1.0.0;
 
 import "io/stdout" take Stdout;
-import "fs/directory" take DirectoryLocating, Directory;
-import "fs/path" take Path;
+import "fs" take Directory, DirectoryLocating;
 
 // A report writer is given the directory it may write into; it has no way
 // to name any other.
@@ -18,8 +17,8 @@ object Reports {
 
 main() is int {
     let out = Stdout();
-    let nightly = Reports(home: Directory(path: Path("/srv/app/reports")));
-    let scratch = Reports(home: Directory(path: Path("/tmp/run-42")));
+    let nightly = Reports(home: Directory("/srv/app/reports"));
+    let scratch = Reports(home: Directory("/tmp/run-42"));
     out.writeln(nightly.location("sales"));
     out.writeln(scratch.location("sales"));
     0;

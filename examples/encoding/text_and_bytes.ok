@@ -1,7 +1,8 @@
 module examples/encoding/text_and_bytes v1.0.0;
 
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded, ByteOrder, InvalidUtf8;
-import "encoding/base64" take Base64Encoded, Base64Decoded, Base64Alphabet;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded;
+import "encoding/base64" take Base64Alphabet, Base64Encoded, Base64Decoded;
 import "encoding/hex" take HexEncoded, HexDecoded;
 import "io/stdout" take Stdout;
 
@@ -17,14 +18,14 @@ main() is int {
     out.writeln("base64: " + token);
     out.writeln("url-safe: ", Base64Encoded(origin: bytes, alphabet: Base64Alphabet.url));
     out.writeln("back: ", Utf8Decoded(origin: Base64Decoded(origin: token).bytes()));
-    out.writeln("UTF-16 bytes: ", Utf16Encoded(origin: "Привет, 猫", order: ByteOrder.big).bytes().size());
+    out.writeln("UTF-16 bytes: ", Utf16Encoded("Привет, 猫").bytes().size());
 
     // Broken input is refused with the offset of the first bad byte.
     let broken = HexDecoded(origin: "48ff69").bytes();
     let text = try {
         Utf8Decoded(origin: broken).string();
     }
-    catch InvalidUtf8.at(offset) {
+    catch EncodingError.malformed(_, offset) {
         "not UTF-8 at byte " + offset.string();
     };
     out.writeln(text);

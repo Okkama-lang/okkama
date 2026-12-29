@@ -1,0 +1,10 @@
+[module]
+name = "blog_template2"
+version = "1.0.0"
+
+[build]
+entry = "main.ok"
+
+[[generate]]
+inputs = ["views/**/*.tok"]
+generator = "std:template2/generate"

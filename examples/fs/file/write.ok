@@ -1,23 +1,23 @@
 module examples/fs/file/write v1.0.0;
 
-import "fs/file" take File, FileMode;
-import "fs/entry" take FileEntry;
-import "fs/path" take Path;
+import "fs" take File, FileMode;
 import "io/stdout" take Stdout;
 
-// Write a text file, then close it. FileMode.writing creates the file or
-// empties an existing one.
+// Write a text file whole, or open it and write it piece by piece. Both make
+// the file when it is missing and empty one that is there.
 
 main() is int {
-    let path = Path("report.txt");
-    let file = File(path: path, mode: FileMode.writing);
-    file.text().writeln("total: ", 42.string());
-    file.text().write("done");
-    file.text().writeln();
-    file.close();
+    let report = File("report.txt");
+    report.write("total: ", 42.string(), "\n");
+    Stdout().write(report.text());
 
-    Stdout().write(File(path: path).text().content());
+    let out = report.opened(FileMode.writing);
+    for 1..4 -> i {
+        out.writeln("line ", i.string());
+    }
+    out.close();
+    Stdout().write(report.text());
 
-    FileEntry(path: path).remove();
+    report.remove();
     0;
 }

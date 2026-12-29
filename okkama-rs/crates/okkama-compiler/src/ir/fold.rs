@@ -1,10 +1,10 @@
 //! Constant folding with exact arithmetic (H-36).
 //!
-//! `int.add`, `int.sub`, `int.mul`, `int.mod` with a nonzero divisor,
+//! `int.add`, `int.sub`, `int.mul`, `int.mod` and `int.div` with a nonzero divisor,
 //! `int.neg` and the six integer comparisons of constant operands become
 //! constants, computed with the language's own `IntValue`: a result beyond
 //! 64 bits is the exact big integer the engines would promote to. Nothing
-//! that can fail is folded (`int.mod` by zero stays and fails at run time),
+//! that can fail is folded (they by zero stay and fails at run time),
 //! nor the word-level bitwise operations, whose 64-bit semantics each engine
 //! implements itself; a result longer than [`MAX_DIGITS`] digits stays a
 //! computation, so folding cannot grow the program without bound.
@@ -85,6 +85,7 @@ fn binary(op: IntBinaryOp, a: &IntValue, b: &IntValue) -> Option<IntValue> {
         IntBinaryOp::Sub => Some(integer::subtract(a, b)),
         IntBinaryOp::Mul => Some(integer::multiply(a, b)),
         IntBinaryOp::Mod => integer::remainder(a, b),
+        IntBinaryOp::Div => integer::divide(a, b).map(|(quotient, _)| quotient),
         IntBinaryOp::And
         | IntBinaryOp::Or
         | IntBinaryOp::Xor

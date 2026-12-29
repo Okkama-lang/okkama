@@ -1,0 +1,7 @@
+module main;
+import "data/value" take Value;
+import "io/stdout" take Stdout;
+main() is int {
+    Stdout().writeln(Value().number().string());
+    0;
+}

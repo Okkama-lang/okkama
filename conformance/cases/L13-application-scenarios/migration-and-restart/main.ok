@@ -1,11 +1,8 @@
 module billing v1.0.0;
 
 import "conformance/check" take Checks;
-import "db/sqlite" take SqliteMemory, SqliteDatabase, SqliteOptions, SqliteConnection;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbInteger, DbText, ObservedDbValue;
-import "db/row" take RowsEnded;
+import "db" take DbInteger, DbText;
+import "db/sqlite" take SqliteConnection, SqliteDatabase;
 import "fs/path" take Path;
 
 object Migrator {
@@ -14,30 +11,20 @@ object Migrator {
     Migrator(:connection);
 
     async version() is int {
-        await connection.execution(
-            Statement("CREATE TABLE IF NOT EXISTS schema_version(v INTEGER)")
-        );
-        let rows = await connection.rows(
-            Statement("SELECT COALESCE(MAX(v), 0) AS v FROM schema_version")
-        );
-        let row = await rows.row();
-        rows.close();
+        await connection.execution("CREATE TABLE IF NOT EXISTS schema_version(v INTEGER)");
+        let row = await connection.query("SELECT COALESCE(MAX(v), 0) AS v FROM schema_version").one();
         row.int("v");
     }
 
     async migrate() is int {
         let current = await self.version();
         if current < 1 {
-            await connection.execution(
-                Statement("CREATE TABLE invoices(id TEXT PRIMARY KEY, cents INTEGER)")
-            );
-            await connection.execution(Statement("INSERT INTO schema_version VALUES(1)"));
+            await connection.execution("CREATE TABLE invoices(id TEXT PRIMARY KEY, cents INTEGER)");
+            await connection.execution("INSERT INTO schema_version VALUES(1)");
         }
         if current < 2 {
-            await connection.execution(
-                Statement("ALTER TABLE invoices ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'")
-            );
-            await connection.execution(Statement("INSERT INTO schema_version VALUES(2)"));
+            await connection.execution("ALTER TABLE invoices ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'");
+            await connection.execution("INSERT INTO schema_version VALUES(2)");
         }
         await self.version();
     }
@@ -47,33 +34,25 @@ object Start {
     Start();
 
     async run(path is Path) is int {
-        let connection = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+        let connection = await SqliteDatabase(path).connection();
         defer await connection.settled();
         defer connection.close();
         await Migrator(connection: connection).migrate();
     }
 
     async insert(path is Path) is void {
-        let connection = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+        let connection = await SqliteDatabase(path).connection();
         defer await connection.settled();
         defer connection.close();
-        await connection.execution(
-            Statement(
-                text: "INSERT INTO invoices(id, cents) VALUES(?, ?)",
-                values: [DbText("inv-1"), DbInteger(2970)]
-            )
-        );
+        await connection.execution("INSERT INTO invoices(id, cents) VALUES(?, ?)", DbText("inv-1"), DbInteger(2970));
     }
 
     async read(path is Path) is string {
-        let connection = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+        let connection = await SqliteDatabase(path).connection();
         defer await connection.settled();
         defer connection.close();
-        let rows = await connection.rows(Statement("SELECT id, cents, currency FROM invoices"));
-        let row = await rows.row();
-        rows.close();
-        let r = row;
-        r.text("id") + " " + r.int("cents").string() + " " + r.text("currency");
+        let row = await connection.query("SELECT id, cents, currency FROM invoices").one();
+        row.text("id") + " " + row.int("cents").string() + " " + row.text("currency");
     }
 }
 

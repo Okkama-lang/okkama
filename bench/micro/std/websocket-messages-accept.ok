@@ -5,7 +5,6 @@ import "../support/harness" take Measurement;
 
 import "http/internal/websocket_messages" take WebSocketMessageAssembly;
 import "http/internal/websocket_frame" take WebSocketFrame;
-import "http/websocket" take WebSocketLimits, WebSocketMessage;
 
 
 
@@ -15,9 +14,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let assembly = WebSocketMessageAssembly(WebSocketLimits());
-        let value = assembly.accept(WebSocketFrame(2,true,[byte(v%256)]));
-        let contribution = value[0].bytes()[0].int();
+        let assembly = WebSocketMessageAssembly(1024);
+        let value = assembly.completed(WebSocketFrame(2,true,[byte(v%256)]));
+        let contribution = match value { case Maybe.some(message): message.bytes()[0].int(); case _: 0; };
         assembly.close();
         self.run(i + 1, n, acc + contribution);
     }

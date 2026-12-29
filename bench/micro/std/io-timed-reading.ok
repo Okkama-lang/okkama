@@ -3,9 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
-import "io/buffer" take ByteBuffer;
+import "io" take ByteBuffer, TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "io/decorators" take TimedAsyncReading;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "async/event" take Event;
@@ -18,7 +17,7 @@ object MemoryReading does AsyncReading {
     }
 
     async bytes(limit is int) is @byte {
-        buffer.reading().bytes(limit);
+        buffer.bytes(limit);
     }
 }
 
@@ -28,17 +27,17 @@ object MemoryWriting does AsyncWriting {
     MemoryWriting(:buffer);
 
     async write(bytes is @byte) is AsyncWriting {
-        buffer.writing().write(bytes);
+        buffer.write(bytes);
         self;
     }
 
     async write(source is ByteSource) is AsyncWriting {
-        buffer.writing().write(source);
+        buffer.write(source);
         self;
     }
 
     async flush() is void {
-        buffer.writing().flush();
+        buffer.flush();
     }
 }
 

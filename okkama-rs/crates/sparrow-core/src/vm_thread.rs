@@ -106,7 +106,7 @@ mod tests {
     fn endless_recursion_on_a_small_stack_is_a_stack_overflow() {
         let run = || {
             let program = okkama_sparrow::assemble(
-                "sparrow 21\nmodule \"deep\" \"1.0.0\"\ntype t0 int\n\
+                "sparrow 22\nmodule \"deep\" \"1.0.0\"\ntype t0 int\n\
                  function f0 \"deep\" {\nregisters [t0]\nparams []\nresult t0\n0: call r0, f0, []\n1: ret r0\n}\n",
             )
             .unwrap();

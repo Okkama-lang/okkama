@@ -1,9 +1,8 @@
 module examples/crypto/jwt v1.0.0;
 
-import "crypto/ed25519" take Ed25519PrivateKey;
-import "crypto/jwt" take JwtAlgorithm, JwtHmacKey, JwtEd25519Key, JwtKeys, JwtToken, JwtVerified,
-    JwtExpired, JwtAlgorithmMismatch, JwtSignatureMismatch, JwtAudienceMismatch;
-import "crypto/secret" take SecretBytes;
+import "crypto" take SecretBytes;
+import "crypto/jwt" take JwtKey, JwtKeys, JwtToken, JwtVerified, JwtError;
+import "crypto/key" take Ed25519PrivateKey;
 import "io/stdout" take Stdout;
 import "json" take Json, JsonField;
 import "time/clock" take Timing, Instant, MonotonicInstant;
@@ -43,17 +42,17 @@ object Check {
         let outcome = try {
             "accepted, sub " + verify.claims().text("sub");
         }
-        catch failure is JwtExpired {
-            "expired";
-        }
-        catch failure is JwtAlgorithmMismatch {
-            "wrong algorithm";
-        }
-        catch failure is JwtSignatureMismatch {
-            "bad signature";
-        }
-        catch failure is JwtAudienceMismatch {
-            "not for this audience";
+        catch failure is JwtError {
+            match failure {
+                case JwtError.expired(at): "expired";
+                case JwtError.wrong_algorithm(expected, actual): "wrong algorithm, " + actual +
+                    " for " + expected;
+                case JwtError.wrong_signature: "bad signature";
+                case JwtError.wrong_audience: "not for this audience";
+                else {
+                    "not a token";
+                }
+            };
         };
         out.writeln(label, ": ", outcome);
     }
@@ -65,15 +64,12 @@ main() is int {
     let now = FixedClock(1700000000);
 
     // 1. A session token: HS256 with a secret of at least 32 bytes.
-    let session = JwtHmacKey(
-        algorithm: JwtAlgorithm.hs256,
-        secret: SecretBytes("a-32-byte-session-secret-0123456")
-    );
+    let session = JwtKey(SecretBytes("a-32-byte-session-secret-0123456"));
     let token = JwtToken(
-        claims: Json(JsonField("sub", "user-7"), JsonField("role", "admin")),
-        key: session,
-        expires: Duration(seconds: (15 * 60).rat()),
-        clock: now
+        Json(JsonField("sub", "user-7"), JsonField("role", "admin")),
+        session,
+        Duration(seconds: 900.rat()),
+        now
     ).string();
     out.writeln("token: ", token.slice(0, 36), "… (", token.length(), " chars)");
     let verified = JwtVerified(token: token, key: session, clock: now);
@@ -103,7 +99,7 @@ main() is int {
         )
     );
     let parts = token.split(".");
-    let other = JwtToken(claims: Json(JsonField("sub", "admin")), key: session).string();
+    let other = JwtToken(Json(JsonField("sub", "admin")), session).string();
     let forged = other.split(".")[0] + "." + other.split(".")[1] + "." + parts[2];
     check.report(
         "claims swapped under the old signature",
@@ -111,20 +107,20 @@ main() is int {
     );
 
     // 2. An auth service signs with Ed25519; the API holds only the public key.
-    let private = Ed25519PrivateKey(seed: SecretBytes((0..32).map() -> index {
+    let private = Ed25519PrivateKey(SecretBytes((0..32).map() -> index {
         byte(index * 7);
     }));
-    let signer = JwtEd25519Key(signing: private, id: "2026-11");
-    let api = JwtKeys(JwtEd25519Key(verifying: private.public_key(), id: "2026-11"));
+    let signer = JwtKey(private, "2026-11");
+    let api = JwtKeys(JwtKey(private.public_key(), "2026-11"));
     let access = JwtToken(
-        claims: Json(
+        Json(
             JsonField("sub", "user-7"),
             JsonField("aud", "orders"),
             JsonField("iss", "auth")
         ),
-        key: signer,
-        expires: Duration(seconds: 3600.rat()),
-        clock: now
+        signer,
+        Duration(seconds: 3600.rat()),
+        now
     ).string();
     check.report(
         "orders API",

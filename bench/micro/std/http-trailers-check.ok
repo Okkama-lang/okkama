@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/internal/trailers" take HttpTrailerRules;
-import "http/header" take Header;
+import "http" take Header;
 
 
 

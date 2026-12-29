@@ -6,7 +6,7 @@
 use super::support::{
     array, byte_array, failed, failure, float, handle, int, items, new_handle, string, text,
 };
-use super::{Context, Error};
+use super::Error;
 use crate::bignum::Big;
 use crate::{IntValue, Value, abi::Native};
 use std::cell::Cell;
@@ -49,7 +49,7 @@ fn quoted(value: &str, quote: char) -> String {
 }
 
 /// Исходный вид значения (`_source` Perl-provider).
-fn source(native: Native, context: &Context, value: &Value) -> Result<String, Error> {
+fn source(native: Native, value: &Value) -> Result<String, Error> {
     let value = unbox(value);
     Ok(match value {
         Value::Int(value) => value.to_string(),
@@ -66,18 +66,11 @@ fn source(native: Native, context: &Context, value: &Value) -> Result<String, Er
         Value::Str(value) => quoted(value, '"'),
         Value::Char(value) => quoted(&value.to_string(), '\''),
         Value::Byte(value) => format!("byte({value})"),
-        Value::Enum { declaration, case } => {
-            let (name, cases) = context
-                .enums
-                .get(*declaration)
-                .ok_or_else(|| Error::InvalidState("enum names are missing".into()))?;
-            format!("{name}.{}", cases[*case])
-        }
         Value::Array(array) => {
             let parts = array
                 .items()
                 .iter()
-                .map(|item| source(native, context, item))
+                .map(|item| source(native, item))
                 .collect::<Result<Vec<_>, _>>()?;
             format!("[{}]", parts.join(", "))
         }
@@ -88,8 +81,8 @@ fn source(native: Native, context: &Context, value: &Value) -> Result<String, Er
                 .map(|(key, item)| {
                     Ok(format!(
                         "{}: {}",
-                        source(native, context, &key.to_value())?,
-                        source(native, context, item)?
+                        source(native, &key.to_value())?,
+                        source(native, item)?
                     ))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
@@ -99,11 +92,11 @@ fn source(native: Native, context: &Context, value: &Value) -> Result<String, Er
     })
 }
 
-fn display(native: Native, context: &Context, value: &Value) -> Result<String, Error> {
+fn display(native: Native, value: &Value) -> Result<String, Error> {
     match unbox(value) {
         Value::Str(value) => Ok(value.to_string()),
         Value::Char(value) => Ok(value.to_string()),
-        other => source(native, context, other),
+        other => source(native, other),
     }
 }
 
@@ -328,7 +321,6 @@ fn format_float(value: &Value, conversion: char, flags: &str, width: usize, prec
 
 fn format_one(
     native: Native,
-    context: &Context,
     value: &Value,
     conversion: char,
     flags: &str,
@@ -338,7 +330,7 @@ fn format_one(
     let numeric = matches!(value, Value::Int(_) | Value::Float(_) | Value::Byte(_));
     match conversion {
         's' => {
-            let mut body = display(native, context, value)?;
+            let mut body = display(native, value)?;
             if precision >= 0 && body.chars().count() as i64 > precision {
                 body = body.chars().take(precision as usize).collect();
             }
@@ -435,7 +427,7 @@ pub(crate) fn field_bytes(pattern: &str) -> u64 {
     bytes
 }
 
-fn sprintf(native: Native, context: &Context, pattern: &str, values: &[Value]) -> Result<String, Error> {
+fn sprintf(native: Native, pattern: &str, values: &[Value]) -> Result<String, Error> {
     let text: Vec<char> = pattern.chars().collect();
     let mut result = String::new();
     let (mut offset, mut argument) = (0, 0);
@@ -511,7 +503,6 @@ fn sprintf(native: Native, context: &Context, pattern: &str, values: &[Value]) -
         let width = width.parse::<i32>().map_or(0, |w| w.max(0) as usize);
         result.push_str(&format_one(
             native,
-            context,
             unbox(value),
             conversion,
             &flags,
@@ -608,12 +599,11 @@ fn next_after(from: f64, toward: f64) -> f64 {
     f64::from_bits(if up { bits + 1 } else { bits - 1 })
 }
 
-pub fn execute(native: Native, args: &[Value], context: &Context) -> Result<Value, Error> {
+pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = operation(native);
     match name {
         "sprintf_values" => Ok(text(sprintf(
             native,
-            context,
             string(&args[0])?,
             &items(&args[1])?,
         )?)),
@@ -924,7 +914,6 @@ mod statistics_tests {
             execute(
                 Native::StatisticsStatisticsQuantiles,
                 &[values, Value::Int(IntValue::from_i64(count)), Value::Str("exclusive".into())],
-                &Context::default(),
             )
         };
         assert_eq!(
@@ -940,10 +929,10 @@ mod statistics_tests {
     #[test]
     fn empty_samples_and_overflowing_exp_are_refused() {
         let empty = || array(Vec::new());
-        assert!(execute(Native::StatisticsStatisticsMean, &[empty()], &Context::default()).is_err());
-        assert!(execute(Native::StatisticsStatisticsMedian, &[empty(), Value::Str("middle".into())], &Context::default()).is_err());
-        assert!(execute(Native::RandomDistributionDistributionExp, &[Value::Float(1000.0)], &Context::default()).is_err());
-        assert!(execute(Native::RandomDistributionDistributionExp, &[Value::Float(1.0)], &Context::default()).is_ok());
+        assert!(execute(Native::StatisticsStatisticsMean, &[empty()]).is_err());
+        assert!(execute(Native::StatisticsStatisticsMedian, &[empty(), Value::Str("middle".into())]).is_err());
+        assert!(execute(Native::RandomDistributionDistributionExp, &[Value::Float(1000.0)]).is_err());
+        assert!(execute(Native::RandomDistributionDistributionExp, &[Value::Float(1.0)]).is_ok());
     }
 }
 
@@ -968,8 +957,7 @@ mod field_bytes_tests {
     /// #1234: a large precision pads with zeros at once: a million digits, as the precision asks.
     #[test]
     fn a_large_precision_pads_its_digits_with_zeros() {
-        let context = Context { enums: Vec::new(), objects: Vec::new() };
-        let text = sprintf(Native::FormatSprintfValues, &context, "%.1000000d", &[Value::Int(IntValue::from_i64(42))])
+        let text = sprintf(Native::FormatSprintfValues, "%.1000000d", &[Value::Int(IntValue::from_i64(42))])
             .unwrap();
         assert_eq!(text.len(), 1_000_000);
         assert!(text.ends_with("42") && text[..999_998].bytes().all(|b| b == b'0'));

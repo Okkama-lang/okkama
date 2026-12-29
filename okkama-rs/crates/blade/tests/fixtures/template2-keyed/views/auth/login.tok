@@ -1,0 +1,2 @@
+% params (email is string, password is string);
+<p><%= email %></p>

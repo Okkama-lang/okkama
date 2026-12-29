@@ -2,16 +2,14 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "encoding/bytes" take ByteRange;
-import "encoding/binary" take Signedness;
-import "encoding/utf" take ByteOrder;
+import "encoding/binary" take ByteRange;
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let source = [byte(1), byte(i % 256), byte((i * 7) % 256), byte(200), byte(9)];
-        let value = ByteRange(source: source, start: 1, end: 4).integer(Signedness.unsigned, ByteOrder.big);
+        let value = ByteRange(source, 1, 4).int();
         self.run(i + 1, n, acc + value % 7);
     }
 }

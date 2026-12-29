@@ -1,5 +1,7 @@
 # CSV native migration (#13), 2026-11-22
 
+**History.** Since #1714 (2026-12-25) CSV has one parser in `sparrow-core/src/csv.rs`; the programs here are for the API before it.
+
 Implemented in `feature/13-csv`, baseline `2046083434eda07103f3c7aedd5bd58208c7da1b`.
 The supplied `okkama-sqlite` binary is unchanged; no Rust build, language or
 public std API change. All eight native declarations and implementations remain

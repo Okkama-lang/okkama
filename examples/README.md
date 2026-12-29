@@ -1,7 +1,7 @@
 # Examples
 
 Runnable programs that show how to use the standard library, one folder per
-module, laid out like the module path: `examples/fs/file/` shows `fs/file`.
+module, laid out like the module path: `examples/fs/watch/` shows `fs/watch`.
 Each program prepares what it needs, shows one task, and cleans up after
 itself, so it runs from any directory:
 
@@ -16,21 +16,21 @@ The language itself rather than a module.
 
 | Program | Task |
 |---|---|
-| `syntax/requests.ok` | read an access log: array patterns, interval and regex tests in `match`, `in` and `qw`, `$`, a guarded `for`, `@+` and `[0, #]`, `:name` arguments |
+| `syntax/requests.ok` | read an access log: array patterns, interval and regex tests in `match`, `in` and `qw`, `$`, a guarded `for`, `[+]` and `[0, #]`, `:name` arguments |
 
-## fs/file
+## fs: files
 
 | Program | Task |
 |---|---|
 | `fs/file/read_whole.ok` | read a whole text file and print it |
 | `fs/file/read_lines.ok` | read line by line with `for`, take the lines as an array, a header then the rest |
-| `fs/file/write.ok` | write a text file and close it |
+| `fs/file/write.ok` | write a text file whole, then line by line |
 | `fs/file/append.ok` | append to a text file |
 | `fs/file/bytes.ok` | bytes one by one, a piece, the rest, at an offset |
 | `fs/file/lock.ok` | lock a file without waiting, handle a busy file, read-change-write |
-| `fs/file/errors.ok` | catch the cases of `FileError` |
+| `fs/file/errors.ok` | catch the cases of `FileError`: missing, a directory, not text |
 
-## fs/directory
+## fs: directories
 
 | Program | Task |
 |---|---|
@@ -39,7 +39,7 @@ The language itself rather than a module.
 | `fs/directory/manage.ok` | create, rename and remove a directory; remove a full one |
 | `fs/directory/errors.ok` | catch the cases of `FileError`: missing, already there, not empty |
 
-## fs/path, fs/entry, fs/temp, fs/glob, fs/link, fs/watch
+## fs: the rest, fs/path, fs/watch
 
 | Program | Task |
 |---|---|
@@ -74,7 +74,13 @@ The language itself rather than a module.
 
 | Program | Task |
 |---|---|
-| `csv/rows.ok` | read rows with quotes inside, read records by column name, write them back, use another dialect, stream rows, report a bad quote |
+| `csv/rows.ok` | read rows with quotes inside, read records by column name, write rows back, use another delimiter, read a stream, report a bad value and a bad quote |
+
+## html
+
+| Program | Task |
+|---|---|
+| `html/page.ok` | the links and the text of a page, the page with only harmless tags left, escaping and unescaping |
 
 ## archive
 
@@ -124,6 +130,7 @@ The language itself rather than a module.
 |---|---|
 | `digest/hash.ok` | SHA-2, SHA-3 and BLAKE2 of text; streaming and branching states |
 | `crypto/secrets.ok` | sign with HMAC and verify, store and check a password, encrypt a record and detect a change |
+| `crypto/certificate.ok` | read a certificate, and check whether to trust it for a host |
 | `crypto/jwt.ok` | issue a session token and check expiry and leeway, sign with Ed25519 and verify with only the public key, refuse a swapped algorithm or another audience |
 | `net/addresses.ok` | parse and classify IP addresses, networks, endpoints; resolve through a fixed DNS table |
 | `net/echo.ok` | a TCP echo over loopback (run it in a container, like the async tests) |
@@ -145,7 +152,7 @@ The digest and crypto examples use host cryptography built into Sparrow.
 | `terminal/colors.ok` | decide the color depth from the terminal and the environment, render styled text for each depth, measure display width |
 | `db/notes.ok` | an in-memory SQLite table: bound parameters, rows by column name, a prepared insert, a transaction undone by a constraint |
 | `locale/formats.ok` | choose a locale from the user's ranges; write numbers, money, dates and lists four ways; read a number back; plural categories |
-| `i18n/messages.ok` | messages by key and context, plural forms for English and Russian, a gettext PO file parsed and printed |
+| `i18n/messages.ok` | messages by id and context, plural forms for English and Russian, a gettext PO file read, asked and printed |
 
 ## strings/parse
 

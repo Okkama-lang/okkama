@@ -1,0 +1,60 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "error" take InvalidArgument;
+import "html" take HtmlEvent, HtmlTag, ParsedHtml;
+
+// The events of a page in one line.
+object Seen {
+    has page is string;
+
+    Seen(page is string) {
+        self.page = page;
+    }
+
+    text() is string {
+        let parts = ParsedHtml(page).map() -> event {
+            match event {
+                case HtmlEvent.start(tag): tag.string();
+                case HtmlEvent.end(name): "</" + name + ">";
+                case HtmlEvent.text(text): "text(" + text + ")";
+                case HtmlEvent.raw(text): "raw(" + text + ")";
+                case HtmlEvent.comment(text): "comment(" + text + ")";
+                case HtmlEvent.doctype(text): "doctype(" + text + ")";
+                case HtmlEvent.instruction(target, data): "instruction(" + target + "," + data + ")";
+            }
+        };
+        parts.join("");
+    }
+}
+
+main() is int {
+    let c = Checks();
+    let seen = (page is string) is string {
+        Seen(page).text();
+    };
+    c = c.same_text("order", seen("<!DOCTYPE html><P A=1>x &amp; y</P><!--c--><?go now?>"),
+        "doctype(html)<p a=\"1\">text(x & y)</p>comment(c)instruction(go,now)");
+    c = c.same_text("first attribute counts", seen("<p a='>' A=2 b>"), "<p a=\"&gt;\" b=\"\">");
+    c = c.same_text("reference in an attribute", seen("<a href=?a&copy=1&lt;>"), "<a href=\"?a&amp;copy=1&lt;\">");
+    c = c.same_text("raw contents", seen("<style>&lt;<b></style><title>&lt;<b></title>"),
+        "<style>raw(&lt;<b>)</style><title>text(<<b>)</title>");
+    c = c.same_text("script in a script", seen("<script><!--<script></script>--></script>x"),
+        "<script>raw(<!--<script></script>-->)</script>text(x)");
+    c = c.same_text("comment ends", seen("<!-->a<!--b--!>c</ d>"), "comment()text(a)comment(b)text(c)comment( d)");
+    c = c.same_text("unfinished tag", seen("a < b<i"), "text(a < b)");
+    let links = ParsedHtml("<A HREF=/x>1</a><b><a>").tags("a");
+    c = c.same_int("tags", links.size(), 2);
+    c = c.same_text("attribute", links[0].attribute("href") else "-", "/x");
+    c = c.same_text("absent attribute", links[1].attribute("href") else "-", "-");
+    c = c.same_text("text", ParsedHtml("<p>a<b>b</b><script>c</script>&eacute;").text(), "abé");
+    c = c.same_text("written", HtmlTag("a", ["href": "\"<&"]).string(), "<a href=\"&quot;&lt;&amp;\">");
+    let refused = try {
+        HtmlTag("a b").string();
+    }
+    catch failure is InvalidArgument {
+        "refused";
+    };
+    c = c.same_text("bad name", refused, "refused");
+    c.done();
+}

@@ -2,10 +2,7 @@ module bible/notes_guarded v1.0.0;
 
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
-import "http/body" take JsonBody;
-import "http/header" take Headers, Header;
-import "http/message" take Responding;
-import "http/status" take Status;
+import "http" take Header, Headers, JsonBody, Responding, Status;
 import "web/request" take WebRequest;
 import "web/exception" take ProblemReply;
 import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, Around, Surrounding;

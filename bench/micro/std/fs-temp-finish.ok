@@ -3,11 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "os/environment" take Environment;
-import "fs/temp" take TemporaryDirectory;
-import "fs/temp" take TemporaryFile;
-import "fs/file" take File, FileMode;
-import "fs/lock" take FileLockMode;
-import "fs/entry" take FileEntry;
+import "fs" take File, FileLockMode, TemporaryDirectory, TemporaryFile;
 
 // Temporary files kept at a destination or replacing a file; files replaced atomically as bytes and text; a lock probed; the directory closed.
 object Bench {
@@ -25,20 +21,20 @@ object Bench {
         kept.write("keep" + x);
         kept.preserve(root.child("kept.txt"));
         let target = root.child("target.txt");
-        File(path: target, mode: FileMode.writing).text().write("old");
+        File(target).write("old");
         let fresh = TemporaryFile(directory: scratch, prefix: "r-");
         fresh.write("new!" + x + x);
         fresh.replace(target);
         let open = if fresh.closed() { 1; } else { 0; };
         fresh.close();
         let shut = if fresh.closed() { 2; } else { 0; };
-        File(path: root.child("b.bin")).binary().replace([byte(v), byte(1), byte(2)]);
-        File(path: root.child("c.txt")).text().replace("text ", x);
-        let probe = File(path: target, mode: FileMode.reading);
+        File(root.child("b.bin")).replace([byte(v), byte(1), byte(2)]);
+        File(root.child("c.txt")).replace("text ", x);
+        let probe = File(target).opened();
         let locked = if probe.locked(FileLockMode.exclusive) { 4; } else { 0; };
         probe.close();
-        let sizes = FileEntry(root.child("kept.txt")).stat()::Shape::size + 10 * FileEntry(target).stat()::Shape::size
-            + 100 * FileEntry(root.child("b.bin")).stat()::Shape::size + 1000 * FileEntry(root.child("c.txt")).stat()::Shape::size;
+        let sizes = File(root.child("kept.txt")).stat()::Shape::size + 10 * File(target).stat()::Shape::size
+            + 100 * File(root.child("b.bin")).stat()::Shape::size + 1000 * File(root.child("c.txt")).stat()::Shape::size;
         scratch.close();
         let total = open + shut + locked + 8 * (if scratch.closed() { 1; } else { 0; }) + 16 * sizes;
         self.run(i + 1, n, acc + total % 7);

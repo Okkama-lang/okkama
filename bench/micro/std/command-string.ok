@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "os/command" take Command;
 import "os/environment" take Environment;
-import "fs/directory" take Directory;
+import "fs" take Directory;
 import "fs/path" take Path;
 
 object Bench {
@@ -12,7 +12,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let arguments = ["--name", "a \"quoted\" " + i.string(), "tab\there"];
-        let command = Command(program: Path("/usr/bin/tool"), environment: Environment(values: ["A": "1"]), directory: Directory(Path("/srv/work")), arguments: arguments);
+        let command = Command(program: Path("/usr/bin/tool"), environment: Environment(values: ["A": "1"]), directory: Directory("/srv/work"), arguments: arguments);
         self.run(i + 1, n, acc + (command.string().length() + command.string().characters()[20].code()) % 7);
     }
 }

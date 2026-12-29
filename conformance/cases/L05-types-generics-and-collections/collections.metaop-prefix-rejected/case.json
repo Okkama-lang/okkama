@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-prefix-rejected",
+  "title": "collections.metaop-prefix-rejected",
+  "purpose": "The spelling of 0.12.1, @+ numbers, is a syntax error.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "The spelling of 0.12.1, @+ numbers, is a syntax error."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "control_of": "L05.collections.metaop-prefix-rejected.control"
+}

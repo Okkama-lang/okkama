@@ -129,7 +129,7 @@ impl Runtime {
             }
             let Some(g) = self.group_mut(group) else { continue };
             let let_go = state == tasks::DONE || (quiet && g.cancelled);
-            if let_go && g.entries.contains(&frame) {
+            if let_go && g.lists(frame) {
                 leaving.push((group, g.resources));
             }
         }
@@ -182,11 +182,8 @@ impl Runtime {
             return;
         }
         for (group, _) in leaving {
-            if let Some(g) = self.group_mut(group)
-                && let Some(index) = g.entries.iter().position(|&entry| entry == frame)
-            {
-                g.entries.remove(index);
-                g.owned.remove(index);
+            if let Some(g) = self.group_mut(group) {
+                g.unlist(frame);
             }
         }
         if self.owner_is_dead(frame) {

@@ -1,0 +1,625 @@
+module locale/date v1.0.0;
+
+// Dates and times as a language writes them, and the names it has for months, days and zones.
+//
+//     let german = LocaleDates("de");
+//     german.text(Date(2026, 11, 12));                          // "12.11.2026"
+//     german.text(TimeOfDay(9, 30, 0, 0));                      // "09:30:00"
+//     german.text(ZonedDateTime(now, Zone("Europe/Berlin")));   // "12.11.2026, 09:30:00"
+//     german.month(8);                                          // "August"
+//
+//     LocaleDates("fr", DateStyle.long).text(day);              // "12 novembre 2026"
+//     LocaleDates(locale: "en", time: DateStyle.short).text(time);   // "9:30 AM"
+//
+// An object takes the data of its language once and writes many dates, so make it once. The data is that of CLDR. The calendar is
+// the Gregorian one, also when the keyword `ca` of the locale asks for another.
+
+import "error" take InvalidArgument;
+import "locale" take Locale;
+import "locale/internal/digits" take LocaleDigits;
+import "locale/internal/numbers" take CldrNumbers;
+import "locale/internal/gregorian" take CldrGregorian;
+import "locale/internal/day_periods" take CldrDayPeriods;
+import "locale/internal/zone_meta" take CldrZoneMeta;
+import "locale/internal/zone_names" take CldrZoneNames;
+import "strings/parse" take Number;
+import "time/clock" take Instant;
+import "time/date" take Date, Weekday;
+import "time/day" take TimeOfDay;
+import "time/duration" take Duration;
+import "time/local_datetime" take LocalDateTime;
+import "time/zone" take ZonedDateTime, FixedZone, Zone, UnknownTimeZone;
+
+// How much of a date or a time is written. In English: `Thursday, November 12, 2026`, `November 12, 2026`, `Nov 12, 2026`,
+// `11/12/26`; `9:30:00 AM Central European Standard Time`, `9:30:00 AM GMT+1`, `9:30:00 AM`, `9:30 AM`.
+enum DateStyle = (full, long, medium, short);
+
+// How a name is written: `Monday`, `Mon`, `Mo`, `M`. Only the days of the week have a short name; for the others it is the
+// abbreviated one.
+enum NameWidth = (wide, abbreviated, short, narrow);
+
+// The dates and times of a language.
+object LocaleDates {
+    has data is DateData;
+    has zones is ZoneNames;
+    has date, time is DateStyle;
+
+    // Those of locale. A date is written in the style date, a time in the style time.
+    LocaleDates(
+        locale is Locale,
+        date is DateStyle = DateStyle.medium,
+        time is DateStyle = DateStyle.medium
+    ) {
+        let found = DateData(locale);
+        data = found;
+        zones = ZoneNames(found);
+        self.date = date;
+        self.time = time;
+    }
+
+    // The same, by the tag of the locale, such as "pt-BR".
+    LocaleDates(
+        locale is string,
+        date is DateStyle = DateStyle.medium,
+        time is DateStyle = DateStyle.medium
+    ) {
+        let found = DateData(Locale(locale));
+        data = found;
+        zones = ZoneNames(found);
+        self.date = date;
+        self.time = time;
+    }
+
+    // A date.
+    text(value is Date) is string {
+        self.day(value);
+    }
+
+    // A time of day. Without a zone the full and the long style are written as the medium one.
+    text(value is TimeOfDay) is string {
+        self.clock().text(Date(1, 1, 1), value, "");
+    }
+
+    // A date with its time.
+    text(value is LocalDateTime) is string {
+        self.joined(self.day(value.date()), self.clock().text(value.date(), value.time(), ""));
+    }
+
+    // The date and the time that an instant has in its zone. The full and the long style of the time name the zone.
+    text(value is ZonedDateTime) is string {
+        once let pattern is DatePattern = data.time(time, true);
+        let local = value.local_datetime();
+        let zone = if pattern.zone() == 0: "" else: ZoneNames(data)
+            .name(value, pattern.zone() >= 4);
+        self.joined(self.day(local.date()), pattern.text(local.date(), local.time(), zone));
+    }
+
+    // The name of a month, 1 to 12, as it stands alone, or as it stands in a date: `август` and `августа` in Russian.
+    // InvalidArgument for another number.
+    month(number is int, width is NameWidth = NameWidth.wide, in_date is bool = false) is string {
+        confirm number >= 1 && number <= 12
+            else throw InvalidArgument.because("a month is 1 to 12");
+        data.month(number, WidthLetters(width).count(), !in_date);
+    }
+
+    // The name of a day of the week, as it stands alone, or as it stands in a date.
+    weekday(
+        day is Weekday,
+        width is NameWidth = NameWidth.wide,
+        in_date is bool = false
+    ) is string {
+        data.weekday(day, WidthLetters(width).count(), !in_date);
+    }
+
+    // The part of the day: `AM` and `PM`, or with flexible the words that the language has, such as `in the morning`.
+    period(
+        time is TimeOfDay,
+        width is NameWidth = NameWidth.abbreviated,
+        flexible is bool = false
+    ) is string {
+        data.period(time, WidthLetters(width).count(), flexible);
+    }
+
+    // The name of our era: `Anno Domini`, `AD`.
+    era(width is NameWidth = NameWidth.wide) is string {
+        data.era(WidthLetters(width).count());
+    }
+
+    // The name that a zone has at an instant, `Central European Summer Time`; `GMT+2` when the language has none. Any width but
+    // the wide one is the short name.
+    zone(moment is ZonedDateTime, width is NameWidth = NameWidth.wide) is string {
+        zones.name(moment, width == NameWidth.wide);
+    }
+
+    // An offset from UTC, `GMT+02:00`, or `GMT+2` in any width but the wide one. InvalidArgument when it is not a number of whole
+    // seconds, or is a day or more.
+    offset(value is Duration, width is NameWidth = NameWidth.wide) is string {
+        let seconds = value::Span::seconds;
+        confirm seconds.denominator() == 1 && seconds > (-86400).rat() && seconds < 86400.rat()
+            else throw InvalidArgument.because("an offset is whole seconds and less than a day");
+        zones.offset(seconds.int(), width == NameWidth.wide);
+    }
+
+    hidden day(value is Date) is string {
+        once let pattern is DatePattern = data.date(date);
+        pattern.text(value, TimeOfDay(0, 0, 0, 0), "");
+    }
+
+    hidden clock() is DatePattern {
+        once let pattern is DatePattern = data.time(time, false);
+        pattern;
+    }
+
+    // `{1}` of the pattern is the date, `{0}` the time.
+    hidden joined(day is string, clock is string) is string {
+        once let pattern is @string = data.joint(date).split("{0}");
+        pattern[0].replace("{1}", day) + clock + pattern[1].replace("{1}", day);
+    }
+}
+
+// The number of a style in the tables.
+hidden object StyleIndex {
+    has style is DateStyle;
+
+    StyleIndex(style is DateStyle) {
+        self.style = style;
+    }
+
+    index() is int {
+        match style {
+            case DateStyle.full: 0;
+            case DateStyle.long: 1;
+            case DateStyle.medium: 2;
+            case DateStyle.short: 3;
+        };
+    }
+}
+
+// The number of letters that says the width of a name in a pattern of CLDR.
+hidden object WidthLetters {
+    has width is NameWidth;
+
+    WidthLetters(width is NameWidth) {
+        self.width = width;
+    }
+
+    count() is int {
+        match width {
+            case NameWidth.abbreviated: 3;
+            case NameWidth.wide: 4;
+            case NameWidth.narrow: 5;
+            case NameWidth.short: 6;
+        };
+    }
+}
+
+// The Gregorian names and patterns of a locale. A record of the table has 12 months in three widths, in a date and alone; 7 days
+// in four widths, in a date and alone; the era; the parts of the day; and the numbers of the patterns.
+hidden object DateData {
+    has table is CldrGregorian;
+    has profile is int;
+    has locale is Locale;
+    has tags is @string;
+    has digits is LocaleDigits;
+
+    DateData(locale is Locale) {
+        let table = CldrGregorian();
+        let tags = locale.fallbacks();
+        profile = tags.reduce(-1) -> found, tag {
+            if found >= 0: found else: table.profile(tag);
+        };
+        digits = LocaleDigits(locale);
+        self.table = table;
+        self.tags = tags;
+        self.locale = locale;
+    }
+
+    // The tags that names are looked for in.
+    tags() is @string {
+        tags;
+    }
+
+    date(style is DateStyle) is DatePattern {
+        self.pattern(167 + StyleIndex(style).index());
+    }
+
+    // The full and the long pattern name the zone, so a time without one has the medium pattern.
+    time(style is DateStyle, zoned is bool) is DatePattern {
+        let index = StyleIndex(style).index();
+        self.pattern(171 + (if !zoned && index < 2: 2 else: index));
+    }
+
+    joint(style is DateStyle) is string {
+        table.field(profile, 175 + StyleIndex(style).index());
+    }
+
+    hidden pattern(field is int) is DatePattern {
+        DatePattern(self, table.program(Number(table.field(profile, field)).int()));
+    }
+
+    month(number is int, letters is int, alone is bool) is string {
+        table.field(profile, (if alone: 36 else: 0) + self.width(letters) * 12 + number - 1);
+    }
+
+    weekday(day is Weekday, letters is int, alone is bool) is string {
+        let index = match day {
+            case Weekday.monday: 0;
+            case Weekday.tuesday: 1;
+            case Weekday.wednesday: 2;
+            case Weekday.thursday: 3;
+            case Weekday.friday: 4;
+            case Weekday.saturday: 5;
+            case Weekday.sunday: 6;
+        };
+        let width = if letters == 6: 3 else: self.width(letters);
+        table.field(profile, 72 + (if alone: 28 else: 0) + width * 7 + index);
+    }
+
+    era(letters is int) is string {
+        table.field(profile, 128 + self.width(letters));
+    }
+
+    // Some languages have no word for a part of the day that others have; then it is AM or PM.
+    period(time is TimeOfDay, letters is int, flexible is bool) is string {
+        let half = if time::Clock::hour < 12: 0 else: 1;
+        let start = 131 + self.width(letters) * 12;
+        if flexible {
+            let part = self.part(time);
+            let name = if part < 0: "" else: table.field(profile, start + part);
+            if name != "" {
+                return name;
+            }
+        }
+        table.field(profile, start + half);
+    }
+
+    // The number in the digits of the locale, with zeros before it up to size.
+    number(value is int, size is int) is string {
+        let text = value.string();
+        digits.localized(
+            if text.length() < size: "0".repeat(size - text.length()) + text else: text
+        );
+    }
+
+    // The plus and the minus of the locale.
+    signs() is @string {
+        CldrNumbers().profile(digits::Keys::signs).slice(2, 4);
+    }
+
+    hidden width(letters is int) is int {
+        match letters {
+            case 4: 1;
+            case 5: 2;
+            case _: 0;
+        };
+    }
+
+    // The number of the part of the day, or -1. A rule has the number, the nanoseconds of the day that it is from and to, and
+    // whether it is for the first of them only. A part may go over midnight.
+    hidden part(time is TimeOfDay) is int {
+        once let rules is @string = self.rules();
+        let at = (time::Clock::hour * 3600 + time::Clock::minute * 60 + time::Clock::second) *
+            1000000000 + time::Clock::nanosecond;
+        (0..(rules.size() / 4).int()).reduce(-1) -> found, index {
+            if found >= 0 {
+                found;
+            }
+            else {
+                let from = Number(rules[index * 4 + 1]).int();
+                let to = Number(rules[index * 4 + 2]).int();
+                let within = if rules[index * 4 + 3] == "1": at == from else: if from < to: at >=
+                    from
+                    && at < to else: at >= from || at < to;
+                if within: Number(rules[index * 4]).int() else: -1;
+            }
+        };
+    }
+
+    // The rules follow the language and not the calendar, whose fallbacks may end before it.
+    hidden rules() is @string {
+        let periods = CldrDayPeriods();
+        let empty is @string = [];
+        let found is @string = tags.reduce(empty) -> found, tag {
+            if found.size() > 0: found else: periods.rules(tag);
+        };
+        if found.size() > 0: found else: periods.rules(locale.language());
+    }
+}
+
+// A pattern of a date or a time: its fields, each with a number of letters, and the texts between them.
+hidden object DatePattern {
+    has data is DateData;
+    has kinds, literals is @string;
+    has letters is @int;
+    has zone is int;
+
+    DatePattern(data is DateData, program is string) {
+        let values = program.split("|");
+        let count = (values.size() / 3).int();
+        let letters is @int = (0..count).map() -> index {
+            Number(values[index * 3 + 1]).int();
+        };
+        kinds = (0..count).map() -> index {
+            values[index * 3];
+        };
+        literals = (0..count).map() -> index {
+            values[index * 3 + 2];
+        };
+        zone = (0..count).reduce(0) -> found, index {
+            if values[index * 3] == "z": letters[index] else: found;
+        };
+        self.letters = letters;
+        self.data = data;
+    }
+
+    // The letters of the field of the zone; 0 when the pattern has none.
+    zone() is int {
+        zone;
+    }
+
+    text(date is Date, time is TimeOfDay, zone is string) is string {
+        let parts is @string = (0..kinds.size()).map() -> index {
+            let size = letters[index];
+            match kinds[index] {
+                case "literal": literals[index];
+                case "d": data.number(date::Calendar::day, size);
+                case "M", "L": self.month(date::Calendar::month, size, kinds[index] == "L");
+                case "y": data.number(
+                    if size == 2: date::Calendar::year % 100 else: date::Calendar::year,
+                    size
+                );
+                case "E", "c": data.weekday(date.weekday(), size, kinds[index] == "c");
+                case "H": data.number(time::Clock::hour, size);
+                case "h": data.number((time::Clock::hour + 11) % 12 + 1, size);
+                case "m": data.number(time::Clock::minute, size);
+                case "s": data.number(time::Clock::second, size);
+                case "a", "B": data.period(time, size, kinds[index] == "B");
+                case "G": data.era(size);
+                case "roman-month": [
+                    "i",
+                    "ii",
+                    "iii",
+                    "iv",
+                    "v",
+                    "vi",
+                    "vii",
+                    "viii",
+                    "ix",
+                    "x",
+                    "xi",
+                    "xii"
+                ][date::Calendar::month - 1];
+                case _: zone;
+            };
+        };
+        parts.join("");
+    }
+
+    hidden month(number is int, size is int, alone is bool) is string {
+        if size <= 2: data.number(number, size) else: data.month(number, size, alone);
+    }
+}
+
+// The names of zones and the offsets in a language.
+hidden object ZoneNames {
+    has data is DateData;
+    has table is CldrZoneNames;
+
+    ZoneNames(data is DateData) {
+        self.data = data;
+        table = CldrZoneNames();
+    }
+
+    // A zone has a name of its own, or that of the group of zones it belongs to at the instant.
+    name(moment is ZonedDateTime, wide is bool) is string {
+        let zones = CldrZoneMeta();
+        let zone = zones.canonical(moment.zone().name());
+        let group = self.group(zones.intervals(zone), moment.instant());
+        let summer = moment.daylight_saving();
+        let index = (if wide: 2 else: 0) + (if summer: 1 else: 0);
+        let own = self.found("z:" + zone, index);
+        let name = if own != "" || group == "": own else: self.found("m:" + group, index);
+        if name != "" && self.agrees(zone, moment, summer) {
+            return name;
+        }
+        self.offset(moment.offset()::Span::seconds.int(), wide);
+    }
+
+    // The offset as the pattern of the language has it, such as `+HH:mm;-HH:mm` within `GMT{0}`. The short form has no zero before
+    // the hours, and no minutes when they are zero.
+    offset(seconds is int, wide is bool) is string {
+        once let forms is @string = self.forms();
+        if seconds == 0 {
+            return forms[2];
+        }
+        let size = if seconds < 0: -seconds else: seconds;
+        let hour = (size / 3600).int();
+        let minute = (size / 60).int() % 60;
+        let second = size % 60;
+        let signed = forms[0].split(";")[if seconds < 0: 1 else: 0];
+        let pattern = if wide: signed else: signed.replace("HH", "H");
+        let separator = pattern.split("H").last().split("m")[0];
+        let before = pattern.split("m")[0].replace("HH", data.number(hour, 2)).replace(
+            "H",
+            data.number(hour, 1)
+        );
+        let written = if !wide && minute == 0 && second == 0 {
+            before.slice(0, before.length() - separator.length());
+        }
+        else {
+            let seconds = if second == 0: "" else: (if separator == "": ":" else: separator) +
+                data.number(second, 2);
+            before + data.number(minute, 2) + seconds + pattern.split("m").last();
+        };
+        let signs = data.signs();
+        forms[1].replace("{0}", written.replace("+", signs[0]).replace("-", signs[1]));
+    }
+
+    // A record has the start and the end of an interval in seconds and the name of the group.
+    hidden group(intervals is @string, instant is Instant) is string {
+        let at = instant.unix_duration()::Span::seconds;
+        (0..(intervals.size() / 3).int()).reduce("") -> found, index {
+            if found == ""
+                && at >= Number(intervals[index * 3]).int().rat()
+                && at < Number(
+                    intervals[index * 3 + 1]
+                ).int().rat(): intervals[index * 3 + 2] else: found;
+        };
+    }
+
+    // The name of a FixedZone is any text. When it is that of a real zone, it is written only if the real one has that offset then.
+    hidden agrees(zone is string, moment is ZonedDateTime, summer is bool) is bool {
+        let offset = moment.offset()::Span::seconds;
+        if zone == "Etc/UTC" || zone == "Etc/GMT" {
+            return offset == 0.rat() && !summer;
+        }
+        try {
+            let real = Zone(zone);
+            real.offset(moment.instant())::Span::seconds == offset
+                && real.daylight_saving(moment.instant()) == summer;
+        }
+        catch error is UnknownTimeZone {
+            false;
+        };
+    }
+
+    // A name of a zone or a group in the first of the locales that has one.
+    hidden found(key is string, index is int) is string {
+        data.tags().reduce("") -> found, tag {
+            if found != "" {
+                found;
+            }
+            else {
+                let row = table.row(tag, key);
+                if row.size() == 4: row[index] else: "";
+            }
+        };
+    }
+
+    // The patterns of the hours, of the whole offset, and the text of none, each from the first of the locales that has it.
+    hidden forms() is @string {
+        let rows is @@string = data.tags().map() -> tag {
+            table.gmt(tag);
+        };
+        (0..3).map() -> index {
+            rows.reduce("") -> found, row {
+                if found == "" && row.size() == 3: row[index] else: found;
+            };
+        };
+    }
+}
+
+test "a date has the order and the words of the language" {
+    let day = Date(2026, 11, 12);
+    test.is(LocaleDates("de").text(day), "12.11.2026");
+    test.is(LocaleDates("fr", DateStyle.long).text(day), "12 novembre 2026");
+    test.is(LocaleDates("ru", DateStyle.full).text(day), "четверг, 12 ноября 2026\u{202f}г.");
+    test.is(LocaleDates("ja", DateStyle.long).text(day), "2026年11月12日");
+    test.is(LocaleDates("ar-EG").text(day), "١٢\u{200f}/١١\u{200f}/٢٠٢٦");
+    test.is(LocaleDates("en", DateStyle.short).text(Date(2026, 8, 11)), "8/11/26");
+    test.is(LocaleDates("en", DateStyle.short).text(Date(5, 8, 11)), "8/11/05");
+}
+
+test "a locale with a calendar or a language that is not known has dates too" {
+    let day = Date(2026, 11, 12);
+    test.is(LocaleDates("de-u-ca-buddhist").text(day), "12.11.2026");
+    test.is(LocaleDates("xx").text(day), LocaleDates("root").text(day));
+    test.is(LocaleDates("en-u-nu-deva", DateStyle.short).text(day), "११/१२/२६");
+}
+
+test "a time has the clock of the language" {
+    let time = TimeOfDay(9, 5, 7, 0);
+    test.is(LocaleDates("de").text(time), "09:05:07");
+    test.is(LocaleDates("en").text(time), "9:05:07\u{202f}AM");
+    test.is(
+        LocaleDates(locale: "en", time: DateStyle.short).text(TimeOfDay(0, 5, 0, 0)),
+        "12:05\u{202f}AM"
+    );
+    test.is(
+        LocaleDates(locale: "en", time: DateStyle.short).text(TimeOfDay(12, 5, 0, 0)),
+        "12:05\u{202f}PM"
+    );
+    test.is(LocaleDates(locale: "de", time: DateStyle.full).text(time), "09:05:07");
+}
+
+test "a date and a time are joined as the date is long" {
+    let moment = LocalDateTime(Date(2026, 11, 12), TimeOfDay(9, 30, 0, 0));
+    test.is(LocaleDates("de").text(moment), "12.11.2026, 09:30:00");
+    test.is(
+        LocaleDates("de", DateStyle.long, DateStyle.short).text(moment),
+        "12. November 2026, 09:30"
+    );
+}
+
+test "an instant has the date, the time and the name of its zone" {
+    let winter = Instant(origin: Duration(seconds: 1767600000.rat()));
+    let summer = Instant(origin: Duration(seconds: 1784000000.rat()));
+    let berlin = Zone("Europe/Berlin");
+    let german = LocaleDates("de", DateStyle.short, DateStyle.full);
+    test.is(
+        german.text(ZonedDateTime(winter, berlin)),
+        "05.01.26, 09:00:00 Mitteleuropäische Normalzeit"
+    );
+    test.is(
+        LocaleDates("de", DateStyle.short, DateStyle.long).text(ZonedDateTime(summer, berlin)),
+        "14.07.26, 05:33:20 MESZ"
+    );
+    test.is(LocaleDates("de").text(ZonedDateTime(winter, berlin)), "05.01.2026, 09:00:00");
+    test.is(german.zone(ZonedDateTime(summer, berlin)), "Mitteleuropäische Sommerzeit");
+    test.is(german.zone(ZonedDateTime(summer, Zone("UTC")), NameWidth.short), "UTC");
+}
+
+test "a zone that lies about its offset has only the offset" {
+    let winter = Instant(origin: Duration(seconds: 1767600000.rat()));
+    let english = LocaleDates("en");
+    let paris = FixedZone("Europe/Paris", Duration(seconds: 0.rat()));
+    test.is(english.zone(ZonedDateTime(winter, paris)), "GMT");
+    let office = FixedZone("office", Duration(seconds: 12600.rat()));
+    test.is(english.zone(ZonedDateTime(winter, office)), "GMT+03:30");
+    test.is(english.zone(ZonedDateTime(winter, office), NameWidth.short), "GMT+3:30");
+}
+
+test "an offset has the signs and the digits of the language" {
+    let offset = Duration(seconds: 7200.rat());
+    test.is(LocaleDates("en").offset(offset), "GMT+02:00");
+    test.is(LocaleDates("en").offset(offset, NameWidth.short), "GMT+2");
+    test.is(LocaleDates("fr").offset(offset), "UTC+02:00");
+    test.is(LocaleDates("en").offset(Duration(seconds: 0.rat())), "GMT");
+    test.is(LocaleDates("en").offset(Duration(seconds: (-3661).rat())), "GMT-01:01:01");
+    test.is(
+        LocaleDates("he").offset(Duration(seconds: (-3600).rat())),
+        "GMT\u{200e}-01:00\u{200e}\u{200e}"
+    );
+    for [Duration(seconds: 86400.rat()), Duration(seconds: 1.rat() / 2.rat())] -> wrong {
+        test.throws(InvalidArgument) {
+            LocaleDates("en").offset(wrong);
+        };
+    }
+}
+
+test "months, days and parts of the day have names" {
+    let russian = LocaleDates("ru");
+    test.is(russian.month(8), "август");
+    test.is(russian.month(number: 8, in_date: true), "августа");
+    test.is(LocaleDates("de").month(3, NameWidth.abbreviated), "Mär");
+    test.is(LocaleDates("de").month(3, NameWidth.narrow), "M");
+    let german = LocaleDates("de");
+    test.is(german.weekday(Weekday.monday), "Montag");
+    test.is(LocaleDates("en").weekday(Weekday.monday, NameWidth.short), "Mo");
+    test.is(german.weekday(Weekday.sunday, NameWidth.narrow), "S");
+    test.is(
+        german.weekday(day: Weekday.monday, width: NameWidth.abbreviated, in_date: true),
+        "Mo."
+    );
+    test.is(LocaleDates("en").era(NameWidth.abbreviated), "AD");
+    let english = LocaleDates("en");
+    test.is(english.period(TimeOfDay(9, 0, 0, 0)), "AM");
+    test.is(english.period(time: TimeOfDay(9, 0, 0, 0), flexible: true), "in the morning");
+    test.is(english.period(time: TimeOfDay(23, 0, 0, 0), flexible: true), "at night");
+    test.is(english.period(time: TimeOfDay(12, 0, 0, 0), flexible: true), "noon");
+    for [0, 13] -> wrong {
+        test.throws(InvalidArgument) {
+            english.month(wrong);
+        };
+    }
+}

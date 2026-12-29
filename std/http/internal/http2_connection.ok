@@ -1,0 +1,991 @@
+module http/internal/http2_connection v1.0.0;
+
+// An HTTP/2 connection (RFC 9113), the same for a client and for a server: its frames, its streams and its windows. What a
+// head means is for the side that has the connection.
+//
+// Everything that comes is taken without waiting, so a frame is always taken whole, and a slow stream does not hold up the
+// others. What goes out is added to one queue (Http2Output).
+//
+// Internal to the http modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "async/timeout" take Within;
+import "encoding/charset" take Latin1Encoded;
+import "error" take InvalidState;
+import "http" take ByteBodyInput, Headers, HttpError;
+import "http/client_policy" take HttpLimits;
+import "http/internal/conversation" take HttpPeerGoneBeforeResponse;
+import "http/internal/hpack" take HpackDecoder, HpackEncoded, HpackField;
+import "http/internal/http2_frame" take H2_ACK, H2_CANCEL, H2_CONTINUATION, H2_DATA, H2_END_HEADERS,
+    H2_END_STREAM, H2_ENHANCE_YOUR_CALM, H2_FLOW_CONTROL_ERROR, H2_FRAME_BYTES, H2_FRAME_SIZE_ERROR,
+    H2_GOAWAY, H2_HEADERS, H2_NO_ERROR, H2_PING, H2_PRIORITY, H2_PROTOCOL_ERROR, H2_PUSH_PROMISE,
+    H2_REFUSED_STREAM, H2_RST_STREAM, H2_SETTINGS, H2_STREAM_CLOSED, H2_WINDOW_UPDATE, Http2Fault,
+    Http2Frame, Http2Input, Http2Number;
+import "http/internal/http2_head" take Http2Head;
+import "http/internal/http2_output" take Http2Output;
+import "http/internal/http2_settings" take Http2Settings;
+import "http/internal/http2_stream" take Http2Signal, Http2Stream, Http2Window;
+import "http/internal/settlement" take GroupSettlement;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "net/failure" take NetworkClosed;
+import "time/clock" take MonotonicInstant, SystemClock, Timing;
+import "time/duration" take Duration;
+
+// What a client sends before its first frame.
+const H2_MAGIC = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+// The streams that a peer may have at once.
+const H2_STREAMS = 100;
+
+// The bytes that a peer may send on all streams before they are read.
+const H2_CONNECTION_WINDOW = 1048576;
+
+// The side that has a connection.
+role Http2Side {
+    // The peer opened stream with a head. HttpError when it is malformed: the stream is over then.
+    opened(stream is Http2Stream, fields is @HpackField, ending is bool) is void;
+
+    // The peer sent a head on a stream that this side opened, and whether the stream ends with it. HttpError as above.
+    head(stream is Http2Stream, fields is @HpackField, ending is bool) is void;
+
+    // The peer broke stream off.
+    broken(stream is Http2Stream) is void;
+
+    // All that came was taken: waits for more in input; false when it ended. inside is whether a frame or a head is there in
+    // part.
+    async more(input is Http2Input, inside is bool) is bool;
+}
+
+// One connection.
+object Http2Connection {
+    has input is Http2Input;
+    has output is Http2Output;
+    has owner is Closing;
+    has client is bool;
+    has own is Http2Settings;
+    has limits is HttpLimits;
+    has clock is Timing;
+    has decoder is HpackDecoder;
+    has peer is Atomic<Http2Settings>;
+    has streams is Atomic<%int:Http2Stream>;
+    // Streams that this side broke off, on which frames may still be on their way.
+    has forgotten is Atomic<@int>;
+    has highest, credit is Atomic<int>;
+    has window is Http2Window;
+    has room, vacated is Http2Signal;
+    has head is Http2HeadInParts;
+    has greeted, leaving, stopped is Atomic<bool>;
+    has reading is Atomic<@Future<bool>>;
+    has rested is Atomic<MonotonicInstant>;
+
+    // Over input and output, which end with owner.
+    Http2Connection(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        client is bool,
+        limits is HttpLimits,
+        clock is Timing
+    ) {
+        self.input = Http2Input(input);
+        self.output = Http2Output(output);
+        self.owner = owner;
+        self.client = client;
+        self.limits = limits;
+        self.clock = clock;
+        own = Http2Settings(
+            streams: H2_STREAMS,
+            window: 262144,
+            head: limits::Limits::header_bytes
+        );
+        decoder = HpackDecoder();
+        // Until it says so, a server is taken for one that has a hundred streams at once, as most do.
+        peer = Atomic(Http2Settings(streams: H2_STREAMS));
+        let no_streams is %int:Http2Stream = [:];
+        streams = Atomic(no_streams);
+        forgotten = Atomic([]);
+        highest = Atomic(if client: -1 else: 0);
+        credit = Atomic(65535);
+        window = Http2Window(H2_CONNECTION_WINDOW);
+        room = Http2Signal();
+        vacated = Http2Signal();
+        head = Http2HeadInParts(limits::Limits::header_bytes);
+        greeted = Atomic(false);
+        leaving = Atomic(false);
+        stopped = Atomic(false);
+        reading = Atomic([]);
+        rested = Atomic(clock.monotonic_instant());
+    }
+
+    // Whether it is over.
+    closed() is bool {
+        stopped.value() || owner.closed();
+    }
+
+    // Whether streams may be opened on it.
+    accepting() is bool {
+        !self.closed() && !leaving.value() && highest.value() < 2147483645;
+    }
+
+    // Whether one may be opened now.
+    vacant() is bool {
+        let most = peer.value()::Settings::streams;
+        streams.value().size() < (if most < H2_STREAMS: most else: H2_STREAMS);
+    }
+
+    // How many streams there are.
+    active() is int {
+        streams.value().size();
+    }
+
+    // Fires when a stream is over, the peer changed its settings, or the connection is over.
+    vacated() is Http2Signal {
+        vacated;
+    }
+
+    // Since when there is no stream.
+    rested() is MonotonicInstant {
+        rested.value();
+    }
+
+    // How large a head may be, for the peer and for this side.
+    head_bytes() is int {
+        let most = peer.value()::Settings::head;
+        let own = limits::Limits::header_bytes;
+        if most < own: most else: own;
+    }
+
+    // Queues what a connection begins with.
+    greet() is void {
+        if client {
+            output.add(Latin1Encoded(H2_MAGIC).bytes());
+        }
+        output.add(own.frame(client).bytes());
+        output.add(
+            Http2Frame(
+                kind: H2_WINDOW_UPDATE,
+                payload: Http2Number(H2_CONNECTION_WINDOW - 65535).bytes()
+            ).bytes()
+        );
+    }
+
+    // Takes what comes, and writes what is queued, until the connection is over. A peer that breaks the rules is told so.
+    async run(side is Http2Side) is bool {
+        let writing is FutureGroup<bool> = FutureGroup();
+        let settlement = GroupSettlement(writing);
+        defer await settlement.close();
+        defer self.stop(NetworkClosed.closed);
+        writing.start(self.writing());
+        let taking = self.taking(side);
+        reading.replace([taking]);
+        try {
+            await taking;
+        }
+        catch e is Cancelled {
+            if !stopped.value() {
+                throw;
+            }
+        }
+        catch Http2Fault.connection(code, reason) {
+            await self.leave(code, reason);
+        }
+        catch e is Error {
+            self.stop(e);
+        }
+        true;
+    }
+
+    // Opens a stream with a head.
+    open(fields is @HpackField, ending is bool) is Http2Stream {
+        let stream = self.added(highest.value() + 2);
+        self.say(stream, fields, ending);
+        stream;
+    }
+
+    // Queues a head, or trailers, on stream; ending when nothing follows.
+    say(stream is Http2Stream, fields is @HpackField, ending is bool) is void {
+        let block = HpackEncoded(fields).bytes();
+        let count = ((block.size() + H2_FRAME_BYTES - 1) / H2_FRAME_BYTES).int();
+        for 0..count -> index {
+            let start = index * H2_FRAME_BYTES;
+            output.add(
+                Http2Frame(
+                    kind: if index == 0: H2_HEADERS else: H2_CONTINUATION,
+                    stream: stream.id(),
+                    payload: if count == 1 {
+                        block;
+                    }
+                    else {
+                        block.slice(
+                            start,
+                            if index + 1 == count: block.size() else: start + H2_FRAME_BYTES
+                        );
+                    },
+                    flags: (if index + 1 == count: H2_END_HEADERS else: 0) |
+                        (if index == 0 && ending: H2_END_STREAM else: 0)
+                ).bytes()
+            );
+        }
+        if ending {
+            self.finish(stream);
+        }
+    }
+
+    // Queues as much of bytes from start on as may go on stream now, at most 65536, and says where the rest begins. The stream
+    // ends with the last byte when ending.
+    push(stream is Http2Stream, bytes is @byte, start is int, ending is bool) is int {
+        let rest = bytes.size() - start;
+        let own = if stream.credit() < credit.value(): stream.credit() else: credit.value();
+        let most = if own < 65536: own else: 65536;
+        let size = if rest < most: rest else: most;
+        if size <= 0 && rest > 0 {
+            return start;
+        }
+        let end = start + size;
+        let whole = ending && end == bytes.size();
+        let at = Atomic(start);
+        loop {
+            let from = at.value();
+            let to = if end - from > H2_FRAME_BYTES: from + H2_FRAME_BYTES else: end;
+            let piece = if from == 0 && to == bytes.size(): bytes else: bytes.slice(from, to);
+            let frame = Http2Frame(
+                kind: H2_DATA,
+                stream: stream.id(),
+                payload: piece,
+                flags: if whole && to == end: H2_END_STREAM else: 0
+            );
+            output.add(frame.header());
+            if piece.size() > 0 {
+                output.add(piece);
+            }
+            at.replace(to);
+            last if to == end;
+        }
+        stream.spend(size);
+        credit.replace(credit.value() - size);
+        if whole {
+            self.finish(stream);
+        }
+        end;
+    }
+
+    // Sends bytes on stream from start on, as fast as the peer takes them. Throws what the stream or the connection broke for.
+    async send(stream is Http2Stream, bytes is @byte, start is int, ending is bool) is void {
+        let at = Atomic(start);
+        loop {
+            stream.check();
+            let end = self.push(stream, bytes, at.value(), ending);
+            if end == at.value() && end < bytes.size() {
+                if stream.credit() <= 0 {
+                    await stream.changed().wait();
+                }
+                else {
+                    await room.wait();
+                }
+                next;
+            }
+            await output.flushed();
+            at.replace(end);
+            last if end == bytes.size();
+        }
+    }
+
+    // Waits until all that was queued is written.
+    async flushed() is void {
+        await output.flushed();
+    }
+
+    // size bytes of stream were read.
+    consumed(stream is Http2Stream, size is int) is void {
+        self.credited(size);
+        let more = stream.read(size);
+        if more > 0 {
+            output.add(
+                Http2Frame(
+                    kind: H2_WINDOW_UPDATE,
+                    stream: stream.id(),
+                    payload: Http2Number(more).bytes()
+                ).bytes()
+            );
+        }
+    }
+
+    // Nobody reads stream any more. A client breaks it off, unless all of it came; a server has an answer to give still.
+    abandon(stream is Http2Stream) is void {
+        self.credited(stream.silence());
+        if client && !stream.heard() {
+            self.reset(stream, H2_CANCEL, HttpError.message("the body is closed"));
+        }
+    }
+
+    // Breaks stream off with code, unless it is over. Who waits for it gets cause.
+    reset(stream is Http2Stream, code is int, cause is Error) is void {
+        if streams.value().has(stream.id()) {
+            let ids = forgotten.value();
+            forgotten.replace(
+                (if ids.size() < 100: ids else: ids.slice(1, ids.size())) + [stream.id()]
+            );
+            output.add(
+                Http2Frame(
+                    kind: H2_RST_STREAM,
+                    stream: stream.id(),
+                    payload: Http2Number(code).bytes()
+                ).bytes()
+            );
+            stream.fail(cause);
+            self.credited(stream.silence());
+            self.over(stream);
+        }
+    }
+
+    // Tells the peer that no more streams are taken, once.
+    goodbye() is void {
+        if !leaving.value() && !stopped.value() {
+            self.part(H2_NO_ERROR);
+        }
+    }
+
+    // Ends the connection: tells the peer code, for a second at most.
+    async leave(code is int, reason is string) is void {
+        if stopped.value() {
+            return;
+        }
+        let cause = HttpError.message(reason);
+        self.drop(cause);
+        self.part(code);
+        let limit is Within<bool> = Within(
+            origin: self.quiet(),
+            limit: Duration(seconds: 1.rat()),
+            clock: clock
+        );
+        try {
+            await limit.outcome();
+        }
+        catch e is Cancelled {
+            throw;
+        }
+        catch e is Error {}
+        self.stop(cause);
+    }
+
+    // Ends the connection at once. Who waits for a stream gets cause.
+    stop(cause is Error) is void {
+        if stopped.compare_and_replace(false, true) {
+            self.drop(cause);
+            output.stop(cause);
+            for reading.value() -> taking {
+                taking.cancel();
+            }
+            reading.replace([]);
+            if !owner.closed() {
+                owner.close();
+            }
+        }
+    }
+
+    hidden async quiet() is bool {
+        await output.flushed();
+        true;
+    }
+
+    hidden part(code is int) is void {
+        leaving.replace(true);
+        let highest = if client: 0 else: highest.value();
+        output.add(
+            Http2Frame(
+                kind: H2_GOAWAY,
+                payload: Http2Number(highest).bytes() + Http2Number(code).bytes()
+            ).bytes()
+        );
+    }
+
+    // No stream goes on.
+    hidden drop(cause is Error) is void {
+        let all = streams.value();
+        streams.replace([:]);
+        for all.values() -> stream {
+            stream.fail(cause);
+        }
+        room.fire();
+        vacated.fire();
+    }
+
+    hidden async writing() is bool {
+        try {
+            await output.run();
+        }
+        catch e is Cancelled {
+            throw;
+        }
+        catch e is Error {
+            self.stop(e);
+            false;
+        };
+    }
+
+    hidden async taking(side is Http2Side) is bool {
+        if !client {
+            let magic = Latin1Encoded(H2_MAGIC).bytes();
+            loop {
+                confirm input.begins(magic)
+                    else throw Http2Fault.connection(
+                        H2_PROTOCOL_ERROR,
+                        "a client that does not speak HTTP/2"
+                    );
+                last if input.take(magic.size()).size() > 0;
+                if !await side.more(input, true) {
+                    return false;
+                }
+            }
+        }
+        loop {
+            match input.frame() {
+                case Maybe.some(frame) {
+                    self.taken(frame, side);
+                }
+                case _ {
+                    let inside = input.size() > 0 || head.stream() > 0;
+                    if !await side.more(input, inside || !greeted.value()) {
+                        confirm !inside
+                            else throw Http2Fault.connection(
+                                H2_PROTOCOL_ERROR,
+                                "the connection ended inside a frame"
+                            );
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Takes frame. One that is wrong for its stream alone breaks that off.
+    hidden taken(frame is Http2Frame, side is Http2Side) is void {
+        let id = frame::Frame::stream;
+        try {
+            self.dispatch(frame, id, side);
+        }
+        catch Http2Fault.stream(_, code, reason) {
+            match self.known(id) {
+                case Maybe.some(stream) {
+                    self.reset(stream, code, HttpError.message(reason));
+                    side.broken(stream);
+                }
+                case _ {}
+            }
+        }
+    }
+
+    hidden dispatch(frame is Http2Frame, id is int, side is Http2Side) is void {
+        let kind = frame::Frame::kind;
+        let size = frame::Frame::payload.size();
+        confirm greeted.value() || kind == H2_SETTINGS
+            else throw Http2Fault.connection(
+                H2_PROTOCOL_ERROR,
+                "a connection begins with SETTINGS"
+            );
+        confirm head.stream() == 0 || (kind == H2_CONTINUATION && id == head.stream())
+            else throw Http2Fault.connection(H2_PROTOCOL_ERROR, "a frame inside a head");
+        match kind {
+            case H2_DATA {
+                self.on_stream(id);
+                self.data(frame, id, size);
+            }
+            case H2_HEADERS {
+                self.on_stream(id);
+                head.begin(id, frame.content(), frame.flagged(H2_END_STREAM));
+                self.headed(frame, side);
+            }
+            case H2_CONTINUATION {
+                confirm head.stream() > 0
+                    else throw Http2Fault.connection(
+                        H2_PROTOCOL_ERROR,
+                        "CONTINUATION without a head"
+                    );
+                head.join(frame::Frame::payload);
+                self.headed(frame, side);
+            }
+            case H2_PRIORITY {
+                self.on_stream(id);
+                self.sized(size, 5);
+            }
+            case H2_RST_STREAM {
+                self.on_stream(id);
+                self.sized(size, 4);
+                self.broken(frame.number(), id, side);
+            }
+            case H2_SETTINGS {
+                self.on_connection(id);
+                self.settings(frame, size);
+            }
+            case H2_PING {
+                self.on_connection(id);
+                self.sized(size, 8);
+                if !frame.flagged(H2_ACK) {
+                    output.answer(
+                        Http2Frame(
+                            kind: H2_PING,
+                            payload: frame::Frame::payload,
+                            flags: H2_ACK
+                        ).bytes()
+                    );
+                }
+            }
+            case H2_GOAWAY {
+                self.on_connection(id);
+                confirm size >= 8
+                    else throw Http2Fault.connection(
+                        H2_FRAME_SIZE_ERROR,
+                        "GOAWAY of a wrong length"
+                    );
+                self.left(frame.number() & 2147483647);
+            }
+            case H2_WINDOW_UPDATE {
+                self.sized(size, 4);
+                self.widened(frame.number() & 2147483647, id);
+            }
+            case H2_PUSH_PROMISE {
+                throw Http2Fault.connection(H2_PROTOCOL_ERROR, "a push, which nobody asked for");
+            }
+            // A frame that nobody knows means nothing (RFC 9113 §4.1).
+            case _ {}
+        }
+    }
+
+    hidden on_stream(id is int) is void {
+        confirm id > 0
+            else throw Http2Fault.connection(H2_PROTOCOL_ERROR, "a frame without its stream");
+    }
+
+    hidden on_connection(id is int) is void {
+        confirm id == 0
+            else throw Http2Fault.connection(
+                H2_PROTOCOL_ERROR,
+                "a frame for the connection on a stream"
+            );
+    }
+
+    hidden sized(size is int, right is int) is void {
+        confirm size == right
+            else throw Http2Fault.connection(H2_FRAME_SIZE_ERROR, "a frame of a wrong length");
+    }
+
+    // The stream id when it goes on. Http2Fault.connection for one that nobody opened yet.
+    hidden known(id is int) is Maybe<Http2Stream> {
+        let all = streams.value();
+        if all.has(id) {
+            return Maybe.some(all[id]);
+        }
+        confirm id % 2 == 1 && id <= highest.value()
+            else throw Http2Fault.connection(
+                H2_PROTOCOL_ERROR,
+                "a frame on a stream that is not open"
+            );
+        Maybe<Http2Stream>.none;
+    }
+
+    hidden data(frame is Http2Frame, id is int, size is int) is void {
+        let bytes = frame.content();
+        confirm window.take(size)
+            else throw Http2Fault.connection(
+                H2_FLOW_CONTROL_ERROR,
+                "DATA over the window of a connection"
+            );
+        match self.known(id) {
+            case Maybe.some(stream) {
+                stream.data(bytes, size);
+                // Padding is read as it comes, and all is when nobody wants it.
+                let unread = if stream.deaf(): size else: size - bytes.size();
+                if unread > 0 {
+                    self.consumed(stream, unread);
+                }
+                if frame.flagged(H2_END_STREAM) {
+                    self.ended(stream, Headers());
+                }
+            }
+            case _ {
+                self.credited(size);
+            }
+        }
+    }
+
+    // The head is here when frame was its last.
+    hidden headed(frame is Http2Frame, side is Http2Side) is void {
+        if !frame.flagged(H2_END_HEADERS) {
+            return;
+        }
+        let id = head.stream();
+        let ending = head.ending();
+        // Up to twice the limit it is taken in, so that it can be answered.
+        let fields = decoder.fields(head.taken(), 2 * limits::Limits::header_bytes);
+        let all = streams.value();
+        try {
+            if all.has(id) {
+                self.continued(all[id], fields, ending, side);
+            }
+            else if !forgotten.value().contains(id) {
+                self.begun(id, fields, ending, side);
+            }
+        }
+        catch e is HttpError {
+            match self.known(id) {
+                case Maybe.some(stream) {
+                    self.reset(stream, H2_PROTOCOL_ERROR, e);
+                    side.broken(stream);
+                }
+                case _ {}
+            }
+        }
+    }
+
+    hidden continued(
+        stream is Http2Stream,
+        fields is @HpackField,
+        ending is bool,
+        side is Http2Side
+    ) is void {
+        confirm !stream.heard()
+            else throw Http2Fault.stream(
+                stream.id(),
+                H2_STREAM_CLOSED,
+                "a head after the end of a stream"
+            );
+        if stream.headed() {
+            confirm ending
+                else throw Http2Fault.stream(
+                    stream.id(),
+                    H2_PROTOCOL_ERROR,
+                    "trailers that do not end a stream"
+                );
+            self.ended(stream, Http2Head(fields, limits).trailers());
+            return;
+        }
+        side.head(stream, fields, ending);
+        if ending {
+            self.ended(stream, Headers());
+        }
+    }
+
+    hidden begun(id is int, fields is @HpackField, ending is bool, side is Http2Side) is void {
+        confirm !client && id % 2 == 1 && id > highest.value()
+            else throw Http2Fault.connection(
+                if id % 2 == 1 && id <= highest.value(): H2_STREAM_CLOSED else: H2_PROTOCOL_ERROR,
+                "a head on a stream that is over or cannot be"
+            );
+        let refused = leaving.value() || streams.value().size() >= H2_STREAMS;
+        let stream = self.added(id);
+        if refused {
+            self.reset(stream, H2_REFUSED_STREAM, HttpError.message("the stream is refused"));
+            return;
+        }
+        side.opened(stream, fields, ending);
+        if ending {
+            self.ended(stream, Headers());
+        }
+    }
+
+    hidden added(id is int) is Http2Stream {
+        highest.replace(id);
+        let stream = Http2Stream(
+            id: id,
+            credit: peer.value()::Settings::window,
+            window: own::Settings::window
+        );
+        streams.replace(streams.value() + [id: stream]);
+        stream;
+    }
+
+    // The peer's side of stream is over.
+    hidden ended(stream is Http2Stream, trailers is Headers) is void {
+        stream.end(trailers);
+        if stream.sent() {
+            self.over(stream);
+        }
+    }
+
+    // This side of stream is over.
+    hidden finish(stream is Http2Stream) is void {
+        stream.finish();
+        if stream.heard() {
+            self.over(stream);
+        }
+    }
+
+    hidden over(stream is Http2Stream) is void {
+        let all = streams.value();
+        if all.has(stream.id()) {
+            let left = all - [stream.id(): stream];
+            streams.replace(left);
+            if left.size() == 0 {
+                rested.replace(clock.monotonic_instant());
+            }
+            room.fire();
+            vacated.fire();
+        }
+    }
+
+    // The peer broke the stream id off with code.
+    hidden broken(code is int, id is int, side is Http2Side) is void {
+        match self.known(id) {
+            case Maybe.some(stream) {
+                let cause = HttpError.message("the peer broke the stream off");
+                stream.fail(
+                    if client && code == H2_REFUSED_STREAM {
+                        HttpPeerGoneBeforeResponse.unprocessed(cause);
+                    }
+                    else {
+                        cause;
+                    }
+                );
+                self.over(stream);
+                side.broken(stream);
+            }
+            case _ {}
+        }
+    }
+
+    // The peer takes no streams, and does not answer those after highest.
+    hidden left(highest is int) is void {
+        leaving.replace(true);
+        if client {
+            for streams.value().values() -> stream {
+                if stream.id() > highest {
+                    stream.fail(HttpPeerGoneBeforeResponse.unprocessed(
+                        HttpError.message("the server left before it read the request")
+                    ));
+                    self.over(stream);
+                }
+            }
+        }
+        vacated.fire();
+    }
+
+    hidden settings(frame is Http2Frame, size is int) is void {
+        if frame.flagged(H2_ACK) {
+            confirm size == 0 && greeted.value()
+                else throw Http2Fault.connection(
+                    H2_FRAME_SIZE_ERROR,
+                    "an acknowledgment with settings"
+                );
+            return;
+        }
+        let before = peer.value();
+        let after = before.changed(frame, client);
+        greeted.replace(true);
+        peer.replace(after);
+        let grown = after::Settings::window - before::Settings::window;
+        if grown != 0 {
+            for streams.value().values() -> stream {
+                confirm stream.spend(-grown)
+                    else throw Http2Fault.connection(
+                        H2_FLOW_CONTROL_ERROR,
+                        "a window is too large"
+                    );
+            }
+        }
+        output.answer(Http2Frame(kind: H2_SETTINGS, flags: H2_ACK).bytes());
+        vacated.fire();
+    }
+
+    // The peer takes size more bytes, on the stream id or, for 0, on all.
+    hidden widened(size is int, id is int) is void {
+        if id == 0 {
+            confirm size > 0
+                else throw Http2Fault.connection(
+                    H2_PROTOCOL_ERROR,
+                    "a window that grows by nothing"
+                );
+            credit.replace(credit.value() + size);
+            confirm credit.value() <= 2147483647
+                else throw Http2Fault.connection(H2_FLOW_CONTROL_ERROR, "a window is too large");
+            room.fire();
+            return;
+        }
+        match self.known(id) {
+            case Maybe.some(stream) {
+                confirm size > 0
+                    else throw Http2Fault.stream(
+                        id,
+                        H2_PROTOCOL_ERROR,
+                        "a window that grows by nothing"
+                    );
+                confirm stream.spend(-size)
+                    else throw Http2Fault.stream(
+                        id,
+                        H2_FLOW_CONTROL_ERROR,
+                        "a window is too large"
+                    );
+            }
+            case _ {}
+        }
+    }
+
+    // size bytes that came are read, or thrown away.
+    hidden credited(size is int) is void {
+        let more = window.read(size);
+        if more > 0 {
+            output.add(
+                Http2Frame(kind: H2_WINDOW_UPDATE, payload: Http2Number(more).bytes()).bytes()
+            );
+        }
+    }
+}
+
+// A head that comes in one frame or in several.
+hidden object Http2HeadInParts {
+    has most is int;
+    has parts is Atomic<@byte>;
+    has stream, frames is Atomic<int>;
+    has ending is Atomic<bool>;
+
+    // Of at most that many bytes.
+    Http2HeadInParts(most is int) {
+        self.most = most;
+        parts = Atomic([]);
+        stream = Atomic(0);
+        frames = Atomic(0);
+        ending = Atomic(false);
+    }
+
+    // Whose head is not whole; 0 when there is none.
+    stream() is int {
+        stream.value();
+    }
+
+    // Whether the stream ends with it.
+    ending() is bool {
+        ending.value();
+    }
+
+    // The head of stream begins with bytes.
+    begin(stream is int, bytes is @byte, ending is bool) is void {
+        self.stream.replace(stream);
+        self.ending.replace(ending);
+        parts.replace([]);
+        frames.replace(0);
+        self.join(bytes);
+    }
+
+    // bytes come after those that are here.
+    join(bytes is @byte) is void {
+        frames.replace(frames.value() + 1);
+        confirm frames.value() <= 1024 && parts.value().size() + bytes.size() <= most
+            else throw Http2Fault.connection(H2_ENHANCE_YOUR_CALM, "a head is too long");
+        parts.replace(if parts.value().size() == 0: bytes else: parts.value() + bytes);
+    }
+
+    // The whole of it, after which another one may begin.
+    taken() is @byte {
+        let whole = parts.value();
+        parts.replace([]);
+        stream.replace(0);
+        whole;
+    }
+}
+
+// Keeps what is written.
+hidden object ConnectionWire does AsyncWriting, AsyncReading, Closing {
+    has seen is Atomic<@byte>;
+    has over is Event;
+
+    ConnectionWire() {
+        seen = Atomic([]);
+        over = Event();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        seen.replace(seen.value() + bytes);
+        self;
+    }
+
+    async bytes(_limit is int) is @byte {
+        await over.wait();
+        [];
+    }
+
+    closed() is bool {
+        over.ready();
+    }
+
+    close() is void {
+        over.set();
+    }
+
+    // A client's connection over it.
+    connection() is Http2Connection {
+        Http2Connection(
+            input: self,
+            output: self,
+            owner: self,
+            client: true,
+            limits: HttpLimits(),
+            clock: SystemClock()
+        );
+    }
+
+    // What was written.
+    seen() is @byte {
+        seen.value();
+    }
+}
+
+hidden object QuietSide does Http2Side {
+    QuietSide();
+
+    opened(_stream is Http2Stream, _fields is @HpackField, _ending is bool) is void {}
+
+    head(_stream is Http2Stream, _fields is @HpackField, _ending is bool) is void {}
+
+    broken(_stream is Http2Stream) is void {}
+
+    async more(input is Http2Input, _inside is bool) is bool {
+        await input.more();
+    }
+}
+
+async test "a client's connection numbers its streams, cuts long heads and fills its windows" {
+    let wire = ConnectionWire();
+    let connection is Http2Connection = wire.connection();
+    let side is Http2Side = QuietSide();
+    let running is FutureGroup<bool> = FutureGroup();
+    connection.greet();
+    let first = connection.open([HpackField("x-long", "~".repeat(20000))], false);
+    let second = connection.open([HpackField(":method", "GET")], true);
+    test.is([first.id(), second.id()], [1, 3]);
+    test.is(connection.active(), 2);
+    test.ok(second.sent() && !first.sent());
+    let bytes is @byte = (0..70000).map() -> _each {
+        1.byte();
+    };
+    test.is(connection.push(first, bytes, 0, true), 65535);
+    test.is(connection.push(first, bytes, 65535, true), 65535);
+    running.start(connection.run(side));
+    await connection.flushed();
+    let input = Http2Input(ByteBodyInput(wire.seen().slice(24, wire.seen().size())));
+    let kinds is Atomic<@int> = Atomic([]);
+    loop {
+        match input.frame() {
+            case Maybe.some(frame) {
+                kinds.replace(kinds.value() + [frame::Frame::kind]);
+            }
+            case _ {
+                last if !(await input.more());
+            }
+        }
+    }
+    test.is(kinds.value().slice(0, 1), [H2_SETTINGS]);
+    test.is(
+        kinds.value().filter() -> kind {
+            kind != H2_SETTINGS && kind != H2_WINDOW_UPDATE;
+        },
+        [H2_HEADERS, H2_CONTINUATION, H2_HEADERS, H2_DATA, H2_DATA, H2_DATA, H2_DATA]
+    );
+    connection.stop(InvalidState.because("the end"));
+    await running.wait();
+    test.ok(connection.closed() && wire.closed());
+}

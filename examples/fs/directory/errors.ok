@@ -1,9 +1,6 @@
 module examples/fs/directory/errors v1.0.0;
 
-import "fs/directory" take Directory, DirectoryEntries, DirectoryTree;
-import "fs/error" take FileError;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
+import "fs" take Directory, File, FileError;
 import "io/stdout" take Stdout;
 
 // Every failure is a FileError; catch the cases you handle.
@@ -12,7 +9,7 @@ main() is int {
     let out = Stdout();
 
     let missing = try {
-        for DirectoryEntries(origin: Directory(path: Path("nowhere"))) -> entry {
+        for Directory("nowhere").entries() -> entry {
             out.writeln(entry.path().string());
         }
         "listed";
@@ -22,7 +19,7 @@ main() is int {
     };
     out.writeln(missing);
 
-    let box = Directory(path: Path("box"));
+    let box = Directory("box");
     box.create();
     let twice = try {
         box.create();
@@ -33,9 +30,7 @@ main() is int {
     };
     out.writeln(twice);
 
-    let item = File(path: Path("box/item.txt"), mode: FileMode.writing);
-    item.text().write("x");
-    item.close();
+    File("box/item.txt").write("x");
     let full = try {
         box.remove();
         "removed";
@@ -45,6 +40,6 @@ main() is int {
     };
     out.writeln(full);
 
-    DirectoryTree(origin: box).remove();
+    box.remove(contents: true);
     0;
 }

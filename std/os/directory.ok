@@ -1,7 +1,6 @@
 module os/directory v1.0.0;
 
-import "fs/directory" take DirectoryLocating;
-import "fs/error" take FileError, FileFailure;
+import "fs" take DirectoryLocating, FileFailure;
 import "fs/path" take Path;
 import "runtime/fs" take cwd, path_decode;
 
@@ -14,7 +13,7 @@ import "runtime/fs" take cwd, path_decode;
 //
 // It can be passed directly to APIs that need a directory location:
 //
-//     for DirectoryEntries(origin: working) -> entry {
+//     for Directory(working.path()).entries() -> entry {
 //         output.writeln(entry.path().string());
 //     }
 //

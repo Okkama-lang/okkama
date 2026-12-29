@@ -1,6 +1,6 @@
 module runtime/unicode_character v1.0.0;
 
-// The native layer under logging/line, terminal/width, unicode/character: the
+// The native layer under locale/case, terminal/width, unicode/character: the
 // calls those modules make into the host runtime. Programs use those modules
 // instead; these declarations may change with the runtime.
 //

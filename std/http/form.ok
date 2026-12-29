@@ -1,67 +1,65 @@
 module http/form v1.0.0;
 
-// Form bodies: `application/x-www-form-urlencoded` and `multipart/form-data`
-// (RFC 7578).
+// A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of.
 //
-//     let fields = await ParsedUrlEncodedForm(origin: request.body().reading(), limits: FormLimits()).parameters();
-//     fields.first("name");
+//     for await MultipartForm(request) -> part {
+//         match part::Part::filename {
+//             case Maybe.some(name) {
+//                 let file = await part.saved();              // a temporary file with the content
+//                 file.preserve(uploads.child(part::Part::name));
+//             }
+//             case Maybe.none {
+//                 log.info(part::Part::name + ": " + await part.text());
+//             }
+//         }
+//     }
 //
-//     let parts = ParsedMultipartForm(origin: request.body().reading(), boundary: boundary, limits: FormLimits()).parts();
-//     let part = await parts.part();                    // MultipartFormEnded after the last
-//     if part.file() { save(part.filename(), part.body()); }
-//     else { await FormText(part).text(); }
+// The parts come in the order the body has them, and none of them is kept: a part is read while the loop is at it, through
+// text(), bytes(), saved() or body(), and what is not read is skipped. A file name is what the client says. It may be empty, when
+// no file was chosen, and may hold a path: do not build a path of your own from it.
 //
-// Parts come one at a time: read or close the current part before asking for
-// the next. Everything is bounded by FormLimits; by default 1000 fields, 100
-// files, 1 MiB per field, 64 MiB per file and 128 MiB in all. In a web/routing
-// endpoint, WebRequest.form(limit) reads an urlencoded form more simply.
+// FormLimits bound what a client may send. By default a form has at most 1000 fields of 1 MiB and 100 files of 64 MiB, and
+// 128 MiB in all.
+//
+// A form without files is `application/x-www-form-urlencoded`: `await request.form()` reads one.
+//
+// # Errors
+//
+// What is wrong in the body is an HttpError: media_type when it is another type, body_limit past `total_bytes`, too_many past
+// another limit, whose name it gives, and message for a body that breaks the rules of the format. A part read twice, or after the
+// form has gone on, and a form read by two tasks at once are InvalidState.
 
-import "http/body" take BodyReading, BodyClosed, ByteBody;
-import "http/header" take Headers, Header, HeaderName, HeaderLimits, HttpAsciiLowercase;
-import "mime/media_type" take MediaType, MediaTypeLimits, MimeToken, MimeCharacter;
-import "encoding/single_byte" take Latin1Decoded, Latin1Encoded, AsciiDecoded, InvalidAsciiByte;
+import "http" take BodyReading, ByteBody, Header, HeaderLimits, Headers, HttpError, MediaType,
+    Method, Request;
+import "error" take InvalidArgument, InvalidState;
+import "encoding/charset" take Charset, Latin1Decoded, Latin1Encoded;
+import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "strings/parse" take Number;
-import "compare" take Order;
-import "io/stream" take InvalidReadLimit;
-import "io/decorators" take InvalidReading;
 import "async/atomic" take Atomic;
-import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "url/form" take ParsedForm;
-import "url/query" take QueryParameters, QueryLimitExceeded;
-import "fs/temp" take TemporaryFile;
-import "fs/directory" take DirectoryLocating;
+import "io" take ReadUntilEnd;
+import "io/stream" take AsyncReading;
+import "fs" take TemporaryFile;
+import "runtime/bytes" take bytes_find, bytes_join;
 
-// How much a form may hold.
+// How much a form may hold; a limit that is not given keeps its default.
 object FormLimits {
-    has fields, files is int;
-    has field_bytes, file_bytes, total_bytes is int;
+    has fields, files, field_bytes, file_bytes, total_bytes is int;
 
-    // 1000 fields, 100 files, 1 MiB per field, 64 MiB per file and 128 MiB in
-    // all.
-    FormLimits() {
-        fields = 1000;
-        files = 100;
-        field_bytes = 1048576;
-        file_bytes = 67108864;
-        total_bytes = 134217728;
-    }
-
-    // The limits as given; InvalidFormLimits for a negative one.
+    // At most so many fields, files, bytes in one field, bytes in one file, and bytes in the whole body. InvalidArgument for a
+    // negative one.
     FormLimits(
-        fields is int,
-        files is int,
-        field_bytes is int,
-        file_bytes is int,
-        total_bytes is int
+        fields is int = 1000,
+        files is int = 100,
+        field_bytes is int = 1048576,
+        file_bytes is int = 67108864,
+        total_bytes is int = 134217728
     ) {
-        confirm fields >= 0 && fields <= 65535 && files >= 0 && files <= 65535
-            else throw InvalidFormLimits.invalid;
-        for [field_bytes, file_bytes, total_bytes] -> limit {
-            confirm limit.sign() >= 0 && limit.order((9007199254740991)) != Order.greater
-                else throw InvalidFormLimits.invalid;
-        }
+        confirm fields >= 0
+            && files >= 0
+            && field_bytes >= 0
+            && file_bytes >= 0
+            && total_bytes >= 0
+            else throw InvalidArgument.because("a limit of a form must not be negative");
         self.fields = fields;
         self.files = files;
         self.field_bytes = field_bytes;
@@ -69,22 +67,7 @@ object FormLimits {
         self.total_bytes = total_bytes;
     }
 
-    // Bytes per text field.
-    field_bytes() is int {
-        field_bytes;
-    }
-
-    // Bytes per file.
-    file_bytes() is int {
-        file_bytes;
-    }
-
-    // Bytes in all.
-    total_bytes() is int {
-        total_bytes;
-    }
-
-    // The number of fields and of files.
+    // The limits.
     shows Limits {
         fields is int {
             fields;
@@ -93,1377 +76,789 @@ object FormLimits {
         files is int {
             files;
         }
-    }
-}
 
-// A negative limit.
-enum InvalidFormLimits is Error = (invalid);
-
-// A body that is not multipart/form-data; reason says why.
-enum InvalidMultipartForm is Error = (because(reason is string));
-
-// The form went over a limit; kind says which.
-enum FormLimitExceeded is Error = (kind(kind is string));
-
-// There are no more parts.
-enum MultipartFormEnded is Error = (ended);
-
-// The form was used after it was closed.
-enum MultipartFormClosed is Error = (closed);
-
-// The next part was asked for before the current one was read or closed.
-enum MultipartPartUnread is Error = (unread);
-
-// A file part without a file name.
-enum MissingFormFilename is Error = (missing);
-
-// A text field in a charset std does not decode.
-enum UnsupportedFormCharset is Error = (unsupported);
-
-// One part of a multipart form.
-role FormPart {
-    // The field name.
-    name() is string;
-    // Whether it is a file.
-    file() is bool;
-    // The file name; MissingFormFilename for a text field.
-    filename() is string;
-    // The part's own fields.
-    headers() is Headers;
-    // Its content.
-    body() is BodyReading;
-}
-
-// The parts of a form, one at a time.
-role MultipartParts {
-    // The next part; MultipartFormEnded after the last.
-    async part() is FormPart;
-    // Whether it was closed.
-    closed() is bool;
-    // Stops reading; the rest of the body is dropped.
-    close() is void;
-    // Waits for the reads still running to finish; then true.
-    async settled() is bool;
-}
-
-// A running read of a form that can be cancelled and waited for; used inside
-// http/form.
-role FormDraining {
-    // Stops it.
-    cancel() is void;
-    // Waits for it to finish.
-    async settled() is bool;
-}
-
-// Successful construction adopts the source; invalid boundary/limits do not.
-// Every parts() observes the same session, with one serialized current part.
-object ParsedMultipartForm {
-    has session is MultipartSession;
-
-    // Reads origin as parts between boundary lines, within limits.
-    ParsedMultipartForm(origin is BodyReading, boundary is string, limits is FormLimits) {
-        let checked = FormBoundary(boundary);
-        confirm !origin.closed() else throw MultipartFormClosed.closed;
-        session = MultipartSession(
-            MultipartState(origin: origin, boundary: checked.string(), limits: limits)
-        );
-    }
-
-    // The parts.
-    parts() is MultipartParts {
-        session;
-    }
-}
-
-hidden object FormBoundary {
-    has origin is string;
-
-    FormBoundary(origin is string) {
-        let bytes = Utf8Encoded(origin).bytes();
-        confirm bytes.size() > 0
-            && bytes.size() <= 70
-            && bytes.size() == origin.length()
-            && !origin.ends_with(" ")
-            else throw InvalidMultipartForm.because("boundary budget or ASCII grammar");
-        for bytes -> octet {
-            let code = octet.int();
-            let letter = (code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122)
-                || (code >= 48 && code <= 57);
-            let scalar = AsciiDecoded([octet]).string();
-            confirm letter || " '()+_,-./:=?".contains(scalar)
-                else throw InvalidMultipartForm.because("invalid boundary character");
+        field_bytes is int {
+            field_bytes;
         }
-        self.origin = origin;
-    }
 
-    string() is string {
-        origin;
-    }
-}
-
-// A fixed window retains at most marker+256 padding+closing/CRLF octets.
-// Search all candidates once per fill; safe bytes are cached between small
-// caller reads, avoiding a full-window scan for every requested byte.
-hidden object FormBoundarySpot {
-    has position, width is int;
-    has ending is bool;
-
-    FormBoundarySpot(position is int, width is int, ending is bool) {
-        self.position = position;
-        self.width = width;
-        self.ending = ending;
-    }
-
-    position() is int {
-        position;
-    }
-
-    width() is int {
-        width;
-    }
-
-    ending() is bool {
-        ending;
-    }
-}
-
-hidden object FormBoundarySearch {
-    has text, marker is string;
-    has initial, eof is bool;
-
-    FormBoundarySearch(text is string, marker is string, initial is bool, eof is bool) {
-        self.text = text;
-        self.marker = marker;
-        self.initial = initial;
-        self.eof = eof;
-    }
-
-    first() is @FormBoundarySpot {
-        let pieces = text.split(marker);
-        let offset = Atomic(0);
-        for (0..pieces.size() - 1) -> index {
-            let start = offset.value() + pieces[index].length();
-            offset.replace(start + marker.length());
-            if initial && start > 0 && (start < 2 || text.slice(start - 2, start) != "\r\n") {
-                next;
-            }
-            let after = start + marker.length();
-            let end = if text.length() - after > 260 {
-                after + 260;
-            }
-            else {
-                text.length();
-            };
-            let suffix = text.slice(after, end);
-            let closing = suffix.starts_with("--");
-            let position = Atomic(if closing {
-                2;
-            }
-            else {
-                0;
-            });
-            let padding = suffix.characters();
-            loop {
-                let at = position.value();
-                if at >= padding.size() || (padding[at].code() != 32 && padding[at].code() != 9) {
-                    last;
-                }
-                position.replace(at + 1);
-            }
-            let at = position.value();
-            if at - (if closing {
-                2;
-            }
-            else {
-                0;
-            }) > 256 {
-                throw InvalidMultipartForm.because("boundary padding budget");
-            }
-            if suffix.length() - at >= 2 && suffix.slice(at, at + 2) == "\r\n" {
-                return [
-                    FormBoundarySpot(
-                        position: start,
-                        width: marker.length() + at + 2,
-                        ending: closing
-                    )
-                ];
-            }
-            if closing && eof && after + at == text.length() {
-                return [
-                    FormBoundarySpot(position: start, width: marker.length() + at, ending: true)
-                ];
-            }
+        file_bytes is int {
+            file_bytes;
         }
-        [];
+
+        total_bytes is int {
+            total_bytes;
+        }
     }
 }
 
-hidden object MultipartSession does MultipartParts {
-    has state is MultipartState;
+// The parts of a form, one after another: a source for `for await`.
+object MultipartForm {
+    has source is FormSource;
 
-    MultipartSession(state is MultipartState) {
-        self.state = state;
+    // The form that request carries. HttpError.media_type when its Content-Type is not `multipart/form-data`.
+    MultipartForm(request is Request, limits is FormLimits = FormLimits()) {
+        let boundary = FormBoundary(request::Head::headers).string();
+        source = FormSource(request.body().reading(), boundary, limits);
     }
 
+    // The form in origin, whose parts stand between lines with boundary. The form closes origin.
+    MultipartForm(
+        origin is BodyReading,
+        boundary is string,
+        limits is FormLimits = FormLimits()
+    ) {
+        source = FormSource(origin, FormBoundary(boundary).string(), limits);
+    }
+
+    // The next part, or none after the last. What was not read of the part before is skipped.
+    async next() is Maybe<FormPart> {
+        await source.part();
+    }
+
+    // Whether the form was read to its end or closed.
     closed() is bool {
-        state.closed();
+        source.closed();
     }
 
+    // Stops reading; the rest of the body is dropped.
     close() is void {
-        state.close();
-    }
-
-    async settled() is bool {
-        await state.settled();
-    }
-
-    async part() is FormPart {
-        state.advance_allowed();
-        let group is FutureGroup<FormPart> = FutureGroup();
-        let registration = FormRegistration(state: state, operation: FormGroupDrain(group));
-        defer registration.close();
-        let cleanup = FormSettlement(group);
-        defer await cleanup.close();
-        let pending = state.next_part();
-        group.start(pending);
-        await pending;
+        source.close();
     }
 
     destroy {
-        state.close();
+        source.close();
     }
 }
 
-hidden object MultipartState {
-    has origin is BodyReading;
-    has boundary, marker is string;
-    has limits is FormLimits;
-    has field_limit, file_limit, total_limit is int;
-    has tail is Atomic<string>;
-    has wire, fields, files, serial, safe is Atomic<int>;
-    has current is Atomic<@MultipartFormPart>;
-    has spots is Atomic<@FormBoundarySpot>;
-    has active is Atomic<@FormDraining>;
-    has eof, initialized, closing, ended, stopped is Event;
-    has busy is Atomic<bool>;
-
-    MultipartState(origin is BodyReading, boundary is string, limits is FormLimits) {
-        self.origin = origin;
-        self.boundary = boundary;
-        marker = "\r\n--" + boundary;
-        self.limits = limits;
-        field_limit = limits.field_bytes();
-        file_limit = limits.file_bytes();
-        total_limit = limits.total_bytes();
-        tail = Atomic("");
-        wire = Atomic(0);
-        fields = Atomic(0);
-        files = Atomic(0);
-        serial = Atomic(0);
-        safe = Atomic(0);
-        let parts is @MultipartFormPart = [];
-        current = Atomic(parts);
-        let operations is @FormDraining = [];
-        active = Atomic(operations);
-        let found is @FormBoundarySpot = [];
-        spots = Atomic(found);
-        eof = Event();
-        initialized = Event();
-        closing = Event();
-        ended = Event();
-        stopped = Event();
-        busy = Atomic(false);
-    }
-
-    closed() is bool {
-        stopped.ready() || ended.ready();
-    }
-
-    register(operation is FormDraining) is void {
-        confirm active.value().size() == 0
-            else throw InvalidMultipartForm.because("concurrent form operation");
-        active.replace([operation]);
-    }
-
-    released() is void {
-        active.replace([]);
-    }
-
-    close() is void {
-        if !stopped.ready() {
-            stopped.set();
-            for active.value() -> operation {
-                operation.cancel();
-            }
-            origin.close();
-            tail.replace("");
-            spots.replace([]);
-        }
-    }
-
-    async settled() is bool {
-        let batch = active.value();
-        for batch -> operation {
-            await operation.settled();
-        }
-        true;
-    }
-
-    check() is void {
-        confirm !stopped.ready() else throw MultipartFormClosed.closed;
-    }
-
-    advance_allowed() is void {
-        if ended.ready() {
-            throw MultipartFormEnded.ended;
-        }
-        self.check();
-        for current.value() -> part {
-            confirm part.ended() else throw MultipartPartUnread.unread;
-        }
-    }
-
-    consume(count is int) is string {
-        let value = tail.value();
-        let result = value.slice(0, count);
-        tail.replace(value.slice(count, value.length()));
-        result;
-    }
-
-    async fill() is bool {
-        self.check();
-        if eof.ready() {
-            return false;
-        }
-        let remaining = total_limit - wire.value();
-        let limit = if remaining >= 8192 {
-            8192;
-        }
-        else {
-            remaining + 1;
-        };
-        let pending = origin.bytes(limit);
-        let bytes = await pending;
-        confirm bytes.size() <= limit
-            else throw InvalidReading.because("form source exceeded requested limit");
-        confirm bytes.size() <= remaining else throw FormLimitExceeded.kind("total_bytes");
-        wire.replace(wire.value() + bytes.size());
-        if bytes.size() == 0 {
-            eof.set();
-            return false;
-        }
-        tail.replace(tail.value() + Latin1Decoded(bytes).string());
-        true;
-    }
-
-    async initialize() is bool {
-        let discarded = Atomic(0);
-        loop {
-            let found = FormBoundarySearch(
-                text: tail.value(),
-                marker: "--" + boundary,
-                initial: true,
-                eof: eof.ready()
-            ).first();
-            if found.size() > 0 {
-                let spot = found[0];
-                confirm discarded.value() + spot.position() <= 8192
-                    else throw FormLimitExceeded.kind("preamble_bytes");
-                self.consume(spot.position() + spot.width());
-                if spot.ending() {
-                    closing.set();
-                }
-                initialized.set();
-                return true;
-            }
-            confirm !eof.ready()
-                else throw InvalidMultipartForm.because("missing opening boundary");
-            let retained = boundary.length() + 264;
-            let excess = tail.value().length() - retained;
-            if excess > 0 {
-                discarded.replace(discarded.value() + excess);
-                confirm discarded.value() <= 8192
-                    else throw FormLimitExceeded.kind("preamble_bytes");
-                self.consume(excess);
-            }
-            await self.fill();
-        }
-    }
-
-    async finish() is bool {
-        tail.replace("");
-        loop {
-            if eof.ready() {
-                last;
-            }
-            await self.fill();
-            tail.replace("");
-        }
-        ended.set();
-        origin.close();
-        true;
-    }
-
-    async metadata() is Headers {
-        loop {
-            let pieces = tail.value().split("\r\n\r\n");
-            if pieces.size() > 1 {
-                let size = pieces[0].length();
-                confirm size <= 16384 else throw FormLimitExceeded.kind("header_bytes");
-                let block = self.consume(size + 4);
-                return FormHeaders(block.slice(0, size)).headers();
-            }
-            confirm tail.value().length() <= 16387
-                else throw FormLimitExceeded.kind("header_bytes");
-            confirm !eof.ready() else throw InvalidMultipartForm.because("truncated part headers");
-            await self.fill();
-        }
-    }
-
-    async next_part() is FormPart {
-        confirm busy.compare_and_replace(false, true)
-            else throw InvalidMultipartForm.because("concurrent form operation");
-        let complete = Event();
-        let cleanup = FormOperationCleanup(state: self, busy: busy, complete: complete);
-        defer cleanup.close();
-        if !initialized.ready() {
-            await self.initialize();
-        }
-        if closing.ready() {
-            await self.finish();
-            complete.set();
-            throw MultipartFormEnded.ended;
-        }
-        let headers = await self.metadata();
-        let details = FormMetadata(headers);
-        let file = details.file();
-        let count = if file {
-            files.value() + 1;
-        }
-        else {
-            fields.value() + 1;
-        };
-        confirm count <= if file {
-            limits::Limits::files;
-        }
-        else {
-            limits::Limits::fields;
-        }
-            else throw FormLimitExceeded.kind(if file {
-            "files";
-        }
-        else {
-            "fields";
-        });
-        if file {
-            files.replace(count);
-        }
-        else {
-            fields.replace(count);
-        }
-        let id = serial.value();
-        serial.replace(id + 1);
-        let part = MultipartFormPart(owner: self, id: id, details: details, maximum: if file {
-            file_limit;
-        }
-        else {
-            field_limit;
-        });
-        current.replace([part]);
-        spots.replace([]);
-        safe.replace(0);
-        complete.set();
-        part;
-    }
-
-    async payload(part is MultipartFormPart, limit is int) is @byte {
-        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
-        self.check();
-        if part.ended() {
-            return [];
-        }
-        confirm current.value().size() == 1 && current.value()[0].id() == part.id()
-            else throw InvalidMultipartForm.because("part is no longer current");
-        confirm busy.compare_and_replace(false, true)
-            else throw InvalidMultipartForm.because("concurrent form operation");
-        let complete = Event();
-        let cleanup = FormOperationCleanup(state: self, busy: busy, complete: complete);
-        defer cleanup.close();
-        loop {
-            if safe.value() > 0 {
-                let count = if safe.value() < limit {
-                    safe.value();
-                }
-                else {
-                    limit;
-                };
-                part.charge(count);
-                let data = self.consume(count);
-                safe.replace(safe.value() - count);
-                complete.set();
-                return Latin1Encoded(data).bytes();
-            }
-            let found = spots.value();
-            if found.size() > 0 {
-                let spot = found[0];
-                self.consume(spot.width());
-                spots.replace([]);
-                if spot.ending() {
-                    closing.set();
-                }
-                part.finished();
-                complete.set();
-                return [];
-            }
-            let available = FormBoundarySearch(
-                text: tail.value(),
-                marker: marker,
-                initial: false,
-                eof: eof.ready()
-            ).first();
-            if available.size() > 0 {
-                let spot = available[0];
-                safe.replace(spot.position());
-                spots.replace(
-                    [FormBoundarySpot(position: 0, width: spot.width(), ending: spot.ending())]
-                );
-                next;
-            }
-            confirm !eof.ready() else throw InvalidMultipartForm.because("truncated part body");
-            let retained = marker.length() + 260;
-            let excess = tail.value().length() - retained;
-            if excess > 0 {
-                safe.replace(excess);
-                next;
-            }
-            await self.fill();
-        }
-    }
-}
-
-hidden object MultipartFormPart does FormPart {
-    has owner is MultipartState;
-    has id, maximum is int;
-    has details is FormMetadata;
-    has used is Atomic<int>;
-    has ending is Event;
-    has input is FormPartInput;
-
-    MultipartFormPart(owner is MultipartState, id is int, details is FormMetadata, maximum is int) {
-        self.owner = owner;
-        self.id = id;
-        self.details = details;
-        self.maximum = maximum;
-        used = Atomic(0);
-        ending = Event();
-        input = FormPartInput(part: self, owner: owner);
-    }
-
-    id() is int {
-        id;
-    }
-
-    name() is string {
-        details.name();
-    }
-
-    file() is bool {
-        details.file();
-    }
-
-    filename() is string {
-        details.filename();
-    }
-
-    headers() is Headers {
-        details.headers();
-    }
-
-    body() is BodyReading {
-        input;
-    }
-
-    ended() is bool {
-        ending.ready();
-    }
-
-    finished() is void {
-        ending.set();
-    }
-
-    charge(count is int) is void {
-        confirm count <= maximum - used.value()
-            else throw FormLimitExceeded.kind(if details.file() {
-            "file_bytes";
-        }
-        else {
-            "field_bytes";
-        });
-        used.replace(used.value() + count);
-    }
-}
-
-hidden object FormPartInput does BodyReading {
-    has part is MultipartFormPart;
-    has owner is MultipartState;
-    has stopped is Event;
-
-    FormPartInput(part is MultipartFormPart, owner is MultipartState) {
-        self.part = part;
-        self.owner = owner;
-        stopped = Event();
-    }
-
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
-
-    close() is void {
-        if !stopped.ready() {
-            stopped.set();
-            if !part.ended() {
-                owner.close();
-            }
-        }
-    }
-
-    trailers() is Headers {
-        confirm part.ended()
-            else throw InvalidMultipartForm.because("part trailers unavailable before EOF");
-        Headers();
-    }
-
-    async bytes(limit is int) is @byte {
-        confirm !stopped.ready() else throw BodyClosed.closed;
-        let group is FutureGroup<@byte> = FutureGroup();
-        let registration = FormRegistration(state: owner, operation: FormGroupDrain(group));
-        defer registration.close();
-        let cleanup = FormSettlement(group);
-        defer await cleanup.close();
-        let pending = owner.payload(part, limit);
-        group.start(pending);
-        await pending;
-    }
-}
-
-hidden object FormHeaders {
+// One part of a form: a field or a file. Its content can be read once, until the form goes on to the next part.
+object FormPart {
+    has name is string;
+    has filename is Maybe<string>;
     has fields is Headers;
+    has content is BodyReading;
+    has opened is Atomic<bool>;
 
-    FormHeaders(origin is string) {
-        let lines = origin.split("\r\n");
-        confirm lines.size() <= 64 else throw FormLimitExceeded.kind("header_fields");
-        let entries is @Header = lines.map() -> line {
-            confirm line != ""
-                && line.length() <= 8192
-                && !line.starts_with(" ")
-                && !line.starts_with("\t")
-                else throw InvalidMultipartForm.because("part header line or folding");
-            let pieces = line.split(":");
-            confirm pieces.size() > 1 else throw InvalidMultipartForm.because("part header colon");
-            let name = pieces[0];
-            let value = line.slice(name.length() + 1, line.length());
-            try {
-                Header(name: HeaderName(name), value: value);
-            }
-            catch e is Error {
-                throw InvalidMultipartForm.because("invalid part header");
-            }
-        };
-        fields = Headers(entries: entries, limits: HeaderLimits(64, 16384));
+    // A part called name with the content of body: a file when it has a filename. headers are its own fields.
+    FormPart(
+        name is string,
+        body is BodyReading,
+        filename is Maybe<string> = Maybe<string>.none,
+        headers is Headers = Headers()
+    ) {
+        self.name = name;
+        self.filename = filename;
+        fields = headers;
+        content = body;
+        opened = Atomic(false);
     }
 
+    // The name of the field, and that of the file when the part is one.
+    shows Part {
+        name is string {
+            name;
+        }
+
+        filename is Maybe<string> {
+            filename;
+        }
+    }
+
+    // The part's own header fields, such as the Content-Type that the client gives a file.
     headers() is Headers {
         fields;
     }
-}
 
-hidden object FormDispositionRules {
-    FormDispositionRules(origin is string) {
-        let quoted = Atomic(false);
-        let escaped = Atomic(false);
-        let start = Atomic(0);
-        // Code points, compared by code (#168); their indexes are the
-        // string's, so the name slices stay the same.
-        let characters = origin.characters();
-        for (0..characters.size()) -> index {
-            let code = characters[index].code();
-            if escaped.value() {
-                escaped.replace(false);
-                next;
-            }
-            if quoted.value() && code == 92 {
-                escaped.replace(true);
-                next;
-            }
-            if code == 34 {
-                quoted.replace(!quoted.value());
-                next;
-            }
-            if !quoted.value() && code == 59 {
-                start.replace(index + 1);
-            }
-            if !quoted.value() && code == 61 {
-                let name = Header(name: HeaderName("x"), value: origin.slice(start.value(), index))
-                    .value();
-                confirm !name.contains("*")
-                    else throw InvalidMultipartForm.because(
-                        "extended disposition parameters are forbidden"
-                    );
-            }
-        }
-    }
-}
-
-hidden object FormMetadata {
-    has name is string;
-    has filename is @string;
-    has headers is Headers;
-
-    FormMetadata(headers is Headers) {
-        let dispositions = headers.values(HeaderName("content-disposition"));
-        confirm dispositions.size() == 1
-            else throw InvalidMultipartForm.because("one form-data disposition required");
-        let raw = dispositions.item(0);
-        FormDispositionRules(raw);
-        let disposition = try {
-            FormDisposition(raw);
-        }
-        catch e is Error {
-            throw InvalidMultipartForm.because("invalid disposition");
-        };
-        confirm disposition.kind() == "form-data"
-            else throw InvalidMultipartForm.because("form-data disposition required");
-        let parameters = disposition.parameters();
-        let names = parameters.values("name");
-        let filenames = parameters.values("filename");
-        confirm names.size() == 1 && filenames.size() <= 1
-            else throw InvalidMultipartForm.because("name/filename cardinality");
-        name = FormMetadataText(origin: names[0], maximum: 256).string();
-        let files is @string = (0..filenames.size()).map() -> index {
-            FormMetadataText(origin: filenames[index], maximum: 1024).string();
-        };
-        filename = files;
-        confirm !headers.membership(HeaderName("Content-Transfer-Encoding"))
-            else throw InvalidMultipartForm.because("form transfer encoding unsupported");
-        let types = headers.values(HeaderName("content-type"));
-        confirm types.size() <= 1
-            else throw InvalidMultipartForm.because("duplicate part content type");
-        if types.size() == 1 {
-            try {
-                MediaType(origin: types.item(0), limits: MediaTypeLimits(16, 16384));
-            }
-            catch e is Error {
-                throw InvalidMultipartForm.because("invalid part content type");
-            }
-        }
-        self.headers = headers;
+    // The content as it comes, to read in pieces.
+    body() is BodyReading {
+        self.reading();
     }
 
-    name() is string {
-        name;
-    }
-
-    file() is bool {
-        filename.size() == 1;
-    }
-
-    filename() is string {
-        confirm filename.size() == 1 else throw MissingFormFilename.missing;
-        filename[0];
-    }
-
-    headers() is Headers {
-        headers;
-    }
-}
-
-// RFC7578 disposition: ASCII tokens, byte-preserving quoted parameter values.
-// General mail MIME is intentionally stricter ASCII and is not weakened here.
-hidden object FormParameter {
-    has name, value is string;
-
-    FormParameter(name is string, value is string) {
-        self.name = name;
-        self.value = value;
-    }
-
-    name() is string {
-        name;
-    }
-
-    value() is string {
-        value;
-    }
-}
-
-hidden object FormDisposition {
-    has kind is string;
-    has entries is @FormParameter;
-
-    FormDisposition(origin is string) {
-        let parser = FormDispositionScan(origin);
-        kind = MimeToken(parser.token()).string();
-        let parameters is @FormParameter = [];
-        let collected = Atomic(parameters);
-        loop {
-            parser.space();
-            if parser.ended() {
-                last;
-            }
-            confirm parser.scalar() == ";"
-                else throw InvalidMultipartForm.because("disposition separator");
-            parser.advance();
-            parser.space();
-            let name = MimeToken(parser.token()).string();
-            parser.space();
-            confirm parser.scalar() == "="
-                else throw InvalidMultipartForm.because("disposition assignment");
-            parser.advance();
-            parser.space();
-            let value = if parser.scalar() == "\"" {
-                parser.quoted();
-            }
-            else {
-                parser.token();
-            };
-            confirm collected.value().size() < 16
-                else throw FormLimitExceeded.kind("disposition_parameters");
-            let old = collected.value();
-            let updated is @FormParameter = old + [FormParameter(name: name, value: value)];
-            collected.replace(updated);
-        }
-        entries = collected.value();
-    }
-
-    kind() is string {
-        kind;
-    }
-
-    parameters() is FormDisposition {
-        self;
-    }
-
-    values(name is string) is @string {
-        let found = entries.filter() -> entry {
-            entry.name() == name;
-        };
-        let results is @string = found.map() -> entry {
-            entry.value();
-        };
-        results;
-    }
-}
-
-hidden object FormDispositionScan {
-    has origin is string;
-    has position is Atomic<int>;
-
-    FormDispositionScan(origin is string) {
-        self.origin = origin;
-        position = Atomic(0);
-    }
-
-    ended() is bool {
-        position.value() == origin.length();
-    }
-
-    scalar() is string {
-        confirm !self.ended() else throw InvalidMultipartForm.because("unfinished disposition");
-        origin.slice(position.value(), position.value() + 1);
-    }
-
-    advance() is void {
-        position.replace(position.value() + 1);
-    }
-
-    space() is void {
-        loop {
-            if self.ended() {
-                last;
-            }
-            let scalar = self.scalar();
-            if scalar != " " && scalar != "\t" {
-                last;
-            }
-            self.advance();
-        }
-    }
-
-    token() is string {
-        let start = position.value();
-        loop {
-            if self.ended() || !MimeCharacter(self.scalar()).token() {
-                last;
-            }
-            self.advance();
-        }
-        confirm position.value() > start
-            else throw InvalidMultipartForm.because("disposition token");
-        origin.slice(start, position.value());
-    }
-
-    quoted() is string {
-        self.advance();
-        let value = Atomic("");
-        loop {
-            let scalar = self.scalar();
-            self.advance();
-            if scalar == "\"" {
-                return value.value();
-            }
-            let actual = if scalar == "\\" {
-                let escaped = self.scalar();
-                self.advance();
-                escaped;
-            }
-            else {
-                scalar;
-            };
-            value.replace(value.value() + actual);
-        }
-    }
-}
-
-hidden object FormMetadataText {
-    has value is string;
-
-    FormMetadataText(origin is string, maximum is int) {
-        let bytes = Latin1Encoded(origin).bytes();
-        confirm bytes.size() <= maximum else throw FormLimitExceeded.kind("metadata_bytes");
-        value = try {
-            Utf8Decoded(bytes).string();
-        }
-        catch e is Error {
-            throw InvalidMultipartForm.because("metadata must be UTF8");
-        };
-    }
-
-    string() is string {
-        value;
-    }
-}
-
-// A text field of a multipart form.
-object FormText {
-    has part is FormPart;
-    has charset is string;
-    has maximum is int;
-
-    // part in the charset its Content-Type names (UTF-8 otherwise, as browsers send it), at most
-    // 1 MiB.
-    FormText(part is FormPart) {
-        self.part = part;
-        charset = FormTextCharset(part.headers()).string();
-        maximum = 1048576;
-        confirm !part.file() else throw InvalidMultipartForm.because("file is not a text field");
-    }
-
-    // part in charset, at most maximum bytes (1 MiB at most).
-    FormText(part is FormPart, charset is string, maximum is int) {
-        confirm !part.file() && maximum >= 0 && maximum <= 1048576
-            else throw InvalidMultipartForm.because("text field projection limit");
-        self.part = part;
-        self.charset = charset;
-        self.maximum = maximum;
-        let declared = FormTextCharset(part.headers());
-        if declared.declared() {
-            confirm FormCharset(charset).name() == FormCharset(declared.string()).name()
-                else throw UnsupportedFormCharset.unsupported;
-        }
-        FormCharset(charset);
-    }
-
-    // The text.
-    async text() is string {
-        let input = part.body();
+    // The whole content.
+    async bytes() is @byte {
+        let input = self.reading();
         defer input.close();
-        let text = Atomic("");
-        loop {
-            let remaining = maximum - text.value().length();
-            let limit = if remaining >= 8192 {
-                8192;
-            }
-            else {
-                remaining + 1;
-            };
-            let pending = input.bytes(limit);
-            let bytes = await pending;
-            confirm bytes.size() <= remaining else throw FormLimitExceeded.kind("text_bytes");
-            if bytes.size() == 0 {
-                last;
-            }
-            text.replace(text.value() + Latin1Decoded(bytes).string());
-        }
-        FormCharset(charset).decoded(Latin1Encoded(text.value()).bytes());
+        await ReadUntilEnd(origin: FormContent(input), limit: 9007199254740991).bytes();
     }
-}
 
-hidden object FormTextCharset {
-    has declared is bool;
-    has value is string;
-
-    FormTextCharset(headers is Headers) {
-        let types = headers.values(HeaderName("content-type"));
-        declared = false;
-        let selected = if types.size() == 1 {
-            let type = MediaType(types.item(0));
-            confirm type::Type::type == "text" else throw UnsupportedFormCharset.unsupported;
-            let charsets = type.parameters().values("charset");
-            confirm charsets.size() <= 1 else throw UnsupportedFormCharset.unsupported;
-            if charsets.size() == 1 {
-                self.declared = true;
-                charsets.item(0);
+    // The whole content as text, in the charset that the part names, or in charset when it names none. Browsers name none and
+    // send the text in the encoding of the page.
+    async text(charset is string = "UTF-8") is string {
+        let named = match fields.maybe("Content-Type").text() {
+            case Maybe.some(type) {
+                MediaType(type).parameter("charset") else charset;
             }
             else {
-                "UTF-8";
+                charset;
             }
-        }
-        else {
-            "UTF-8";
         };
-        FormCharset(selected);
-        value = selected;
-    }
-
-    declared() is bool {
-        declared;
-    }
-
-    string() is string {
-        value;
-    }
-}
-
-hidden object FormCharset {
-    has charset is string;
-
-    FormCharset(charset is string) {
-        let key = Header(name: HeaderName("x"), value: charset).value();
-        let lower = HttpAsciiLowercase(key).string();
-        confirm lower == "utf-8" || lower == "us-ascii" || lower == "iso-8859-1"
-            else throw UnsupportedFormCharset.unsupported;
-        self.charset = lower;
-    }
-
-    name() is string {
-        charset;
-    }
-
-    decoded(bytes is @byte) is string {
-        if charset == "utf-8" {
-            Utf8Decoded(bytes).string();
+        let content = await self.bytes();
+        try {
+            Charset(named).decoded(content);
         }
-        else {
-            if charset == "us-ascii" {
-                AsciiDecoded(bytes).string();
-            }
-            else {
-                Latin1Decoded(bytes).string();
-            }
+        catch failure is EncodingError {
+            throw HttpError.message("the part " + name + " is not text: " + failure.text());
         }
     }
-}
 
-// This field-only format deliberately materializes at most 1 MiB of wire data.
-// Its single lazy Future owns the body and returns immutable ordered parameters.
-object ParsedUrlEncodedForm {
-    has origin is BodyReading;
-    has limits is FormLimits;
-    has pending is Atomic<@Future<QueryParameters>>;
-
-    // Reads origin as a URL-encoded form, within limits.
-    ParsedUrlEncodedForm(origin is BodyReading, limits is FormLimits) {
-        confirm !origin.closed() else throw MultipartFormClosed.closed;
-        self.origin = origin;
-        self.limits = limits;
-        let empty is @Future<QueryParameters> = [];
-        pending = Atomic(empty);
-    }
-
-    // The fields, in order.
-    async parameters() is QueryParameters {
-        let task = self.operation();
-        await task;
-    }
-
-    // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
-
-    // Stops reading.
-    close() is void {
-        for pending.value() -> task {
-            task.cancel();
-        }
-        origin.close();
-    }
-
-    destroy {
-        self.close();
-    }
-
-    // Reads the fields now; parameters() is the usual call.
-    async read() is QueryParameters {
-        defer origin.close();
-        let maximum = limits.total_bytes();
-        let cap = if maximum < 1048576 {
-            maximum;
-        }
-        else {
-            1048576;
-        };
-        let text = Atomic("");
-        loop {
-            let remaining = cap - text.value().length();
-            let limit = if remaining >= 8192 {
-                8192;
-            }
-            else {
-                remaining + 1;
-            };
-            let reading = origin.bytes(limit);
-            let bytes = await reading;
-            confirm bytes.size() <= limit
-                else throw InvalidReading.because("form source exceeded requested limit");
-            confirm bytes.size() <= remaining else throw FormLimitExceeded.kind("total_bytes");
-            if bytes.size() == 0 {
-                last;
-            }
-            text.replace(text.value() + Latin1Decoded(bytes).string());
-        }
-        let parameters = try {
-            ParsedForm(
-                origin: Latin1Encoded(text.value()).bytes(),
-                maximum_parameters: limits::Limits::fields,
-                maximum_bytes: cap
-            ).parameters();
-        }
-        catch e is QueryLimitExceeded {
-            throw FormLimitExceeded.kind("fields");
-        };
-        let entries = parameters.entries();
-        let field_limit = limits.field_bytes();
-        for (0..entries.size()) -> index {
-            let entry = entries.item(index);
-            confirm Utf8Encoded(entry.value()).bytes().size() <= field_limit
-                else throw FormLimitExceeded.kind("field_bytes");
-            confirm Utf8Encoded(entry.name()).bytes().size() <= 256
-                else throw FormLimitExceeded.kind("metadata_bytes");
-        }
-        parameters;
-    }
-
-    hidden operation() is Future<QueryParameters> {
-        let known = pending.value();
-        if known.size() > 0 {
-            known[0];
-        }
-        else {
-            let task = self.read();
-            pending.replace([task]);
-            task;
-        }
-    }
-}
-
-// Only an explicit caller-selected directory/prefix can acquire a spool. The
-// returned TemporaryFile owns deletion/preservation; cancellation deletes it.
-hidden object FormFileSpooling {
-    has part is FormPart;
-    has directory is DirectoryLocating;
-    has prefix is string;
-    has pending is Atomic<@Future<TemporaryFile>>;
-
-    FormFileSpooling(part is FormPart, directory is DirectoryLocating, prefix is string) {
-        confirm part.file()
-            else throw InvalidMultipartForm.because("only file parts can be spooled");
-        self.part = part;
-        self.directory = directory;
-        self.prefix = prefix;
-        let empty is @Future<TemporaryFile> = [];
-        pending = Atomic(empty);
-    }
-
-    async file() is TemporaryFile {
-        let task = self.operation();
-        await task;
-    }
-
-    async copy() is TemporaryFile {
-        let input = part.body();
+    // The content in file, a new temporary one unless given, ready to be read from its start. The file is closed when reading the
+    // part fails.
+    async saved(file is TemporaryFile = TemporaryFile()) is TemporaryFile {
+        let keeping = FormFile(file);
+        defer keeping.close();
+        let input = self.reading();
         defer input.close();
-        let file = TemporaryFile(directory: directory, prefix: prefix);
-        let complete = Event();
-        let guard = FormSpoolCleanup(file: file, complete: complete);
-        defer guard.close();
         loop {
-            let reading = input.bytes(8192);
-            let bytes = await reading;
-            if bytes.size() == 0 {
-                last;
-            }
-            file.write(bytes);
+            let piece = await input.bytes(65536);
+            last if piece.size() == 0;
+            file.write(piece);
         }
-        file.flush();
-        complete.set();
+        file.seek(0);
+        keeping.keep();
         file;
     }
 
-    hidden operation() is Future<TemporaryFile> {
-        let known = pending.value();
-        if known.size() > 0 {
-            known[0];
-        }
-        else {
-            let task = self.copy();
-            pending.replace([task]);
-            task;
-        }
+    hidden reading() is BodyReading {
+        confirm opened.compare_and_replace(false, true)
+            else throw InvalidState.because("the part " + name + " was read before");
+        content;
     }
 }
 
-hidden object FormSpoolCleanup {
-    has file is TemporaryFile;
-    has complete is Event;
+// A body as a source of bytes. How long it may be is known to the body itself.
+hidden object FormContent does AsyncReading {
+    has body is BodyReading;
 
-    FormSpoolCleanup(file is TemporaryFile, complete is Event) {
+    FormContent(body is BodyReading) {
+        self.body = body;
+    }
+
+    async bytes(limit is int) is @byte {
+        await body.bytes(limit);
+    }
+}
+
+// Closes a file unless it is to be kept.
+hidden object FormFile {
+    has file is TemporaryFile;
+    has kept is Atomic<bool>;
+
+    FormFile(file is TemporaryFile) {
         self.file = file;
-        self.complete = complete;
+        kept = Atomic(false);
+    }
+
+    keep() is void {
+        kept.replace(true);
     }
 
     close() is void {
-        if !complete.ready() {
+        if !kept.value() {
             file.close();
         }
     }
 }
 
-// The session owns only its one active logical operation. Close cancels that
-// group's nested physical read even if a custom source close does not wake it.
-hidden object FormGroupDrain<T> does FormDraining {
-    has group is FutureGroup<T>;
+// The content of one part. Closing it leaves the rest for the form to skip.
+hidden object FormPartReading does BodyReading {
+    has source is FormSource;
+    has number, maximum is int;
+    has kind is string;
+    has used is Atomic<int>;
+    has ended, stopped is Atomic<bool>;
 
-    FormGroupDrain(group is FutureGroup<T>) {
-        self.group = group;
+    FormPartReading(source is FormSource, number is int, maximum is int, kind is string) {
+        self.source = source;
+        self.number = number;
+        self.maximum = maximum;
+        self.kind = kind;
+        used = Atomic(0);
+        ended = Atomic(false);
+        stopped = Atomic(false);
     }
 
-    cancel() is void {
-        group.cancel();
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        if ended.value() {
+            return [];
+        }
+        let piece = await source.piece(number, limit);
+        ended.replace(piece.size() == 0);
+        used.replace(used.value() + piece.size());
+        confirm used.value() <= maximum else throw HttpError.too_many(kind);
+        piece;
     }
 
-    async settled() is bool {
-        await group.wait();
-        true;
+    trailers() is Headers {
+        confirm ended.value()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        Headers();
     }
-}
 
-hidden object FormRegistration {
-    has state is MultipartState;
-
-    FormRegistration(state is MultipartState, operation is FormDraining) {
-        self.state = state;
-        state.register(operation);
+    closed() is bool {
+        stopped.value();
     }
 
     close() is void {
-        state.released();
+        stopped.replace(true);
     }
 }
 
-hidden object FormOperationCleanup {
-    has state is MultipartState;
-    has busy is Atomic<bool>;
-    has complete is Event;
+// The body as it is read: the bytes that came and were not given out, and what is known about them.
+hidden object FormSource {
+    has origin is BodyReading;
+    has limits is FormLimits;
+    // CRLF, two hyphens and the boundary. A line break is put before the body, so its first delimiter has this form too.
+    has marker is @byte;
+    has held is Atomic<@byte>;
+    // held is given out up to `at` and is content of the part up to `known`, where a delimiter of `width` bytes stands; 0 when
+    // none is found yet.
+    has at, known, width is Atomic<int>;
+    has taken, number, fields, files is Atomic<int>;
+    // The body has no more bytes; the part is read to its end; the last delimiter is behind; there are no more parts.
+    has over, between, closing, ended, stopped, busy is Atomic<bool>;
 
-    FormOperationCleanup(state is MultipartState, busy is Atomic<bool>, complete is Event) {
-        self.state = state;
+    FormSource(origin is BodyReading, boundary is string, limits is FormLimits) {
+        self.origin = origin;
+        self.limits = limits;
+        marker = Utf8Encoded("\r\n--" + boundary).bytes();
+        held = Atomic(Utf8Encoded("\r\n").bytes());
+        at = Atomic(0);
+        known = Atomic(0);
+        width = Atomic(0);
+        taken = Atomic(0);
+        number = Atomic(0);
+        fields = Atomic(0);
+        files = Atomic(0);
+        over = Atomic(false);
+        between = Atomic(false);
+        closing = Atomic(false);
+        ended = Atomic(false);
+        stopped = Atomic(false);
+        busy = Atomic(false);
+    }
+
+    closed() is bool {
+        stopped.value() || ended.value();
+    }
+
+    close() is void {
+        if !stopped.value() {
+            stopped.replace(true);
+            origin.close();
+        }
+    }
+
+    // The next part, after the rest of the one before.
+    async part() is Maybe<FormPart> {
+        if ended.value() {
+            return Maybe<FormPart>.none;
+        }
+        let turn = self.turn();
+        defer turn.close();
+        number.replace(number.value() + 1);
+        loop {
+            last if between.value();
+            await self.content(65536);
+        }
+        if closing.value() {
+            // What stands after the last delimiter means nothing, but the connection is good for another request only without it.
+            loop {
+                at.replace(held.value().size());
+                last if over.value();
+                await self.fill();
+            }
+            ended.replace(true);
+            turn.done();
+            self.close();
+            return Maybe<FormPart>.none;
+        }
+        let headers = await self.headers();
+        let about = FormDisposition(headers);
+        let field = about.filename() == Maybe<string>.none;
+        if field {
+            fields.replace(fields.value() + 1);
+            confirm fields.value() <= limits::Limits::fields
+                else throw HttpError.too_many("fields");
+        }
+        else {
+            files.replace(files.value() + 1);
+            confirm files.value() <= limits::Limits::files else throw HttpError.too_many("files");
+        }
+        between.replace(false);
+        turn.done();
+        let body = FormPartReading(
+            source: self,
+            number: number.value(),
+            maximum: if field: limits::Limits::field_bytes else: limits::Limits::file_bytes,
+            kind: if field: "field bytes" else: "file bytes"
+        );
+        Maybe.some(
+            FormPart(name: about.name(), body: body, filename: about.filename(), headers: headers)
+        );
+    }
+
+    // At most limit bytes of the part with this number; [] at its end.
+    async piece(asked is int, limit is int) is @byte {
+        confirm asked == number.value()
+            else throw InvalidState.because("the form has gone on to its next part");
+        let turn = self.turn();
+        defer turn.close();
+        let bytes = await self.content(limit);
+        turn.done();
+        bytes;
+    }
+
+    hidden turn() is FormTurn {
+        confirm !stopped.value() else throw InvalidState.because("the form is closed");
+        confirm busy.compare_and_replace(false, true)
+            else throw InvalidState.because("another task is reading the form");
+        FormTurn(source: self, busy: busy);
+    }
+
+    // At most limit bytes up to the next delimiter; [] there, with the delimiter behind.
+    hidden async content(limit is int) is @byte {
+        loop {
+            let start = at.value();
+            let ready = known.value() - start;
+            if ready > 0 {
+                let end = start + (if ready < limit: ready else: limit);
+                at.replace(end);
+                return held.value().slice(start, end);
+            }
+            if width.value() > 0 {
+                at.replace(start + width.value());
+                known.replace(at.value());
+                width.replace(0);
+                between.replace(true);
+                return [];
+            }
+            if !self.sought() {
+                await self.fill();
+            }
+        }
+    }
+
+    // Looks for the delimiter after what is known, and says whether more is known now.
+    hidden sought() is bool {
+        let bytes = held.value();
+        let start = at.value();
+        let place = bytes_find(bytes, marker, start);
+        if place < 0 {
+            let certain = bytes.size() - marker.size() + 1;
+            if certain <= start {
+                return false;
+            }
+            known.replace(certain);
+            return true;
+        }
+        let after = place + marker.size();
+        let end = if bytes.size() < after + 260: bytes.size() else: after + 260;
+        let rest = Latin1Decoded(bytes.slice(after, end)).string();
+        if rest =~ m/^(?<line>(?:--)?[ \t]{0,256}\r\n)/ {
+            return self.delimited(place, line);
+        }
+        if over.value() && rest =~ m/^(?<line>--[ \t]{0,256})$/ {
+            return self.delimited(place, line);
+        }
+        if !over.value() && rest =~ m/^(?:-|--)?[ \t]{0,256}\r?$/ {
+            known.replace(place);
+            return place > start;
+        }
+        // The boundary with other text after it is content.
+        known.replace(place + 1);
+        true;
+    }
+
+    hidden delimited(place is int, line is string) is bool {
+        known.replace(place);
+        width.replace(marker.size() + line.length());
+        closing.replace(line.starts_with("--"));
+        true;
+    }
+
+    // Takes more bytes of the body in.
+    hidden async fill() is void {
+        confirm !over.value()
+            else throw HttpError.message("the form ends before its last boundary");
+        let maximum = limits::Limits::total_bytes;
+        let left = maximum - taken.value();
+        let bytes = await origin.bytes(if left < 65536: left + 1 else: 65536);
+        confirm bytes.size() <= left else throw HttpError.body_limit(maximum);
+        over.replace(bytes.size() == 0);
+        taken.replace(taken.value() + bytes.size());
+        held.replace(bytes_join(held.value(), at.value(), bytes));
+        at.replace(0);
+        known.replace(0);
+    }
+
+    // The header fields of a part, up to the empty line.
+    hidden async headers() is Headers {
+        let blank = Utf8Encoded("\r\n\r\n").bytes();
+        loop {
+            let start = at.value();
+            let bytes = held.value();
+            let place = bytes_find(bytes, blank, start);
+            confirm (if place < 0: bytes.size() - 3 else: place) - start <= 16384
+                else throw HttpError.too_many("header bytes");
+            if place >= 0 {
+                at.replace(place + blank.size());
+                known.replace(at.value());
+                return self.fields(Latin1Decoded(bytes.slice(start, place)).string());
+            }
+            await self.fill();
+        }
+    }
+
+    hidden fields(text is string) is Headers {
+        let fields is @Header = text.split("\r\n").map() -> line {
+            confirm line =~ m/^(?<name>[^: \t]+):(?<value>.*)$/s
+                else throw HttpError.message("a part has a line that is not a header field");
+            Header(name: name, value: value);
+        };
+        Headers(fields: fields, limits: HeaderLimits(64, 16384));
+    }
+}
+
+// One step of reading a form. A step that did not come to its end, because it failed or was cancelled, closes the form.
+hidden object FormTurn {
+    has source is FormSource;
+    has busy, whole is Atomic<bool>;
+
+    FormTurn(source is FormSource, busy is Atomic<bool>) {
+        self.source = source;
         self.busy = busy;
-        self.complete = complete;
+        whole = Atomic(false);
+    }
+
+    done() is void {
+        whole.replace(true);
     }
 
     close() is void {
         busy.replace(false);
-        if !complete.ready() {
-            state.close();
+        if !whole.value() {
+            source.close();
         }
     }
 }
 
-hidden object FormSettlement<T> {
-    has group is FutureGroup<T>;
+// What the parts of a form stand between.
+hidden object FormBoundary {
+    has text is string;
 
-    FormSettlement(group is FutureGroup<T>) {
-        self.group = group;
+    // The one that a Content-Type names.
+    FormBoundary(headers is Headers) {
+        let given = headers.maybe("Content-Type").text() else "";
+        let type = MediaType(given);
+        confirm type::Type::name == "multipart/form-data" else throw HttpError.media_type(given);
+        let named = type.parameter("boundary") else "";
+        confirm named =~ m/^[A-Za-z0-9'()+_,.\/:=? -]{0,69}[A-Za-z0-9'()+_,.\/:=?-]$/
+            else throw HttpError.message(
+                "the Content-Type of the form has no boundary, or one that cannot be"
+            );
+        text = named;
     }
 
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
+    // The one a program gives.
+    FormBoundary(text is string) {
+        confirm text =~ m/^[A-Za-z0-9'()+_,.\/:=? -]{0,69}[A-Za-z0-9'()+_,.\/:=?-]$/
+            else throw InvalidArgument.because("not a boundary of a form: " + text);
+        self.text = text;
+    }
+
+    string() is string {
+        text;
     }
 }
 
-test "multipart boundary is bounded ASCII, including quoted MIME spaces" {
-    test.is(FormBoundary("a b").string(), "a b");
+// The Content-Disposition of a part: `form-data; name="photo"; filename="cat.jpg"`. Browsers write the names in the encoding of
+// the page and a quote as %22 (WHATWG HTML 4.10.21.8).
+hidden object FormDisposition {
+    has name is string;
+    has filename is Maybe<string>;
+
+    FormDisposition(fields is Headers) {
+        let written = fields.values("Content-Disposition");
+        confirm written.size() == 1
+            && written[0] =~ m/^form-data(?:[ \t]*;[ \t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]*=[ \t]*(?:[^ \t";]+|"(?:[^"\\]|\\.)*"))*[ \t]*;?$/i
+            else throw HttpError.message(
+                "a part of a form needs one Content-Disposition: form-data"
+            );
+        let empty is %string:string = [:];
+        let given = Atomic(empty);
+        for written[0] =~ m/;[ \t]*(?<word>[^ \t=;"]+)[ \t]*=[ \t]*(?:(?<token>[^ \t";]+)|"(?<quoted>(?:[^"\\]|\\.)*)")/g -> found {
+            let word = found.text("word").lower();
+            confirm word != "filename*" && !given.value().has(word)
+                else throw HttpError.message(
+                    "a part of a form cannot have this parameter here: " + word
+                );
+            let value = found.maybe("token").text() else found.text("quoted") =~ s/\\(["\\])/$1/g;
+            given.replace(given.value() + [word: value]);
+        }
+        confirm given.value().has("name")
+            else throw HttpError.message("a part of a form has no name");
+        name = FormName(given.value()["name"]).string();
+        filename = if given.value().has("filename") {
+            Maybe.some(FormName(given.value()["filename"]).string());
+        }
+        else {
+            Maybe<string>.none;
+        };
+    }
+
+    name() is string {
+        name;
+    }
+
+    filename() is Maybe<string> {
+        filename;
+    }
+}
+
+// A name as the bytes of the body have it, one character for each.
+hidden object FormName {
+    has text is string;
+
+    FormName(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        let name = try {
+            Utf8Decoded(Latin1Encoded(text).bytes()).string();
+        }
+        catch e is EncodingError {
+            throw HttpError.message("a name in the form is not UTF-8");
+        };
+        name.replace("%22", "\"");
+    }
+}
+
+// What reading a form came to: its parts, each as `name[file]=content`, or the error.
+hidden object FormShown {
+    has form is MultipartForm;
+
+    FormShown(form is MultipartForm) {
+        self.form = form;
+    }
+
+    async string() is string {
+        let shown = Atomic("");
+        try {
+            for await form -> part {
+                let file = match part::Part::filename {
+                    case Maybe.some(name) {
+                        "[" + name + "]";
+                    }
+                    else {
+                        "";
+                    }
+                };
+                shown.replace(
+                    shown.value() + part::Part::name + file + "=" + await part.text() + ";"
+                );
+            }
+        }
+        catch failure is HttpError {
+            return shown.value() + " " + failure.text();
+        }
+        shown.value();
+    }
+}
+
+// A body that comes in pieces of size bytes.
+hidden object SlowBody does BodyReading {
+    has bytes is @byte;
+    has size is int;
+    has at is Atomic<int>;
+    has stopped is Atomic<bool>;
+
+    SlowBody(text is string, size is int) {
+        bytes = Utf8Encoded(text).bytes();
+        self.size = size;
+        at = Atomic(0);
+        stopped = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        let start = at.value();
+        let asked = if limit < size: limit else: size;
+        let end = if start + asked < bytes.size(): start + asked else: bytes.size();
+        at.replace(end);
+        bytes.slice(start, end);
+    }
+
+    trailers() is Headers {
+        Headers();
+    }
+
+    closed() is bool {
+        stopped.value();
+    }
+
+    close() is void {
+        stopped.replace(true);
+    }
+}
+
+hidden object FormWire {
+    has text is string;
+
+    // Parts, each with its fields and its content, between lines with the boundary `b`.
+    FormWire(parts is ...string) {
+        let listed is @string = parts...;
+        text = listed.reduce("") -> wire, part {
+            wire + "--b\r\nContent-Disposition: form-data; " + part + "\r\n";
+        } + "--b--\r\n";
+    }
+
+    string() is string {
+        text;
+    }
+
+    // The form, in pieces of size bytes.
+    form(size is int = 65536, limits is FormLimits = FormLimits()) is MultipartForm {
+        MultipartForm(origin: SlowBody(text, size), boundary: "b", limits: limits);
+    }
+}
+
+async test "a form is its fields and files in order, however the body is cut into pieces" {
+    let wire = FormWire(
+        "name=\"who\"\r\n\r\nПривет",
+        "name=\"файл\"; filename=\"Отчёт \\\"1\\\" %22.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--bc\r\n--\r\n",
+        "name=empty\r\n\r\n",
+        "name=old\r\nContent-Type: text/plain; charset=latin1\r\n\r\nx"
+    );
+    let expected = "who=Привет;файл[Отчёт \"1\" \".txt]=a\r\n--bc\r\n--\r\n;empty=;old=x;";
+    for [1, 2, 3, 7, 19, 65536] -> size {
+        test.is(await FormShown(wire.form(size)).string(), expected);
+    }
+}
+
+async test "a form takes text around its boundaries, and padding after them" {
+    let text = "before\r\n--b \t\r\nContent-Disposition: form-data; name=\"a;x=y\"\r\n\r\none\r\n--b--  \r\nafter";
+    for [1, 5, 65536] -> size {
+        let body = SlowBody(text, size);
+        test.is(await FormShown(MultipartForm(origin: body, boundary: "b")).string(), "a;x=y=one;");
+        test.ok(body.closed());
+        let open = SlowBody(
+            "--b\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--b--",
+            size
+        );
+        test.is(await FormShown(MultipartForm(origin: open, boundary: "b")).string(), "a=1;");
+    }
+}
+
+async test "a request says that it carries a form, and where its parts end" {
+    let request = (type is string) is Request {
+        Request(
+            url: "http://example.test/",
+            method: Method.post,
+            headers: Headers(Header("Content-Type", type)),
+            body: ByteBody(
+                Utf8Encoded(
+                    "--a b\r\nContent-Disposition: form-data; name=n\r\n\r\nv\r\n--a b--"
+                ).bytes()
+            )
+        );
+    };
+    let form = MultipartForm(request("multipart/form-data; boundary=\"a b\""));
+    test.is(await FormShown(form).string(), "n=v;");
+    test.throws(HttpError) {
+        MultipartForm(request("text/plain"));
+    };
+    test.throws(HttpError) {
+        MultipartForm(request("multipart/form-data"));
+    };
+    test.throws(InvalidArgument) {
+        MultipartForm(origin: SlowBody("", 1), boundary: "ends with a space ");
+    };
+}
+
+async test "what a program does not read of a part is skipped, and a part is read once and in its turn" {
+    let form = FormWire(
+        "name=a\r\n\r\n12345",
+        "name=b\r\n\r\n67890",
+        "name=c\r\n\r\n!"
+    ).form(size: 8);
+    let first = (await form.next()) else throw InvalidState.because("no part");
+    let body = first.body();
+    test.is(Utf8Decoded(await body.bytes(2)).string(), "12");
+    body.close();
+    let second = (await form.next()) else throw InvalidState.because("no part");
+    test.is(second::Part::name, "b");
+    test.is(await second.text(), "67890");
     test.ok(try {
-        FormBoundary("bad ");
+        await second.text();
         false;
     }
-    catch e is InvalidMultipartForm {
+    catch InvalidState.because(reason) {
+        reason == "the part b was read before";
+    });
+    let third = (await form.next()) else throw InvalidState.because("no part");
+    test.ok(await form.next() == Maybe<FormPart>.none);
+    test.ok(form.closed());
+    test.ok(try {
+        await third.bytes();
+        false;
+    }
+    catch e is InvalidState {
         true;
     });
 }
 
-async test "a multipart form reads parts after padded boundaries and quoted parameters" {
-    let wire = "--b  \r\nContent-Disposition: form-data; name=\"a;x=y\"\r\n\r\none\r\n--b\t\r\n" +
-        "Content-Disposition: form-data; name=\"f\"; filename=\"x\\\"y\"\r\n\r\ntwo\r\n--b-- \r\n";
-    let form = ParsedMultipartForm(
-        origin: ByteBody(Utf8Encoded(wire).bytes()).reading(),
-        boundary: "b",
-        limits: FormLimits()
+async test "a file of a form is saved to a temporary file" {
+    let content = (0..20000).map() -> _at {
+        "0123456789";
+    }.join("");
+    let form = FormWire("name=f; filename=\"\"\r\n\r\n" + content).form(size: 5000);
+    let part = (await form.next()) else throw InvalidState.because("no part");
+    test.is(part::Part::filename, Maybe.some(""));
+    let file = await part.saved();
+    defer file.close();
+    test.is(file.size(), 200000);
+    test.is(file.bytes(12), Utf8Encoded("012345678901").bytes());
+}
+
+async test "each limit of a form has its name, and a body that breaks the format says how" {
+    let two = FormWire("name=a\r\n\r\n123", "name=b\r\n\r\n4", "name=c; filename=x\r\n\r\n56");
+    let shown = async (limits is FormLimits) is string {
+        await FormShown(two.form(limits: limits)).string();
+    };
+    test.is(await shown(FormLimits()), "a=123;b=4;c[x]=56;");
+    test.is(await shown(FormLimits(fields: 1)), "a=123; " + HttpError.too_many("fields").text());
+    test.is(await shown(FormLimits(files: 0)), "a=123;b=4; " + HttpError.too_many("files").text());
+    test.is(
+        await shown(FormLimits(field_bytes: 2)),
+        " " + HttpError.too_many("field bytes").text()
     );
-    let parts = form.parts();
-    let first = await parts.part();
-    test.is(first.name(), "a;x=y");
-    let one = first.body();
-    test.is(Utf8Decoded(await one.bytes(100)).string(), "one");
-    test.is((await one.bytes(100)).size(), 0);
-    let second = await parts.part();
-    test.is(second.name() + " " + second.filename(), "f x\"y");
-    let two = second.body();
-    test.is(Utf8Decoded(await two.bytes(100)).string(), "two");
-    test.is((await two.bytes(100)).size(), 0);
-    test.ok(
-        try {
-            FormDispositionRules("form-data; name*=UTF-8''x");
+    test.is(
+        await shown(FormLimits(file_bytes: 1)),
+        "a=123;b=4; " + HttpError.too_many("file bytes").text()
+    );
+    test.is(await shown(FormLimits(total_bytes: 20)), " " + HttpError.body_limit(20).text());
+    test.throws(InvalidArgument) {
+        FormLimits(files: -1);
+    };
+    let broken = [
+        "--b\r\nContent-Disposition: form-data; name=a\r\n\r\nno end",
+        "no boundary",
+        "--b\r\nContent-Disposition: attachment; name=a\r\n\r\n1\r\n--b--",
+        "--b\r\nContent-Disposition: form-data; filename=a\r\n\r\n1\r\n--b--",
+        "--b\r\nContent-Disposition: form-data; name=a; name=b\r\n\r\n1\r\n--b--",
+        "--b\r\nContent-Disposition: form-data; name=a; filename*=UTF-8''x\r\n\r\n1\r\n--b--",
+        "--b\r\nno colon\r\n\r\n1\r\n--b--"
+    ];
+    for broken -> text {
+        test.ok(try {
+            for await MultipartForm(origin: SlowBody(text, 9), boundary: "b") -> part {
+                await part.bytes();
+            }
             false;
         }
-        catch e is InvalidMultipartForm {
+        catch HttpError.message(_) {
             true;
-        }
-    );
-}
-
-async test "a text field without a charset is UTF-8, in its name as well" {
-    let wire = "--b\r\nContent-Disposition: form-data; name=\"имя\"\r\n\r\nПривет\r\n" +
-        "--b\r\nContent-Disposition: form-data; name=\"old\"\r\n" +
-        "Content-Type: text/plain; charset=us-ascii\r\n\r\nПривет\r\n--b--\r\n";
-    let parts = ParsedMultipartForm(
-        origin: ByteBody(Utf8Encoded(wire).bytes()).reading(),
-        boundary: "b",
-        limits: FormLimits()
-    ).parts();
-    let first = await parts.part();
-    test.is(first.name() + " = " + (await FormText(first).text()), "имя = Привет");
-    let second = await parts.part();
-    test.ok(try {
-        await FormText(second).text();
-        false;
+        });
     }
-    catch _late is InvalidAsciiByte {
-        true;
-    });
 }

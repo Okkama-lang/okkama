@@ -1,0 +1,21 @@
+module encoding/error v1.0.0;
+
+// What every codec of encoding throws. One catch covers a chain of them:
+//
+//     let claims = try {
+//         Utf8Decoded(Base64Decoded(text).bytes()).string();
+//     }
+//     catch EncodingError.malformed(encoding, offset) {
+//         log(encoding + " breaks at " + offset.string());
+//         "";
+//     };
+
+// Why a codec refused its input. An offset counts characters where the input is text and bytes where it is bytes.
+enum EncodingError is Error = (
+    // The input is not in the encoding: the first thing wrong with it is at offset.
+    malformed(encoding is string, offset is int),
+    // The encoding has no such character as the one at offset.
+    unrepresentable(encoding is string, offset is int),
+    // No charset has this name.
+    unknown(name is string)
+);

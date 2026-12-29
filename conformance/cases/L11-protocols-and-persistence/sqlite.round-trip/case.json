@@ -12,19 +12,7 @@
       ]
     },
     {
-      "contract": "STD.DB.STATEMENT",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.DB.READ",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.DB.ROW",
+      "contract": "STD.DB",
       "aspects": [
         "normal"
       ]
@@ -49,15 +37,14 @@
     }
   },
   "spec_refs": [
-    "std/db/sqlite.ok",
-    "okkama-docs:docs/std/db-sqlite.md"
+    "std/db/sqlite.ok"
   ],
   "budget": {
     "timeout_s": 60
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "db-sqlite guide: values bind as data (never interpolated SQL); RowsEnded signals exhaustion."
+    "expected_basis": "std/db.ok: values bind as data (never interpolated SQL); next gives none after the last row."
   },
   "status": "mandatory"
 }

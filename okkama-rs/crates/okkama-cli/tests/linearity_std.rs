@@ -7,7 +7,7 @@ use std::path::Path;
 #[test]
 fn http_modules_with_many_resources_pass_the_linearity_check() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for module in ["std/http/redirect.ok", "std/http/cache.ok", "std/http/http2_server.ok"] {
+    for module in ["std/http/redirect.ok", "std/http/cache.ok", "std/http/internal/http2_server.ok"] {
         let output = tree::okkama()
             .args(["check", root.join(module).to_str().unwrap()])
             .env("OKKAMA_VERIFY_OWNERSHIP", "1")

@@ -1,5 +1,6 @@
 module async/channel v1.0.0;
 
+import "error" take InvalidArgument, InvalidState;
 import "async/atomic" take Atomic;
 import "async/collect" take Raced, FirstSuccessful;
 import "async/event" take Event;
@@ -17,7 +18,7 @@ import "time/duration" take Duration;
 //
 // A positive capacity buffers at most that many values. Capacity zero creates an
 // unbuffered rendezvous: `send()` and `item()` finish only after meeting each
-// other. Negative capacities throw `InvalidChannelCapacity`.
+// other. Negative capacities throw `InvalidArgument`.
 //
 // Buffered channel.
 //
@@ -79,7 +80,7 @@ import "time/duration" take Duration;
 // receiver meet.
 object Channel<T> {
     // A channel holding at most capacity values; a negative capacity is
-    // InvalidChannelCapacity.
+    // InvalidArgument.
     Channel(capacity is int) {}
 
     // The side that sends.
@@ -143,11 +144,13 @@ object Receiving<T> {
 }
 
 // The channel was closed.
+//
+// - `closed`: nothing can be sent, and nothing is left to receive.
 enum ChannelClosed is Error = (closed);
 
 // A persistent atomic receive across channels of the same element type.
 //
-//     let selected is SelectedReceiving<int> = SelectedReceiving(receivers: [a.receiving(), b.receiving()]);
+//     let selected is SelectedReceiving<int> = SelectedReceiving(a.receiving(), b.receiving());
 //     let message = await selected.item();
 //     test.is(message.source(), 0);
 //
@@ -163,16 +166,36 @@ enum ChannelClosed is Error = (closed);
 object SelectedReceiving<T> {
     has receivers is @Receiving<T>;
 
-    // Binds distinct receivers; EmptyChannelSelection or DuplicateChannelReceiver
-    // rejects an invalid configuration before a selector exists.
+    // The receivers one by one: SelectedReceiving(a.receiving(), b.receiving()).
+    // None at all, or two of one channel, is InvalidArgument.
+    SelectedReceiving(receivers is ...Receiving<T>) {
+        panic "SelectedReceiving.new_receivers is a VM intrinsic";
+    }
+
+    // Binds distinct receivers; none at all, or two of one channel, is
+    // InvalidArgument.
     SelectedReceiving(receivers is @Receiving<T>) {
         panic "SelectedReceiving.new_receivers is a VM intrinsic";
     }
 
-    // Exactly one message and its input index. ConcurrentChannelSelection if
+    // Exactly one message and its input index. InvalidState if
     // another request is pending on this selector.
     async item() is SelectedItem<T> {
         panic "SelectedReceiving.item is a VM intrinsic";
+    }
+
+    // The next message, or none once every channel is closed and drained:
+    //
+    //     for await selected -> message {
+    //         consume(message.source(), message.value());
+    //     }
+    async next() is Maybe<SelectedItem<T>> {
+        try {
+            Maybe.some(await self.item());
+        }
+        catch closed is ChannelClosed {
+            Maybe<SelectedItem<T>>.none;
+        }
     }
 }
 
@@ -200,18 +223,6 @@ object SelectedItem<T> {
     }
 }
 
-// No alternatives were supplied to the selector constructor.
-enum EmptyChannelSelection is Error = (empty);
-
-// Two input endpoints refer to the same underlying channel.
-enum DuplicateChannelReceiver is Error = (duplicate);
-
-// A second item() started while the previous request was still pending.
-enum ConcurrentChannelSelection is Error = (pending);
-
-// A negative capacity.
-enum InvalidChannelCapacity is Error = (capacity(capacity is int));
-
 async test "a channel hands values over in order until closed" {
     let channel is Channel<int> = Channel(capacity: 2);
     let sending = channel.sending();
@@ -236,10 +247,10 @@ async test "a channel hands values over in order until closed" {
             refused.sending();
             "made";
         }
-        catch InvalidChannelCapacity.capacity(capacity) {
-            capacity.string();
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        "-1"
+        "channel capacity cannot be negative"
     );
 }
 
@@ -458,10 +469,10 @@ async test "selection rejects empty sets aliases and concurrent requests" {
     let empty is @Receiving<int> = [];
     test.is(
         try {
-            let refused is SelectedReceiving<int> = SelectedReceiving(receivers: empty);
+            let _refused is SelectedReceiving<int> = SelectedReceiving(receivers: empty);
             false;
         }
-        catch error is EmptyChannelSelection {
+        catch error is InvalidArgument {
             true;
         },
         true
@@ -469,24 +480,24 @@ async test "selection rejects empty sets aliases and concurrent requests" {
     let endpoint = a.receiving();
     test.is(
         try {
-            let refused is SelectedReceiving<int> = SelectedReceiving(
+            let _refused is SelectedReceiving<int> = SelectedReceiving(
                 receivers: [endpoint, endpoint]
             );
             false;
         }
-        catch error is DuplicateChannelReceiver {
+        catch error is InvalidArgument {
             true;
         },
         true
     );
     test.is(
         try {
-            let refused is SelectedReceiving<int> = SelectedReceiving(
+            let _refused is SelectedReceiving<int> = SelectedReceiving(
                 receivers: [a.receiving(), a.receiving()]
             );
             false;
         }
-        catch error is DuplicateChannelReceiver {
+        catch error is InvalidArgument {
             true;
         },
         true
@@ -501,7 +512,7 @@ async test "selection rejects empty sets aliases and concurrent requests" {
             await selected.item();
             false;
         }
-        catch error is ConcurrentChannelSelection {
+        catch error is InvalidState {
             true;
         },
         true
@@ -1050,4 +1061,21 @@ async test "a Sending hands values to the receiver and refuses after close" {
         },
         "closed"
     );
+}
+
+async test "a selection is walked with for await until every channel is drained" {
+    let a is Channel<int> = Channel(capacity: 2);
+    let b is Channel<int> = Channel(capacity: 2);
+    await a.sending().send(1);
+    await a.sending().send(2);
+    await b.sending().send(10);
+    a.sending().close();
+    b.sending().close();
+    let seen = Atomic("");
+    for await SelectedReceiving(a.receiving(), b.receiving()) -> message {
+        seen.replace(
+            seen.value() + message.source().string() + ":" + message.value().string() + ","
+        );
+    }
+    test.is(seen.value(), "0:1,1:10,0:2,");
 }

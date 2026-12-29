@@ -1,7 +1,15 @@
-module logging v1.0.0;
+module logging v2.0.0;
 
-// Application logging. Import Logger from logging/logger; destinations live
-// in logging/stream and logging/write, and filters in logging/filter.
+// Application logging: a Logger (logging/logger) makes a LogRecord
+// (logging/record) and hands it to a destination, a LogWriting. Destinations
+// wrap each other, so one is put together from what is needed:
+//
+// - lines: StderrLogs, StreamLogs, TerminalLogs (logging/stream), to a file
+//   that rotates with LogFile (logging/file), to syslog (logging/syslog);
+// - several at once, a second choice, records kept for a test: BroadcastLogs,
+//   FallbackLogs, BestEffortLogs, CollectedLogs (logging/write);
+// - levels by name: AllowedLogs (logging/filter); secrets hidden: RedactedLogs
+//   (logging/redact); delivery in the background: QueuedLogs (logging/queue).
 //
 // ```okkama
 // import "logging/logger" take Logger;
@@ -15,7 +23,7 @@ module logging v1.0.0;
 //
 // # Servers and async code
 //
-// Logger defaults to StderrLogs(): the same text lines as TextStreamLogs(Stderr()),
+// Logger defaults to StderrLogs(): the same text lines as StreamLogs(Stderr()),
 // formatted on the calling task, then handed to a bounded host buffer. A host
 // writer thread writes them to stderr without blocking the task scheduler.
 // Use StderrLogs(json: true) for JSON lines; zone: selects the text time zone.
@@ -37,9 +45,9 @@ module logging v1.0.0;
 // Captured test output and the threadless playground receive bytes directly;
 // their writes ignore the buffer limit.
 //
-// Stderr() and TextStreamLogs remain synchronous. QueuedLogs is for genuinely
+// Stderr() and StreamLogs remain synchronous. QueuedLogs is for genuinely
 // asynchronous LogDelivering destinations; wrapping a synchronous stream in
 // QueuedLogs does not keep that stream's write from blocking the scheduler.
 // Every LogWriting destination has async drain(); synchronous destinations do
-// nothing, and wrappers drain their destinations. NamedLogging, child loggers
-// and FieldLogging forward drain() to the same shared destination.
+// nothing, and wrappers drain their destinations. Child loggers and those made
+// with log + field drain the same shared destination.

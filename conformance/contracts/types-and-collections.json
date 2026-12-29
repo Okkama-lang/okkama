@@ -543,7 +543,7 @@
     },
     {
       "id": "COLL.METAOPERATORS",
-      "title": "Prefix @op folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool",
+      "title": "Bracketed prefix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#5",

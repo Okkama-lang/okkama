@@ -68,6 +68,8 @@ pub fn check_distinct<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<()
 /// A parsed `blade.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
+    /// Project-level code generation, in declaration order.
+    pub generate: Vec<Generate>,
     /// `[module] name`.
     pub name: Option<String>,
     /// `[module] version`.
@@ -81,6 +83,19 @@ pub struct Manifest {
     pub dependencies: BTreeMap<String, Dependency>,
     /// The packages each app declares for itself, by app (#1406); `[dependencies]` serves every app.
     pub app_dependencies: BTreeMap<String, Vec<String>>,
+}
+
+/// One trusted code generator and its package-relative input globs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Generate {
+    pub inputs: Vec<String>,
+    pub generator: String,
+}
+
+/// Paths in generation declarations are portable and stay under the package root.
+pub(crate) fn generation_path(path: &str) -> bool {
+    !path.is_empty() && !path.chars().any(char::is_control) && !path.starts_with('/') && !path.contains(['\\', ':'])
+        && path.split('/').all(|part| !part.is_empty() && part != "..")
 }
 
 /// One entry of `[dependencies]`.
@@ -98,8 +113,40 @@ impl Manifest {
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let table: toml::Table = text
             .parse()
-            .map_err(|error: toml::de::Error| error.message().to_string())?;
+            .map_err(|error: toml::de::Error| error.to_string())?;
         let mut manifest = Manifest::default();
+        if let Some(steps) = table.get("generate") {
+            let steps = steps.as_array().ok_or_else(|| generation_error(text, 0, "generate must be an array of tables ([[generate]])"))?;
+            for (index, step) in steps.iter().enumerate() {
+                let parsed = (|| -> Result<Generate, String> {
+                    let step = step.as_table().ok_or("[[generate]] must be a table")?;
+                    if let Some(key) = step.keys().find(|key| !["inputs", "generator"].contains(&key.as_str())) {
+                        return Err(format!("unknown key \"{key}\" in [[generate]] (known: inputs, generator)"));
+                    }
+                    let inputs = step.get("inputs").and_then(toml::Value::as_array)
+                        .ok_or("[[generate]] inputs must be an array of globs")?;
+                    let mut patterns = Vec::new();
+                    for input in inputs {
+                        let input = input.as_str().ok_or("[[generate]] inputs must be strings")?;
+                        if !generation_path(input) {
+                            return Err(format!("[[generate]] inputs: invalid relative glob \"{input}\" (no .. or absolute paths)"));
+                        }
+                        crate::generate::check_glob(input).map_err(|error| format!("[[generate]] inputs: {error}"))?;
+                        patterns.push(input.to_string());
+                    }
+                    let generator = string_field(step, "[generate]", "generator")?
+                        .ok_or("[[generate]] generator is required")?;
+                    let path = generator.strip_prefix("std:").unwrap_or(&generator);
+                    if !generation_path(path) || (!generator.starts_with("std:") && !path.ends_with(".ok"))
+                        || path.contains(['*', '?', '[', ']']) {
+                        return Err("[[generate]] generator must be std:MODULE or a relative .ok file".into());
+                    }
+                    Ok(Generate { inputs: patterns, generator })
+                })();
+                manifest.generate.push(parsed.map_err(|error| generation_error(text, index, &error))?);
+            }
+        }
+
         if let Some(module) = table.get("module") {
             let module = module.as_table().ok_or("[module] must be a table")?;
             manifest.name = string_field(module, "module", "name")?;
@@ -190,6 +237,27 @@ impl Manifest {
             .max_by_key(|name| name.len())
             .map(String::as_str)
     }
+}
+
+/// Attach the offending declaration's source location to semantic generation errors.
+fn generation_error(text: &str, index: usize, error: &str) -> String {
+    let offset = toml_edit::Document::parse(text).ok().and_then(|document| {
+        let item = document.get("generate")?;
+        let Some(table) = item.as_array_of_tables().and_then(|tables| tables.get(index)) else {
+            return item.span().map(|span| span.start);
+        };
+        let key = if error.starts_with("unknown key") {
+            error.split('"').nth(1)
+        } else {
+            ["inputs", "generator"].into_iter().find(|key| error.contains(key))
+        };
+        key.and_then(|key| table.get(key).and_then(toml_edit::Item::span))
+            .or_else(|| table.span()).map(|span| span.start)
+    }).unwrap_or(0);
+    let prefix = &text[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    format!("{line}:{column}: {error}")
 }
 
 /// Declare `name` as `dependency` in the manifest of `root`, keeping the rest of the file as written. Where the

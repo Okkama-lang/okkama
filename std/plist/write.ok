@@ -1,5 +1,6 @@
 module plist/write v1.0.0;
 
+import "io" take ByteBuffer;
 import "numbers/bigint" take BoundedPower;
 // Property lists written as XML or binary.
 //
@@ -13,14 +14,12 @@ import "plist/value" take PlistValue, PlistWriting, PlistMember, DuplicatePlistM
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "compare" take Order;
-import "strings/parse" take Number;
-import "encoding/utf" take Utf8Encoded, Utf16Encoded, Utf32Encoded, ByteOrder;
-import "encoding/binary" take IntegerBytes, Binary, FloatBytes, FloatWidth, Signedness;
+import "encoding/utf" take Utf8Encoded, Utf16Encoded, Utf32Encoded;
+import "encoding/binary" take IntegerBytes, FloatBytes, ByteRange;
 import "encoding/base64" take Base64Encoded;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "time/rfc3339" take Rfc3339;
-import "io/buffer" take ByteBuffer;
 
 // XML (plist 1.0) or binary bplist00.
 enum PlistFormat = (xml, binary);
@@ -112,11 +111,11 @@ hidden object PlistWireSession {
             ).bytes();
             confirm header.size() + 9 <= maximum_bytes
                 else throw PlistWriteLimitExceeded.kind("bytes");
-            self.output.writing() <- header;
+            self.output <- header;
         }
         else {
             confirm maximum_bytes >= 40 else throw PlistWriteLimitExceeded.kind("bytes");
-            self.output.writing() <- "bplist00";
+            self.output <- "bplist00";
         }
     }
 
@@ -125,11 +124,11 @@ hidden object PlistWireSession {
     }
 
     remaining() is int {
-        maximum_bytes - output.content().size() - (if self.xml() {
+        maximum_bytes - output.size() - (if self.xml() {
             9;
         }
         else {
-            offsets.content().size() + 32;
+            offsets.size() + 32;
         });
     }
 
@@ -139,13 +138,13 @@ hidden object PlistWireSession {
     }
 
     available_nodes() is int {
-        maximum_nodes - nodes.content().size();
+        maximum_nodes - nodes.size();
     }
 
     claim(depth is int) is void {
         confirm depth <= maximum_depth else throw PlistWriteLimitExceeded.kind("depth");
         confirm self.available_nodes() > 0 else throw PlistWriteLimitExceeded.kind("nodes");
-        nodes.writing() <- [byte(1)];
+        nodes <- [byte(1)];
     }
 
     node(value is PlistValue, depth is int) is int {
@@ -191,17 +190,14 @@ hidden object PlistWireSession {
         self.capacity(value.length());
         let bytes = Utf8Encoded(value).bytes();
         self.capacity(bytes.size());
-        output.writing() <- bytes;
+        output <- bytes;
     }
 
     escaped(value is string) is void {
         self.capacity(value.length());
-        let scalars = Utf32Encoded(origin: value, order: ByteOrder.big).bytes();
+        let scalars = Utf32Encoded(value).bytes();
         for (0..value.length()) -> index {
-            let code = Binary(bytes: scalars.slice(index * 4, index * 4 + 4), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+            let code = ByteRange(scalars, index * 4, index * 4 + 4).int();
             confirm code == 9
                 || code == 10
                 || code == 13
@@ -232,14 +228,9 @@ hidden object PlistWireSession {
 
     record(header is @byte, payload is @byte) is int {
         self.capacity(8 + header.size() + payload.size());
-        let index = (offsets.content().size() / 8).int();
-        offsets.writing() <- IntegerBytes(
-            value: output.content().size(),
-            size: 8,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
-        output.writing() <- header <- payload;
+        let index = (offsets.size() / 8).int();
+        offsets <- IntegerBytes(output.size(), 8).bytes();
+        output <- header <- payload;
         index;
     }
 
@@ -249,7 +240,7 @@ hidden object PlistWireSession {
         if utf8.size() == value.length() {
             return self.record(PlistWireLength(marker: 80, count: utf8.size()).bytes(), utf8);
         }
-        let utf16 = Utf16Encoded(origin: value, order: ByteOrder.big).bytes();
+        let utf16 = Utf16Encoded(value).bytes();
         self.record(PlistWireLength(marker: 96, count: (utf16.size() / 2).int()).bytes(), utf16);
     }
 
@@ -268,12 +259,12 @@ hidden object PlistWireSession {
 
     finished(root is int) is @byte {
         if self.xml() {
-            output.writing() <- "</plist>\n";
+            output <- "</plist>\n";
         }
         else {
-            let table = output.content().size();
-            let count = (offsets.content().size() / 8).int();
-            output.writing() <- offsets.content().bytes() <- [
+            let table = output.size();
+            let count = (offsets.size() / 8).int();
+            output <- offsets.content() <- [
                 byte(0),
                 byte(0),
                 byte(0),
@@ -282,32 +273,20 @@ hidden object PlistWireSession {
                 byte(0),
                 byte(8),
                 byte(8)
-            ] <- IntegerBytes(
-                value: count,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: root,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: table,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
+            ] <- IntegerBytes(count, 8).bytes() <- IntegerBytes(root, 8).bytes() <- IntegerBytes(
+                table,
+                8
             ).bytes();
         }
-        confirm output.content().size() <= maximum_bytes
+        confirm output.size() <= maximum_bytes
             else throw PlistWriteLimitExceeded.kind("bytes");
-        output.content().bytes();
+        output.content();
     }
 
     destroy {
-        output.closing().close();
-        offsets.closing().close();
-        nodes.closing().close();
+        output.close();
+        offsets.close();
+        nodes.close();
     }
 }
 
@@ -326,9 +305,9 @@ hidden object PlistWireValue does PlistWriting {
     }
 
     record() is int {
-        confirm event.content().size() == 1 && identity.content().size() == 8
+        confirm event.size() == 1 && identity.size() == 8
             else throw InvalidPlistPrintProtocol.invalid;
-        Binary(bytes: identity.content().bytes(), order: ByteOrder.big).int(Signedness.unsigned);
+        ByteRange(identity.content()).int();
     }
 
     boolean(value is bool) is void {
@@ -381,7 +360,7 @@ hidden object PlistWireValue does PlistWriting {
             self.end(
                 session.record(
                     [byte(35)],
-                    FloatBytes(value: value, width: FloatWidth.bits64, order: ByteOrder.big).bytes()
+                    FloatBytes(value).bytes()
                 )
             );
         }
@@ -438,7 +417,7 @@ hidden object PlistWireValue does PlistWriting {
             self.end(
                 session.record(
                     [byte(51)],
-                    FloatBytes(value: number, width: FloatWidth.bits64, order: ByteOrder.big)
+                    FloatBytes(number)
                         .bytes()
                 )
             );
@@ -457,19 +436,14 @@ hidden object PlistWireValue does PlistWriting {
         let size = values.size();
         session.source_size(size, false);
         let refs = ByteBuffer();
-        defer refs.closing().close();
+        defer refs.close();
         if session.xml() {
             session.text("<array>");
         }
         for (0..size) -> index {
             let id = session.node(values.item(index), depth + 1);
             if !session.xml() {
-                refs.writing() <- IntegerBytes(
-                    value: id,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
+                refs <- IntegerBytes(id, 8).bytes();
             }
         }
         if session.xml() {
@@ -480,7 +454,7 @@ hidden object PlistWireValue does PlistWriting {
             self.end(
                 session.record(
                     PlistWireLength(marker: 160, count: size).bytes(),
-                    refs.content().bytes()
+                    refs.content()
                 )
             );
         }
@@ -491,9 +465,9 @@ hidden object PlistWireValue does PlistWriting {
         let size = values.size();
         session.source_size(size, true);
         let keys = ByteBuffer();
-        defer keys.closing().close();
+        defer keys.close();
         let refs = ByteBuffer();
-        defer refs.closing().close();
+        defer refs.close();
         let names = PlistWrittenNames();
         if session.xml() {
             session.text("<dict>");
@@ -505,18 +479,8 @@ hidden object PlistWireValue does PlistWriting {
             let key = session.key(name, depth + 1);
             let value = session.node(member.value(), depth + 1);
             if !session.xml() {
-                keys.writing() <- IntegerBytes(
-                    value: key,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
-                refs.writing() <- IntegerBytes(
-                    value: value,
-                    size: 8,
-                    signedness: Signedness.unsigned,
-                    order: ByteOrder.big
-                ).bytes();
+                keys <- IntegerBytes(key, 8).bytes();
+                refs <- IntegerBytes(value, 8).bytes();
             }
         }
         if session.xml() {
@@ -524,33 +488,28 @@ hidden object PlistWireValue does PlistWriting {
             self.end(0);
         }
         else {
-            keys.writing() <- refs.content().bytes();
+            keys <- refs.content();
             self.end(
                 session.record(
                     PlistWireLength(marker: 208, count: size).bytes(),
-                    keys.content().bytes()
+                    keys.content()
                 )
             );
         }
     }
 
     destroy {
-        event.closing().close();
-        identity.closing().close();
+        event.close();
+        identity.close();
     }
 
     hidden begin() is void {
-        confirm event.content().size() == 0 else throw InvalidPlistPrintProtocol.invalid;
-        event.writing() <- [byte(1)];
+        confirm event.size() == 0 else throw InvalidPlistPrintProtocol.invalid;
+        event <- [byte(1)];
     }
 
     hidden end(index is int) is void {
-        identity.writing() <- IntegerBytes(
-            value: index,
-            size: 8,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
+        identity <- IntegerBytes(index, 8).bytes();
     }
 }
 
@@ -693,10 +652,10 @@ hidden object PlistWireLength {
             return [byte(marker + count)];
         }
         let output = ByteBuffer();
-        defer output.closing().close();
+        defer output.close();
         let number = PlistWireInteger(value: count, uid: false);
-        output.writing() <- [byte(marker + 15), byte(16 + number.power())] <- number.bytes();
-        output.content().bytes();
+        output <- [byte(marker + 15), byte(16 + number.power())] <- number.bytes();
+        output.content();
     }
 }
 

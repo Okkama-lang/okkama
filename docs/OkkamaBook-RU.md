@@ -824,8 +824,8 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 ```
 
 Регистр, который зависит от языка, например турецкие i с точкой и без,
-даёт `LocalizedCase(text:, locale:)` из `locale/case`: `lower()`, `upper()` и
-`title()`.
+даёт `LocaleCase("tr")` из `locale/case`: `lower(text)`, `upper(text)` и
+`title(text)`.
 
 `char` — одна кодовая точка. `"Жук".characters()` — `@char` строки,
 `letter.code()` — его кодовая точка, `letter.string()` (или `string(letter)`) —
@@ -1167,11 +1167,10 @@ let empty_map = [:];
 
   Ошибка называет параметр: `Generic parameter "T" for object "Index" is a
   map key: Map key type @int is not a scalar key type`. Так устроены
-  `KeyedSet<T>` (`collections/set`) и `KeyedFrequencies<T>`
+  `KeyedSet<T>` и `OrderedSet<T>` (`collections/set`) и `Frequencies<T>`
   (`collections/frequencies`) стандартной библиотеки: логарифмические
-  проверка членства и подсчёт, обход в порядке ключей. `OrderedSet` и
-  `Frequencies` принимают любой `T` с равенством, включая массивы, и ищут
-  линейно.
+  проверка членства и подсчёт. `LinearSet` и `LinearFrequencies` принимают
+  любой `T` с равенством, включая массивы, и ищут линейно.
 
 ### 8.2a `+` и `-` над коллекциями
 
@@ -1598,28 +1597,41 @@ else:
 `match` тоже может использоваться в позиции выражения с тем же синтаксисом,
 что и инструкция match (глава 12).
 
-### 11.7 Префиксная свёртка и сравнение элементов коллекции
+### 11.7 Метаоператоры в скобках: свёртка и сравнение элементов коллекции
 
-Префиксный метаоператор обрабатывает плоский массив или целочисленный диапазон:
+Бинарный оператор в квадратных скобках перед плоским массивом или целочисленным
+диапазоном применяется к его элементам так же, как обычный оператор — к
+выписанным операндам:
+
+```typescript
+a + b + c + d        [+] [a, b, c, d] else 0
+a * b * c * d        [*] [a, b, c, d] else 1
+a < b < c < d        [<] [a, b, c, d]
+a <= b <= c <= d     [<=] [a, b, c, d]
+```
+
+Первые две записи — свёртки, они дают `Maybe<T>`; последние две — цепочки
+сравнений, они дают `bool`. Запись взята из Raku; остальных его правил свёртки в
+Okkama нет.
 
 <!-- check: body -->
 ```typescript okkama
 let values = [1, 2, 3];
-let total = @+ values else 0;
-let product = @* (1..6) else 1;
-let difference = @- [10, 3, 2] else 0;
-let text = @+ ["Hello", ", ", "world!"] else "";
+let total = [+] values else 0;
+let product = [*] (1..6) else 1;
+let difference = [-] [10, 3, 2] else 0;
+let text = [+] ["Hello", ", ", "world!"] else "";
 let empty is @int = [];
-let missing is Maybe<int> = @+ empty;
-let singleton is Maybe<int> = @+ [42];
-let ordered is bool = @< values;
-let repeated = @<= [1, 2, 2];
-let vacuous = @>= empty;
+let missing is Maybe<int> = [+] empty;
+let singleton is Maybe<int> = [+] [42];
+let ordered is bool = [<] values;
+let repeated = [<=] [1, 2, 2];
+let vacuous = [>=] empty;
 let prices = ["apple": 100, "banana": 200];
-let selected = @+ prices.values() else 0;
+let selected = [+] prices.values() else 0;
 ```
 
-`@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|` и `@^` сворачивают элементы
+`[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]` и `[^]` сворачивают элементы
 слева направо, начиная с первого. `difference` равно `(10 - 3) - 2`, то есть
 5, а `product` — 120. Результат — `Maybe<T>`: none для пустой коллекции,
 some(element) для одного элемента без вызова оператора, some(result) для
@@ -1630,25 +1642,25 @@ some(element) для одного элемента без вызова опер�
 
 Каждый шаг должен удовлетворять `T op T → T` по обычным правилам, без
 расширения типа, в том числе через операторные роли объектов, например
-`Adding<T, T>`. Поэтому `@string` допускает `@+`, а `@int` не допускает
-`@/`: целочисленное деление даёт `rat`.
+`Adding<T, T>`. Поэтому `@string` допускает `[+]`, а `@int` не допускает
+`[/]`: целочисленное деление даёт `rat`.
 
 <!-- check: error "Cannot reduce @int with `/`" wrap=body -->
 ```typescript okkama
 let values = [10, 2, 5];
-let result = @/ values;
+let result = [/] values;
 ```
 
 Тип элемента должен быть известен статически и отличаться от `any`; это
 проверяется и для пустого источника, и для единственного элемента. Словари
 и вложенные коллекции отвергаются: выберите `.keys()` или `.values()` либо
 обработайте плоские строки отдельно:
-`matrix.map() -> row { @+ row else 0; }`. Строка сама по себе и произвольные
+`matrix.map() -> row { [+] row else 0; }`. Строка сама по себе и произвольные
 источники итерации не поддерживаются.
 
-`@<`, `@<=`, `@>` и `@>=` возвращают строгий `bool`, сравнивая соседние
+`[<]`, `[<=]`, `[>]` и `[>=]` возвращают строгий `bool`, сравнивая соседние
 пары, как в `a < b < c`. Пустая коллекция и один элемент дают true для всех
-четырёх условий. `@< [1, 2, 2]` — false, `@<= [1, 2, 2]` — true. Действуют
+четырёх условий. `[<] [1, 2, 2]` — false, `[<=] [1, 2, 2]` — true. Действуют
 обычные правила упорядочивания, в том числе `Comparing<T>`. Первая пара,
 нарушающая условие, завершает обход.
 
@@ -1658,9 +1670,11 @@ let result = @/ values;
 оператор ровно `n - 1` раз, сравнение — не более `n - 1`. Перестановка
 операндов и перегруппировка вычислений не должны менять наблюдаемое поведение.
 
-Приоритет — унарный префиксный: `@+ order.prices() else 0` и `!@< timestamps`
-сочетаются с остальными выражениями как обычно. `xs[0]`, `xs[i + 1]` и
-`xs[-1]` остаются индексацией со своей обработкой отсутствующего индекса.
+Приоритет — унарный префиксный: `[+] order.prices() else 0` и `![<] timestamps`
+сочетаются с остальными выражениями как обычно, а `[+] matrix[0]` — это
+`[+] (matrix[0])`. Скобки и оператор — одно целое, поэтому `[ + ] xs` — ошибка.
+`[-1]` и `[-x]` остаются массивами, а `xs[0]`, `xs[i + 1]` и `xs[-1]` —
+индексацией со своей обработкой отсутствующего индекса.
 Равенство, логические операторы и сдвиги как метаоператоры
 запрещены. Для явного начального значения остаётся
 `values.reduce(100) -> sum, value { sum + value; }` (глава 13).
@@ -3548,7 +3562,7 @@ object Stats {
   поэтому обобщённая библиотека может хранить в `once let` замыкание или
   значение роли для всех, кто передаёт обычные (#520).
 
-Слот не входит в значение объекта. `==`, ключи словарей и `Dumper` его не
+Слот не входит в значение объекта. `==`, ключи словарей и `Dump` его не
 видят, поэтому объект равен себе и до первого ответа, и после. Наследник
 (`^field = …`) начинает с пустыми слотами: его поля изменились, и прежние
 ответы к нему не относятся. Если значение бросает ошибку, слот остаётся
@@ -4292,10 +4306,9 @@ total > Money(cents: 300);                           // order() == Order.greater
   (`+ Duration`, `- Duration`, `- Instant`, сравнения), `Decimal` (сравнения).
 
 Обычные целочисленные величины std используют произвольный `int` (#511):
-`Json.integer()` и `Row.integer(name)` возвращают `int`, их необязательные
-читатели — `Maybe<int>` или `Presence<int>`, а `Duration.nanoseconds()` —
-`int`. `Json.int()` и `Row.int(name)` по-прежнему требуют диапазон знакового
-64-битного числа. `Decimal.coefficient()`, `BigRational.numerator()` /
+`Row.int(name)` возвращает целое любого размера, `Json.int()` — до 4096 бит,
+потому что документ может прислать кто угодно; их необязательные читатели — `Maybe<int>` или `Presence<int>`, а `Duration.nanoseconds()` —
+`int`. `Decimal.coefficient()`, `BigRational.numerator()` /
 `denominator()`, длины HTTP-тел, целые plist и UID, размеры и счётчики тоже
 используют `int`. Доменные объекты и явная числовая обёртка `BigInt` остаются.
 
@@ -4953,7 +4966,7 @@ import "io/*";                             // все модули папки: io
 
 `blade` управляет проектом:
 
-- `blade new NAME` создаёт его (`blade.toml`, `src/main.ok`);
+- `blade new NAME` создаёт его (`blade.toml`, `src/main.ok` с первым тестом);
 - `blade add NAME GIT [MIN]` объявляет зависимость от пакета из git-репозитория
   `GIT`, версии `MIN` или новее (по умолчанию — его последний тег), ставит её в
   `pkg/` и записывает в `blade.lock`; повторный `add` с другим `MIN` её сдвигает;
@@ -5027,6 +5040,69 @@ import takes another from module "lib/b"`). Файлы многофайлово�
 (`Import cycle detected: lib/a -> b -> a`). Граф импортов программы ограничен:
 не больше 1024 вложенных импортов от корня, 16384 модулей и 256 МиБ исходников
 модулей; импорт, переходящий предел, — ошибка компиляции.
+
+### Генерация кода перед компиляцией
+
+Доверенные генераторы Okkama объявляются на уровне проекта, в том числе
+в проекте с `[apps]`:
+
+```toml
+[[generate]]
+inputs = ["data/**/*.txt"]
+generator = "generate.ok"        # либо "std:MODULE" из std компилятора
+```
+
+`inputs` — массив glob-шаблонов относительно корня пакета: `*`, `?`,
+классы символов и `**` как отдельный сегмент каталога. Абсолютные пути,
+`..` и неизвестные ключи запрещены. Локальный генератор — относительный
+путь к `.ok`, в том числе внутри `pkg/`. Шаги идут в порядке объявления;
+генераторы — доверенный код сборки без песочницы.
+
+`blade generate` выполняет только генерацию. `blade build`, `blade run`,
+`blade test` и `blade check` сначала выполняют её; test и check принимают
+имя приложения либо `--all`. Test запускает `okkama run -t` для входных
+файлов. Компилятор и LSP видят результаты как обычные исходные модули.
+Шаги зависимостей не запускаются: опубликованный пакет содержит готовые
+сгенерированные файлы.
+
+Расширение входа заменяется на `.ok`: `data/value.txt` →
+`target/generated/data/value.ok`. Импортируй его как `"data/value"`:
+компилятор и LSP ищут в дереве генерации проекта, как пакеты в `pkg/`.
+Настоящий `data/value.ok` конфликтует со сгенерированным модулем.
+Это артефакты сборки: добавь `target/` в `.gitignore`. Каталоги создаёт Blade.
+Первую строку пишет сам генератор, точно в таком виде:
+
+```text
+// Generated by generate.ok from data/value.txt. Do not edit.
+```
+
+Blade проверяет заголовок после запуска и отказывается перезаписывать
+файл без него, называя вход и выход. При удалении входа или шага старый выход
+удаляется только с соответствующим заголовком и если ни один текущий шаг
+его не создаёт. История общая для приложений и путей результатов сборки.
+Запись генерации хранится в `target/blade-generate.json`.
+Blade отклоняет символьные ссылки в выходных файлах и каталогах на пути к ним.
+Пути выходов должны различаться и без учёта регистра. Найденные входные
+пути проверяются по тем же правилам переносимости, что и glob-шаблоны;
+файлы с обратной косой чертой или двоеточием в имени и имена не в UTF-8 входами не бывают.
+
+Из корня пакета Blade запускает `okkama` своего инструментария:
+
+```sh
+okkama run GENERATOR -- PACKAGE_ROOT INPUT1 OUTPUT1 INPUT2 OUTPUT2
+```
+
+Для `std:MODULE` GENERATOR здесь — найденный файл модуля. Корень абсолютный,
+пары входов и выходов относительные, отсортированы, без повторов.
+Диагностика `FILE:LINE:COL: message` в stderr передаётся напрямую.
+Ненулевой код останавливает сборку с `generate: GENERATOR failed`.
+Без подходящих входов генератор не запускается.
+
+Blade помнит, из чего сгенерирован каждый шаг: содержимое входов, генератор с
+модулями, которые он импортирует, и инструментарий, как при сборке. Шаг, где
+ничего из этого не изменилось, пропускается; отсутствующий выход генерируется снова. Скрытые
+каталоги, `target/` и `pkg/` при поиске входов не просматриваются.
+
 
 ### 26.3 Что предоставляет импорт
 
@@ -5179,54 +5255,57 @@ null. Объекты обходятся по именам, `for doc.names() -> n
 идёт не так, — один `JsonError`; случаи чтения несут RFC 6901 pointer значения:
 `catch JsonError.missing(pointer)`.
 
-`template/engine` — единственный движок шаблонов, над `Json`:
-`Template(source:, escaping:, partials:, limits:)` компилируется один раз и
-отвечает `string(data)` или `write(data, destination)`. Язык маленький:
-`{{path}}`, `{{.}}`, секции `{{#list}}…{{/list}}` и инвертированные,
-`{{>partial}}` из `TemplatePartials(["name": source])`, комментарии; выражений
-нет. `TemplateEscaping.html` экранирует каждое значение под место, куда оно
-попадает, — текст HTML или кавычечный обычный атрибут — и отвергает любое
-другое место до того, как что-то записано, в том числе через секции и
-partials, которые обязаны оставить HTML-контекст таким, каким его нашли.
-`TemplateLimits` ограничивает исходник, вложенность, итерации, partials и
-вывод. `TextTemplate`, `SectionTemplate` и `HtmlTemplate` остаются адаптерами;
-`examples/template/` рисует список с экранированием.
+`template` отрисовывает текст во время работы программы, в духе Mojolicious.
+`TextTemplate(source:, includes:, filters:, limits:)` и `HtmlTemplate(…)`
+заполняют шаблон из словаря `%string:string` и отвечают `string(values)` или
+`write(values, destination)`; `keys()` перечисляет нужные ключи. `<%= key %>`
+вставляет значение (в `HtmlTemplate` — с HTML-экранированием), `<%== key %>` —
+как есть, `<%= include "name" %>` вставляет исходник из `includes`. Фильтры
+работают слева направо до экранирования: `<%= q | url %>`. В `template/filter`
+есть `html`, `url`, `json`, `js` и `safe_url`; свой фильтр — объект с ролью
+`TemplateFilter`. Правил о месте вставки и неявных проверок нет.
+`TemplateFailure` несёт позицию в шаблоне; `TemplateLimits` ограничивает
+исходник, вложения, работу фильтров и вывод. `examples/template/` рисует
+страницу и письмо.
 
-`fs/file` делает файл ресурсом, который читают через два симметричных
-представления; режим выбирает первое использованное. `File(path:
-Path("notes.txt"))` открывает на чтение; `for file.text() -> line` проходит
-строки пачками, `lines()` и `content()` отдают остаток сразу, а `writeln`,
-`write` и `rewrite` пишут. `file.binary()` даёт байты: `for`, `byte()`,
-`bytes(n)`, `bytes()`, `seek`, `truncate`. `replace(…)` у любого
-представления меняет файл целиком за один шаг: временный файл рядом
-синхронизируется и переименовывается поверх старого, так что читатель или
-сбой видят старый файл или новый, но не часть. `sync()` делает записанное
-долговечным, а `flush()` лишь отдаёт его системе.
-`file.lock(FileLockMode.exclusive)`
-— это `Maybe`: мешающая блокировка даёт `Maybe.none`, а `file.locked(mode)`
-говорит, кто держит файл. Любой отказ fs — один `FileError` из `fs/error`;
-`FileEntry` (путь на диске) живёт в `fs/entry`. `examples/fs/file/`
+`fs` читает и пишет файлы по их пути — строке или `Path`.
+`File("notes.txt").text()`, `lines()` и `bytes()` дают файл целиком; `write(…)`
+и `append(…)` принимают строки, байты или `ByteSource`, и каждый вызов открывает
+файл и закрывает его. `replace(…)` меняет файл целиком за один шаг: временный
+файл рядом синхронизируется и переименовывается поверх старого, так что читатель
+или сбой видят старый файл или новый, но не часть. Тот же объект отвечает на
+`exists()`, `size()`, `kind()` и `stat()` и выполняет `copy(to)`, `move(to)`,
+`link(to)`, `change_mode(…)` и `remove()`; `copy` и `move` ничего не заменяют без
+`overwrite: true`.
+
+Файл, который читают или пишут по частям, открывают: `File("big.txt").opened()`
+или `.opened(FileMode.appending)`. `for file -> line` проходит строки пачками;
+`line()`, `lines()`, `content()`, `byte()`, `bytes(n)` и `bytes()` читают текст и
+байты в любом порядке; `write`, `writeln` и `rewrite` пишут; `seek` и `truncate`
+перемещают и обрезают. Записанное уходит в систему с `flush()`, с `sync()`,
+который ещё и делает его долговечным, или с `close()`.
+`file.lock(FileLockMode.exclusive)` — это `Maybe`: мешающая блокировка даёт
+`Maybe.none`. Кодировку, отличную от UTF-8, дают при открытии:
+`opened(charset: Charset("latin1"))`.
+
+`Directory("src")` создаёт, удаляет и переносит каталог. `entries()` — то, что в
+нём лежит, по имени, у каждой записи есть `name()`, `path()` и `kind()`;
+`descendants()` обходит дерево, каталог раньше его содержимого;
+`matching("**/*.ok")` ищет пути по шаблону; `file(name)` и `directory(name)`
+называют то, что внутри; `remove(contents: true)` удаляет вместе со всем
+содержимым. `SymbolicLink` создаёт и читает ссылки; ссылку на каталог
+перечисляют, но внутрь не заходят. `TemporaryFile` и `TemporaryDirectory`
+удаляют себя при `close()`. Любой отказ — один `FileError`, и он называет путь.
+
+В `fs/path` лежит `Path`, который работает с путём как с текстом и не спрашивает
+диск: `Path("var").child("log")`, `parent()`, `name()`, `extension()`,
+`absolute()`, а `Path("etc", "app", "config.toml")` соединяет части. Грамматика
+хоста входит в его значение (`path::Grammar::style`); чужую называют явно:
+`Path("C:\\x", PathStyle.windows)`. Корень сам себе родитель, а пути, которые он
+делает, опрятны: `.` и повторные разделители уходят, `..` остаётся.
+`FileWatch(path)` из `fs/watch` отвечает на `await watch.event()` объектом
+`FileEvent`, вид которого лежит в `event::Change::kind`. `examples/fs/`
 показывает каждую задачу программой.
-
-Остальной `fs` называет путь и действует над ним. `Path` лексичен и
-не трогает диск: `Path("var").child("log")`, `parent()`, `absolute()`,
-а `Path("etc", "app", "config.toml")` соединяет части. Грамматика хоста
-входит в его значение (`path::Grammar::style`). Чужую называют явно:
-`Path("C:\\x", PathStyle.windows)`. Корень сам себе родитель, а пути,
-которые он делает, опрятны: `.` и повторные разделители уходят, `..`
-остаётся. `FileEntry(path:)` отвечает на `existence()`, `stat()`,
-`move(to)` и `remove()`. Stat показывает `stat::Shape::kind` и `::size`,
-а его `mode()` и `times()` отвечают объектами. `Directory(path:)`
-создаёт, удаляет и переносит один уровень. `DirectoryEntries(origin:)`
-обходит один уровень по имени, `Descendants(origin:)` обходит дерево в
-прямом порядке, а `DirectoryTree(origin:).remove()` удаляет его.
-Симлинк на каталог — лист: его перечисляют, но внутрь не заходят.
-`MatchingPaths(root:, pattern:)` ищет по шаблону (`*`, `?`, классы,
-`**`). `SymbolicLink(path:)` и `HardLink(source:, destination:)` — это
-команды. `TemporaryFile` и `TemporaryDirectory` удаляют себя при
-`close()`. `FileWatch(path:)` отвечает на `await watch.event()`
-`FileEvent`'ом, вид которого лежит в `event::Change::kind`.
-`examples/fs/directory/` показывает каждую задачу программой.
 
 `os` запускает программы и читает систему без shell. `Command(program:,
 environment:, directory:, arguments: = [])` держит явный контекст, а
@@ -5268,30 +5347,50 @@ CommandCapture(origin:, limit:).completion()` собирает вывод: те�
 `XmlName(namespace:, local:, prefix:)` связывает пространство имён. Узел
 отказывает плохим именам и символам при создании, а элемент записывает себя
 при первом `xml()`. `XmlDocument(root).xml()` добавляет объявление.
-`html/events` читает HTML потоком событий (`for HtmlEvents(origin: page) ->
-event`), а `event.dispatch(handler)` отдаёт каждое в его `handle`. Текст,
-комментарии и объявления отвечают `text()`. `EscapedHtml` и `UnescapedHtml`
-занимаются ссылками на символы.
 
-`csv` читает и пишет текст RFC 4180. `for CsvRows(text) -> row` обходит
-строки (`@string`), проверяя весь документ при каждом обходе.
-`CsvString(rows).string()` записывает строки обратно, а `CsvRecord(fields:)`
-— одну. `CsvDialect(";", "'", "\n")` меняет разделитель, кавычку и конец
-строки. `CsvStream(reading).row()` читает по строке из источника байтов
-до `EndOfCsv`. Каждый предел (ввод, поле, строки, столбцы, вывод) —
-именованный аргумент, а `InvalidCsv.at(offset)` называет первый плохой
-символ. `examples/csv/` показывает каждую задачу.
+`html` читает страницу так, как её делит на теги и текст браузер.
+`for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`
+обходит её ссылки, `text()` — это её слова, а `for ParsedHtml(page) -> event`
+даёт каждое `HtmlEvent`: `start(tag)`, `end(name)`, `text`, `raw` (скрипт или
+стиль), `comment`, `doctype` и `instruction`. `HtmlTag("a", ["href": url])`
+пишет тег, `EscapedHtml(text)` делает текст безопасным между тегами и в
+атрибуте в кавычках, `UnescapedHtml(text)` читает ссылки на символы.
 
-`archive` строит и читает TAR в памяти. Запись — это значение:
-`ArchiveFile(path:, metadata:, data:)`, `ArchiveDirectory`, ссылки и
-устройства. `TarArchive(entries).bytes()` записывает, а `TarWriting(sink)`
-пишет потоком. `ParsedTar(origin:, limits: ArchiveLimits(entries:,
-entry_size:, total_size:, path_length:)).entries()` читает в пределах,
-которые видны через `limits::Limits`. `ArchivePath` отказывает `..`,
-абсолютным и прочим опасным путям. `compression` оборачивает кодек
-`Compressing` или `Decompressing` в читающий поток:
-`CompressedReading(origin:, compressor:)`. `examples/archive/` показывает
-путь туда и обратно.
+`csv` читает и пишет текст RFC 4180. `for CsvRecords(text) -> record` берёт
+имена столбцов из первой строки, и запись отвечает по ним:
+`record.text("name")`, `record.int("age")`, `record.maybe("note").text() else ""`.
+Файл или загрузка, которые незачем держать целиком, читаются теми же словами
+через `CsvReading(file)`: его обходит `for`, а источник, которого
+ждут, — `for await`. `CsvRows(text)` даёт строки массивами. Строки кончаются на
+LF или CRLF, метка порядка байтов из электронной таблицы пропускается.
+`Csv().row("name", "age").row("Ada", 36).string()` пишет, а
+`Csv(rows).string()` записывает уже готовые строки. `CsvDialect(delimiter: ";")`
+называет другой разделитель, кавычку или конец строки, `CsvLimits(rows: 1000)`
+ограничивает чтение, а `CsvError` говорит, в какой строке ошибка и почему.
+`examples/csv/` показывает каждую задачу.
+
+`archive` — это то, что лежит в архиве, одинаковое для TAR и ZIP:
+`ArchiveFile(path, text)` или `ArchiveFile(path, bytes)`, `ArchiveDirectory(path)`,
+`ArchiveLink(path, target)`, каналы и устройства, а если нужно — с
+`ArchiveMetadata(mode:, owner:, modified:, comment:)`. `archive/tar` и `archive/zip`
+делают и читают архивы одинаково: `TarArchive(entries).bytes()` и
+`ZipArchive(entries).bytes()` пишут архив в памяти, `TarWriting(sink)` и
+`ZipWriting(sink)` — запись за записью; `ParsedTar(bytes)` и `ParsedZip(bytes)`
+отвечают на `entries()`, `has(path)` и `get(path)`, а `for TarReading(input) -> entry`
+читает поток. Каждый читатель держится в `ArchiveLimits`, у которых есть значения
+по умолчанию (`limits: ArchiveLimits(entry_size: 10485760)`), и бросает одну ошибку,
+`ArchiveError`. `ArchivePath` отказывает `..`,
+абсолютным и прочим опасным путям. `examples/archive/` показывает путь туда
+и обратно.
+
+`compression/gzip`, `/zlib`, `/deflate`, `/zstd` и `/brotli` устроены одинаково:
+`GzipCompressed(text).bytes()` сжимает текст или байты, `GzipDecompressed(packed)`
+отвечает на `bytes()` и `text()` и останавливается на 1 ГиБ или на заданном `limit`.
+`CodedReading(input, GzipDecompressor())` и `CodedWriting(sink, GzipCompressor())`
+из `compression` ставят кодек на поток, так что `.tar.gz` — это
+`TarWriting(CodedWriting(file, GzipCompressor()))`. Кодек вручную отвечает на
+каждый `write(piece)` готовыми байтами, а на `finish()` — последними. Всё, что
+идёт не так, — это `CompressionError`.
 
 `statistics` описывает числа с плавающей точкой. `Sample(values:)`
 отвечает на `mean()`, `median()`, `median_low()`, `median_high()`,
@@ -5304,12 +5403,15 @@ QuantileMethod.inclusive)`. `Population(values:)` отвечает на `varianc
 частые значения в порядке появления. Слишком мало значений —
 `StatisticsError`. `examples/statistics/` показывает каждое.
 
-`diff` сравнивает две последовательности строк один раз. `Diff(left:,
-right:)` отвечает на `unified()` или `unified(context)`, `contextual()`
-(старый контекстный формат), `ratio()` (от 0.0 до 1.0, как считает difflib)
-и `edits()`. Каждая правка показывает `edit::Line::kind` (equal, removed
-или added), `::text` и свой индекс с каждой стороны. `examples/diff/`
-показывает каждое.
+`diff` сравнивает два текста или два массива строк любого размера.
+`Diff(before, after)` отвечает на `unified()`, как пишет `diff -u`,
+`contextual()` (старый контекстный формат), `ratio()` (от 0.0 до 1.0) и
+`lines()`. Оба текста принимают, сколько равных строк показать вокруг
+изменения, без указания — 3: `unified(0)`. С именами файлов,
+`Diff(before: old, after: new, from: "a/app.ok", to: "b/app.ok")`,
+получается патч для `git apply`. Строка — это `DiffLine.kept(text, before,
+after)`, `removed(text, before)` или `added(text, after)` с её номером в
+каждом тексте, считая от 1. `examples/diff/` показывает каждое.
 
 `uuid` делает UUID, и каждый способ сам является `Uuid`, отвечающим на
 `string()`, `bytes()`, `version()`, `variant()` и `order()`.
@@ -5319,30 +5421,36 @@ right:)` отвечает на `unified()` или `unified(context)`, `contextua
 `Uuid4s(random:).sample()` выбирает случайный. Два UUID сравнивают по
 `bytes()` или `order()`. `examples/uuid/` показывает каждое.
 
-`calendar` раскладывает григорианские месяцы. `YearMonth(year:, month:)`
-показывает `month::Calendar::year` и `::month`. `MonthDates(origin:)`
-обходит даты месяца, а `CalendarMonth(origin:, first_weekday:)` — целые
-недельные строки для настенного календаря. `IsoWeek(year:, week:)`
-отказывает неделе, которой нет в её году, показывает `week::Calendar::week`
-и отвечает на `first()` и `last()`. `Year(2028).leap()` говорит, високосный
-ли год. `examples/calendar/` печатает месяц.
+`calendar` — годы, месяцы и недели григорианского календаря.
+`Month(2026, 8)` или `Month(date)` обходит свои даты и отвечает на `size()`,
+`first()`, `last()`, `contains(date)` и `shifted(months)`. `month.weeks()`
+даёт целые недельные строки для настенного календаря, с понедельника или с
+названного дня: `month.weeks(Weekday.sunday)`. `Week(date)` — неделя вокруг
+даты. `IsoWeek(2026, 53)` или `IsoWeek(date)` — неделя по ISO 8601: она
+печатается как `2026-W53` и показывает `week::Calendar::year` и `::week`.
+`Year(2028).leap()` говорит, високосный ли год. То, чего не существует, —
+`InvalidDate`. `examples/calendar/` печатает месяц.
 
 `cli` объявляет командную строку и читает её. `CliCommand(name:,
 summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
-"…")], flags: [Flag(name: "help", short: "h")], operands: [Operand(name:
+"…")], flags: [Flag(name: "loud", short: "l")], operands: [Operand(name:
 "FILE", count: OperandCount.repeated)], commands: [ … ])` — это данные, без
-колбэков. `command.invocation(ProcessArguments().strings())` читает
-аргументы, а плохой аргумент бросает `CliFailure.detailed(index, token,
-message)`. `Invocation` отвечает по имени:
+колбэков. `command.invocation()` читает аргументы процесса,
+`command.invocation(arguments)` — данный список. Неверная командная строка
+бросает `CliFailure.mistake(report, index)` с отчётом, готовым к печати, а
+`--help`, на который отвечает каждая команда, — `CliFailure.help(usage)`.
+`Invocation` отвечает по имени опции или операнда:
 - `call.text("name") else "world"` (отсутствие — `Maybe.none`);
 - `call.int("count")`, `float` и `bool`, где кривое значение бросает
-  `CliFailure` с именем опции;
-- `call.texts("tag")`, `call.flag("help")` и `call.operands()`;
+  `CliFailure` с этим именем;
+- `call.texts("tag")`, `call.flag("loud")` и `call.operands()`;
+- `call.mistake("count", "expected a positive number")` — собственный отказ
+  программы в тех же словах;
 - `call.command()` — выбранная подкоманда, которую сравнивают как
   объявленный объект: `if call.command() == add`.
 
-`command.usage(program:)` и `command.completion(program:, shell:)` пишут
-справку и автодополнение для bash/zsh/fish. `call.settings()` кладёт
+`command.usage()` и `command.completion(shell)` пишут справку и
+автодополнение для bash/zsh/fish. `call.settings()` кладёт
 командную строку поверх конфигурации. `examples/cli/` показывает утилиту с
 подкомандами.
 
@@ -5358,21 +5466,26 @@ message)`. `Invocation` отвечает по имени:
 `ManualSignals` (`testing/signal`): `Interruption(source: signals)`.
 
 `digest` и `crypto` работают с байтами через проверенные реализации хоста.
-- Дайджест — это бегущее состояние: `Sha256(bytes).bytes()` или
-  `Sha256().state(part).state(part)`, который продолжает, не меняя
-  исходного. Есть SHA-2, SHA-3, SHAKE, BLAKE2, MD5 и SHA-1.
+- `Sha256("hello").hex()` — дайджест текста или байтов, а
+  `Sha256().state(part).state(part)` — того, что приходит кусками; каждое
+  состояние остаётся прежним. `ReadDigest(file.binary(), Sha256()).hex()`
+  читает файл или поток. В `digest` есть SHA-2, SHA-3, SHAKE и BLAKE2, а для
+  старых форматов — MD5 и SHA-1.
 - Ключи хранятся в `SecretBytes`, который сравнивает себя за постоянное
-  время: `stored.matches(supplied)`. Энтропия, nonce и доверие — явные
-  значения.
-- `Hmac(hash:, key:, origin:)` отвечает на `bytes()` и `matches(signature)`
-  за постоянное время.
-- `PasswordHash(password:, policy: Argon2Policy(), entropy:)` сохраняет
-  пароль, а `PasswordCheck(stored:, password:).matches()` проверяет его.
-- AEAD вроде `ChaCha20Poly1305(key)` отвечает на `sealed(nonce, header,
-  text)` и `opened(…)`. Второй бросает `AuthenticationFailed` при любом
-  изменении.
-- `ParsedCertificate(der).certificate()` читает X.509, а модуль доверия
-  проверяет цепочки.
+  время: `stored.matches(supplied)`. `SecretBytes(32)` — новый случайный ключ.
+- `Hmac(key, message)` отвечает на `hex()`, `bytes()` и `matches(tag)` за
+  постоянное время.
+- `PasswordHash("…").string()` — то, что хранят вместо пароля, а
+  `PasswordCheck(stored, "…").matches()` проверяет попытку.
+- Шифр вроде `XChaCha20Poly1305(key)` отвечает на `sealed(text)` и
+  `opened_text(sealed)`. Перед каждым сообщением он кладёт новый nonce, а при
+  любом изменении открытие бросает `CryptoError.authentication_failed`.
+- `crypto/key` подписывает ключами Ed25519, ECDSA и RSA из файлов PEM, а
+  `crypto/jwt` выпускает и проверяет токены: `JwtToken(claims, key).string()`,
+  `JwtVerified(token, key).claims()`.
+- `Certificate(pem)` из `crypto/x509` говорит, на кого выдан сертификат и до
+  какого времени; `VerifiedCertificateChain(chain, "example.com").leaf()`
+  проверяет, можно ли ему доверять.
 
 `examples/digest/` и `examples/crypto/` показывают каждую задачу.
 
@@ -5394,33 +5507,31 @@ message)`. `Invocation` отвечает по имени:
 TLS-соединения показывают согласованный `details()::Session::protocol`.
 В `examples/net/` есть обзор адресов и эхо через loopback.
 
-`logging` пропускает записи через писателей. `NamedLogging(name: "shop",
-destination: logs)` пишет через
-`log(LogLevel.info, "started")`, добавляет поля и причину и создаёт дочерние
-логгеры через `child("db")`. Запись показывает `record::Entry::level` и
-`::message`. Писатели составляются:
-- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db":
-  LogLevel.debug])` фильтрует по уровню для каждого имени через точку;
-- `RedactedLogs(origin:, names: ["card"])` пишет эти поля как `"[redacted]"`;
-- `TextStreamLogs(origin:)` (в UTC, если не задан `zone:`) и `JsonStreamLogs` пишут строки, а `BroadcastLogs`,
-  `FallbackLogs` и `CollectedLogs` раздают, подстраховывают и хранят записи;
-- `QueuedLogs`, `LogFile`, `RotatingLogFile` и `SyslogLogs` ставят в очередь,
-  дописывают, ротируют и отправляют датаграммы RFC 5424.
+`logging` пишет записи в назначение. `Logger("shop")` пишет строки текста в стандартный поток ошибок, начиная с info:
+`log.info("started", JsonField("port", 8080))`, а `log.error("payment failed", failure)` — вместе с ошибкой-причиной.
+Другое задают `destination:`, `level:`, `fields:` и `clock:`. `log + JsonField("request", id)` — логгер, у каждой записи
+которого есть это поле, а `log.child("db")` называется `shop.db`. Запись показывает `record::Entry::level`, `::message` и
+`::fields`. Назначения оборачивают друг друга:
+- `StreamLogs(origin:)` пишет в поток строки текста (в UTC, если не задан `zone:`) или JSON (`json: true`);
+- `LogFile("app.log")` — поток, который дописывает файл, а с `rotation: SizeRotation(10000000)` или
+  `IntervalRotation(interval)` начинает новый и хранит `backups:` старых;
+- `AllowedLogs(origin:, level: LogLevel.info, overrides: ["shop.db": LogLevel.debug])` фильтрует по уровню для каждого
+  имени через точку;
+- `RedactedLogs(logs, "card", "password")` пишет эти поля как `"[redacted]"` на любой глубине;
+- `BroadcastLogs`, `FallbackLogs` и `CollectedLogs` раздают, подстраховывают и хранят записи;
+- `QueuedLogs` и `SyslogLogs` доставляют в фоне, второй — датаграммами RFC 5424.
 
-`config` складывает настройки слоями. `Settings`, `IniSettings`,
-`JsonSettings`, `TomlSettings`, `EnvironmentSettings` и `call.settings()` из
-`cli` — это слои. `LayeredSettings(defaults, file, environment, line)`
-даёт позднему слою победить по каждому ключу. Значения читаются по имени
-через точку: `settings.int("server.port") else 8080`; `text`, `float` и `bool`
-отвечают `Maybe`, `texts("cors.origins")` — списком, а `source(name)` говорит,
-откуда значение пришло. Значение, которое есть, но испорчено, бросает
-`MalformedSetting` с именем ключа.
+`config` читает настройки, откуда бы они ни пришли. `Settings` принимает источники по порядку, и более поздний побеждает
+по каждому ключу: `Setting("server.port", 8080)` — значение по умолчанию, `TomlSettings(text, "app.toml")`,
+`JsonSettings` и `IniSettings` — документы, `EnvironmentSettings(["APP_PORT": "server.port"])` или
+`EnvironmentSettings("APP_")` — окружение, `call.settings()` из `cli` — командная строка. Значения читаются по именам
+через точку, как в `json`: `settings.int("server.port")`, `settings.maybe("debug").boolean() else false`,
+`settings.list("cors.origins")`, `settings.get("server").text("host")`; `settings.source("server.port")` говорит, откуда
+пришло значение. Любой отказ — `SettingError` с ключом и источником. `config/ini` читает и пишет сам INI:
+`ParsedIni(text).root().get("server").int("port")`, `IniDocument(IniSection("server", IniEntry("port", 8080))).string()`.
 
-`template` заполняет текст. `TextTemplate("Hello, {{user.name}}").string(["user.name":
-"Ada"])` берёт тексты по путям через точку. `TemplateLibrary(["item":
-TextTemplate(…)])` называет шаблоны. `SectionTemplate(source:, partials:)` обходит JSON с `{{#list}}`,
-`{{^list}}` и `{{>partial}}`. `HtmlTemplate` экранирует каждое значение для
-места, куда оно попадает, и отказывает в атрибутах-событиях.
+`template` заполняет текст: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
+`HtmlTemplate` экранирует значения для HTML, остальное делают фильтры (`<%= q | url %>`).
 
 `terminal` решает, сколько цветов покажет терминал, по тому, что он сообщает,
 по `NO_COLOR`, `TERM`, `COLORTERM` и `ColorPolicy`. Ответ виден как
@@ -5429,40 +5540,56 @@ TextTemplate(…)])` называет шаблоны. `SectionTemplate(source:, 
 
 `db` работает с SQLite и PostgreSQL через одни и те же роли. `await
 SqliteMemory().connection()` открывает базу. `await db.execution(sql,
-[DbInteger(7), DbText("Ada")])` выполняет SQL с привязанными значениями, а `db.query(sql, values)`
-отвечает `one()`, `maybe()` или `all(limit)`; транзакции умеют то же.
-`row.int("id")` и `row.maybe("body").text()` читают по имени столбца, а
-`Query(origin:, statement:).rows()` отдаёт поток.
-`prepared()`, `transaction()` с `TransactionOptions::Mode`, blob, скрипты и
-онлайн-копия (`SqliteBackup(…).report()`) дополняют это, а `DbPool`
-разделяет соединения.
+DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными значениями, а
+`db.query(sql, DbInteger(7))` отвечает `one()`, `maybe()`, `all(limit)` или
+`rows()` — по одной строке для `for await`; транзакции, пулы и
+подготовленные запросы умеют то же. `row.int("id")` и
+`row.maybe("body").text()` читают по имени столбца.
+`Committed(db, work).outcome()` выполняет работу в транзакции,
+`prepared(sql)` готовит запрос, у соединения SQLite есть ещё `blob`,
+`script` и `backup`, а `DbPool` разделяет соединения. Любая ошибка — это
+`DbError`.
 
 `locale` и `i18n` пишут значения так, как принято в языке, по данным CLDR.
-- `LookedUpLocale(requested:, available:, fallback:).locale()` выбирает
-  локаль.
-- `LocalizedDecimal`, `LocalizedCurrency`, `LocalizedDate` и `LocalizedList`
-  пишут числа, деньги, даты и списки, а `LocalizedDecimalFromString` читает
-  число обратно. `LocalizedCase` меняет регистр по правилам языка (турецкий,
-  азербайджанский, литовский).
-- `PluralCategoryOf` выбирает категорию множественного числа.
-  `MessageCatalog` отвечает сообщениями по `MessageKey(context:, identity:)`,
-  с формами множественного числа, а `ParsedPo` читает файлы gettext.
+- `Locales("en", "de", "fr").best("de-CH", "en") else Locale("en")` выбирает
+  локаль, а `SystemLocales().items()` — это языки, которые хочет пользователь
+  компьютера.
+- `LocaleNumbers("de").text(1234.5)` пишет число, `percent(0.25)` — долю, а
+  `number("1.234,5")` читает число, которое набрал человек.
+  `LocaleMoney("de", "EUR").text(amount)` пишет сумму. `NumberFormat` задаёт
+  число знаков, округление и краткую запись вроде `1,2 Mio.`.
+- `LocaleDates("de").text(day)` пишет дату, время, дату со временем и момент в
+  часовом поясе, `month(8)` и `weekday(day)` — названия, а `DateStyle` говорит,
+  насколько подробно.
+- `LocaleLists("ru").text(names)` пишет список: `чай, молоко и хлеб`.
+  `LocaleCase("tr").upper(text)` меняет регистр по правилам языка (турецкий,
+  азербайджанский, литовский). `LocaleSorting("de").sorted(names)` ставит тексты
+  в порядке языка; ему нужна ICU 76.1.
+- `Translations("ru", Message("Open", "Открыть"), …)` хранит сообщения одного
+  языка, а `texts.text("unread", 5)` даёт сообщение в той форме, которую
+  требует `5`. У сообщения с числом есть
+  `PluralForms(one:, few:, many:, other:)`. `Translations(english, russian)` —
+  оба языка сразу, и побеждает последний.
+- `GettextCatalog(bytes)` читает файл `.po` или `.mo`, отвечает по нему и
+  пишет его обратно. `PluralRules("ru").category(21)` даёт категорию
+  множественного числа.
 
 В `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/`
 и `i18n/` есть пример на каждую область.
 
-`http/client` отправляет запросы через `HttpClient()`. По умолчанию он берёт системные DNS и доверенные корни, ходит только на публичные адреса и говорит по HTTP/1.1. Всё остальное задаётся именованными аргументами: `endpoints`, `protocols`, `timeouts`, `redirects: Redirects(limit: 5)`, `cookies: MemoryCookieJar()`. Для каждого REST-метода есть шорткат: `get(url)`, `head`, `options`, `delete`, а также `post(url:, body:)`, `put`, `patch` с `Content`, например `JsonBody(json)`. Любой другой запрос пишется как `client.response(request)`: `Request` — это `RequestHead(method:, url:, headers:)` вместе с `Content` (`Request(head:, content:)`, который добавляет Content-Type и известный Content-Length) или любым `BodyOpening` (`Request(head:, body:)`), либо короче `Request(url:, method:, content:)`; `FormBody(parameters)` отправляет форму, а `UrlParts.query_appended(parameters)` сначала добавляет параметры запроса к URL. Ответ показывает голову через cap `Head` (`page::Head::status`, `::class`, `::headers`) и читает тело через `await page.text()`, `bytes()`, `json()` или `reading()`. `Status` и `Method` — enum'ы: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` и `MethodName` переводят их в числа и токены протокола и обратно. Каждая задача показана программой в `examples/http/client/`.
+`http/client` отправляет запросы через `HttpClient()`. По умолчанию он берёт системные DNS и доверенные корни, ходит только на публичные адреса и говорит по HTTP/1.1. Всё остальное задаётся именованными аргументами: `endpoints`, `protocols`, `timeouts`, `redirects: 5`, `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` предлагает по TLS HTTP/2. Для каждого REST-метода есть шорткат: `get(url)`, `head`, `options`, `delete`, а также `post(url:, body:)`, `put`, `patch` с `Content`, например `JsonBody(json)`; каждый принимает и `headers`. Запрос, который можно отправить дважды, уходит ещё раз, если сохранённое соединение оказалось закрытым; POST в этом случае завершается ошибкой `ClientError.stale`. Остальные случаи `ClientError` — `timeout`, `denied`, `request` и `redirect`. Любой другой запрос пишется как `client.response(request)`: `Request` — это `RequestHead(method:, url:, headers:)` вместе с `Content` (`Request(head:, content:)`, который добавляет Content-Type и известный Content-Length) или любым `BodyOpening` (`Request(head:, body:)`), либо короче `Request(url:, method:, content:)`; `FormBody(parameters)` отправляет форму, а `UrlParts.query_appended(parameters)` сначала добавляет параметры запроса к URL. Ответ показывает голову через cap `Head` (`page::Head::status`, `::class`, `::headers`) и читает тело через `await page.text()`, `bytes()`, `json()` или `reading()`. `Status` и `Method` — enum'ы: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` и `MethodName` переводят их в числа и токены протокола и обратно. Каждая задача показана программой в `examples/http/client/`.
 
-`http/server` обслуживает HTTP/1.1 или HTTP/2 (prior knowledge) на
-слушателе. Объект `Handling` отвечает на `handling(request, context)` через
-`ResponseHandling(Response(status:, content: TextBody(text: "hi")))`, что
-задаёт тело и его Content-Type, или через
-`WebSocketHandlingResult(origin: WebSocketUpgrade(…), application:)`, чтобы
-перейти на WebSocket. `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
-говорит по HTTPS и предлагает h2 и HTTP/1.1 через ALPN, как разрешает его политика.
-`HttpServer(listener:, handling:)` обслуживает через
-`serve()` с `ServerPolicy()` и системными часами, если не заданы `policy:` и
-`clock:`, а `await server.drain(limit:)` перестаёт принимать соединения, даёт
+`http/server` обслуживает HTTP на слушателе. Объект `Handling` отвечает на
+`handling(request, context)` ответом
+`Response(status:, content: TextBody(text: "hi"))`, который задаёт тело и его
+Content-Type, или `WebSocketUpgrade(application:, context:)`, чтобы перейти на
+WebSocket. `HttpServer(listener:, handling:)` говорит по HTTP/1.1, а
+`HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
+говорит по HTTPS и предлагает HTTP/2 и HTTP/1.1 через ALPN. Лимиты, таймауты и
+протоколы задаёт `policy:`, где пишут только то, что отличается:
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`serve()` обслуживает, пока сервер не остановят, `started()` делает это в фоне,
+а `await server.drain(limit:)` перестаёт принимать соединения, даёт
 закончить начатые запросы и закрывает сервер. WebSocket-серверу нужен ещё
 `url:`, его собственный URL, чтобы сверять с ним `Origin`. И по HTTP/1.1, и по
 HTTP/2 обработчик читает `request::Head::target.path()` и `query()`.
@@ -5484,13 +5611,14 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 и `headers:` для того, что отличается, — или полностью собранным `Response`.
 Заголовки — поля поштучно: `Headers(Header(name: "Cache-Control", value:
 "no-store"), SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, где
-у `SetCookie` по умолчанию Path=/, Secure, HttpOnly и SameSite=Lax.
+у `SetCookie` по умолчанию Path=/, Secure, HttpOnly и SameSite=Lax; иное задают `max_age:` или
+`expires:`, `domain:`, `path:`, `same_site:`, `secure:`, `http_only:` и `partitioned:`.
 `Files(path: "/assets", root:, cache:, tags:)` отдаёт файлы под путём, а
 `FileReply(request:, root:, path:)` — один файл из endpoint; оба датируют ответы
 по системным часам, если не передан `clock:`, и оба с диапазонами и
 валидаторами. `WebSocket(path:, application:)` — маршрут для WebSocket; приложение проходит
-соединение через `for await connection -> message` и отвечает `send_text`,
-`send_bytes` или `send_json`.
+соединение через `for await connection -> message` и отвечает `send`: он берёт
+текст, байты, `Json` или сообщение.
 `Resource("/notes", Get(notes.list), Post(notes.add))` пишет путь один раз для
 нескольких методов; `Route(method: Method.options, path:, endpoint:)` — маршрут
 любого одного метода, `Any(path:, endpoint:)` — всех методов. Маршрут берёт
@@ -5520,9 +5648,13 @@ ALPN. По SIGTERM или SIGINT сервер перестаёт принима�
 MemoryCookieJar())` хранит cookies, которые ставят ответы, и отправляет их
 обратно, так что вход и запросы после него проверяются целиком.
 
-`Caching(origin: client, cache: MemoryHttpCache(clock:, maximum:), clock:)`
-отвечает свежими ответами из памяти, а `Proxied(proxy: ProxyPolicy(…), …)`
-шлёт запросы через прямой прокси. Оба — `Exchanging`, как `HttpClient`.
+`HttpClient(Caching(client))`
+отвечает свежими ответами из памяти, а
+`Authorizing(client, "https://api.example.com/v1/", BearerAuthorization(token))`
+шлёт токен по этому адресу и больше никуда; `BasicAuthorization` и
+`DigestAuthorization` берут имя и пароль. Оба — `Exchanging`, как `HttpClient`, и `HttpClient(decorator)` даёт любому из них шорткаты.
+`HttpClient(proxy: Proxy("http://proxy.internal:3128"))` ходит через прокси, а
+`HttpClient(proxy: EnvironmentProxy())` — через тот, что назван в `https_proxy` и `no_proxy`.
 `WebSocketConnecting(url:, …).connection()` открывает WebSocket-клиента, а
 `mime` разбирает и пишет media types, multipart-тела и encoded words. В
 `examples/web/` и `examples/http/websocket/` есть JSON-сервис и
@@ -5553,18 +5685,22 @@ separator: "=")` даёт `left()` `"name"` и `right()` `Maybe.some("John=Doe")
 текст, а `right()` — none, так что `"path"` и `"path?"` различаются.
 
 `encoding` переводит байты в текст и обратно только явно.
-`Utf8Encoded(origin: text).bytes()` и `Utf8Decoded(origin: bytes).string()`
-работают с UTF-8; UTF-16 и UTF-32 требуют `ByteOrder`. Base64 (стандартный или
-URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устроены так
-же: `…Encoded`/`…Decoded`. Декодеры строгие и называют смещение первой ошибки:
-`catch InvalidBase64.at(offset)`. `Binary(bytes:, order:)` читает
-`.int(signedness)` или `.float(width)`, а `IntegerBytes` и `FloatBytes` пишут;
-порядок байтов хоста не используется.
+`Utf8Encoded(text).bytes()` и `Utf8Decoded(bytes).string()` работают с UTF-8, а
+`.lenient()` читает повреждённый UTF-8, ставя U+FFFD в плохих местах; UTF-16 и
+UTF-32 идут от старшего байта, если не дать `ByteOrder.little`. Base64
+(стандартный или URL-safe, с дополнением или без), Base32, Base85, hex,
+quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`…Decoded`, а
+`Charset("iso-8859-1")` выбирает кодировку по имени. Декодеры строгие и
+называют кодировку и смещение первой ошибки:
+`catch EncodingError.malformed(encoding, offset)`. `IntegerBytes(8080, 2)` и
+`FloatBytes(2.5)` пишут числа, а `ByteRange(bytes, start, end)` читает их на
+месте: `.int()`, `.float()` и `.text()`; порядок байтов хоста не используется.
 
 `collections` персистентны: изменение возвращает новое значение. `Deque`
 читает и меняет свои концы (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), множество отвечает `membership(x)`. `Sorted(xs)` и
-`SortedBy(origin:, key:)` сортируют стабильно; `LowerBound`, `UpperBound` и
+`SortedBy(xs, key)` сортируют стабильно, а `Descending(key)` и `Keys(first, second)`
+из `compare` дают ключ по убыванию и ключ из двух; `LowerBound`, `UpperBound` и
 `PositionOf` отвечают `index()`. Представления (`Mapped`, `Filtered`, `Taken`,
 `Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) ленивы и обходятся `for`, а
 `Reduced(…).total()` сворачивает. `SplitWhile(origin:, condition:)` даёт обе
@@ -5579,8 +5715,9 @@ URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устрое�
 один обход на вызов; `SortedBy` — когда нужен весь порядок. `BigRational` считает через
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` и `a.divided(b)`, а
 `ShortestFloat(x).decimal()` — кратчайшая десятичная запись, которая читается
-обратно в тот же float. Контрольные суммы: `Crc32(bytes).checksum()`, `Adler32`
-и `Crc16Ccitt`.
+обратно в тот же float. `Crc32`, `Adler32` и `Crc16Ccitt` считают контрольную сумму
+байтов или текста: `Crc32("123456789").checksum()` — `3421780262`, её `hex()` —
+`"cbf43926"`.
 
 `time` разделяет длительности, моменты, даты и зоны. У длительности один
 конструктор — точные секунды рациональным числом: `Duration(seconds: 90.rat())`,
@@ -5600,9 +5737,9 @@ UTC. Чтения отвечают тем, что прочитали, а каж�
 zone:)` показывает момент в зоне: `local_datetime()`, `offset()`,
 `abbreviation()`.
 
-`async` собирает futures: `await Within(origin:, limit:, clock:).outcome()` и
+`async` собирает futures: `await Within(origin:, limit:).outcome()` и
 `Before(…)` ограничивают одну временем и бросают `TimedOut`;
-`AllFutures(origins:).results()`, `Raced(origins:).winner()`,
+`AllFutures(first, second).results()`, `Raced(first, second).winner()`,
 `FirstSuccessful(origins:).outcome()` и `FutureCompletions` комбинируют
 несколько; `FutureGroup` и `FutureScope(action:).outcome()` держат дочерние
 задачи внутри одного времени жизни. Каналы, события, блокировки, семафоры,
@@ -5648,35 +5785,103 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 `joined` добавляет сегменты обычного текста и кодирует то, что изменило бы
 структуру; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced` и
 `normalized()` меняют по одной части (так строит URL
-`examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookie с явными
-часами и явным контекстом обращения:
+`examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookies для
+`HttpClient(cookies: jar)`; программа может и спросить у него, что он отправил бы,
+и положить cookies сама:
 
 <!-- check: run -->
 ```typescript okkama
 module app v1.0.0;
+import "http" take Headers;
+import "http/cookie" take SetCookie;
+import "http/cookie_context" take CookieContext;
 import "http/cookie_jar" take MemoryCookieJar;
-import "http/cookie_policy" take CookieContext;
-import "http/header" take Header, HeaderName, Headers;
-import "http/method" take Method;
-import "url/value" take ParsedUrl;
-import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
 
 main() is int {
-    let jar = MemoryCookieJar(SystemClock());
+    let jar = MemoryCookieJar();
     defer jar.close();
-    let origin = ParsedUrl("https://example.com/a/b").parts();
-    let context = CookieContext(site: origin, top_level: true, method: Method.get);
-    jar.store(origin, Headers(Header(name: HeaderName("Set-Cookie"),
-        value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
-    let cookies = jar.cookies(origin, context);
-    confirm cookies.size() == 1;
-    Stdout().writeln(cookies.item(0).diagnostic());
+    jar.store(
+        Headers(SetCookie(name: "session", value: "opaque")),
+        CookieContext("https://example.com/login")
+    );
+    let cookies = jar.cookies("https://example.com/a/b");
+    confirm cookies.text("session") == "opaque";
+    Stdout().writeln(cookies.items()[0].diagnostic());
     0;
 }
 ```
 
 `string()` у cookie — её текст для передачи; `diagnostic()` скрывает значение.
+`jar.saved()` — текст с теми cookies, у которых есть срок, а
+`MemoryCookieJar(saved: text)` — jar с ними. Запрос от имени страницы другого
+сайта так и называется: `CookieContext(request:, site:, top_level:)`.
+
+### Типизированные шаблоны (`template2`)
+
+Пиши шаблоны `.tok` и передавай типизированные параметры в `Template2().render`.
+Шаг Blade `[[generate]]` с `inputs = ["views/**/*.tok"]` и
+`generator = "std:template2/generate"` задаёт имена относительно `views/`,
+без расширения: `views/admin/users.tok` получает имя `"admin/users"`.
+
+```html
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+```
+
+Для страницы без параметров строка `% params` не нужна. Импорты идут перед
+параметрами, layout — перед телом. Layout объявляет `content is Html` и вставляет
+страницу через `<%= content %>`. Имена layout и include разрешаются при генерации;
+неизвестное имя или неверные параметры дают ошибку.
+
+```okkama,ignore
+import "template2" take Template2;
+
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// В обработчике: HtmlReply(Template2().render(=> "posts", :posts))
+```
+
+Импорт проектного модуля остаётся явным: `"template2"`. Модули стандартной
+библиотеки, например `"template2/html"`, доступны как обычно. `render` возвращает
+`HtmlRendering` с действиями `write(destination)` и `html()`. Каждый шаблон даёт
+одно плоское действие по ключу: строковый ключ выбирает сигнатуру до обычной
+проверки параметров. У разных шаблонов могут совпадать типы параметров и
+различаться их имена. Значения по умолчанию сохраняют область видимости
+исходного модуля; такие параметры можно опускать. Неизвестный ключ — ошибка
+компиляции, поиска пути во время выполнения нет.
+
+Синтаксис следует Mojo::Template. `<% code %>` и `% code` выполняют Okkama;
+`<%= expression %>` и `%= expression` вставляют экранированные значения;
+`<%== expression %>` и `%== expression` вставляют сырой вывод только в текст.
+`<%# comment %>` и `%# comment` не выводят ничего. `<%%` и `%%` выводят литеральные
+разделители; `=%>` обрезает окружающие пробелы. Обратная косая черта в конце
+текстовой строки продолжает её без перевода строки. Строка кода поглощает свой
+перевод строки. `% let fragment = begin` захватывает HTML до `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` передаёт захваченный
+HTML как `content`. Блоки могут вкладываться.
+
+`<%= %>` экранирует строки и скаляры для HTML, вместе с кавычками, куда бы они
+ни попали; `<%== %>` вставляет их как есть. `Html.trusted(text)` явно допускает
+доверенную разметку. Запретов по месту нет: `href`, `src`, обработчики событий,
+скрипты и атрибуты без кавычек принимают значения так же, как текст. Фильтры —
+те же, что в `template`: `<%= link | safe_url %>`; фильтр проекта объявляется
+после импорта: `% filter slug = filters.Slug();`. `|` на верхнем уровне тега
+начинает фильтр, поэтому побитовое ИЛИ берут в скобки: `<%= (a | b) %>`. Фильтр
+принимает строки и скаляры, остальное — ошибка компиляции на выражении.
+
+При отрисовке шаблоны не разбираются. Результаты генерации лежат в
+`target/generated/`; добавь `target/` в исключения Git. Языковой сервер
+переносит диагностику шаблона в `.tok`, дополняет ключи в `render(=> "…")`,
+показывает выбранную сигнатуру и открывает `.tok` при переходе к определению.
+Для близкой опечатки есть исправление. «Добавить ключ» создаёт новый `.tok`
+в настроенном корне и запускает обычную генерацию: без правки `target/generated`,
+перезаписи файлов и выхода за корень. Строка `% params` строится по именованным
+аргументам только при известных типах; иначе дополни её самостоятельно. Полный проект: `examples/blog-template2`.
 
 ### Потоковая запись `<-`
 
@@ -5752,38 +5957,35 @@ object Packet does ByteSource {
 ```
 
 Пользовательский приёмник реализует `Writing`. Запись обязана принять весь
-источник либо бросить `IncompleteWrite` с длиной принятого префикса. Готового
+источник либо бросить `IoError.incomplete` с длиной принятого префикса. Готового
 модульного значения `out` нет: константа держит только значения, которые
 вычисляет компилятор (26.3.2), а не объекты.
 
 Стандартные потоки представлены обычными объектами:
 
+<!-- check: run exit=1 -->
 ```typescript okkama
 module app v1.0.0;
 
-import "io/stdin" take Stdin, EndOfInput;
+import "io/stdin" take Stdin;
 import "io/stdout" take Stdout, Stderr;
 
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    try {
-        let value = Stdin().line();
-        out <- "your value is "
-            <- value
-            <- "\n";
+    if let value = Stdin().line() {
+        out <- "your value is " <- value <- "\n";
+        return 0;
     }
-    catch error is EndOfInput {
-        Stderr().writeln(error.text());
-    }
-    return 0;
+    Stderr().writeln("no input");
+    return 1;
 }
 ```
 
 `Stdin().line()` строго декодирует UTF-8 и убирает LF и один CR перед ним, а
-в конце ввода бросает `EndOfInput`. `for Stdin() -> line` идёт по строкам до
-конца ввода; `Stdin(decoding: InputDecoding.lenient)` ставит U+FFFD вместо
-битых байтов. `Stdin().bytes(limit: 65536)` возвращает сырые байты, а
+в конце ввода даёт `none`. `for Stdin() -> line` идёт по строкам до конца
+ввода, а `Stdin().text()` забирает всё, что осталось; `Stdin(lenient: true)`
+ставит U+FFFD вместо битых байтов. `Stdin().bytes(limit: 65536)` возвращает сырые байты, а
 `for Stdin().chunks(size: 65536) -> chunk` отдаёт их кусками. Все значения
 `Stdin()` читают один ввод процесса через общий буфер, так что строки и байты
 можно смешивать (#221). `Stdout` и `Stderr` пишут и текст в UTF-8, и байты.
@@ -5876,10 +6078,9 @@ catch failure is NativeFailure {
 | `runtime/net` | `ip_parse`, `ip_format` |
 | `runtime/environment` | снимки окружения (`environment_snapshot`, `environment_add`, `environment_diff`), нормализация имён, домашний каталог и разделитель путей |
 | `runtime/system` | платформа, архитектура, порядок байтов, имя хоста, число CPU; `secure_random` и родственные из CSPRNG ОС без PRNG-фолбэка |
-| `runtime/debug` | `data_dump(any) is string` и `data_kind`, `data_type`, `data_size`, `data_leaf`, `data_names`, `data_keys`, `data_items`, стоящие за `debug/dumper.Dumper` |
+| `runtime/debug` | `data_dump(any) is string` (литерал скаляра, перечисления, массивов и отображений), `data_text`, `data_kind`, `data_type`, `data_size` и `data_names`, стоящие за `debug.Dump` |
 | `runtime/regex` | хранимые состояния шаблона, запроса, совпадения, замены и подстановки |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/crypto` | `digest(algorithm, bytes)` и сравнение за постоянное время `secure_equal` |
 | `runtime/tls_transport` | состояние TLS-клиента и сервера: асинхронные handshake, read, write и shutdown, авторизация пира, согласованные version/cipher/protocol |
 | `runtime/stdio` | байты и строки stdin; запись и flush stdout/stderr |
 | `runtime/buffer` | непрозрачные байтовые и текстовые буферы |
@@ -5912,32 +6113,31 @@ async main() is int {
 
 ## Глава 28. Отладка и диагностика
 
-### 28.1 `Dumper`
+### 28.1 `Dump`
 
-`debug/dumper` показывает любое значение для отладки: его тип, размер и всё,
-что внутри, с отступами по вложенности:
+`debug` показывает любое значение для отладки: его тип, размер и всё, что
+внутри, включая приватные поля:
 
 <!-- check: body -->
 ```typescript okkama
-import "debug/dumper" take Dumper;
+import "debug" take Dump;
 
-let values is @int = [1..10];
-Dumper(values).all();
-// @int (9) [
-//     [0] 1,
-//     ...
-// ]
+let names is %string:@int = ["even": [2, 4], "odd": [1, 3, 5]];
+Dump(names).string();
+// %string:@int (2) { "even": @int (2) [2, 4], "odd": @int (3) [1, 3, 5] }
+Dump(42).string();                       // 42 (int)
+Dump(value: names, depth: 1).line();     // %string:@int (2) { "even": @int (2) [...], "odd": @int (3) [...] }
 ```
 
-`Dumper(value).all()` выводит числа, `byte`, `bool`, `char`, `string`,
-перечисления, массивы и отображения, а объекты — со всеми полями, включая
-приватные. `type()`, `kind()`, `size()` и `fields()` отвечают на отдельные
-вопросы, а `max_depth(n)` и `max_items(n)` возвращают дампер, который
-останавливается глубже или раньше. Действия, future и нативные хэндлы не
-раскрываются. Это для диагностики, а **не** для сериализации, и значениям не
-добавляется универсальное действие `.dump()`. Компактная однострочная форма —
-нативная `std.runtime.debug.data_dump(value)` (`["a": 1]`): она покрывает
-скаляры, перечисления, массивы и отображения.
+`string()` пишет в одну строку то, что помещается в 80 колонок, а остальным
+объектам, массивам и отображениям даёт по строке на каждую часть; `line()` —
+тот же текст в одну строку, для лога. За значением без частей следует его тип.
+`type()`, `kind()`, `size()` и `fields()` отвечают на отдельные вопросы.
+`depth` (8) и `items` (100) ограничивают показанное: более глубокие значения —
+`...`, а длинный массив или отображение сообщает, сколько элементов осталось.
+Действия, future и нативные объекты — `<action>`, `<future>` и `<native>`. Это
+для людей, а **не** для сериализации, и значениям не добавляется универсальное
+действие `.dump()`.
 
 ### 28.2 Форматы ошибок
 
@@ -5996,17 +6196,48 @@ panic — своим сообщением, в той же форме.
 | `missing-docs` | у публичного объявления нет документации |
 | `doc-note` | комментарий не документирует ни одно объявление, или обзор модуля стоит по обе стороны импортов |
 | `unresolved-doc-link` | ссылка `[Name]` в документации ни на что не указывает |
+| `keyed-forwarding` | каждый публичный вариант семейства действий с ключом (не меньше трёх) только передаёт свои параметры без изменений обычному (без ключа) публичному действию другого публичного объекта, и объектов и действий не меньше трёх; заметка |
 | `accessor` | публичное действие без параметров только возвращает поле своего объекта (руководство по стилю, 1.2); заметка |
 
-Находка — предупреждение, кроме `accessor`: это заметка (`note`), подсказка
-для ревью. Lint её печатает, редактор показывает как информацию, но код
-выхода lint из-за неё не становится 1; ошибки и предупреждения его меняют.
+Находка — предупреждение, кроме `accessor` и `keyed-forwarding`: это заметки
+(`note`), вопросы автору. Lint их печатает, редактор показывает как информацию.
+При ошибках и предупреждениях код выхода lint равен 1, при одних заметках 0.
+`accessor` спрашивает, зачем клиенту значение: запрос, который возвращает
+сохранённое значение, например номер счёта, законен, а менять нужно клиента,
+который с этим значением принимает решение за объект.
 Кроме того, lint печатает всё, что `okkama check` сообщает о файле.
+
+Правило, которое проверяет идиому из каталога идиом Okkama, называет её:
+`accessor` (OI-002, Behavioral Autonomy), `hidden-error` (OI-038, Failure
+Boundaries), `non-exhaustive-match` (OI-028, Semantic Alternatives) и
+`keyed-forwarding` (OI-060, No Redundant Intermediaries). Lint
+печатает страницу идиомы под находкой, а редактор делает код находки ссылкой на
+ту же страницу:
+
+```text
+wallet.ok:11:5: note[accessor]: action `cents` of `Wallet` returns its stored field `cents`. Does the caller need the promised value, or is it making a decision that belongs to `Wallet`? A semantic query can legitimately return a stored value (style guide 1.2)
+    = idiom OI-002 (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md
+```
+
+Действие с ключом называется так, как написано в объявлении: `get(=> "email")`.
+Находка принадлежит файлу, в котором она есть: lint файла сообщает об ошибках
+его импортов, но не об их находках. Сгенерированный файл, первая строка которого
+`// Generated by GENERATOR from INPUT. Do not edit.`, находок lint не получает:
+чинить нужно генератор. Его ошибки по-прежнему видны.
+
+Файлы одного модуля проверяются вместе, как их берёт `okkama check`:
+`okkama lint shop/cart.ok shop/order.ok`. Файлы разных модулей тоже можно
+передать сразу, и каждая находка печатается один раз. Значение по умолчанию
+проверяется там, где оно объявлено, а не в вызовах, где оно опущено. В файле с
+синтаксической ошибкой lint сообщает её и находки тех объявлений, которые
+разобрались; то, для чего нужна вся программа, ждёт исправления ошибки.
 
 Редактор (`okkama lsp`) показывает те же находки, кроме предупреждения
 `missing-docs`: оно отмечало бы каждое публичное объявление, пока его пишут
 (#1382). Его показывает `okkama lint`; ошибка `missing-docs` завершённой волны
-std в редакторе остаётся.
+std в редакторе остаётся. Кроме того, lint выполняет этапы, которые `okkama
+check` выполняет после анализа (lowering, литеральные шаблоны `Regex`); редактор
+оставляет их `okkama check` и `okkama lint`.
 
 Файл модуля из нескольких файлов проверяется вместе с остальными его файлами,
 как их берёт `okkama check` (#1399): в blade-проекте — с файлами из `[build]
@@ -6152,7 +6383,7 @@ main() is int { 0; }
 перегрузкам, вариантам enum и вычисляемым полям cap, без скрытого API и кода
 реализации. Вариант однострочного enum можно описать в комментарии enum
 элементом списка ``- `reading`: Opens an existing file for reading.``.
-Завершённая пилотная волна — `io/stdout`, `collections/sequence`, `fs/file`
+Завершённая пилотная волна — `io/stdout`, `collections/sequence`, `fs`
 и `json`; исходное покрытие и точные правила записаны в
 [отчёте Phase C](std-docs-phase-c-514.md).
 
@@ -6400,7 +6631,7 @@ let names = ["first": "Ada", "last": "L"];   // точный %string:string
   по-прежнему берут метку от первой явной границы; пустота ничего не
   доказывает.
 - Вывод рекурсивен по вложенности, и точная идентичность становится
-  доступна и в прямых выражениях (`Dumper([1, 2, 3]).type()` — `"@int"`, обобщённый вывод из
+  доступна и в прямых выражениях (`Dump([1, 2, 3]).type()` — `"@int"`, обобщённый вывод из
   литералов, разрешение перегрузок).
 
 Ключи map сохраняют точную скалярную или enum identity, включая `char` и
@@ -6617,7 +6848,7 @@ POSIX-семантика `fork` в язык не выставляется.
 ### 31.5.2 Ограниченные типизированные каналы
 
 Модуль `async/channel` экспортирует инвариантные `Channel<T>`, `Sending<T>` и
-`Receiving<T>`, а также ошибки `ChannelClosed` и `InvalidChannelCapacity`.
+`Receiving<T>`, а также ошибку `ChannelClosed`.
 `Sending` и `Receiving` — узкие capability над одним общим состоянием канала:
 
 <!-- check: body async -->
@@ -6636,7 +6867,7 @@ answer;
 
 Положительная ёмкость буферизует столько значений; ёмкость 0 — рандеву без
 буфера: `send` завершается, только когда получатель забрал значение;
-отрицательная ёмкость бросает `InvalidChannelCapacity`. Сообщения,
+отрицательная ёмкость бросает `InvalidArgument`. Сообщения,
 заблокированные отправители и ожидающие получатели обслуживаются FIFO.
 `close()` явный, идемпотентный и может быть вызван через любой endpoint:
 новые и заблокированные отправки бросают `ChannelClosed`, буферизованные
@@ -6644,13 +6875,14 @@ answer;
 `ChannelClosed`. Отмена заблокированной операции снимает её из очереди
 ожидающих; состоявшаяся передача не отменяется и не повторяется.
 
-`SelectedReceiving(receivers: [a.receiving(), b.receiving()])` ждёт одно
+`SelectedReceiving(a.receiving(), b.receiving())` ждёт одно
 сообщение из нескольких каналов одного типа элементов: `await selected.item()`
 даёт `SelectedItem<T>` с нулевым индексом победителя `source()` и его
 `value()`. Получатели должны быть непустыми и различными, и у одного
 селектора одновременно ожидает не больше одного запроса. Готовая ничья
 переходит по кругу с индекса после прошлого победителя; закрытые буферы
 сначала дочитываются, а `ChannelClosed` означает, что исчерпаны все источники.
+Селектор и `Receiving` обходятся циклом `for await`, который на этом кончается.
 Отмена до фиксации сообщения снимает все альтернативы; зафиксированный приём
 побеждает позднюю отмену, а `Within`/`Before` сочетаются с ним для таймаутов.
 
@@ -6683,8 +6915,8 @@ share.string();   // "5.66"
 `plus`, `minus` и `times` сохраняют все цифры; `divided` и `rounded` явно
 принимают масштаб и `Rounding`, так что никакой режим округления не
 подразумевается молча. `string()` — каноническая запись (`"1.699e1"`) для
-хранения и сравнения; показ суммы людям идёт через локаль (`Currency` и
-`LocalizedCurrency` из `locale/currency`). Модуля денег нет: приложение само
+хранения и сравнения; показ суммы людям идёт через локаль (`LocaleMoney`
+из `locale/number`). Модуля денег нет: приложение само
 задаёт свои денежные инварианты и политику распределения поверх `Decimal`, и
 `float` в арифметику входить не обязан.
 
@@ -6747,7 +6979,7 @@ enum или оба значения `bool`). Тот же анализ охран
 Энергичные `map`/`filter`/`reduce` и досрочно останавливающиеся
 `any`/`all`/`find` готовы (глава 13). Ленивые представления (`Mapped`,
 `Filtered` и другие из `collections/views`), построчный обход файлов и
-стандартного ввода (`FileText` и `Stdin` — источники `Batching<string>`) и
+стандартного ввода (`OpenFile` и `Stdin` — источники `Batching<string>`) и
 ограниченный параллельный map в процессах-воркерах (`ParallelMapped` из
 `parallel/map`) есть в стандартной библиотеке. Встроенные операции остаются
 энергичными, и скрытого мутабельного аккумулятора нет.
@@ -6861,7 +7093,7 @@ conformance-примерами в `conformance/cases/` и тестами реа�
   источниках `Iterating<T>` и `Batching<T>` (глава 13);
 - нативные объявления, канонические провайдеры, `NativeFailure`,
   непрозрачные хэндлы и поставляемые модули `runtime/*` (глава 27), а над ними
-  `Dumper` из `debug/dumper` и `Regex` из `regex/pattern`;
+  `Dump` из `debug` и `Regex` из `regex/pattern`;
 - точные значения `json`, строгий parsing и запись в рантайме, читатели
   с RFC 6901 pointer и один `JsonError`.
 

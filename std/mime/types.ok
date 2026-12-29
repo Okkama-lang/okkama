@@ -9,14 +9,14 @@ module mime/types v1.0.0;
 // Only the name is looked at, never the file. SystemMediaTypes reads the host's
 // mime.types files on top of a fallback.
 
+import "io" take ByteBuffer;
 import "mime/media_type" take MediaType, MimeItems, MimePosition, InvalidMediaType;
-import "fs/path" take Path, PathStyle, NativePathStyle;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs/path" take Path, PathStyle;
+import "fs" take File, FileError;
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
-import "io/buffer" take ByteBuffer;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument;
 
 // Something that maps extensions to media types.
@@ -158,7 +158,7 @@ object SystemMediaTypes does MediaIdentifying {
 
     // /etc/mime.types on POSIX hosts (none elsewhere), then fallback.
     SystemMediaTypes(fallback is MediaIdentifying) {
-        let files is @Path = if NativePathStyle().style() == PathStyle.posix {
+        let files is @Path = if Path("/")::Grammar::style == PathStyle.posix {
             [Path("/etc/mime.types")];
         }
         else {
@@ -457,26 +457,25 @@ hidden object OptionalMediaFile {
     }
 
     bytes() is @byte {
-        let file = File(path: path);
+        let file = File(path).opened();
         defer file.close();
         let buffer = ByteBuffer();
-        defer buffer.closing().close();
-        let reader = file.binary();
+        defer buffer.close();
         try {
             loop {
-                let remaining = maximum - buffer.content().size();
+                let remaining = maximum - buffer.size();
                 let amount = if remaining < 65536 {
                     remaining + 1;
                 }
                 else {
                     65536;
                 };
-                let bytes = reader.bytes(amount);
+                let bytes = file.bytes(amount);
                 last if bytes.size() == 0;
                 confirm bytes.size() <= remaining else throw MediaTypeLimitExceeded.kind("bytes");
-                buffer.writing().write(bytes);
+                buffer.write(bytes);
             }
-            buffer.content().bytes();
+            buffer.content();
         }
         catch FileError.not_found(_) {
             [];
@@ -497,7 +496,7 @@ hidden object MediaDatabaseEntries {
         let text = try {
             Utf8Decoded(origin).string();
         }
-        catch failure is InvalidUtf8 {
+        catch failure is EncodingError {
             throw InvalidMediaTypeDatabase.located(0, "invalid UTF-8 input");
         };
         let lines = text.split("\n");

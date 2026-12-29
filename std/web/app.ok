@@ -1,54 +1,46 @@
 module web/app v1.0.0;
 
-import "http/server" take HttpServer, HttpServerBodyTimedOut;
-import "http/http1_head" take Http1LimitExceeded;
-import "async/timeout" take TimedOut;
-import "http/server_policy" take ServerPolicy;
-import "net/tcp" take TcpListening;
-import "net/ip" take IpAddress, IpVersion;
-import "url/value" take ParsedUrl;
-import "time/clock" take Timing, SystemClock, Instant;
-import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around, Files;
-import "fs/root" take FileRoot;
-import "fs/temp" take TemporaryDirectory;
-import "fs/directory" take Directory;
-import "fs/file" take File, FileMode;
-import "fs/path" take Path;
-import "web/around" take Compression;
-import "web/internal/request_log" take RequestLog, LoggedExchange;
-import "web/testing" take WebTestClient;
-import "web/exception" take Exception;
-import "logging/logger" take Logger;
-import "logging/write" take DiscardingLogs, CollectedLogs, LogWriting;
-import "logging/record" take LogRecord;
-import "logging/name" take LogName;
 import "async/atomic" take Atomic;
-import "logging/level" take LogLevel;
-import "testing/time" take ManualClock;
-import "compression/gzip" take GzipDecompressed;
-import "encoding/utf" take Utf8Decoded;
-import "web/request" take WebRequest;
-import "http/method" take MethodName;
-import "web/reply" take TextReply;
-import "http/message" take Responding, Request, Response, InvalidHttpMessage;
-import "http/handler" take WebSocketHandling, Handling, HandlingResult, HandlingKind;
-import "http/request_context" take HttpRequestContext;
-import "http/header" take Headers, Header, HeaderName;
-import "http/websocket" take WebSocketConnection, WebSocketLimits, TextWebSocketMessage;
-import "json" take Json, JsonField;
-import "http/websocket_client" take WebSocketConnecting, WebSocketPolicy;
-import "net/dns" take FixedResolution;
-import "http/client" take HttpClient;
-import "http/endpoint" take LoopbackEndpoints;
-import "http/body" take TextBody;
-import "http/status" take Status, StatusCode;
-import "time/duration" take Duration;
-import "os/signal" take Interruption, CaughtSignal;
-import "net/tls" take TlsIdentity, TlsServerPolicy;
-import "http/version" take HttpVersion;
-import "collections/set" take Set, OrderedSet;
 import "async/scope" take FutureGroup;
-import "crypto/x509/trust" take PemTrustStore;
+import "async/timeout" take TimedOut;
+import "compression/gzip" take GzipDecompressed;
+import "crypto/x509" take TrustedCertificates;
+import "fs" take Directory, File, TemporaryDirectory;
+import "fs/root" take FileRoot;
+import "http" take Answering, Header, Headers, HttpError, HttpVersion, MethodName, Request,
+    Responding, Response, Status, TextBody;
+import "http/client" take HttpClient;
+import "http/client_policy" take HttpProtocols;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/handler" take Handling, WebSocketHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/server" take HttpServer;
+import "http/server_policy" take HttpServerBodyTimedOut;
+import "http/server_policy" take ServerPolicy;
+import "http/websocket" take WebSocketConnection;
+import "http/websocket_client" take WebSocketConnecting;
+import "json" take Json, JsonField;
+import "logging/level" take LogLevel;
+import "logging/logger" take Logger;
+import "logging/record" take LogRecord;
+import "logging/write" take CollectedLogs, DiscardingLogs, LogWriting;
+import "net/ip" take IpAddress, IpVersion;
+import "net/tcp" take TcpListening;
+import "net/tls" take TlsIdentity, TlsServerPolicy;
+import "os/platform" take Host;
+import "os/signal" take CaughtSignal, Interruption;
+import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
+import "url/value" take ParsedUrl;
+import "web/around" take Compression;
+import "web/exception" take Exception;
+import "web/internal/request_log" take LoggedExchange, RequestLog;
+import "web/reply" take TextReply;
+import "web/request" take WebRequest;
+import "web/routing" take Around, Fallback, Files, Get, Post, Scope, WebRoutes, WebSocket;
+import "web/testing" take WebTestClient;
 
 // Binds a route table to a listener: HTTP/1.1 in cleartext, or HTTPS with
 // HTTP/2 and HTTP/1.1 offered by ALPN (#80).
@@ -65,6 +57,58 @@ import "crypto/x509/trust" take PemTrustStore;
 // here. server() binds and returns the std HttpServer without serving, for
 // callers that own the lifetime themselves: port 0 picks a free port,
 // local_endpoint() reports it, and server.drain(limit:) drains it.
+//
+// One process runs Okkama code on one CPU. prefork: lets listen() serve from
+// several (#1670):
+//
+//     await WebApplication(routes: routes, prefork: Prefork(processes: 4))
+//         .listen(address: "127.0.0.1", port: 8000);
+
+// In how many processes WebApplication.listen() serves: Prefork() is one for
+// each CPU.
+//
+// With more than one, the process that called listen() answers no request. It
+// starts the program again that many times, and each copy runs main from the
+// start and serves when it comes to listen(). New connections go to the copy
+// that has the fewest open; a copy that dies is replaced. SIGTERM or SIGINT to
+// the first process lets all of them finish, 30 seconds at most, and then its
+// listen() returns; a second signal ends them all at once.
+//
+// The copies share no memory: sessions, limits and caches kept in it belong to
+// one copy, so state that every request must see goes into a database. What
+// main does before listen() happens in the first process and in each copy; a
+// copy has its number, from 1, in the environment variable OKKAMA_WORKER.
+// Applications of one program that listen at the same time take the same
+// Prefork. More than one process needs Linux or macOS and a program run by
+// `okkama run` or `okkama exec`; the machine takes at most four for each CPU.
+object Prefork {
+    has count is int;
+
+    // So many processes, at least one.
+    Prefork(processes is int = Host().cpu_count()) {
+        confirm processes > 0
+            else throw InvalidPrefork.because("a server needs at least one process");
+        count = processes;
+    }
+
+    // How many processes answer requests.
+    processes() is int {
+        count;
+    }
+}
+
+// The number of processes makes no sense; reason says why.
+enum InvalidPrefork is Error = (
+    // Why.
+    because(reason is string)
+);
+
+// The processes of a server could not start, or ended by themselves; reason
+// says why.
+enum PreforkFailure is Error = (
+    // Why.
+    because(reason is string)
+);
 
 // A route table served on an address and port. Pass logger: to log every
 // request, including 404s and fallbacks; the default logs nothing. The line
@@ -83,21 +127,25 @@ object WebApplication does Handling {
     has policy is ServerPolicy;
     has clock is Timing;
     has logger is Logger;
+    has prefork is Prefork;
 
     // Serves routes with policy (the default unless given), timing requests
     // on clock (the system's unless given). logger logs completed requests at
     // info, or unhandled errors at error with their cause; omitted, it is silent.
     // Lines are "GET /notes?limit=5 200 0.412 ms", with an address field.
+    // listen() serves from the processes of prefork, one unless given.
     WebApplication(
         routes is WebRoutes,
         policy is ServerPolicy = ServerPolicy(),
         logger is Logger = Logger(name: "web", destination: DiscardingLogs()),
-        clock is Timing = SystemClock()
+        clock is Timing = SystemClock(),
+        prefork is Prefork = Prefork(processes: 1)
     ) {
         self.routes = routes;
         self.policy = policy;
         self.clock = clock;
         self.logger = logger;
+        self.prefork = prefork;
     }
 
     // The server knows its own URL, so a WebSocket route can check the Origin
@@ -126,14 +174,30 @@ object WebApplication does Handling {
     async listen(address is string, port is int) is void {
         let stopping = AppStopping();
         defer await stopping.close();
-        await AppLogging(logger).settle(stopping.serve(await self.server(address, port)));
+        await AppLogging(logger).settle(if self.supervises() {
+            stopping.supervise(prefork);
+        }
+        else {
+            stopping.serve(await self.server(address, port));
+        });
     }
 
     // HTTPS: the identity's certificate and key, HTTP/2 and HTTP/1.1 by ALPN.
     async listen(address is string, port is int, tls is TlsIdentity) is void {
         let stopping = AppStopping();
         defer await stopping.close();
-        await AppLogging(logger).settle(stopping.serve(await self.server(address, port, tls)));
+        await AppLogging(logger).settle(if self.supervises() {
+            stopping.supervise(prefork);
+        }
+        else {
+            stopping.serve(await self.server(address, port, tls));
+        });
+    }
+
+    // Whether listen() leaves the serving to other processes; in those it
+    // serves.
+    hidden supervises() is bool {
+        prefork.processes() > 1 && prefork_worker() == 0;
     }
 
     // The HTTPS server, bound and not serving; its own URL is https.
@@ -148,27 +212,19 @@ object WebApplication does Handling {
         };
         let own = ParsedUrl("https://" + literal + ":" + listener::Local::port.string() + "/")
             .parts();
-        let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
-        let secured = ServerPolicy(
-            protocols: both,
-            limits: policy.limits(),
-            timeouts: policy.timeouts(),
-            connections: policy.connections(),
-            ranges: policy.ranges()
-        );
         HttpServer(
             listener: listener,
             handling: self,
             url: own,
             tls: TlsServerPolicy(identity: tls),
-            policy: secured,
+            policy: policy,
             clock: clock
         );
     }
 
     // Handles a request through the server's pipeline, including its log.
     // WebTestClient(application) exercises it without a listener.
-    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+    async handling(request is Request, context is HttpRequestContext) is Answering {
         // A silent logger costs one check: no clock reading, no line, no catch.
         if !logger.enabled(LogLevel.error) {
             return await routes.table().handling(request, context);
@@ -220,7 +276,6 @@ object WebApplication does Handling {
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
             routes: WebRoutes(Post(path: "/notes", endpoint: probe.created)),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: RefusingRequestLogs())
         );
@@ -245,7 +300,6 @@ object WebApplication does Handling {
         );
         let app = WebApplication(
             routes: routes,
-            policy: ServerPolicy(),
             clock: clock,
             logger: logger
         );
@@ -270,12 +324,12 @@ object WebApplication does Handling {
         test.is(records.item(6)::Entry::message, "GET /taken 409 0.000 ms");
         for 0..7 -> index {
             let record = records.item(index);
-            test.is(record.context().fields().values().string(), "{\"address\":\"127.0.0.1\"}");
-            test.is(record.context().name().string(), "test.web");
+            test.is(record::Entry::fields.string(), "{\"address\":\"127.0.0.1\"}");
+            test.is(record::Entry::name, "test.web");
             test.ok(record::Entry::level == (if index == 3: LogLevel.error else: LogLevel.info));
-            test.is(record.has_cause(), index == 3);
+            test.is(record::Entry::cause == Maybe<Error>.none, index != 3);
         }
-        test.is(records.item(3).cause().text(), RequestLogFailure.broken.text());
+        test.is(LoggedCause(records.item(3)).text(), RequestLogFailure.broken.text());
     }
 
     async test "request logging includes fallbacks and routing rejections" {
@@ -294,7 +348,7 @@ object WebApplication does Handling {
         test.ok(kept.records().item(1)::Entry::message.starts_with("POST /notes 405 "));
         for kept.records() -> record {
             test.ok(record::Entry::level == LogLevel.info);
-            test.is(record.context().fields().values().text("address"), "127.0.0.1");
+            test.is(record::Entry::fields.text("address"), "127.0.0.1");
         }
     }
 
@@ -306,7 +360,6 @@ object WebApplication does Handling {
         let routes = WebRoutes(Get(path: "/failed", endpoint: probe.failed));
         let app = WebApplication(
             routes: routes,
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept, level: LogLevel.error)
         );
@@ -316,7 +369,7 @@ object WebApplication does Handling {
         test.is(kept.size(), 1);
         test.is(kept.records().first()::Entry::message, "GET /failed 500 12.345 ms");
         test.ok(kept.records().first()::Entry::level == LogLevel.error);
-        test.is(kept.records().first().cause().text(), RequestLogFailure.broken.text());
+        test.is(LoggedCause(kept.records().first()).text(), RequestLogFailure.broken.text());
     }
 
     async test "request logging writes an escaping HTTP exception as the server's 500 (#1270)" {
@@ -326,7 +379,6 @@ object WebApplication does Handling {
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
             routes: WebRoutes(Get(path: "/late", endpoint: probe.late)),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept)
         );
@@ -340,7 +392,7 @@ object WebApplication does Handling {
         test.is(kept.records().first()::Entry::message, "GET /late 500 0.000 ms");
         test.ok(kept.records().first()::Entry::level == LogLevel.error);
         test.is(
-            kept.records().first().cause().text(),
+            LoggedCause(kept.records().first()).text(),
             Exception.status(409, "late conflict").text()
         );
     }
@@ -351,7 +403,6 @@ object WebApplication does Handling {
         defer clock.close();
         let app = WebApplication(
             routes: WebRoutes(WebSocket(path: "/live", application: Shouting())),
-            policy: ServerPolicy(),
             clock: clock,
             logger: Logger(name: "web", destination: kept)
         );
@@ -383,6 +434,25 @@ object WebApplication does Handling {
             test.is((await client.get("/failed"))::Head::code, 500);
         }
     }
+}
+
+test "a server runs in at least one process" {
+    test.is(Prefork(processes: 3).processes(), 3);
+    test.is(Prefork().processes(), Host().cpu_count());
+    for [0, -1] -> processes {
+        test.throws(InvalidPrefork) {
+            Prefork(processes: processes);
+        };
+    }
+}
+
+// The command line of a test run names no program to start again, so this
+// starts nothing.
+async test "a process that cannot start others says so" {
+    let app = WebApplication(routes: WebRoutes(), prefork: Prefork(processes: 2));
+    test.throws(PreforkFailure) {
+        await app.listen(address: "127.0.0.1", port: 0);
+    };
 }
 
 // Both listen paths finish here. AppStopping.serve has closed and settled
@@ -429,6 +499,25 @@ hidden object AppStopping {
         defer server.close();
         await server.serve();
         true;
+    }
+
+    // Runs the processes of prefork until a signal, which lets them finish. A
+    // second one ends this process, and they end with it.
+    async supervise(prefork is Prefork) is bool {
+        try {
+            let running = prefork_supervise(prefork.processes());
+            draining.start(self.released());
+            await running;
+        }
+        catch failure is NativeFailure {
+            throw PreforkFailure.because(failure.message());
+        }
+        true;
+    }
+
+    async released() is bool {
+        await signals.wait();
+        prefork_stop();
     }
 
     async drained(server is HttpServer) is bool {
@@ -483,7 +572,7 @@ hidden object ShutdownLogs does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
@@ -495,6 +584,22 @@ hidden object ShutdownLogs does LogWriting {
 
 hidden enum RequestLogFailure is Error = (broken);
 
+// The text of a record's cause, "" when it has none.
+hidden object LoggedCause {
+    has record is LogRecord;
+
+    LoggedCause(record is LogRecord) {
+        self.record = record;
+    }
+
+    text() is string {
+        match record::Entry::cause {
+            case Maybe.some(cause): cause.text();
+            case Maybe.none: "";
+        }
+    }
+}
+
 // A destination whose every write fails, as stderr does when its reader has gone (#1212).
 hidden object RefusingRequestLogs does LogWriting {
     RefusingRequestLogs();
@@ -503,7 +608,7 @@ hidden object RefusingRequestLogs does LogWriting {
         throw RequestLogFailure.broken;
     }
 
-    enabled(name is LogName, level is LogLevel) is bool {
+    enabled(name is string, level is LogLevel) is bool {
         true;
     }
 
@@ -562,7 +667,7 @@ hidden object WireFailures {
     }
 
     async invalid(request is WebRequest) is Responding {
-        throw InvalidHttpMessage.because("bad chunk");
+        throw HttpError.message("bad chunk");
     }
 
     async paused(request is WebRequest) is Responding {
@@ -570,11 +675,11 @@ hidden object WireFailures {
     }
 
     async large(request is WebRequest) is Responding {
-        throw Http1LimitExceeded.kind("body_bytes");
+        throw HttpError.body_limit(9);
     }
 
     async wide(request is WebRequest) is Responding {
-        throw Http1LimitExceeded.kind("header_bytes");
+        throw HttpError.too_many("trailers");
     }
 
     async broken(request is WebRequest) is Responding {
@@ -623,18 +728,17 @@ hidden object Shouting does WebSocketHandling {
         connection is WebSocketConnection,
         request is Request,
         context is HttpRequestContext
-    ) is WebSocketHandling {
+    ) is void {
         for await connection -> message {
             if message.text().starts_with("{") {
-                await connection.send_json(
+                await connection.send(
                     Json(JsonField("shout", message.json().text("say").upper()))
                 );
             }
             else {
-                await connection.send_text(message.text().upper());
+                await connection.send(message.text().upper());
             }
         }
-        self;
     }
 }
 
@@ -660,19 +764,13 @@ async test "a web application routes requests over loopback and drains" {
     test.is(lost::Head::status, Status.not_found);
     test.is(await lost.text(), "no GET here");
     let socket = await WebSocketConnecting(
-        url: ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/shout").parts(),
+        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
         headers: Headers(Header(name: "Origin", value: base)),
-        resolver: FixedResolution(),
-        policy: WebSocketPolicy(
-            limits: WebSocketLimits(),
-            opening: Duration(seconds: 5.rat()),
-            closing: Duration(seconds: 2.rat()),
-            access: LoopbackEndpoints(),
-        ),
+        endpoints: LoopbackEndpoints()
     ).connection();
-    await socket.send(TextWebSocketMessage("hey"));
+    await socket.send("hey");
     test.is((await socket.message()).text(), "HEY");
-    await socket.send_json(Json(JsonField("say", "hi")));
+    await socket.send(Json(JsonField("say", "hi")));
     let answer = await socket.next();
     test.is(
         match answer {
@@ -685,7 +783,7 @@ async test "a web application routes requests over loopback and drains" {
         },
         "HI"
     );
-    await socket.close(1000, "bye");
+    await socket.close();
     client.close();
     await server.drain(limit: Duration(seconds: 5.rat()));
 }
@@ -697,7 +795,7 @@ async test "a compressed reply reaches the client decoded" {
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/long");
-    test.ok(!page::Head::headers.membership(HeaderName("Content-Encoding")));
+    test.ok(!page::Head::headers.has("Content-Encoding"));
     test.is(await page.text(), "tea ".repeat(2000));
     let raw = await client.response(
         Request(
@@ -707,7 +805,7 @@ async test "a compressed reply reaches the client decoded" {
     );
     test.is(raw::Head::headers.text("Content-Encoding"), "gzip");
     test.is(
-        Utf8Decoded(GzipDecompressed(origin: await raw.bytes(), limit: 100000).bytes()).string(),
+        GzipDecompressed(await raw.bytes()).text(),
         "tea ".repeat(2000)
     );
     client.close();
@@ -727,17 +825,19 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
     let base = "https://127.0.0.1:" + server::Local::port.string();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
-        trust: PemTrustStore(HTTPS_TEST_CA),
+        trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     let page = await modern.get(base + "/hello/Ada");
     test.is(page::Head::version == HttpVersion.http_2, true);
     test.is(await page.text(), "Hello, Ada!");
     modern.close();
-    let older = HttpClient(trust: PemTrustStore(HTTPS_TEST_CA), endpoints: LoopbackEndpoints());
+    let older = HttpClient(
+        trust: TrustedCertificates(HTTPS_TEST_CA),
+        endpoints: LoopbackEndpoints()
+    );
     let plain = await older.get(base + "/hello/Bo");
     test.is(plain::Head::version == HttpVersion.http_1_1, true);
     test.is(await plain.text(), "Hello, Bo!");
@@ -758,8 +858,8 @@ async test "a request log line carries the status the server answers (#1270)" {
         Get(path: "/broken", endpoint: failures.broken),
     );
     let paths = ["/escaped", "/late", "/invalid", "/paused", "/large", "/wide", "/broken"];
-    let http1 = [500, 503, 400, 408, 413, 431, 500];
-    let http2 = [500, 503, 500, 500, 500, 500, 500];
+    // The same over HTTP/1.1 and over HTTP/2.
+    let codes = [500, 503, 400, 408, 413, 413, 500];
     let kept = CollectedLogs();
     let app = WebApplication(routes: routes, logger: Logger(name: "web", destination: kept));
     let plain = (await app.server("127.0.0.1", 0)).started();
@@ -768,34 +868,33 @@ async test "a request log line carries the status the server answers (#1270)" {
         let page = await client.get(
             "http://127.0.0.1:" + plain::Local::port.string() + paths[index]
         );
-        test.is(page::Head::code, http1[index]);
+        test.is(page::Head::code, codes[index]);
     }
     client.close();
     await plain.drain(limit: Duration(seconds: 5.rat()));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let secure = (await app.server("127.0.0.1", 0, identity)).started();
-    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
-        trust: PemTrustStore(HTTPS_TEST_CA),
+        trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
-        protocols: both
+        protocols: HttpProtocols.both
     );
     for 0..paths.size() -> index {
         let page = await modern.get(
             "https://127.0.0.1:" + secure::Local::port.string() + paths[index]
         );
         test.ok(page::Head::version == HttpVersion.http_2);
-        test.is(page::Head::code, http2[index]);
+        test.is(page::Head::code, codes[index]);
     }
     modern.close();
     await secure.drain(limit: Duration(seconds: 5.rat()));
-    let wire = http1 + http2;
+    let wire = codes + codes;
     test.is(kept.size(), wire.size());
     for 0..wire.size() -> index {
         let record = kept.records().item(index);
         test.is(record::Entry::message.split(" ")[2], wire[index].string());
         test.ok(record::Entry::level == LogLevel.error);
-        test.ok(record.has_cause());
+        test.ok(LoggedCause(record).text() != "");
     }
 }
 
@@ -818,15 +917,10 @@ async test "a web application times requests on the clock it is given" {
 
 // #1460: Files dates its answers on the clock it is given.
 async test "files routes date their answers on the clock they are given" {
-    let scratch = TemporaryDirectory(
-        parent: Directory(path: Path(".")),
-        prefix: "web-files-clock-"
-    );
+    let scratch = TemporaryDirectory(prefix: "web-files-clock-");
     let base = scratch.path();
-    let page = File(path: base.child("site.css"), mode: FileMode.writing);
-    page.text().write("body{}");
-    page.close();
-    let root = FileRoot(directory: Directory(path: base));
+    File(base.child("site.css")).write("body{}");
+    let root = FileRoot(Directory(base));
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 1000000000.rat())));
     defer clock.close();
     let client = WebTestClient(

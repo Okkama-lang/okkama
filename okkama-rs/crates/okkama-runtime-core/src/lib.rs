@@ -3,6 +3,8 @@
 pub mod bignum;
 pub mod budget;
 #[cfg(feature = "providers")]
+pub mod checksum;
+#[cfg(feature = "providers")]
 pub mod data;
 pub mod failure;
 pub mod float;
@@ -21,6 +23,8 @@ pub mod regex_dialect;
 use okkama_devtrace::env_switch;
 
 pub use okkama_runtime_abi as abi;
+#[cfg(feature = "providers")]
+pub mod codec;
 pub mod integer;
 pub mod lines;
 pub mod scalar;

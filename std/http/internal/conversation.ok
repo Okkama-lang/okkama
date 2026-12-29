@@ -1,0 +1,188 @@
+module http/internal/conversation v1.0.0;
+
+// Conversations: one connection speaking HTTP/1.1 or HTTP/2, as a client pool
+// holds them.
+//
+// HttpTransport keeps conversations per origin and sends each request on one
+// that is accepting. An HTTP/1.1 conversation takes one request at a time; an
+// HTTP/2 one multiplexes. Programs use HttpClient instead.
+
+import "async/event" take Event;
+import "collections/sequence" take Sequencing;
+import "error" take InvalidState;
+import "http" take HttpError, HttpVersion, Request, Response;
+import "http/exchange" take ExchangeDetails;
+import "io/stream" take Closing;
+import "net/endpoint" take IpEndpoint;
+import "net/failure" take NetworkClosed, NetworkFailure;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "url/value" take UrlParts;
+
+// The connection was over before a byte of an answer; `unprocessed` when the server said that it did not read the request
+// (RFC 9113 §8.7).
+enum HttpPeerGoneBeforeResponse is Error = (
+    reset(cause is NetworkFailure),
+    closed(cause is NetworkClosed),
+    truncated(cause is HttpError),
+    unprocessed(cause is HttpError)
+);
+
+// One client connection speaking HTTP.
+role HttpConversation {
+    // Whether it was closed.
+    closed() is bool;
+    // Closes the connection.
+    close() is void;
+    // Whether it takes another request now.
+    accepting() is bool;
+    // Whether it carries several requests at once.
+    multiplexed() is bool;
+    // Waits until every exchange on it has finished.
+    async settled() is bool;
+    // Sends request and gives the response head; the body follows.
+    async exchange(request is Request) is HttpConversationExchange;
+}
+
+// How to open a conversation.
+role HttpConversationConnecting {
+    // A new conversation and how it connected.
+    async acquisition() is HttpConversationAcquisition;
+}
+
+// How a pool reaches origins: directly or through a proxy.
+role HttpConversationRouting {
+    // How to reach url.
+    connecting(url is UrlParts) is HttpConversationConnecting;
+    // Whether a connection with details may serve url.
+    allowed(url is UrlParts, details is ExchangeDetails) is bool;
+}
+
+// A new conversation and how it connected.
+object HttpConversationAcquisition {
+    has session is HttpConversation;
+    has details is ExchangeDetails;
+
+    // As given.
+    HttpConversationAcquisition(session is HttpConversation, details is ExchangeDetails) {
+        self.session = session;
+        self.details = details;
+    }
+
+    // The conversation.
+    session() is HttpConversation {
+        session;
+    }
+
+    // How it connected.
+    details() is ExchangeDetails {
+        details;
+    }
+}
+
+// One request on a conversation and its response.
+object HttpConversationExchange does Closing {
+    has request is Request;
+    has response is Response;
+    has information is @Response;
+    has lease is Closing;
+
+    // request answered by response after information, holding lease.
+    HttpConversationExchange(
+        request is Request,
+        response is Response,
+        information is @Response,
+        lease is Closing
+    ) {
+        self.request = request;
+        self.response = response;
+        self.information = information;
+        self.lease = lease;
+    }
+
+    // The request.
+    request() is Request {
+        request;
+    }
+
+    // The final response.
+    response() is Response {
+        response;
+    }
+
+    // The 1xx responses before it.
+    informational() is Sequencing<Response> {
+        information;
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        lease.closed();
+    }
+
+    // Releases the connection for the next request.
+    close() is void {
+        lease.close();
+    }
+}
+
+// Closes a conversation nobody took.
+object HttpConversationAcquisitionDisposal {
+    // The disposal.
+    HttpConversationAcquisitionDisposal();
+
+    // Closes acquired.
+    release(acquired is HttpConversationAcquisition) is void {
+        acquired.session().close();
+    }
+}
+
+hidden object IdleConversation does HttpConversation {
+    has over is Event;
+
+    IdleConversation() {
+        over = Event();
+    }
+
+    closed() is bool {
+        over.ready();
+    }
+
+    close() is void {
+        over.set();
+    }
+
+    accepting() is bool {
+        !over.ready();
+    }
+
+    multiplexed() is bool {
+        false;
+    }
+
+    async settled() is bool {
+        true;
+    }
+
+    async exchange(_request is Request) is HttpConversationExchange {
+        throw InvalidState.because("an idle conversation");
+    }
+}
+
+test "a conversation that nobody took is closed by its disposal" {
+    let session = IdleConversation();
+    let acquired = HttpConversationAcquisition(
+        session: session,
+        details: ExchangeDetails(
+            endpoints: ConnectionEndpoints(
+                local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+                remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+            ),
+            version: HttpVersion.http_1_1
+        )
+    );
+    test.is(acquired.details().version(), HttpVersion.http_1_1);
+    test.ok(acquired.session().accepting());
+    HttpConversationAcquisitionDisposal().release(acquired);
+    test.ok(session.closed());
+}

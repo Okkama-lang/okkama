@@ -96,7 +96,7 @@ for requests -> request if !request.sent(qw/OPTIONS HEAD/) {
     out.writeln(request.summary());
 }
 let times = requests.map($.millis());
-let total = @+ times else 0;
+let total = [+] times else 0;
 let count = times.size();
 out.writeln(Totals(:total, :count).text());
 out.writeln("first and last: ", times[0, #].map($.string()).join(" and "));
@@ -105,7 +105,7 @@ out.writeln("first and last: ", times[0, #].map($.string()).join(" and "));
 - **Match the shape of the data:** `case ["assets", file...]` takes an array apart, `case 200..300` is a range of
   numbers, and a guard such as `if id =~ m/^\d+$/` tests a regex; a regex can also be a case of its own, with its
   named groups as variables.
-- **Ask a collection directly:** `method in qw/GET HEAD/` checks membership, `@+ times` adds up the elements,
+- **Ask a collection directly:** `method in qw/GET HEAD/` checks membership, `[+] times` adds up the elements,
   `times[0, #]` picks the first and the last, and `$` stands for the current element.
 - **Filter where you loop:** `for requests -> request if …` runs the body only for the elements that pass.
 - **Pass a variable by its name:** `Totals(:total, :count)` means `Totals(total: total, count: count)`, for

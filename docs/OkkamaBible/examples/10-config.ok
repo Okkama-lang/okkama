@@ -4,9 +4,7 @@ module bible/config v1.0.0;
 // as FileError (std turned the host's NativeFailure into it), and the loader
 // answers in its own vocabulary, ConfigError.
 import "io/stdout" take Stdout;
-import "fs/path" take Path;
-import "fs/file" take File;
-import "fs/error" take FileError;
+import "fs" take File, FileError;
 
 enum ConfigError is Error = (missing(path is string), unreadable(path is string), syntax(line is int, text is string));
 
@@ -36,7 +34,7 @@ object SettingsFile {
     SettingsFile(:path);
     settings() is Settings {
         let text = try {
-            File(path: Path(path)).text().content();
+            File(path).text();
         }
         catch FileError.not_found(_) {
             throw ConfigError.missing(path);

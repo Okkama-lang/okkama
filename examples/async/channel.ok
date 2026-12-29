@@ -10,6 +10,7 @@ import "strings/buffer" take TextBuffer;
 
 object Producer {
     has output is Sending<string>;
+
     Producer(:output);
 
     async run() is int {
@@ -23,6 +24,7 @@ object Producer {
 
 object Consumer {
     has input is Receiving<string>;
+
     Consumer(:input);
 
     async run() is string {

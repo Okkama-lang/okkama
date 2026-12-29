@@ -10,40 +10,33 @@ module http/exchange v1.0.0;
 //     await reply.text();
 //
 // Exchanging is the role of anything that sends a request: HttpClient and every
-// decorator around it.
+// decorator around it. HttpClient(decorated) gives a decorator the verbs of a client.
 
-import "url/value" take UrlParts, MissingUrlPort;
-import "net/ip" take IpAddress;
-import "http/method" take Method;
-import "http/message" take Request, Response;
-import "http/version" take HttpVersion;
-import "net/stream" take ConnectionEndpoints;
-import "net/endpoint" take IpEndpoint;
-import "net/tls" take TlsDetails;
-import "collections/sequence" take Sequencing;
+import "encoding/charset" take Charset;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
-import "http/status" take Status, StatusCode, StatusClass;
-import "http/header" take Headers, HeaderName, HttpAsciiLowercase, Header;
-import "http/body" take BodyReading, ByteBody;
-import "http/media_type" take HttpMediaType;
-import "io/buffer" take ByteBuffer;
+import "http" take BodyReading, ByteBody, Header, Headers, HttpVersion, MediaType, Method, Request,
+    Response, Status, StatusClass;
+import "io" take ByteBuffer, Copy;
 import "io/stream" take AsyncReading;
-import "io/transfer" take Copy;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "encoding/single_byte" take AsciiDecoded, Latin1Decoded;
 import "json" take Json, ParsedJson;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/tls" take TlsDetails;
 
 // How a response travelled: the endpoints, the version and TLS.
 object ExchangeDetails {
     has endpoints is ConnectionEndpoints<IpEndpoint>;
-    has tls is @TlsDetails;
+    has tls is Maybe<TlsDetails>;
     has version is HttpVersion;
 
     // Over plain TCP.
     ExchangeDetails(endpoints is ConnectionEndpoints<IpEndpoint>, version is HttpVersion) {
         self.endpoints = endpoints;
         self.version = version;
-        tls = [];
+        tls = Maybe<TlsDetails>.none;
     }
 
     // Over TLS.
@@ -54,7 +47,7 @@ object ExchangeDetails {
     ) {
         self.endpoints = endpoints;
         self.version = version;
-        self.tls = [tls];
+        self.tls = Maybe.some(tls);
     }
 
     // The local and remote addresses.
@@ -69,18 +62,17 @@ object ExchangeDetails {
 
     // Whether it came over TLS.
     secure() is bool {
-        tls.size() == 1;
+        match tls {
+            case Maybe.some(_): true;
+            case _: false;
+        }
     }
 
-    // The TLS details; PlainHttpHasNoTls over plain TCP.
-    tls() is TlsDetails {
-        confirm tls.size() == 1 else throw PlainHttpHasNoTls.none;
-        tls[0];
+    // The TLS details; none over plain TCP.
+    tls() is Maybe<TlsDetails> {
+        tls;
     }
 }
-
-// TLS details were asked of a plain connection.
-enum PlainHttpHasNoTls is Error = (none);
 
 // Sends a request and answers what came back: a client, or a decorator of one.
 role Exchanging {
@@ -88,29 +80,28 @@ role Exchanging {
     async response(request is Request) is ClientResponse;
 }
 
-// The pool key of a URL: scheme, host and effective port. Policy and TLS
-// identity are scoped to it; no proxy is implicit.
-object HttpClientKey {
-    has key is string;
+// A request that got no response from a client. The names of `net`, `tls` and `http` stay as they are: a refused connection is
+// a NetworkFailure, a certificate that does not fit a CertificateError.
+enum ClientError is Error = (
+    // A step took longer than its timeout: "connection", "headers" or "body_idle".
+    timeout(phase is string),
+    // The client may not reach any address of the host.
+    denied(host is string),
+    // A kept connection closed before it answered, and the request cannot be sent twice: it is a POST, or its body is read once.
+    stale(reason is string),
+    // The request cannot be sent: not an http or https URL, two Host fields.
+    request(reason is string),
+    // A redirect that is not followed: over the limit, in a circle, to where it may not go.
+    redirect(reason is string),
+    // The proxy did not open a tunnel to the host; status is its answer, 407 when it wants credentials.
+    proxy(status is Status),
+    // The server did not prove who it is, or cannot take the credentials.
+    authentication(reason is string),
+    // The request says `only-if-cached`, and nothing is kept that may answer it.
+    uncached(url is string)
+);
 
-    // The key of url.
-    HttpClientKey(url is UrlParts) {
-        let port = url::Parts::port else if url::Parts::scheme == "https" {
-            443;
-        }
-        else {
-            80;
-        };
-        key = url::Parts::scheme + "://" + (url::Parts::host else "") + ":" + port.string();
-    }
-
-    // `scheme://host:port`.
-    string() is string {
-        key;
-    }
-}
-
-// One redirect or retry step before the final response.
+// One redirect before the final response.
 object ExchangeHop {
     has request is Request;
     has response is Response;
@@ -155,17 +146,14 @@ object ClientResponse {
     ClientResponse(
         request is Request,
         response is Response,
-        history is Sequencing<ExchangeHop>,
+        history is @ExchangeHop,
         details is ExchangeDetails
     ) {
-        let count = history.size();
-        confirm count >= 0 && count <= 20 else throw InvalidArgument.because("HTTP history limit");
-        let snapshot is @ExchangeHop = (0..count).map() -> index {
-            history.item(index);
-        };
+        confirm history.size() <= 20
+            else throw InvalidArgument.because("a history has at most 20 hops");
         self.request = request;
         self.response = response;
-        self.history = snapshot;
+        self.history = history;
         self.details = details;
     }
 
@@ -203,7 +191,7 @@ object ClientResponse {
             response;
         }
 
-        history is Sequencing<ExchangeHop> {
+        history is @ExchangeHop {
             history;
         }
 
@@ -219,34 +207,32 @@ object ClientResponse {
 
     // The whole body; the client's body limit bounds it.
     async bytes() is @byte {
+        // A kept or decoded body that is in memory already is not copied piece by piece.
+        match response.body().contained() {
+            case Maybe.some(whole) {
+                return whole;
+            }
+            else {}
+        }
         let input = response.body().reading();
         defer input.close();
         let joined = ByteBuffer();
-        defer joined.closing().close();
-        await Copy(from: ExchangeBodyBytes(input), to: joined.writing()).count();
-        joined.content().bytes();
+        defer joined.close();
+        await Copy(from: ExchangeBodyBytes(input), to: joined).count();
+        joined.content();
     }
 
-    // The whole body as text, decoded by the charset of its Content-Type:
-    // UTF-8 when there is none; US-ASCII and ISO-8859-1 are also read.
+    // The whole body as text in the charset of its Content-Type, UTF-8 when it names none;
+    // EncodingError.unknown for one that encoding/charset does not know.
     async text() is string {
-        let charset = BodyCharset(response::Head::headers).name();
-        let bytes = await self.bytes();
-        if charset == "us-ascii" {
-            AsciiDecoded(bytes).string();
-        }
-        else if charset == "iso-8859-1" {
-            Latin1Decoded(bytes).string();
-        }
-        else {
-            Utf8Decoded(bytes).string();
-        }
+        let charset = BodyCharset(response::Head::headers).charset();
+        charset.decoded(await self.bytes());
     }
 
     // The whole body parsed as JSON. A UTF-8 body goes to the parser as bytes
     // (#135); a body in another charset is decoded first.
     async json() is Json {
-        if BodyCharset(response::Head::headers).name() == "utf-8" {
+        if BodyCharset(response::Head::headers).charset().name() == "UTF-8" {
             ParsedJson(await self.bytes()).root();
         }
         else {
@@ -255,7 +241,7 @@ object ClientResponse {
     }
 }
 
-// The charset named by a Content-Type field, lowercase; "utf-8" without one.
+// The charset named by a Content-Type field; UTF-8 without one.
 hidden object BodyCharset {
     has headers is Headers;
 
@@ -263,26 +249,16 @@ hidden object BodyCharset {
         self.headers = headers;
     }
 
-    name() is string {
-        let field = HeaderName("Content-Type");
-        if !headers.membership(field) {
-            return "utf-8";
+    charset() is Charset {
+        let field = "Content-Type";
+        if !headers.has(field) {
+            return Charset("UTF-8");
         }
-        let parameters = HttpMediaType(headers.first(field)).parameters();
-        if !parameters.membership("charset") {
-            return "utf-8";
-        }
-        let name = HttpAsciiLowercase(parameters.first("charset")).string();
-        confirm name == "utf-8" || name == "us-ascii" || name == "iso-8859-1"
-            else throw UnsupportedBodyCharset.named(name);
-        name;
+        Charset(MediaType(headers.text(field)).parameter("charset") else "UTF-8");
     }
 }
 
-// A text body in a charset text() does not decode.
-enum UnsupportedBodyCharset is Error = (named(name is string));
-
-// A body reading seen as an AsyncReading, for io/transfer.
+// A body reading seen as an AsyncReading, for io Copy.
 hidden object ExchangeBodyBytes does AsyncReading {
     has input is BodyReading;
 
@@ -307,7 +283,7 @@ async test "a client response reads its head through caps and its body whole" {
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=utf-8")
+                Header(name: "Content-Type", value: "text/plain; charset=utf-8")
             ),
             body: ByteBody(Utf8Encoded("héllo").bytes())
         ),
@@ -315,7 +291,7 @@ async test "a client response reads its head through caps and its body whole" {
     );
     test.is(page::Head::status, Status.ok);
     test.is(page::Head::class, StatusClass.successful);
-    test.is(page::Head::headers.first(HeaderName("Content-Type")), "text/plain; charset=utf-8");
+    test.is(page::Head::headers.text("Content-Type"), "text/plain; charset=utf-8");
     test.is(page::Exchange::request::Head::method, Method.get);
     test.is(page::Exchange::history.size(), 0);
     test.is(await page.text(), "héllo");
@@ -333,7 +309,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=ISO-8859-1")
+                Header(name: "Content-Type", value: "text/plain; charset=ISO-8859-1")
             ),
             body: ByteBody([104.byte(), 233.byte()])
         ),
@@ -344,7 +320,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         request: request,
         response: Response(
             status: Status.created,
-            headers: Headers(Header(name: HeaderName("Content-Type"), value: "application/json")),
+            headers: Headers(Header(name: "Content-Type", value: "application/json")),
             body: ByteBody(Utf8Encoded("{\"id\": 7}").bytes())
         ),
         details: details
@@ -355,7 +331,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         request: request,
         response: Response(
             status: Status.ok,
-            headers: Headers(Header(name: HeaderName("Content-Type"), value: "application/json")),
+            headers: Headers(Header(name: "Content-Type", value: "application/json")),
             body: ByteBody(Utf8Encoded("{\"name\": \"Zoë\"}").bytes())
         ),
         details: details
@@ -367,7 +343,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
             status: Status.ok,
             headers: Headers(
                 Header(
-                    name: HeaderName("Content-Type"),
+                    name: "Content-Type",
                     value: "application/json; charset=ISO-8859-1"
                 )
             ),
@@ -381,7 +357,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: HeaderName("Content-Type"), value: "text/plain; charset=koi8-r")
+                Header(name: "Content-Type", value: "text/plain; charset=koi8-r")
             ),
             body: ByteBody([65.byte()])
         ),
@@ -391,7 +367,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         try {
             await odd.text();
         }
-        catch UnsupportedBodyCharset.named(name) {
+        catch EncodingError.unknown(name) {
             name;
         },
         "koi8-r"

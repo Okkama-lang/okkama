@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.representation.checked-bounds",
+  "title": "checked representations keep exact member and depth bounds and refuse a missing delivery",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.REPRESENTATION.CHECKED",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - checked passes through\nok 2 - exact bounds\nok 3 - member bound\nok 4 - depth bound\nok 5 - missing delivery\nchecks: 5, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/representation/checked.ok",
+    "docs/representation.md"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS from the cited contract text",
+    "expected_basis": "Members bound each entered container, depth counts entered values, and a describe that delivers nothing is refused."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,42 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "locale/number" take LocaleNumbers;
+import "math/decimal" take Decimal;
+
+// The sum of the code points of a text.
+hidden object Codes {
+    Codes();
+    of(text is string) is int {
+        text.characters().reduce(0) -> sum, c { sum + c.code(); };
+    }
+}
+
+// One object for German and one for Egyptian Arabic, kept: a decimal, an integer, thousandths, digits, the separators, and a number read.
+object Bench {
+    has german, arabic is LocaleNumbers;
+    Bench() {
+        german = LocaleNumbers("de");
+        arabic = LocaleNumbers("ar-EG");
+    }
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let v = i % 9 + 1;
+        let c = Codes();
+        let total = c.of(german.text(Decimal(v.string() + "234567.25"))) + c.of(german.text(-1000 * v)) + c.of(german.per_mille(Decimal("0.00" + v.string())))
+            + c.of(arabic.digits("12" + v.string())) + c.of(german::Symbols::group) + german.number(v.string() + ".234,5").string().length();
+        self.run(i + 1, n, acc + total % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

@@ -1,0 +1,3 @@
+module lib/mixed;
+object T { has y is int; T(:y); }
+native f(x, y is int) is int;

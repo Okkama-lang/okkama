@@ -1,0 +1,277 @@
+module encoding/charset v1.0.0;
+
+// Text in a charset known by its name, and the two charsets of one byte for a character.
+//
+//     let charset = Charset("ISO-8859-1");       // or EncodingError.unknown("…")
+//     charset.encoded("café");                   // [99, 97, 102, 233]
+//     charset.decoded(body);                     // "café"
+//
+// The name may come from a Content-Type, a mail header or a setting. Letter case, - and _ do not matter, and the common
+// second names are known: utf8, latin1, us-ascii. The charsets are UTF-8, UTF-16BE, UTF-16LE, UTF-32BE, UTF-32LE,
+// US-ASCII and ISO-8859-1. UTF-16 without an order is not one of them: only a byte order mark could tell which.
+//
+// Where the charset is known when the program is written, name the codec: Latin1Encoded(text), and Utf8Encoded(text) of
+// encoding/utf.
+//
+// A character the charset lacks is EncodingError.unrepresentable(name, offset), bytes that are not in it are
+// EncodingError.malformed(name, offset). ISO-8859-1 is just that and never Windows-1252: every byte is the character of
+// its number, 128 to 159 are controls.
+
+import "io/stream" take ByteSource;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take ByteOrder, Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded,
+    Utf32Encoded, Utf32Decoded;
+import "runtime/single_byte" take ascii_representable_prefix, ascii_encode, ascii_valid_prefix,
+    ascii_decode, latin1_representable_prefix, latin1_encode, latin1_decode;
+
+// A charset by its name.
+object Charset {
+    has label is string;
+
+    // The charset name means; one that is not known is EncodingError.unknown.
+    Charset(name is string) {
+        label = match name.lower().replace("-", "").replace("_", "") {
+            case "utf8" {
+                "UTF-8";
+            }
+            case "usascii", "ascii" {
+                "US-ASCII";
+            }
+            case "iso88591", "latin1", "l1" {
+                "ISO-8859-1";
+            }
+            case "utf16be" {
+                "UTF-16BE";
+            }
+            case "utf16le" {
+                "UTF-16LE";
+            }
+            case "utf32be" {
+                "UTF-32BE";
+            }
+            case "utf32le" {
+                "UTF-32LE";
+            }
+            else {
+                throw EncodingError.unknown(name);
+            }
+        };
+    }
+
+    // The name as IANA registers it, such as "UTF-8".
+    name() is string {
+        label;
+    }
+
+    // text in the charset.
+    encoded(text is string) is @byte {
+        match label {
+            case "UTF-8" {
+                Utf8Encoded(text).bytes();
+            }
+            case "US-ASCII" {
+                AsciiEncoded(text).bytes();
+            }
+            case "ISO-8859-1" {
+                Latin1Encoded(text).bytes();
+            }
+            case "UTF-16BE", "UTF-16LE" {
+                Utf16Encoded(text, self.order()).bytes();
+            }
+            else {
+                Utf32Encoded(text, self.order()).bytes();
+            }
+        }
+    }
+
+    // The text of bytes in the charset.
+    decoded(bytes is @byte) is string {
+        match label {
+            case "UTF-8" {
+                Utf8Decoded(bytes).string();
+            }
+            case "US-ASCII" {
+                AsciiDecoded(bytes).string();
+            }
+            case "ISO-8859-1" {
+                Latin1Decoded(bytes).string();
+            }
+            case "UTF-16BE", "UTF-16LE" {
+                Utf16Decoded(bytes, self.order()).string();
+            }
+            else {
+                Utf32Decoded(bytes, self.order()).string();
+            }
+        }
+    }
+
+    hidden order() is ByteOrder {
+        if label.ends_with("BE") {
+            ByteOrder.big;
+        }
+        else {
+            ByteOrder.little;
+        }
+    }
+}
+
+// Text as ASCII bytes; another character is EncodingError.unrepresentable.
+object AsciiEncoded does ByteSource {
+    has origin is string;
+
+    // Encodes origin.
+    AsciiEncoded(origin is string) {
+        self.origin = origin;
+    }
+
+    // The bytes.
+    bytes() is @byte {
+        try {
+            ascii_encode(origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.unrepresentable("US-ASCII", ascii_representable_prefix(origin));
+        }
+    }
+}
+
+// ASCII bytes as text; a byte past 127 is EncodingError.malformed.
+object AsciiDecoded {
+    has origin is @byte;
+
+    // Decodes origin.
+    AsciiDecoded(origin is @byte) {
+        self.origin = origin;
+    }
+
+    // The text.
+    string() is string {
+        try {
+            ascii_decode(origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed("US-ASCII", ascii_valid_prefix(origin));
+        }
+    }
+}
+
+// Text as ISO-8859-1 bytes; a character past U+00FF is EncodingError.unrepresentable.
+object Latin1Encoded does ByteSource {
+    has origin is string;
+
+    // Encodes origin.
+    Latin1Encoded(origin is string) {
+        self.origin = origin;
+    }
+
+    // The bytes.
+    bytes() is @byte {
+        try {
+            latin1_encode(origin);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.unrepresentable("ISO-8859-1", latin1_representable_prefix(origin));
+        }
+    }
+}
+
+// ISO-8859-1 bytes as text; every byte is a character.
+object Latin1Decoded {
+    has origin is @byte;
+
+    // Decodes origin.
+    Latin1Decoded(origin is @byte) {
+        self.origin = origin;
+    }
+
+    // The text.
+    string() is string {
+        latin1_decode(origin);
+    }
+}
+
+test "ascii round-trips and refuses everything above 127" {
+    test.is(AsciiEncoded("hello").bytes(), @byte(104, 101, 108, 108, 111));
+    test.is(AsciiDecoded(@byte(104, 105)).string(), "hi");
+    test.is(
+        try {
+            AsciiEncoded("naïve").bytes();
+            "accepted";
+        }
+        catch e is EncodingError {
+            e.text();
+        },
+        EncodingError.unrepresentable("US-ASCII", 2).text()
+    );
+    test.is(
+        try {
+            AsciiDecoded(@byte(104, 200)).string();
+        }
+        catch e is EncodingError {
+            e.text();
+        },
+        EncodingError.malformed("US-ASCII", 1).text()
+    );
+}
+
+test "latin-1 decodes every byte and encodes up to U+00FF" {
+    test.is(Latin1Decoded(@byte(99, 97, 102, 233)).string(), "café");
+    test.is(Latin1Encoded("café").bytes(), @byte(99, 97, 102, 233));
+    test.is(Latin1Decoded(@byte(128)).string(), "\u{80}");
+    test.is(
+        try {
+            Latin1Encoded("a€").bytes();
+            "accepted";
+        }
+        catch e is EncodingError {
+            e.text();
+        },
+        EncodingError.unrepresentable("ISO-8859-1", 1).text()
+    );
+}
+
+test "a charset is known by any of its names" {
+    let names = [
+        "UTF-8": "UTF-8",
+        "utf8": "UTF-8",
+        "us-ascii": "US-ASCII",
+        "ASCII": "US-ASCII",
+        "latin1": "ISO-8859-1",
+        "Latin-1": "ISO-8859-1",
+        "ISO_8859-1": "ISO-8859-1",
+        "utf-16-le": "UTF-16LE",
+        "UTF-16BE": "UTF-16BE",
+        "utf-32le": "UTF-32LE",
+        "utf-32-be": "UTF-32BE"
+    ];
+    for names.keys() -> name {
+        let charset = Charset(name);
+        test.is(charset.name(), names[name]);
+        test.is(charset.decoded(charset.encoded("plain")), "plain");
+    }
+    for ["utf-16", "windows-1252", ""] -> name {
+        test.is(
+            try {
+                Charset(name).name();
+            }
+            catch e is EncodingError {
+                e.text();
+            },
+            EncodingError.unknown(name).text()
+        );
+    }
+}
+
+test "a charset encodes and decodes as its codec does" {
+    test.is(Charset("latin1").encoded("é"), @byte(233));
+    test.is(Charset("utf-16le").encoded("é"), @byte(233, 0));
+    test.is(Charset("utf-16be").encoded("é"), @byte(0, 233));
+    test.is(Charset("utf-32le").encoded("é"), @byte(233, 0, 0, 0));
+    test.is(Charset("utf-32be").decoded(@byte(0, 0, 0, 233)), "é");
+    test.throws(EncodingError) {
+        Charset("ascii").encoded("é");
+    };
+    test.throws(EncodingError) {
+        Charset("utf-8").decoded(@byte(233));
+    };
+}

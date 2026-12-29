@@ -115,6 +115,8 @@ object FutureScope<T, R> {
 }
 
 // The group was already waited for or cancelled.
+//
+// - `finished`: it takes no more futures.
 enum FinishedFutureGroup is Error = (finished);
 
 async test "a group waits for its children and seals" {

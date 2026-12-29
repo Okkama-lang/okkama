@@ -1,0 +1,6 @@
+for localhost
+from CN=Okkama Test CA
+until 2048-10-07T11:42:04Z
+localhost: trusted
+example.com: CertificateError.wrong_name
+localhost: CertificateError.untrusted

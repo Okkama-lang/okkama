@@ -2,10 +2,9 @@ module collections/combinatorics v1.0.0;
 
 import "collections/ordering" take Sorted;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
-import "collections/sequence" take Sequencing;
 import "error" take InvalidArgument;
 
-// Lazy combinatorial iterators over finite indexed sources.
+// Lazy combinatorial iterators over finite collections.
 //
 // Every item is materialized only when cursor.item() is requested. The module
 // never precomputes all results and every successor cursor is immutable.
@@ -13,22 +12,25 @@ import "error" take InvalidArgument;
 //
 // Combinations chooses distinct positions in source order:
 //
-//     let pairs = Combinations(origin: values, size: 2);
+//     let pairs = Combinations(values, 2);
 //     // [a,b], [a,c], [b,c]
 //
 // CombinationsWithReplacement permits a position to occur repeatedly:
 //
-//     let pairs = CombinationsWithReplacement(origin: values, size: 2);
+//     let pairs = CombinationsWithReplacement(values, 2);
 //     // [a,a], [a,b], [a,c], [b,b], [b,c], [c,c]
 //
 // Permutations emits ordered selections. Omitting size selects every source
 // position; supplying size emits partial permutations:
 //
-//     let arrangements = Permutations(origin: values, size: 2);
+//     let arrangements = Permutations(values, 2);
 //     // [a,b], [a,c], [b,a], [b,c], [c,a], [c,b]
 //
-// CartesianProduct treats the outer sequence as dimensions. The rightmost
-// dimension advances fastest.
+// CartesianProduct takes one item from each collection. The last one changes
+// fastest:
+//
+//     let dresses = CartesianProduct([sizes, colours]);
+//     // [S,red], [S,blue], [M,red], [M,blue]
 //
 // Negative sizes throw InvalidArgument. Choosing more distinct positions than
 // a source contains produces no results. Choosing zero positions produces one
@@ -44,437 +46,321 @@ import "error" take InvalidArgument;
 // Every choice of size items of origin, in order, without repeating an item:
 // [a, b], [a, c], [b, c].
 object Combinations<T> does Iterating<@T> {
-    has origin is Sequencing<T>;
+    has origin is Iterating<T>;
     has amount is int;
 
     // Choices of size items from origin.
-    Combinations(origin is Sequencing<T>, size is int) {
+    Combinations(origin is Iterating<T>, size is int) {
         confirm size >= 0
             else throw InvalidArgument.because("combination size cannot be negative");
         self.origin = origin;
         amount = size;
     }
 
-    // Walks the items.
+    // Walks the choices.
     cursor() is Cursor<@T> {
-        let positions is @int = (0..amount).map() -> index {
-            index;
+        let items = origin.map() -> item {
+            item;
         };
-        CombinationCursor(
-            origin: origin,
-            positions: positions,
-            size: amount,
-            active: amount <= origin.size(),
-        );
-    }
-}
-
-hidden object CombinationCursor<T> does Cursor<@T> {
-    has origin is Sequencing<T>;
-    has positions is @int;
-    has amount is int;
-    has active is bool;
-
-    CombinationCursor(
-        origin is Sequencing<T>,
-        positions is @int,
-        size is int,
-        active is bool,
-    ) {
-        confirm size >= 0 && positions.size() == size
-            else throw InvalidArgument.because("combination cursor shape is invalid");
-        confirm !active
-            || CombinationPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            ).valid()
-            else throw InvalidArgument.because("combination cursor positions are invalid");
-        self.origin = origin;
-        self.positions = positions;
-        amount = size;
-        self.active = active;
-    }
-
-    available() is bool {
-        active;
-    }
-
-    item() is @T {
-        confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
-        result;
-    }
-
-    successor() is Cursor<@T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if amount == 0 {
-            CombinationCursor(
-                origin: origin,
-                positions: positions,
-                size: amount,
-                active: false,
-            );
-        }
-        else {
-            let pivot = CombinationPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            ).pivot();
-            if pivot < 0 {
-                CombinationCursor(
-                    origin: origin,
-                    positions: positions,
-                    size: amount,
-                    active: false,
-                );
+        SelectionCursor(
+            rule: DistinctChoice(items: items),
+            positions: if amount <= items.size() {
+                Maybe.some((0..amount).map() -> index {
+                    index;
+                });
             }
             else {
-                let following is @int = (0..amount).map() -> index {
-                    if index < pivot {
-                        positions[index];
-                    }
-                    else {
-                        positions[pivot] + index - pivot + 1;
-                    }
-                };
-                CombinationCursor(
-                    origin: origin,
-                    positions: following,
-                    size: amount,
-                    active: true,
-                );
-            }
-        }
+                Maybe<@int>.none;
+            },
+        );
     }
 }
 
 // Every choice of size items of origin where an item may come again: [a, a],
 // [a, b], [b, b].
 object CombinationsWithReplacement<T> does Iterating<@T> {
-    has origin is Sequencing<T>;
+    has origin is Iterating<T>;
     has amount is int;
 
     // Choices of size items from origin, repeats allowed.
-    CombinationsWithReplacement(origin is Sequencing<T>, size is int) {
+    CombinationsWithReplacement(origin is Iterating<T>, size is int) {
         confirm size >= 0
             else throw InvalidArgument.because("combination size cannot be negative");
         self.origin = origin;
         amount = size;
     }
 
-    // Walks the items.
+    // Walks the choices.
     cursor() is Cursor<@T> {
-        let positions is @int = (0..amount).map() -> index {
-            0;
+        let items = origin.map() -> item {
+            item;
         };
-        ReplacementCombinationCursor(
-            origin: origin,
-            positions: positions,
-            size: amount,
-            active: amount == 0 || origin.size() > 0,
+        SelectionCursor(
+            rule: RepeatedChoice(items: items),
+            positions: if amount == 0 || items.size() > 0 {
+                Maybe.some((0..amount).map() -> index {
+                    0;
+                });
+            }
+            else {
+                Maybe<@int>.none;
+            },
         );
     }
 }
 
-hidden object ReplacementCombinationCursor<T> does Cursor<@T> {
-    has origin is Sequencing<T>;
-    has positions is @int;
-    has amount is int;
-    has active is bool;
+// Every ordering of the items of origin, or of size of them.
+object Permutations<T> does Iterating<@T> {
+    has origin is Iterating<T>;
+    has amount is Maybe<int>;
 
-    ReplacementCombinationCursor(
-        origin is Sequencing<T>,
-        positions is @int,
-        size is int,
-        active is bool,
-    ) {
-        confirm size >= 0 && positions.size() == size
-            else throw InvalidArgument.because("replacement combination cursor shape is invalid");
-        confirm !active
-            || ReplacementPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            ).valid()
-            else throw InvalidArgument.because("replacement combination positions are invalid");
+    // Every ordering of all the items.
+    Permutations(origin is Iterating<T>) {
         self.origin = origin;
-        self.positions = positions;
-        amount = size;
-        self.active = active;
+        amount = Maybe.none;
     }
 
+    // Every ordering of size of the items.
+    Permutations(origin is Iterating<T>, size is int) {
+        confirm size >= 0
+            else throw InvalidArgument.because("permutation size cannot be negative");
+        self.origin = origin;
+        amount = Maybe.some(size);
+    }
+
+    // Walks the orderings.
+    cursor() is Cursor<@T> {
+        let items = origin.map() -> item {
+            item;
+        };
+        let size = amount else items.size();
+        SelectionCursor(
+            rule: Arrangement(items: items, size: size),
+            positions: if size <= items.size() {
+                Maybe.some((0..items.size()).map() -> index {
+                    index;
+                });
+            }
+            else {
+                Maybe<@int>.none;
+            },
+        );
+    }
+}
+
+// Every way to take one item from each origin, the last one changing fastest.
+object CartesianProduct<T> does Iterating<@T> {
+    has origins is Iterating<Iterating<T>>;
+
+    // The product of origins: `CartesianProduct([sizes, colours])`.
+    CartesianProduct(origins is Iterating<Iterating<T>>) {
+        self.origins = origins;
+    }
+
+    // Walks the products.
+    cursor() is Cursor<@T> {
+        let dimensions = origins.map() -> origin {
+            origin.map() -> item {
+                item;
+            };
+        };
+        SelectionCursor(
+            rule: OneOfEach(dimensions: dimensions),
+            positions: if (dimensions.filter() -> items {
+                items.size() == 0;
+            }).size() == 0 {
+                Maybe.some(dimensions.map() -> items {
+                    0;
+                });
+            }
+            else {
+                Maybe<@int>.none;
+            },
+        );
+    }
+}
+
+// How a selection reads its positions and moves to the next ones.
+hidden role Selecting<T> {
+    // The items at positions.
+    items(positions is @int) is @T;
+    // The positions after these; none after the last.
+    following(positions is @int) is Maybe<@int>;
+}
+
+// Stands on a selection, or at the end when it has no positions.
+hidden object SelectionCursor<T> does Cursor<@T> {
+    has rule is Selecting<T>;
+    has positions is Maybe<@int>;
+
+    SelectionCursor(:rule, :positions);
+
     available() is bool {
-        active;
+        match positions {
+            case Maybe.some(_): true;
+            case Maybe.none: false;
+        }
     }
 
     item() is @T {
-        confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
-        result;
+        rule.items(positions else throw IterationEnded.ended);
     }
 
     successor() is Cursor<@T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if amount == 0 {
-            ReplacementCombinationCursor(
-                origin: origin,
-                positions: positions,
-                size: amount,
-                active: false,
-            );
-        }
-        else {
-            let pivot = ReplacementPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            ).pivot();
-            if pivot < 0 {
-                ReplacementCombinationCursor(
-                    origin: origin,
-                    positions: positions,
-                    size: amount,
-                    active: false,
-                );
+        SelectionCursor(
+            rule: rule,
+            positions: rule.following(positions else throw IterationEnded.ended),
+        );
+    }
+}
+
+// Positions that grow from left to right.
+hidden object DistinctChoice<T> does Selecting<T> {
+    has items is @T;
+
+    DistinctChoice(:items);
+
+    items(positions is @int) is @T {
+        positions.map() -> position {
+            items[position];
+        };
+    }
+
+    following(positions is @int) is Maybe<@int> {
+        let size = positions.size();
+        for (0..size) -> offset {
+            let pivot = size - 1 - offset;
+            if positions[pivot] < items.size() - 1 - offset {
+                return Maybe.some((0..size).map() -> index {
+                    if index < pivot {
+                        positions[index];
+                    }
+                    else {
+                        positions[pivot] + 1 + index - pivot;
+                    }
+                });
             }
-            else {
-                let following is @int = (0..amount).map() -> index {
+        }
+        Maybe<@int>.none;
+    }
+}
+
+// Positions that never fall from left to right.
+hidden object RepeatedChoice<T> does Selecting<T> {
+    has items is @T;
+
+    RepeatedChoice(:items);
+
+    items(positions is @int) is @T {
+        positions.map() -> position {
+            items[position];
+        };
+    }
+
+    following(positions is @int) is Maybe<@int> {
+        let size = positions.size();
+        for (0..size) -> offset {
+            let pivot = size - 1 - offset;
+            if positions[pivot] < items.size() - 1 {
+                return Maybe.some((0..size).map() -> index {
                     if index < pivot {
                         positions[index];
                     }
                     else {
                         positions[pivot] + 1;
                     }
-                };
-                ReplacementCombinationCursor(
-                    origin: origin,
-                    positions: following,
-                    size: amount,
-                    active: true,
-                );
+                });
             }
         }
+        Maybe<@int>.none;
     }
 }
 
-// Every ordering of the items of origin, or of size of them.
-object Permutations<T> does Iterating<@T> {
-    has origin is Sequencing<T>;
-    has amount is int;
+// The first `size` positions are the ordering; the rest are those not taken,
+// in ascending order.
+hidden object Arrangement<T> does Selecting<T> {
+    has items is @T;
+    has size is int;
 
-    // Every ordering of all the items.
-    Permutations(origin is Sequencing<T>) {
-        self.origin = origin;
-        amount = -1;
+    Arrangement(:items, :size);
+
+    items(positions is @int) is @T {
+        (0..size).map() -> index {
+            items[positions[index]];
+        };
     }
 
-    // Every ordering of size of the items.
-    Permutations(origin is Sequencing<T>, size is int) {
-        confirm size >= 0
-            else throw InvalidArgument.because("permutation size cannot be negative");
-        self.origin = origin;
-        amount = size;
+    // The last chosen position with a greater one after it, chosen or free,
+    // takes the least of those, and the ones after it start over in ascending
+    // order.
+    following(positions is @int) is Maybe<@int> {
+        for (0..size) -> offset {
+            let pivot = size - 1 - offset;
+            // The chosen ones after the pivot fall, and the free ones rise.
+            if (offset > 0 && positions[pivot + 1] > positions[pivot])
+                || (size < positions.size() && positions.last() > positions[pivot]) {
+                return Maybe.some(self.advanced(positions, pivot));
+            }
+        }
+        Maybe<@int>.none;
     }
 
-    // Walks the items.
-    cursor() is Cursor<@T> {
-        // Without a size, a permutation takes every item.
-        let count is int = if amount < 0 {
-            origin.size();
+    hidden advanced(positions is @int, pivot is int) is @int {
+        let current = positions[pivot];
+        let chosen = positions.slice(pivot + 1, size).reversed();
+        let rest = if size == positions.size() {
+            chosen;
         }
         else {
-            amount;
+            (chosen + positions.drop(size)).ordering();
         };
-        let positions is @int = (0..count).map() -> index {
-            index;
-        };
-        PermutationCursor(
-            origin: origin,
-            positions: positions,
-            size: count,
-            active: count <= origin.size(),
-        );
-    }
-}
-
-hidden object PermutationCursor<T> does Cursor<@T> {
-    has origin is Sequencing<T>;
-    has positions is @int;
-    has amount is int;
-    has active is bool;
-
-    PermutationCursor(
-        origin is Sequencing<T>,
-        positions is @int,
-        size is int,
-        active is bool,
-    ) {
-        confirm size >= 0 && positions.size() == size
-            else throw InvalidArgument.because("permutation cursor shape is invalid");
-        confirm !active
-            || PermutationPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            ).valid()
-            else throw InvalidArgument.because("permutation cursor positions are invalid");
-        self.origin = origin;
-        self.positions = positions;
-        amount = size;
-        self.active = active;
-    }
-
-    available() is bool {
-        active;
-    }
-
-    item() is @T {
-        confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
-        result;
-    }
-
-    successor() is Cursor<@T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if amount == 0 {
-            PermutationCursor(
-                origin: origin,
-                positions: positions,
-                size: amount,
-                active: false,
-            );
-        }
-        else {
-            let arrangement = PermutationPositions(
-                positions: positions,
-                origin_size: origin.size(),
-            );
-            let pivot = arrangement.pivot();
-            if pivot < 0 {
-                PermutationCursor(
-                    origin: origin,
-                    positions: positions,
-                    size: amount,
-                    active: false,
-                );
+        let place = rest.reduce(0) -> below, position {
+            if position < current {
+                below + 1;
             }
             else {
-                let candidate = arrangement.candidate(pivot, positions[pivot] + 1);
-                let following is @int = (0..amount).map() -> index {
-                    if index < pivot {
-                        positions[index];
+                below;
+            }
+        };
+        (0..positions.size()).map() -> index {
+            if index < pivot {
+                positions[index];
+            }
+            else {
+                if index == pivot {
+                    rest[place];
+                }
+                else {
+                    if index - pivot - 1 == place {
+                        current;
                     }
                     else {
-                        if index == pivot {
-                            candidate;
-                        }
-                        else {
-                            arrangement.available(pivot, candidate, index - pivot - 1);
-                        }
+                        rest[index - pivot - 1];
                     }
-                };
-                PermutationCursor(
-                    origin: origin,
-                    positions: following,
-                    size: amount,
-                    active: true,
-                );
+                }
             }
-        }
+        };
     }
 }
 
-// Every way to take one item from each origin, the last one changing fastest.
-object CartesianProduct<T> does Iterating<@T> {
-    has origins is Sequencing<Sequencing<T>>;
+// One position in each dimension.
+hidden object OneOfEach<T> does Selecting<T> {
+    has dimensions is @@T;
 
-    // The product of origins.
-    CartesianProduct(:origins);
+    OneOfEach(:dimensions);
 
-    // Walks the items.
-    cursor() is Cursor<@T> {
-        let positions is @int = (0..origins.size()).map() -> index {
-            0;
+    items(positions is @int) is @T {
+        (0..positions.size()).map() -> index {
+            dimensions[index][positions[index]];
         };
-        CartesianCursor(
-            origins: origins,
-            positions: positions,
-            active: self.filled(),
-        );
     }
 
-    // Every source has an item, so the product has one.
-    hidden filled() is bool {
-        for (0..origins.size()) -> index {
-            if origins.item(index).size() == 0 {
-                return false;
-            }
-        }
-        true;
-    }
-}
-
-hidden object CartesianCursor<T> does Cursor<@T> {
-    has origins is Sequencing<Sequencing<T>>;
-    has positions is @int;
-    has active is bool;
-
-    CartesianCursor(
-        origins is Sequencing<Sequencing<T>>,
-        positions is @int,
-        active is bool,
-    ) {
-        confirm positions.size() == origins.size()
-            else throw InvalidArgument.because("cartesian cursor shape is invalid");
-        confirm !active
-            || CartesianPositions(
-                origins: origins,
-                positions: positions,
-            ).valid()
-            else throw InvalidArgument.because("cartesian cursor positions are invalid");
-        self.origins = origins;
-        self.positions = positions;
-        self.active = active;
-    }
-
-    available() is bool {
-        active;
-    }
-
-    item() is @T {
-        confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..origins.size()).map() -> index {
-            origins.item(index).item(positions[index]);
-        };
-        result;
-    }
-
-    successor() is Cursor<@T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if origins.size() == 0 {
-            CartesianCursor(
-                origins: origins,
-                positions: positions,
-                active: false,
-            );
-        }
-        else {
-            let pivot = CartesianPositions(
-                origins: origins,
-                positions: positions,
-            ).pivot();
-            if pivot < 0 {
-                CartesianCursor(
-                    origins: origins,
-                    positions: positions,
-                    active: false,
-                );
-            }
-            else {
-                let following is @int = (0..origins.size()).map() -> index {
+    following(positions is @int) is Maybe<@int> {
+        let size = positions.size();
+        for (0..size) -> offset {
+            let pivot = size - 1 - offset;
+            if positions[pivot] + 1 < dimensions[pivot].size() {
+                return Maybe.some((0..size).map() -> index {
                     if index < pivot {
                         positions[index];
                     }
@@ -486,197 +372,10 @@ hidden object CartesianCursor<T> does Cursor<@T> {
                             0;
                         }
                     }
-                };
-                CartesianCursor(
-                    origins: origins,
-                    positions: following,
-                    active: true,
-                );
+                });
             }
         }
-    }
-}
-
-// Positions of a combination: valid, and the index to advance next (-1: last).
-hidden object CombinationPositions {
-    has origin is @int;
-    has source_size is int;
-
-    CombinationPositions(positions is @int, origin_size is int) {
-        origin = positions;
-        source_size = origin_size;
-    }
-
-    valid() is bool {
-        for (0..origin.size()) -> index {
-            if origin[index] < 0 || origin[index] >= source_size {
-                return false;
-            }
-            if index > 0 && origin[index - 1] >= origin[index] {
-                return false;
-            }
-        }
-        true;
-    }
-
-    pivot() is int {
-        for (0..origin.size()) -> offset {
-            let index = origin.size() - offset - 1;
-            if origin[index] < source_size - origin.size() + index {
-                return index;
-            }
-        }
-        -1;
-    }
-}
-
-// Positions of a combination with replacement.
-hidden object ReplacementPositions {
-    has origin is @int;
-    has source_size is int;
-
-    ReplacementPositions(positions is @int, origin_size is int) {
-        origin = positions;
-        source_size = origin_size;
-    }
-
-    valid() is bool {
-        for (0..origin.size()) -> index {
-            if origin[index] < 0 || origin[index] >= source_size {
-                return false;
-            }
-            if index > 0 && origin[index - 1] > origin[index] {
-                return false;
-            }
-        }
-        true;
-    }
-
-    pivot() is int {
-        for (0..origin.size()) -> offset {
-            let index = origin.size() - offset - 1;
-            if origin[index] < source_size - 1 {
-                return index;
-            }
-        }
-        -1;
-    }
-}
-
-// Positions of a permutation: valid, the index to advance next (-1: last), the
-// next unused candidate from `start`, and the unused value of a given rank.
-hidden object PermutationPositions {
-    has origin is @int;
-    has source_size is int;
-
-    PermutationPositions(positions is @int, origin_size is int) {
-        origin = positions;
-        source_size = origin_size;
-    }
-
-    valid() is bool {
-        for (0..origin.size()) -> index {
-            if origin[index] < 0 || origin[index] >= source_size {
-                return false;
-            }
-            if self.taken(index, origin[index]) {
-                return false;
-            }
-        }
-        true;
-    }
-
-    pivot() is int {
-        for (0..origin.size()) -> offset {
-            let index = origin.size() - offset - 1;
-            if self.candidate(index, origin[index] + 1) >= 0 {
-                return index;
-            }
-        }
-        -1;
-    }
-
-    candidate(prefix is int, start is int) is int {
-        for (start..source_size) -> candidate {
-            if !self.taken(prefix, candidate) {
-                return candidate;
-            }
-        }
-        -1;
-    }
-
-    available(prefix is int, selected is int, offset is int) is int {
-        for (0..source_size) -> candidate {
-            let rank = candidate - self.before(prefix, candidate) - if selected < candidate {
-                1;
-            }
-            else {
-                0;
-            };
-            if !self.taken(prefix, candidate)
-                && candidate != selected
-                && rank == offset {
-                return candidate;
-            }
-        }
-        -1
-    }
-
-    // `value` is among the first `stop` positions.
-    hidden taken(stop is int, value is int) is bool {
-        confirm stop >= 0 && stop <= origin.size()
-            else throw InvalidArgument.because("permutation prefix is invalid");
-        for (0..stop) -> index {
-            if origin[index] == value {
-                return true;
-            }
-        }
-        false;
-    }
-
-    // How many of the first `stop` positions are below `value`.
-    hidden before(stop is int, value is int) is int {
-        (0..stop).reduce(0) -> total, index {
-            total + if origin[index] < value {
-                1;
-            }
-            else {
-                0;
-            };
-        };
-    }
-}
-
-// Positions in a cartesian product.
-hidden object CartesianPositions<T> {
-    has origins is Sequencing<Sequencing<T>>;
-    has positions is @int;
-
-    CartesianPositions(
-        origins is Sequencing<Sequencing<T>>,
-        positions is @int,
-    ) {
-        self.origins = origins;
-        self.positions = positions;
-    }
-
-    valid() is bool {
-        for (0..origins.size()) -> index {
-            if positions[index] < 0 || positions[index] >= origins.item(index).size() {
-                return false;
-            }
-        }
-        true;
-    }
-
-    pivot() is int {
-        for (0..origins.size()) -> offset {
-            let index = origins.size() - offset - 1;
-            if positions[index] + 1 < origins.item(index).size() {
-                return index;
-            }
-        }
-        -1;
+        Maybe<@int>.none;
     }
 }
 
@@ -687,15 +386,14 @@ test "combinations, with replacement, permutations and products in order" {
             row.join("");
         }.join(",");
     };
-    test.is(joined(Combinations(origin: letters, size: 2)), "ab,ac,bc");
-    test.is(joined(CombinationsWithReplacement(origin: letters, size: 2)), "aa,ab,ac,bb,bc,cc");
-    test.is(joined(Permutations(origin: letters, size: 2)), "ab,ac,ba,bc,ca,cb");
-    test.is(joined(Permutations(origin: letters)), "abc,acb,bac,bca,cab,cba");
-    let dimensions is @Sequencing<string> = [Sorted(["b", "a"]), Sorted(["y", "x"])];
-    test.is(joined(CartesianProduct(origins: dimensions)), "ax,ay,bx,by");
-    // An array of arrays crosses into a role of roles (#488).
-    test.is(joined(CartesianProduct(origins: [["a", "b"], ["x", "y"]])), "ax,ay,bx,by");
-    test.is(joined(CartesianProduct(origins: [["1"], ["2", "3"], ["4"]])), "124,134");
+    test.is(joined(Combinations(letters, 2)), "ab,ac,bc");
+    test.is(joined(CombinationsWithReplacement(letters, 2)), "aa,ab,ac,bb,bc,cc");
+    test.is(joined(Permutations(letters, 2)), "ab,ac,ba,bc,ca,cb");
+    test.is(joined(Permutations(letters)), "abc,acb,bac,bca,cab,cba");
+    let dimensions is @Iterating<string> = [Sorted(["b", "a"]), Sorted(["y", "x"])];
+    test.is(joined(CartesianProduct(dimensions)), "ax,ay,bx,by");
+    test.is(joined(CartesianProduct([["a", "b"], ["x", "y"]])), "ax,ay,bx,by");
+    test.is(joined(CartesianProduct([["1"], ["2", "3"], ["4"]])), "124,134");
 }
 
 test "empty and oversized selections" {
@@ -705,14 +403,27 @@ test "empty and oversized selections" {
             total + 1;
         };
     };
-    test.is(count(Combinations(origin: letters, size: 0)), 1);
-    test.is(count(Combinations(origin: letters, size: 4)), 0);
-    test.is(count(Permutations(origin: letters, size: 4)), 0);
-    let nothing is @Sequencing<string> = [];
-    test.is(count(CartesianProduct(origins: nothing)), 1);
+    test.is(count(Combinations(letters, 0)), 1);
+    test.is(count(Combinations(letters, 4)), 0);
+    test.is(count(Permutations(letters, 4)), 0);
+    let nothing is @Iterating<string> = [];
+    test.is(count(CartesianProduct(nothing)), 1);
     let none_left is @string = [];
-    let gap is @Sequencing<string> = [Sorted(["a"]), Sorted(none_left)];
-    test.is(count(CartesianProduct(origins: gap)), 0);
-    test.is(count(Permutations(origin: ["a", "b", "c", "d"])), 24);
-    test.is(count(Combinations(origin: ["a", "b", "c", "d", "e"], size: 3)), 10);
+    let gap is @Iterating<string> = [Sorted(["a"]), Sorted(none_left)];
+    test.is(count(CartesianProduct(gap)), 0);
+    test.is(count(Permutations(["a", "b", "c", "d"])), 24);
+    test.is(count(Combinations(["a", "b", "c", "d", "e"], 3)), 10);
+}
+
+test "partial orderings come in the order of the source" {
+    let all = Permutations([0, 1, 2, 3], 3).map() -> row {
+        row[0] * 100 + row[1] * 10 + row[2];
+    };
+    test.is(all.size(), 24);
+    test.is(all.take(7), [12, 13, 21, 23, 31, 32, 102]);
+    test.ok(all == all.ordering());
+    let first = Permutations([1, 2]).cursor();
+    let second = first.successor();
+    test.ok(first.item() == [1, 2] && second.item() == [2, 1]);
+    test.ok(!second.successor().available());
 }

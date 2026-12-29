@@ -1,0 +1,118 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "template/internal/syntax" take FilterChain, FilterSyntaxFailure, SourcePosition,
+    TemplateIdentifier, QuotedTemplateString;
+import "template2/html" take FilterInput, FilterCall, HtmlOut;
+import "template/filter" take UrlFilter, TemplateFilter;
+import "strings/buffer" take TextBuffer;
+import "error" take InvalidArgument;
+
+object Counted does TemplateFilter {
+    has seen is TextBuffer;
+
+    Counted(:seen);
+
+    name() is string {
+        "counted";
+    }
+
+    validate(arguments is @string) is void {
+        seen.write("v");
+        confirm arguments.size() == 0 else throw InvalidArgument.because("no arguments");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        value + "!";
+    }
+}
+
+object Parse {
+    Parse();
+
+    names(source is string) is string {
+        FilterChain(source: source).filters().map() -> call {
+            call::Call::name;
+        }.join(",");
+    }
+
+    refused(source is string) is bool {
+        try {
+            let probe = FilterChain(source: source).filters();
+            false;
+        }
+        catch failure is FilterSyntaxFailure {
+            true;
+        }
+    }
+}
+
+main() is int {
+    let c = Checks();
+    let chain = FilterChain(source: "a\n  total || other | f(\"x|y\", -3) | g", offset: 2);
+    c = c.same_text(
+        "expression keeps code, splits single pipes only",
+        chain.expression(),
+        "total || other"
+    );
+    let calls = chain.filters();
+    c = c.same_text("first filter", calls[0]::Call::name, "f");
+    c = c.same_texts("decoded arguments", calls[0]::Call::arguments, ["x|y", "-3"]);
+    c = c.same_int("filter line", SourcePosition(calls[0].position())::Location::line, 2);
+    c = c.same_int("filter column", SourcePosition(calls[0].position())::Location::column, 20);
+    c = c.same_text(
+        "pipes inside parentheses, strings and comments are code",
+        Parse().names("(a | b) + \"|\" /* | */ | url"),
+        "url"
+    );
+    c = c.same_text("regex alternation is code", Parse().names("s =~ m/a|b/ | html"), "html");
+    c = c.same_text("no filters", Parse().names("a + b"), "");
+    c = c.ok("trailing pipe", Parse().refused("x |"));
+    c = c.ok("empty argument", Parse().refused("x | f(,)"));
+    c = c.ok("float argument", Parse().refused("x | f(3.2)"));
+    c = c.ok("bad escape", Parse().refused("x | f(\"\\q\")"));
+    c = c.same_bool("identifier", TemplateIdentifier("page_2").valid(), true);
+    c = c.same_bool("not an identifier", TemplateIdentifier("2page").valid(), false);
+    let quoted = QuotedTemplateString(source: "x \"a\\n\\u{1F600}\" y", offset: 2);
+    c = c.same_text("quoted string decoded", quoted.string(), "a\n😀");
+    c = c.same_int("quoted string end", quoted.end(), 16);
+    c = c.same_text(
+        "filter input scalars",
+        [
+            FilterInput().string(42),
+            FilterInput().string(true),
+            FilterInput().string('x'),
+            FilterInput().string("s")
+        ].join(","),
+        "42,true,x,s"
+    );
+    let seen = TextBuffer();
+    let call = FilterCall(filter: Counted(seen: seen), arguments: []);
+    c = c.same_text("filter call applies", call.apply("a") + call.apply("b"), "a!b!");
+    c = c.same_text("validated once", seen.string(), "v");
+    c = c.same_text(
+        "built-in call",
+        FilterCall(filter: UrlFilter(), arguments: []).apply("a b"),
+        "a%20b"
+    );
+    let refused = FilterCall(filter: Counted(seen: TextBuffer()), arguments: ["x"]);
+    c = c.same_text(
+        "filter call refuses bad arguments",
+        try {
+            refused.apply("a");
+        }
+        catch failure is InvalidArgument {
+            "refused";
+        },
+        "refused"
+    );
+    let out = TextBuffer();
+    HtmlOut(destination: out).text("<\"'&>");
+    HtmlOut(destination: out).raw("<i>");
+    c = c.same_text(
+        "html out escapes quotes, raw does not",
+        out.string(),
+        "&lt;&quot;&#39;&amp;&gt;<i>"
+    );
+    c.done();
+}

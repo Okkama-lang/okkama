@@ -4,20 +4,18 @@ module bible/closing v1.0.0;
 // that calls it: release early when you can, and the scope still releases
 // whatever you forgot.
 import "io/stdout" take Stdout;
-import "fs/directory" take Directory;
+import "fs" take Directory, File, TemporaryDirectory;
 import "fs/path" take Path;
-import "fs/entry" take FileEntry;
-import "fs/temp" take TemporaryDirectory;
 
 object Workspace {
     Workspace();
     used(parent is Directory) is bool {
         let scratch = TemporaryDirectory(parent, "bible-");
         let where = scratch.path();
-        let before = FileEntry(where).existence();
+        let before = File(where).exists();
         scratch.close();
         scratch.close();
-        before && !FileEntry(where).existence() && scratch.closed();
+        before && !File(where).exists() && scratch.closed();
     }
     forgotten(parent is Directory) is Path {
         let scratch = TemporaryDirectory(parent, "bible-");
@@ -27,9 +25,9 @@ object Workspace {
 
 main() is int {
     let out = Stdout();
-    let parent = Directory(Path("."));
+    let parent = Directory(".");
     out.writeln("closed early, twice: " + Workspace().used(parent).string());
     let left = Workspace().forgotten(parent);
-    out.writeln("closed by destroy: " + (!FileEntry(left).existence()).string());
+    out.writeln("closed by destroy: " + (!File(left).exists()).string());
     0;
 }

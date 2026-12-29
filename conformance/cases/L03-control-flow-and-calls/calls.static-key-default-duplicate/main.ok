@@ -1,0 +1,5 @@
+module keyed;
+object A { A(); g() is int { B().h(); } }
+object B { B(); h(x is int = C().f(=> 1)) is int { x; } }
+object C { C(); f(=> 1) is int { 1; } f(=> 1) is int { 2; } }
+main() is int { 0; }
