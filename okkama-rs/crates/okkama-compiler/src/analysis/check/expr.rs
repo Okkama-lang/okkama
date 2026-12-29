@@ -214,17 +214,10 @@ impl Checker<'_, '_> {
                     (self.value(left, Expected::required(expected.as_ref())), rhs)
                 } else {
                     let lhs = self.value(left, Expected::Free);
-                    // An object, a role or a role-bounded type on the left: the
-                    // operator role it declares (#215).
                     if Self::operator_operand(*op, &lhs) {
                         return self.operator_call(*op, lhs, right, span);
                     }
-                    let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
-                        let ty = Self::ty_of(&lhs).taken();
-                        self.value(right, Expected::Required(&ty))
-                    } else {
-                        self.value(right, Expected::Free)
-                    };
+                    let rhs = self.binary_rhs(&lhs, right);
                     (lhs, rhs)
                 };
                 let selected = if equality {
@@ -609,6 +602,24 @@ impl Checker<'_, '_> {
         let ty = Self::ty_of(&result);
         stmts.push(Stmt { kind: StmtKind::Expr(result), span });
         Self::typed(ExprKind::Block(crate::analysis::thir::Block { stmts, span }), ty, span)
+    }
+
+    fn binary_rhs(&mut self, lhs: &Expr, right: &ast::Expr) -> Expr {
+        if matches!(lhs.ty, Some(Ty::Variant(..))) {
+            let ty = Self::ty_of(lhs).taken();
+            self.value(right, Expected::Required(&ty))
+        } else {
+            self.value(right, Expected::Free)
+        }
+    }
+
+    pub(super) fn compound_value(&mut self, op: ast::BinaryOp, lhs: Expr, right: &ast::Expr) -> Expr {
+        let span = lhs.span.to(right.span);
+        if Self::operator_operand(op, &lhs) {
+            return self.operator_call(op, lhs, right, span);
+        }
+        let rhs = self.binary_rhs(&lhs, right);
+        self.binary_values(op, lhs, rhs, span)
     }
 
     /// Бинарный оператор над проверенными операндами. Разные числовые
@@ -2541,43 +2552,51 @@ impl Checker<'_, '_> {
                     }
                 }
             }
-            Ty::Cap(id, args, cap) => {
-                let info = &self.reg.objects[id.0];
-                let Some(field) = info.caps[cap]
-                    .fields
-                    .iter()
-                    .position(|(field, _, _)| *field == name.text)
-                else {
-                    self.error(
-                        name.span,
-                        format!("Cap has no computed field \"{}\"", name.text),
-                    );
-                    return Self::poisoned(span);
-                };
-                let env: Vec<_> = info
-                    .params
-                    .iter()
-                    .copied()
-                    .zip(args.iter().cloned())
-                    .collect();
-                let ty = info.caps[cap].fields[field].1.subst(&env);
-                Self::typed(
-                    ExprKind::CapRead {
-                        cap: Box::new(owner),
-                        object: id,
-                        index: cap,
-                        field,
-                    },
-                    ty,
-                    span,
-                )
-            }
+            Ty::Cap(..) => self.read_cap(owner, name, span),
             Ty::Error => Self::poisoned(span),
             _ => {
                 self.error(name.span, "Cap selection requires a full object reference");
                 Self::poisoned(span)
             }
         }
+    }
+
+    /// Both a written cap read and a selected binding use the declared computed
+    /// field and substitute the owner's actual type arguments.
+    pub(super) fn read_cap(&mut self, owner: Expr, name: &ast::Name, span: Span) -> Expr {
+        let Some(Ty::Cap(id, args, cap)) = &owner.ty else {
+            return Self::poisoned(span);
+        };
+        let (id, cap) = (*id, *cap);
+        let info = &self.reg.objects[id.0];
+        let Some(field) = info.caps[cap]
+            .fields
+            .iter()
+            .position(|(field, _, _)| *field == name.text)
+        else {
+            self.error(
+                name.span,
+                format!("Cap has no computed field \"{}\"", name.text),
+            );
+            return Self::poisoned(span);
+        };
+        let env: Vec<_> = info
+            .params
+            .iter()
+            .copied()
+            .zip(args.iter().cloned())
+            .collect();
+        let ty = info.caps[cap].fields[field].1.subst(&env);
+        Self::typed(
+            ExprKind::CapRead {
+                cap: Box::new(owner),
+                object: id,
+                index: cap,
+                field,
+            },
+            ty,
+            span,
+        )
     }
 }
 

@@ -59,6 +59,17 @@ pub enum ResultSpec {
 }
 
 impl ResultSpec {
+    /// Only a bare Self in an object successor result denotes the enclosing type (#1797).
+    pub(crate) fn successor_self_span(&self) -> Option<Span> {
+        if let Self::Successor { ty, .. } = self
+            && let TypeKind::Named { path, args } = &ty.kind
+            && args.is_empty() && path.len() == 1 && path[0].text == "Self"
+        {
+            return Some(ty.span);
+        }
+        None
+    }
+
     pub fn span(&self) -> Span {
         match self {
             ResultSpec::Void(span) => *span,

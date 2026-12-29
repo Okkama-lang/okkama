@@ -602,7 +602,7 @@ fn lsp_third_review_shadowed_edits_variadic_snippets_and_internal_names() {
     client.change(&main, 5, invalid);
     client.settle(&main);
     let diagnostics = client.diagnostics(&main).unwrap();
-    assert!(diagnostics.iter().any(|(_, _, message)| message == "A call cannot mix positional and named arguments"), "{diagnostics:?}");
+    assert!(diagnostics.iter().any(|(_, _, message)| message.contains("takes named arguments only")), "{diagnostics:?}");
     assert!(diagnostics.iter().all(|(_, _, message)| !message.contains("$fake") && !message.contains("$key$")), "{diagnostics:?}");
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();

@@ -101,9 +101,12 @@ action of an object, where the reader can find both the call and the exit.
 - **Grouped names.** Names before one type share it: `full(separator,
   suffix is string)`. The grouping works in every parameter list except
   for a variadic parameter, which takes its own type.
-- **Positional or named, never both.** `hello.greet("Ada", "?")` and
-  `hello.greet(mark: ".", name: "Alan")` are calls; a mix of the two is an
-  error. Named arguments may come in any order.
+- **Positional arguments come first.** `hello.greet("Ada", "?")`,
+  `hello.greet(mark: "?", name: "Ada")` and `hello.greet("Ada", mark: "?")`
+  all pass the same values. Positional arguments fill consecutive parameters
+  from the first. Once a name appears, including `:name`, only names may
+  follow, in any order. `hello.greet("Ada", name: "Alan")` supplies the
+  same parameter twice and is an error.
 - **Shorthand arguments.** `:name` is the named argument `name: name`, the
   call-site twin of a shorthand constructor (Section 12.4):
   `Article(:id, :title, published: true)` passes the locals, parameters or
@@ -149,9 +152,9 @@ neither of the others accepts a float.
 
 The rules are short, and they never guess:
 
-1. Candidates with the wrong arity drop out, and so do those without a
-   parameter of each name a named call gives. Then argument types are
-   checked against declared types.
+1. For each candidate, bind the positional arguments, then the names to
+   remaining parameters. Drop candidates with missing required parameters,
+   extra arguments, unknown names or duplicate bindings. Then check types.
 2. If a fixed candidate fits, variadic candidates are not considered.
    Among the remaining candidates, one needing no omitted defaults wins
    over one that needs them.
@@ -224,13 +227,19 @@ result type is `^Type`.
 {{figure:successor|Figure 13.1. A successor is a new object. The original stays as it was, and both can be used.}}
 
 ```typescript okkama
-ordered(price is int) is ^Tab {
+ordered(price is int) is ^Self {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
     ^items = items + 1;
     ^total = total + price;
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 - `^field = value;` *stages* a new value for a field. It is allowed only in
   a successor action. Anywhere else it is an error:
@@ -261,6 +270,12 @@ change what the reads see.
 **The last stage wins.** `^count = 10; ^count = 20;` makes a successor with
 `count` 20. Each staging statement replaces the value staged before it;
 there is no error.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
 
 ## 13.6 The result must be used
 
@@ -623,7 +638,7 @@ local constant of the exact key type, cannot clash with a parameter and is
 substituted in the body. Without `as` there is no implicit name. The binding
 adds no argument, arity or public API parameter.
 
-Arguments after the key remain all positional or all named. Shorthand `:name`,
+The key occupies no parameter. Positional arguments may follow it, then named arguments. Shorthand `:name`,
 reordered names, trailing defaults and the ordinary evaluation order remain:
 receiver and explicit expressions once in source order, then omitted defaults
 in declaration order. An ordinary same-name action may coexist; the arrow

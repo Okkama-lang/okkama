@@ -1,0 +1,47 @@
+module t v1.0.0;
+
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Failed is Error = (rhs);
+
+object Counter {
+    has n is int = 4;
+    has calls is Atomic<int>;
+
+    Counter(:calls);
+
+    operand(fail is bool) is int {
+        calls.replace(calls.value() + 1);
+        confirm !fail else throw Failed.rhs;
+        3;
+    }
+
+    changed(fail is bool) is ^Counter {
+        ^n *= 10;
+        ^n += self.operand(fail) if true;
+        ^n -= self.operand(false) if false;
+    }
+
+    value() is int {
+        n;
+    }
+}
+
+main() is int {
+    let calls = Atomic(0);
+    let c = Counter(:calls);
+    let t = Tap(5);
+    t = t.is(c.changed(false).value(), 7, "last write reads the original field");
+    t = t.is(calls.value(), 1, "only one rhs runs");
+    let result = try {
+        c.changed(true).value();
+    }
+    catch e is Failed {
+        -1;
+    };
+    t = t.is(result, -1, "failure leaves the successor unpublished");
+    t = t.is(calls.value(), 2, "the failed operand ran once");
+    t = t.is(c.value(), 4, "both calls preserved the receiver");
+    t.done();
+}

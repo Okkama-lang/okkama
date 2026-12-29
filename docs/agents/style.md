@@ -1616,7 +1616,10 @@ the contract too. Overloads are alternative ways to make the same object, all
 with the same guarantees; prefer a default to an overload that only drops an
 argument. A shorthand constructor (`Name(:a, :b)`) accepts only named
 arguments and ties the parameters to the fields, so use it when that
-correspondence is meant. No call may mix the two kinds.
+correspondence is meant. In a full
+constructor or an action, you may give the subject positionally and name
+the options, as in `mailer.send(message, copies: 2)`. After the first
+name, give all remaining arguments by name.
 
 ```typescript okkama,fail
 module mixed;
@@ -1635,7 +1638,7 @@ main() is int {
 }
 ```
 ```error
-example.ok:11:13: semantic error: A call cannot mix positional and named arguments
+example.ok:11:19: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 example.ok:12:13: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 ```
 
@@ -3500,7 +3503,7 @@ Run them after every change (`okkama agents workflow`):
   idiom they check.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
-  arguments for shorthand constructors, no mixed calls, no `Cell` in fields
+  arguments for shorthand constructors, positional arguments before named ones, no `Cell` in fields
   or async code, no self calls in constructors. It also warns about a string
   literal given to `Regex(expression)` that is not Regex Dialect 1 (the
   constructor would throw at its first use); a warning keeps exit status 0.

@@ -6,7 +6,7 @@
   "contracts": [
     {
       "id": "OBJ.DECL",
-      "title": "Object names are unique type names; every object declares at least one constructor",
+      "title": "Object names are unique type names. Without explicit constructors, ordinary objects take their fields by name.",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.1",
@@ -15,7 +15,7 @@
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: one constructor is the least an object declares and is the normal case",
+        "boundary": "required",
         "invalid": "required",
         "interaction": "n/a: names and constructors are checked per object; nominal identity is TYPE.NOMINAL"
       },
@@ -78,7 +78,7 @@
     },
     {
       "id": "OBJ.CONSTRUCTORS",
-      "title": "Full constructors: selection by arity, names and parameter types, named or positional, complete initialization",
+      "title": "Full constructors: selection by arity, names and parameter types, positional arguments before named ones, complete initialization",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.2",
@@ -96,7 +96,7 @@
     },
     {
       "id": "OBJ.SHORTHAND",
-      "title": "Field shorthand constructors: named-only allow-list, required vs defaulted fields, optional body",
+      "title": "Named-only field constructors cover explicit allow-lists and automatic construction with all fields, respecting defaults",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.2",
@@ -414,7 +414,7 @@
     },
     {
       "id": "CAP.ACQUIRE-READ",
-      "title": "`owner::Cap` acquires lazily; `cap::field` recomputes on every read; caps retain their original owner",
+      "title": "A cap retains its owner and computes each field on read. A selected binding evaluates its cap once and reads distinct fields in written order, with optional local aliases",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.13",

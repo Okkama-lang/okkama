@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.repeated-binding",
+  "title": "A cap field may be selected only once",
+  "purpose": "Distinct aliases cannot select the same computed field twice.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.ACQUIRE-READ",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 18
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Okkama #1803",
+    "expected_basis": "The second selection of id repeats the first."
+  },
+  "status": "mandatory",
+  "control_of": "L04.caps.repeated-binding.control"
+}

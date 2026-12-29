@@ -75,7 +75,54 @@ pub(super) struct DefaultRef {
     pub env: Vec<(ParamId, Ty)>,
 }
 
+/// #1805: bind a call against one candidate before testing its types.
+/// Slot i holds the source position of parameter i, or None for a default.
+/// Reporting failure by argument index keeps speculative candidates silent.
+fn bindings<'a>(
+    params: &[(String, Ty)],
+    names: impl Iterator<Item = Option<&'a str>>,
+    has_default: impl Fn(usize) -> bool,
+) -> Result<Vec<Option<usize>>, BindError> {
+    let mut slots = vec![None; params.len()];
+    for (position, name) in names.enumerate() {
+        let index = match name {
+            None if position < slots.len() => position,
+            None => return Err(BindError::Extra(position)),
+            Some(name) => params.iter().position(|(param, _)| param == name)
+                .ok_or(BindError::Unknown(position))?,
+        };
+        if slots[index].replace(position).is_some() {
+            return Err(BindError::Duplicate(position));
+        }
+    }
+    for (index, slot) in slots.iter().enumerate() {
+        if slot.is_none() && !has_default(index) {
+            return Err(BindError::Missing(index));
+        }
+    }
+    Ok(slots)
+}
+
+enum BindError {
+    Extra(usize),
+    Unknown(usize),
+    Duplicate(usize),
+    Missing(usize),
+}
+
+fn mixed_arguments(args: &[ast::Argument]) -> bool {
+    args.first().is_some_and(|arg| arg.name.is_none()) && args.iter().any(|arg| arg.name.is_some())
+}
+
 impl Shape {
+    fn bind(&self, args: &[ast::Argument]) -> Result<Vec<Option<usize>>, BindError> {
+        bindings(
+            &self.params,
+            args.iter().map(|arg| arg.name.as_ref().map(|name| name.text.as_str())),
+            |index| self.has_default(index),
+        )
+    }
+
     fn has_default(&self, param: usize) -> bool {
         self.defaults.get(param).is_some_and(Option::is_some)
     }
@@ -87,6 +134,14 @@ impl Shape {
 }
 
 impl CallArgs {
+    pub(super) fn slots(
+        &self,
+        params: &[(String, Ty)],
+        has_default: impl Fn(usize) -> bool,
+    ) -> Option<Vec<Option<usize>>> {
+        bindings(params, self.values.iter().map(|arg| arg.name.as_deref()), has_default).ok()
+    }
+
     pub fn named(&self) -> bool {
         self.values.iter().any(|arg| arg.name.is_some())
     }
@@ -101,6 +156,62 @@ impl CallArgs {
 
 impl Checker<'_, '_> {
     // ----- аргументы -----
+
+    /// Validate a mixed list only if every eligible candidate refuses the
+    /// binding. Parameter names and positional collisions are candidate-local.
+    fn mixed_binding_error<'a>(
+        args: &[ast::Argument],
+        shapes: impl Iterator<Item = &'a Shape>,
+        span: Span,
+    ) -> Option<(Span, String)> {
+        if !mixed_arguments(args) {
+            return None;
+        }
+        let mut failure = None;
+        let mut furthest = 0;
+        for shape in shapes.filter(|shape| !shape.variadic) {
+            let error = shape.bind(args).err()?;
+            let position = match error {
+                BindError::Extra(i) | BindError::Unknown(i) | BindError::Duplicate(i) => i,
+                BindError::Missing(_) => args.len(),
+            };
+            if position >= furthest {
+                failure = Some((shape, error));
+                furthest = position;
+            }
+        }
+        let (shape, error) = failure?;
+        Some(match error {
+            BindError::Missing(i) => (span, format!("Missing argument \"{}\"", shape.params[i].0)),
+            BindError::Extra(i) => (args[i].span, "Extra positional argument".into()),
+            BindError::Unknown(i) => {
+                let name = args[i].name.as_ref()?;
+                (name.span, format!("Unknown argument \"{}\"", name.text))
+            }
+            BindError::Duplicate(i) => {
+                let name = args[i].name.as_ref()?;
+                (name.span, format!("Duplicate argument \"{}\"", name.text))
+            }
+        })
+    }
+
+    fn mixed_type_span(&self, call: &CallArgs, shapes: &[Shape], span: Span) -> Span {
+        if !call.named() || call.values[0].name.is_some() {
+            return span;
+        }
+        let mut positions = shapes.iter().filter(|shape| !shape.variadic).filter_map(|shape| {
+            let slots = call.slots(&shape.params, |i| shape.has_default(i))?;
+            slots.into_iter().enumerate().filter_map(|(i, position)| {
+                let arg = position?;
+                let ty = Self::ty_of(&call.values[arg].value).taken();
+                (!self.reg.assignable(&ty, &shape.params[i].1)).then_some(arg)
+            }).min()
+        });
+        match positions.next() {
+            Some(index) if positions.all(|other| other == index) => call.values[index].span,
+            _ => span,
+        }
+    }
 
     /// Аргументы слева направо; `expected` — типы параметров, если сигнатура
     /// уже известна. Распаковка допустима только последней.
@@ -379,33 +490,39 @@ impl Checker<'_, '_> {
             {
                 return None;
             }
-            if named
-                && call.values.iter().any(|arg| {
-                    !shape.params.iter().any(|(name, _)| arg.name.as_deref() == Some(name.as_str()))
-                })
-            {
-                return None;
-            }
-            let mut ranks = Vec::new();
-            for (index, (name, param)) in shape.params.iter().enumerate() {
-                let found = if named {
-                    call.values.iter().find(|arg| arg.name.as_deref() == Some(name.as_str()))
-                } else {
-                    call.values.get(index)
+            let slots = if named {
+                Some(call.slots(&shape.params, |index| shape.has_default(index))?)
+            } else {
+                None
+            };
+            // In a mixed call the same argument can occupy different slots
+            // across candidates. Compare those ranks by source argument.
+            let mixed = named && call.values[0].name.is_none();
+            let mut ranks = if mixed { vec![0; call.values.len()] } else { Vec::new() };
+            for (index, (_, param)) in shape.params.iter().enumerate() {
+                let source = match &slots {
+                    Some(slots) => slots[index],
+                    None => (index < call.values.len()).then_some(index),
                 };
-                let Some(arg) = found else {
+                let Some(position) = source else {
                     if !shape.has_default(index) {
                         return None;
                     }
                     // A left-out parameter does not make a candidate more specific.
-                    ranks.push(3);
+                    if !mixed {
+                        ranks.push(3);
+                    }
                     continue;
                 };
-                let actual = Self::ty_of(&arg.value);
+                let actual = Self::ty_of(&call.values[position].value);
                 if !accepts(&actual, param) {
                     return None;
                 }
-                ranks.push(self.rank(&actual, param));
+                if mixed {
+                    ranks[position] = self.rank(&actual, param);
+                } else {
+                    ranks.push(self.rank(&actual, param));
+                }
             }
             return Some(ranks);
         }
@@ -645,12 +762,18 @@ impl Checker<'_, '_> {
         // a left-out one takes its default (#149).
         let mut slots: Vec<Option<(usize, Arg)>> = (0..fixed_count).map(|_| None).collect();
         if values.iter().any(|arg| arg.name.is_some()) {
+            let bound = bindings(
+                &shape.params,
+                values.iter().map(|arg| arg.name.as_deref()),
+                |i| shape.has_default(i),
+            );
+            let Ok(bound) = bound else {
+                // A duplicate diagnosed in call_arguments can reach a native.
+                return Arranged::default();
+            };
             let mut written: Vec<Option<Arg>> = values.into_iter().map(Some).collect();
-            for (slot, (name, _)) in slots.iter_mut().zip(&shape.params[..fixed_count]) {
-                if let Some(position) = written
-                    .iter()
-                    .position(|arg| arg.as_ref().is_some_and(|arg| arg.name.as_deref() == Some(name.as_str())))
-                {
+            for (slot, position) in slots.iter_mut().zip(bound) {
+                if let Some(position) = position {
                     *slot = written[position].take().map(|arg| (position, arg));
                 }
             }
@@ -771,9 +894,8 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() && !matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. }) {
-            self.error(span, "A call cannot mix positional and named arguments");
+        if let Some(arg) = args.iter().skip_while(|arg| arg.name.is_none()).find(|arg| arg.name.is_none()) {
+            self.error(arg.span, "Positional argument after a named argument");
             return Self::poisoned(span);
         }
         if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
@@ -891,11 +1013,6 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() {
-            self.error(span, "A call cannot mix positional and named arguments");
-            return Self::poisoned(span);
-        }
         match self.reg.find_qualified(self.module, space, &name.text) {
             Some(TypeRef::Object(object)) => {
                 return self.construct(object, None, args, span, expected);
@@ -932,6 +1049,10 @@ impl Checker<'_, '_> {
             defaults: Vec::new(),
         };
         let (result, is_async, name) = (info.result.clone(), info.is_async, info.name.clone());
+        if let Some((at, message)) = Self::mixed_binding_error(args, std::iter::once(&shape), span) {
+            self.error(at, message);
+            return Self::poisoned(span);
+        }
         let call = self.call_arguments(args, Some(&shape));
         let diverges = call.diverges;
         let arity_ok = if shape.variadic {
@@ -949,10 +1070,9 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         }
         if call.named() {
-            let missing = shape
-                .params
-                .iter()
-                .find(|(param, _)| !call.names().contains(param));
+            let prefix = call.values.iter().take_while(|arg| arg.name.is_none()).count();
+            let names = call.names();
+            let missing = shape.params.iter().skip(prefix).find(|(param, _)| !names.contains(param));
             if let Some((param, _)) = missing {
                 let message = format!("Native action \"{name}\" requires argument \"{param}\"");
                 self.error(span, message);
@@ -1122,7 +1242,7 @@ impl Checker<'_, '_> {
                     .filter(|field| info.fields[**field].default.is_none())
                     .all(|field| names.contains(&info.fields[*field].name));
                 let fits = call.spread.is_none()
-                    && (named || call.values.is_empty())
+                    && call.values.iter().all(|arg| arg.name.is_some())
                     && names.iter().all(|name| allowed.contains(name.as_str()))
                     && required;
                 if !fits {
@@ -1146,14 +1266,12 @@ impl Checker<'_, '_> {
                 }
                 self.fits_with(call, shape, convert)
             } else {
-                // Parameters with default values may be left out (#149).
-                let fits = call.spread.is_none()
-                    && call.values.len() <= shape.params.len()
-                    && shape.params.iter().enumerate().all(|(index, (name, _))| {
-                        let given = if named { names.contains(name) } else { index < call.values.len() };
-                        given || shape.has_default(index)
-                    })
-                    && (!named || names.iter().all(|name| shape.params.iter().any(|(param, _)| param == name)));
+                let fits = call.spread.is_none() && if named {
+                    call.slots(&shape.params, |i| shape.has_default(i)).is_some()
+                } else {
+                    call.values.len() <= shape.params.len()
+                        && (call.values.len()..shape.params.len()).all(|i| shape.has_default(i))
+                };
                 if !fits {
                     continue;
                 }
@@ -1211,11 +1329,6 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() {
-            self.error(span, "A call cannot mix positional and named arguments");
-            return Self::poisoned(span);
-        }
         if self.reg.is_system_object(object) {
             let message = format!(
                 "Source cannot construct \"{}\"",
@@ -1228,8 +1341,18 @@ impl Checker<'_, '_> {
         // call no full constructor accepts is reported before inference and
         // before the arguments are checked (#311).
         if let Some(message) = self.named_only(object, args) {
-            self.error(span, message);
+            let at = if args.iter().any(|arg| arg.name.is_some()) { args[0].span } else { span };
+            self.error(at, message);
             return Self::poisoned(span);
+        }
+        let mixed = mixed_arguments(args);
+        if mixed {
+            let shapes = self.ctor_shapes(object, &[]);
+            let full = shapes.iter().filter(|(_, shorthand)| !shorthand).map(|(shape, _)| shape);
+            if let Some((at, message)) = Self::mixed_binding_error(args, full, span) {
+                self.error(at, message);
+                return Self::poisoned(span);
+            }
         }
         let params = self.reg.objects[object.0].params.clone();
         // Известная из ожидаемого типа специализация задаёт типы аргументов.
@@ -1250,6 +1373,7 @@ impl Checker<'_, '_> {
             let shapes: Vec<(usize, Shape)> = self
                 .ctor_shapes(object, &env)
                 .into_iter()
+                .filter(|(_, shorthand)| !mixed || !shorthand)
                 .map(|(shape, _)| shape)
                 .enumerate()
                 .collect();
@@ -1275,7 +1399,7 @@ impl Checker<'_, '_> {
     /// The diagnostic of a positional call that only a shorthand constructor
     /// could take: `Box(5)` for `Box(:v)` names `Box(v: …)`.
     fn named_only(&self, object: ObjectId, args: &[ast::Argument]) -> Option<String> {
-        if args.is_empty() || args.iter().any(|arg| arg.name.is_some()) {
+        if args.is_empty() || args[0].name.is_some() {
             return None;
         }
         let info = &self.reg.objects[object.0];
@@ -1529,13 +1653,7 @@ impl Checker<'_, '_> {
                 let required = (0..shape.params.len()).filter(|index| !shape.has_default(*index)).count();
                 if named {
                     // A variadic signature takes positional calls only (§17.4).
-                    !shape.variadic
-                        && (required..=shape.params.len()).contains(&args.len())
-                        && args.iter().all(|arg| {
-                            arg.name.as_ref().is_some_and(|name| {
-                                shape.params.iter().any(|(param, _)| *param == name.text)
-                            })
-                        })
+                    !shape.variadic && shape.bind(args).is_ok()
                 } else {
                     shape.variadic || (required..=shape.params.len()).contains(&args.len())
                 }
@@ -1625,11 +1743,6 @@ impl Checker<'_, '_> {
         // `Enum.case(...)`, `Type.action(...)` — не значения.
         let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() && !matches!(target_ty, Ty::Object(..)) {
-            self.error(span, "A call cannot mix positional and named arguments");
-            return Self::poisoned(span);
-        }
         // #1570: an existing action keeps ordinary argument binding and diagnostics.
         let user_method = element.is_some()
             && match &target_ty {
@@ -1769,9 +1882,8 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() {
-            self.error(span, "A call cannot mix positional and named arguments");
+        if let Some((at, message)) = Self::mixed_binding_error(args, shapes.iter().map(|(_, shape)| shape), span) {
+            self.error(at, message);
             return Self::poisoned(span);
         }
         let display = self.reg.objects[object.0].methods[shapes[0].0].decl
@@ -1803,8 +1915,10 @@ impl Checker<'_, '_> {
                     invalid = true;
                 }
             }
+            let prefix = call.values.iter().take_while(|arg| arg.name.is_none()).count();
+            let named = call.names();
             for (index, (param, _)) in shape.params.iter().enumerate() {
-                let present = if call.named() { call.names().contains(param) } else { index < call.values.len() };
+                let present = index < prefix || named.contains(param);
                 if !present && !shape.has_default(index) && !(shape.variadic && index + 1 == shape.params.len()) {
                     self.error(name.span, format!("Missing required argument \"{param}\""));
                     invalid = true;
@@ -1833,7 +1947,8 @@ impl Checker<'_, '_> {
                         self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
-                self.error(span, message);
+                let at = if ambiguous { span } else { self.mixed_type_span(&call, &plain, span) };
+                self.error(at, message);
                 return Self::poisoned_call(span, call.into_values());
             }
         };
@@ -1894,6 +2009,10 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
+        if let Some((at, message)) = Self::mixed_binding_error(args, shapes.iter().map(|(_, shape)| shape), span) {
+            self.error(at, message);
+            return Self::poisoned(span);
+        }
         let hint = self.unique_shape(&shapes, args);
         let call = self.call_arguments(args, hint.as_ref());
         let plain: Vec<Shape> = shapes.iter().map(|(_, shape)| shape.clone()).collect();
@@ -1918,7 +2037,8 @@ impl Checker<'_, '_> {
                         self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
-                self.error(span, message);
+                let at = if ambiguous { span } else { self.mixed_type_span(&call, &plain, span) };
+                self.error(at, message);
                 return Self::poisoned_call(span, call.into_values());
             }
         };

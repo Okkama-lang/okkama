@@ -206,7 +206,7 @@ pub struct ObjectInfo<'a> {
     pub params: Vec<ParamId>,
     pub fields: Vec<FieldInfo<'a>>,
     pub ctors: Vec<CtorInfo<'a>>,
-    /// A constructor was refused, or none was declared, with its own error: a construction no constructor fits
+    /// A declared constructor was refused with its own error: a construction no constructor fits
     /// is that error's echo and is not reported again (#1463).
     pub ctors_refused: bool,
     pub methods: Vec<MethodInfo<'a>>,
@@ -2943,14 +2943,18 @@ impl<'a> Registry<'a> {
         let runtime_constructed = RUNTIME_CONSTRUCTED
             .iter()
             .any(|(module, object)| *module == module_name && *object == name);
-        if ctor_decls.is_empty() && !runtime_constructed {
-            self.error(
-                decl.name.span,
-                format!("Object \"{name}\" must declare a constructor"),
-            );
-            self.objects[id.0].ctors_refused = true;
-        }
         let mut ctors: Vec<CtorInfo<'a>> = Vec::new();
+        // #1795: use the same named-only binding and defaults as an explicit list.
+        // Decide from declarations before rejecting any invalid overload.
+        if ctor_decls.is_empty() && !runtime_constructed {
+            ctors.push(CtorInfo {
+                shape: CtorShape::Shorthand {
+                    fields: (0..self.objects[id.0].fields.len()).collect(),
+                    body: None,
+                },
+                span: decl.name.span,
+            });
+        }
         for ctor in &ctor_decls {
             if ctor.name.text != decl.name.text {
                 // A fake's constructor is generated (#276), and its name
@@ -3062,7 +3066,11 @@ impl<'a> Registry<'a> {
         let mut identities: HashMap<(String, Vec<Ty>, bool), usize> = HashMap::new();
         for action in actions {
             let (params, variadic) = self.signature_params(&action.params, &scope, None);
-            let mut result = self.resolve_result(&action.result, &scope);
+            let mut result = if action.result.successor_self_span().is_some() {
+                Some(Ty::Successor(Box::new(self_type.clone())))
+            } else {
+                self.resolve_result(&action.result, &scope)
+            };
             let successor = matches!(action.result, ast::ResultSpec::Successor { .. });
             let hidden = action.visibility == ast::Visibility::Hidden;
             // Successor объекта — его собственная копия (§11.9); `^Role` бывает

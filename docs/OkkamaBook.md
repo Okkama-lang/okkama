@@ -326,8 +326,7 @@ main() is int {
 Everything essential about Okkama is already visible here:
 
 - `has opened is bool = false;` declares private state with a default.
-- `Bottle() {}` — every object must declare at least one explicit
-  constructor; nothing is generated from fields.
+- `Bottle() {}` keeps the initial value private. A caller cannot pass `opened: true`.
 - `open() is ^Bottle` declares a **successor action**: it does not mutate the
   bottle, it returns a *new* `Bottle` whose `opened` field is `true`.
 - `confirm !opened;` fails fast if the bottle is already open.
@@ -1397,7 +1396,11 @@ cash.add_bonus(10);
 cash.add_bonus(bonus: 10);
 ```
 
-- Positional and named arguments must not be mixed in one call.
+- Positional arguments fill consecutive parameters from the first. Once a
+  name appears, including `:name`, give every remaining argument by name.
+  For example, `hello.greet("Ada", mark: "?")` supplies the first parameter
+  positionally. The named arguments can come in any order and cannot bind
+  a parameter twice.
 - Duplicate named arguments, wrong arity, and unknown action names are
   errors.
 - Receiver and arguments evaluate exactly once, left to right as written
@@ -2661,6 +2664,15 @@ operation. A full owner never converts implicitly. Caps cannot become owners,
 sibling caps or roles, cannot be constructed directly, and cannot be acquired
 by unwrapping a restricted role reference.
 
+To bind a field, write `let (:full_name as label) = customer::BusinessCard;`.
+This introduces only `label`, with the type of `full_name`. With a stored
+view, `let (:full_name) = card;` keeps the field name. Separate selections
+with commas. Both the fields and the local names must be distinct.
+
+The source must be a cap. It runs once and keeps its owner alive just as a
+local cap would. Each selected field is read once in the order written.
+An error stops the remaining reads. Unselected fields never run.
+
 Bodies use ordinary Okkama blocks, local bindings, control flow, result checks
 and error handling. Private fields of the immediate owner are readable by name.
 A same-named computed field reads the owner field; locals may shadow it.
@@ -2694,21 +2706,51 @@ separate contracts. Objects and caps compile like everything else;
 
 ## Chapter 17. Constructors
 
-### 17.1 Constructors are mandatory and explicit
+### 17.1 Automatic and explicit constructors
 
-Every object must declare at least one constructor. Constructors are never
-generated from `has` fields — an object without one is a registration error
-even if never constructed. A stateless object still writes one:
+An ordinary object with no declared constructor accepts its fields by name,
+as if it declared `Customer(:id, :name, :active);` in this example.
 
-<!-- check: decls -->
+<!-- check: run output -->
 ```typescript okkama
-object Marker {
-    Marker() {}
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has id is int;
+    has name is string;
+    has active is bool = true;
+
+    label() is string {
+        if active: name else: "#" + id.string();
+    }
+}
+
+main() is int {
+    let first = Customer(id: 1, name: "Alex");
+    let second = Customer(name: "John", active: false, id: 2);
+    Stdout().writeln(first.label(), " ", second.label());
+    0;
 }
 ```
 
-Construction is call-based: `Cash(digit: 1, cents: 25)`. There is no
-construction block: `Cash { digit = 1; }` is a syntax error.
+```text
+Alex #2
+```
+
+Supply each required field exactly once, in any order. A field with a default
+can be omitted or overridden. Defaults still run before the supplied values
+replace them. A stateless `object Marker {}` accepts `Marker()`.
+
+The field names and types are now part of the construction API. The fields
+stay private and no accessors are generated. To keep `active` internal, write
+`Customer(:id, :name);`. Any explicit constructor disables automatic
+construction, even when no overload matches. A validating `Money(value is int)`
+that binds `amount` therefore rejects `Money(amount: -1)`.
+
+Construction uses a call such as `Cash(digit: 1, cents: 25)`. A construction
+block such as `Cash { digit = 1; }` is a syntax error.
 
 ### 17.2 Full constructors
 
@@ -2723,8 +2765,9 @@ Cash(value is int) {
 ```
 
 - The constructor's name must equal the object's name.
-- Calls use named **or** positional arguments — never mixed. Positional
-  arguments bind to constructor *parameters* (never to field order).
+- Positional arguments bind to constructor *parameters* in order, starting
+  with the first. A call may then name any remaining parameters, as in
+  `Cash(3, cents: 25)` for `Cash(digit is int, cents is int)`.
 - The body consists of ordinary statements plus **field bind statements**:
   `field = expr;` or `self.field = expr;`. Field binds are valid only in
   constructor bodies (and their lexical children); a bind anywhere else is a
@@ -3437,10 +3480,14 @@ object Wallet {
 
     Wallet(:counter);
 
-    total(step is int = 10) is int by counter;
-    reset() is void by counter;
+    by counter {
+        total(step is int = 10) is int;
+        reset() is void;
+    }
 }
 ```
+
+Group signatures under `by counter` when they forward to the same field. Each signature keeps its defaults and undergoes the same checks as a single delegation. Only listed actions are exposed.
 
 `total(step is int = 10) is int by counter;` means exactly
 `total(step is int = 10) is int { counter.total(step); }`: one call on the
@@ -3492,12 +3539,18 @@ object Bottle {
 
     Bottle() {}
 
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 Semantics:
 
@@ -3518,6 +3571,12 @@ Semantics:
 - If the action fails midway, no partial successor is produced and the
   staging context is cleared. Its owned resources are destroyed, including
   staged field objects; resources borrowed from the original remain borrowed.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
 
 **The result must be consumed.** Statically visible loss is a semantic error,
 because the caller would silently keep operating on stale state:
@@ -6693,7 +6752,7 @@ conformance cases under `conformance/cases/` and implementation tests under
 - `confirm`, valued/bare `throw`, string-only `panic`, typed `try`/`catch`;
 - optional single-value `return` from the current action;
 - `defer` (LIFO on normal, return, failure and loop-control exits);
-- mandatory explicit constructors: full (typed parameters with optional
+- automatic named field constructors or explicit constructors: full (typed parameters with optional
   trailing defaults), field shorthand (named-only) and variadic; field
   defaults; construction by explicit calls;
 - actions: typed parameters with optional trailing defaults, named arguments,

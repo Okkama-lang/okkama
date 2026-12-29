@@ -98,7 +98,7 @@ rejected_call!(missing_required_argument, "Messages().text(=> \"hello\")", "text
 rejected_call!(extra_argument_on_empty_variant, "Messages().text(=> \"empty\", :name)", "name", "Unknown argument \"name\"");
 rejected_call!(wrong_argument_name, "Messages().text(=> \"hello\", :message)", "message", "Unknown argument \"message\"");
 rejected_call!(wrong_argument_type, "Messages().text(=> \"hello\", name: 42)", "42", "argument \"name\" must be string, got int");
-rejected_call!(mixed_argument_forms, "Messages().text(=> \"hello\", name, :message)", "message", "cannot mix");
+rejected_call!(unknown_argument_after_prefix, "Messages().text(=> \"hello\", name, :message)", "message", "Unknown argument");
 
 #[test]
 fn duplicate_argument_marks_the_second_name() {
@@ -376,7 +376,15 @@ macro_rules! rejected_page {
 rejected_page!(about_refuses_title, "Pages().render(=> \"about\", :title)", "title", "Unknown argument \"title\"");
 rejected_page!(thanks_refuses_title_without_falling_back_to_about2, "Pages().render(=> \"feedback/thanks\", :title)", "title", "Unknown argument \"title\"");
 rejected_page!(thanks_requires_string_name, "Pages().render(=> \"feedback/thanks\", name: 42)", "42", "argument \"name\" must be string, got int");
-rejected_page!(login_refuses_mixed_arguments, "Pages().render(=> \"auth/login\", email, :password)", "password", "cannot mix");
+rejected_page!(login_refuses_positional_after_named, "Pages().render(=> \"auth/login\", :email, password)", "password", "Positional argument");
+rejected_page!(login_refuses_duplicate_after_prefix, "Pages().render(=> \"auth/login\", email, :email)", "email", "Duplicate argument");
+
+#[test]
+fn login_accepts_positional_prefix() {
+    let text = format!(r#"{LOGIN} main() is int {{ let email = "a"; let password = "b"; Pages().render(=> "auth/login", email, :password); 0; }}"#);
+    let found = errors(&text);
+    assert!(found.is_empty(), "{found:?}");
+}
 
 #[test]
 fn login_duplicate_argument_reports_only_selected_flat_signature_at_second_name() {
@@ -499,10 +507,14 @@ fn selected_variadic_signature_and_nested_errors_remain_precise() {
 }
 
 #[test]
-fn ordinary_call_forms_reject_mixed_arguments() {
+fn ordinary_call_forms_allow_a_positional_prefix_only_where_names_are_supported() {
     for call in ["A(1, y: 2)", "a.f(1, y: 2)", "fun(1, y: 2)"] {
         let found = errors(&format!("object A {{ A(x, y is int) {{}} f(x, y is int) is int {{ x + y; }} }} main() is int {{ let a = A(1, 2); let fun = (x, y is int) is int {{ x + y; }}; {call}; 0; }}"));
-        assert!(found.iter().any(|error| error.message.contains("mix positional and named")), "{call}: {found:?}");
+        if call.starts_with("fun(") {
+            assert!(found.iter().any(|error| error.message.contains("Action values take positional arguments only")), "{found:?}");
+        } else {
+            assert!(found.is_empty(), "{call}: {found:?}");
+        }
     }
     let lib = SourceFile::new("lib.ok", "module lib; object T { has y is int; T(:y); } native f(x, y is int) is int;").unwrap();
     let library = syntax::parse(&lib, &ParseOptions::default()).unwrap();
@@ -512,8 +524,12 @@ fn ordinary_call_forms_reject_mixed_arguments() {
         let found = analysis::analyze(vec![
             SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib) },
             SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
-        ]).err().unwrap();
-        assert!(found.iter().any(|error| error.message.contains("mix positional and named")), "{call}: {found:?}");
+        ]).err().unwrap_or_default();
+        if call.starts_with("c.T(") {
+            assert!(found.iter().any(|error| error.message.contains("takes named arguments only")), "{found:?}");
+        } else {
+            assert!(found.is_empty(), "{call}: {found:?}");
+        }
     }
 }
 
@@ -565,9 +581,9 @@ fn cyclic_defaults_report_the_declaration_without_recursing_1638() {
 }
 
 #[test]
-fn fake_mixed_arguments_keep_the_original_diagnostic() {
+fn fake_refuses_positional_arguments_without_exposing_internal_names() {
     let found = errors("role R { fake {} } main() is int { R.fake(1, x: 2); 0; }");
-    assert!(found.iter().any(|e| e.message == "A call cannot mix positional and named arguments"), "{found:?}");
+    assert!(found.iter().any(|e| e.message.contains("takes named arguments only") && !e.message.contains("$fake")), "{found:?}");
 }
 
 #[test]

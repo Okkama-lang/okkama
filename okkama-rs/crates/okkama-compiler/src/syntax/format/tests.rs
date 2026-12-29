@@ -815,6 +815,15 @@ fn a_regex_is_copied_as_written() {
 }
 
 #[test]
+fn positional_prefix_round_trips() {
+    let source = "module app; main() is int { let p=Payment(buyer,amount:1500,:currency); p.send(1,:target); 0; }";
+    let formatted = fmt(source);
+    assert!(formatted.contains("Payment(buyer, amount: 1500, :currency)"));
+    assert!(formatted.contains("p.send(1, :target)"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+#[test]
 fn a_shorthand_argument_keeps_its_form() {
     // #1567: `:name` stays short and `name: name` stays long; fmt rewrites neither.
     let text = "module app v1.0.0;\n\nmain() is int {\n    let a = Article(:id, title: title, :published);\n    let b = Mailer().send(\n        :recipient,\n        body: rendered,\n    );\n    0;\n}\n";
@@ -948,4 +957,42 @@ fn bracketed_metaoperators_round_trip() {
     assert!(text.contains("let a = [+] orders"), "{text}");
     assert!(text.contains("/* why */") && text.contains("// why"), "{text}");
     assert_eq!(fmt(&text), text);
+}
+
+#[test]
+fn automatic_constructor_keeps_the_declaration_implicit() {
+    let result = fmt("module app;object Point{has x is int;has y is int=0;}main() is int{let p=Point(y:2,x:1);0;}");
+    assert!(result.contains("Point(y: 2, x: 1)"));
+    assert_eq!(result.matches("Point(").count(), 1);
+}
+
+#[test]
+fn successor_self_alias_round_trip() {
+    let text = fmt("module app; object C<T> { C(); copy() is ^Self {} }");
+    assert!(text.contains("copy() is ^Self"));
+}
+
+#[test]
+fn compound_successor_round_trip() {
+    let text = fmt("module app; object C { C(); change() is ^C { ^n+=1; ^n-=2; ^n*=3 if true; } }");
+    for line in ["^n += 1;", "^n -= 2;", "^n *= 3 if true;"] {
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+#[test]
+fn grouped_delegation_round_trip() {
+    let formatted = fmt("module app; object W { by store { // lookup\nf(x is int=1) is int; async g() is void; } by other { hidden h() is int; } close() is void by store; }");
+    for text in ["by store {", "// lookup", "f(x is int = 1) is int;", "async g() is void;", "by other {", "hidden h() is int;", "close() is void by store;"] {
+        assert!(formatted.contains(text), "{formatted}");
+    }
+}
+
+#[test]
+fn cap_bindings_round_trip() {
+    let formatted = fmt("module app; main() is int {let(:id as customerId,:name)=customer::Public; customerId;}");
+    assert!(formatted.contains("let (:id as customerId, :name) = customer::Public;"));
+    let multiline = fmt("module app; main() is int {let(:id as key,\n/* two */ :name,)=card; key;}");
+    assert!(multiline.contains("/* two */"));
+    assert!(multiline.contains(":id as key,"));
 }

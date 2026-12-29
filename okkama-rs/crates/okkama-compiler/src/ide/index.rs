@@ -202,15 +202,17 @@ impl<'r, 'a> Builder<'r, 'a> {
             definition,
             ty,
             local: false,
+            cap_shorthand: false,
         });
     }
 
     /// Символ локальной: переименование меняет все её вхождения в файле.
-    fn push_local(&mut self, span: Span, hover: String, definition: Option<Location>, ty: &Ty) {
+    fn push_local(&mut self, span: Span, hover: String, definition: Option<Location>, ty: &Ty, cap_shorthand: bool) {
         self.push_typed(span, hover, definition, Some(ty));
         if let Some(symbol) = self.symbols.last_mut()
             && symbol.span == span {
                 symbol.local = true;
+                symbol.cap_shorthand = cap_shorthand;
             }
     }
 
@@ -681,7 +683,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                 .push((local.name.clone(), self.ty(&local.ty), local.span.start));
             let hover = self.local_hover(body, index);
             let definition = self.location(self.root, local.span);
-            self.push_local(local.span, hover, definition, &local.ty);
+            self.push_local(local.span, hover, definition, &local.ty, local.cap_shorthand);
         }
         if let BodyOwner::Method { object, method, .. } = body.owner {
             let info = &self.registry.objects[object.0];
@@ -722,7 +724,13 @@ impl<'r, 'a> Builder<'r, 'a> {
 
     fn stmt(&mut self, stmt: &thir::Stmt, body: &Body, object: Option<ObjectId>) {
         match &stmt.kind {
-            StmtKind::Let { value, .. } => self.expr(value, body, object),
+            StmtKind::Let { local, value, .. } => {
+                // The unaliased field token already names the local. Its source
+                // is checked separately in the preceding hidden binding.
+                if !body.locals[local.0].cap_shorthand {
+                    self.expr(value, body, object);
+                }
+            }
             StmtKind::Expr(value) | StmtKind::Throw(value) | StmtKind::Defer(value) => {
                 self.expr(value, body, object)
             }
@@ -763,7 +771,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     let hover = self.local_hover(body, local.0);
                     let definition = self.location(self.root, body.locals[local.0].span);
                     let ty = body.locals[local.0].ty.clone();
-                    self.push_local(span, hover, definition, &ty);
+                    self.push_local(span, hover, definition, &ty, false);
                 }
                 self.expr(value, body, object);
             }
@@ -844,7 +852,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                         None => None,
                     };
                     let ty = decl.ty.clone();
-                    self.push_local(expr.span, hover, definition, &ty);
+                    self.push_local(expr.span, hover, definition, &ty, false);
                 }
             }
             ExprKind::Field(field)
@@ -1020,9 +1028,15 @@ impl<'r, 'a> Builder<'r, 'a> {
                 let declaration = &capability.decl.fields[*field];
                 let module = info.module;
                 let signature = format!("{}::{}::{} is {}", info.name, capability.name, name, self.result_name(&expr.ty));
-                let hover = self.hover(module, declaration.span, &signature);
                 let definition = self.location(module, declaration.name.span);
-                if let Some(at) = self.member_after(cap.span.end, expr.span.end, name) {
+                let at = Span::new(expr.span.end.saturating_sub(name.len() as u32), expr.span.end);
+                if self.names_at(at, name) {
+                    // A selected name has no written qualifier, so include the cap in its hover.
+                    let hover = if expr.span == at {
+                        hover_text(&signature, &self.doc(module, declaration.span))
+                    } else {
+                        self.hover(module, declaration.span, &signature)
+                    };
                     self.push_typed(at, hover, definition, expr.ty.as_ref());
                 }
             },
@@ -1041,7 +1055,9 @@ impl<'r, 'a> Builder<'r, 'a> {
                 _ => None,
             };
             if let Some((hover, definition)) = target {
-                self.push_typed(Span { start: span.start, end: span.start + 2 }, hover, definition, None);
+                // Each grouped signature has its own semicolon in place of the inline by clause.
+                let link = if decl.delegation_group.is_some() { span } else { Span::new(span.start, span.start + 2) };
+                self.push_typed(link, hover, definition, None);
             }
         }
         match callee {
@@ -1337,6 +1353,12 @@ impl<'r, 'a> Builder<'r, 'a> {
                 .map(|(index, field)| (index, field.span))
                 .collect();
             for (method, span) in methods {
+                if let Some(alias) = self.registry.objects[id].methods[method].decl
+                    .and_then(|decl| decl.result.successor_self_span())
+                    && let Some((hover, definition)) = self.type_info(TypeRef::Object(object))
+                {
+                    self.push(alias, hover, definition);
+                }
                 let (hover, definition) = self.method_info(object, method);
                 self.push(span, hover, definition);
             }

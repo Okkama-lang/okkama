@@ -20,6 +20,8 @@ pub struct Local {
     pub rebindable: bool,
     /// Variadic-привязка: читается только распаковкой `name...`.
     pub variadic: bool,
+    /// The declaration shares the selected cap field token (`:name`, without `as`).
+    pub cap_shorthand: bool,
     pub span: Span,
     /// The module whose text `span` is in: a default value expanded at a call declares its locals in the
     /// default's module, not the caller's (#1633).

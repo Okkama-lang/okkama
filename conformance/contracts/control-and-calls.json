@@ -289,7 +289,7 @@
     },
     {
       "id": "CALL.ARGUMENTS",
-      "title": "Positional or named arguments, never mixed; duplicate names, wrong arity and unknown actions fail",
+      "title": "Positional arguments may precede named arguments. Duplicate bindings, wrong arity and unknown actions fail",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.3",

@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
   "id": "L03.args.mixed-qualified-ctor",
-  "title": "mixed arguments rejected: qualified-ctor",
-  "purpose": "All ordinary call forms preserve the positional/named exclusion (#1629 second review).",
+  "title": "invalid binding: qualified-ctor",
+  "purpose": "Shorthand constructors take only named arguments.",
   "level": "L03",
   "contracts": [
     {
@@ -44,7 +44,7 @@
   },
   "provenance": {
     "origin": "#1629 second review finding 1",
-    "expected_basis": "Arguments in one call are either all positional or all named."
+    "expected_basis": "Shorthand constructors take only named arguments."
   },
   "status": "mandatory",
   "control_of": "L03.args.mixed-qualified-ctor.control"

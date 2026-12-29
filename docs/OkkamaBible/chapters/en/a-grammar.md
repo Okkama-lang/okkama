@@ -167,7 +167,9 @@ checks as a library, and `okkama run` refuses it before anything runs:
 ```text
 object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type } ] object_body ;
 object_body   = "{" { object_member } "}" ;
-object_member = has_decl | constructor | action_decl | "hidden" action_decl
+delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
+delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
+object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
@@ -288,7 +290,7 @@ A parameter may not repeat or shadow the declaration's own name.
 
 ```text
 block     = "{" { statement } "}" ;
-statement = let_stmt | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
@@ -300,11 +302,13 @@ one optional `;`.
 
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+cap_bindings   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expression ";" ;
+cap_binding    = ":" BINDING [ "as" BINDING ] ;
 let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
+successor_bind = "^" LOWER_NAME ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;

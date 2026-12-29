@@ -883,6 +883,7 @@ const NAMED: &str = r#"module app v1.0.0;
 object Box {
     Box();
     action(name is string, zip is int) is void {}
+    send(subject is string, copies is int = 1, zip is int = 0) is void {}
     size(width is int) is int { width; }
     size(label is string) is int { 0; }
     many(values is ...string) is void {}
@@ -945,9 +946,17 @@ fn argument_names_complete_unnamed_parameters() {
 }
 
 #[test]
+fn positional_prefix_leaves_only_unbound_names() {
+    assert_eq!(argument_names_at("b.action(\"x\", "), ["zip:"]);
+    assert_eq!(argument_names_at("b.send(\"x\", "), ["copies:", "zip:"]);
+    assert_eq!(argument_names_at("b.send(\"x\", :zip, "), ["copies:"]);
+    assert_eq!(active_at("b.send(\"x\", :zip").1, 2);
+    assert_eq!(active_at("b.send(\"x\", zip: 2, ").1, 1);
+}
+
+#[test]
 fn argument_names_are_not_offered_where_names_are_rejected() {
-    // Уже позиционный вызов: смешивать нельзя.
-    assert!(argument_names_at("b.action(\"x\", ").is_empty());
+    assert!(argument_names_at("b.action(\"x\", :zip, ").is_empty());
     // Значение аргумента, а не его начало.
     assert!(argument_names_at("b.action(zip: ").is_empty());
     // Variadic-хвост и встроенные действия — только позиционные.
@@ -1792,6 +1801,18 @@ fn keyed_signature_survives_wrong_and_unfinished_arguments() {
 }
 
 #[test]
+fn keyed_positional_prefix_excludes_the_key_from_bindings() {
+    let text = "module app; object A { A(); f(=> 1, x is int, y is int, z is int) is int { x; } } main() is int { let a = A(); let z = 3; a.f(=> 1, 1, :z, y: 2); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().all(|d| d.severity != Severity::Error), "{:?}", index.diagnostics);
+    let at = text.rfind("y: 2").unwrap() as u32;
+    let labels: Vec<_> = index.argument_names(text, text, at).into_iter().map(|item| item.label).collect();
+    assert_eq!(labels, ["y:"]);
+    assert_eq!(index.signature(text, text, at).unwrap().2, 2);
+    assert_eq!(index.signature(text, text, text.rfind(":z").unwrap() as u32 + 2).unwrap().2, 3);
+}
+
+#[test]
 fn keyed_named_arguments_complete_and_highlight_by_name() {
     let text = "module app; object A { A(); f(=> 1, x is int, y is string) is int { x; } } main() is int { let a = A(); a.f(=> 1, y: \"a\", x: 1); }";
     let index = inspect(text);
@@ -2461,4 +2482,79 @@ fn a_text_cut_anywhere_is_inspected() {
             inspect(&[&text[..at], &text[rest..]].concat());
         }
     }
+}
+
+#[test]
+fn automatic_constructor_uses_the_object_definition_and_named_field_parameters() {
+    let text = "module app;\nobject Point { has x is int; has y is int = 0; }\nmain() is int { let p = Point(x: 2); 0; }";
+    let inspection = inspect(text);
+    let ctor = at(&inspection, text, "Point(x:", 0, 1);
+    assert!(ctor.hover.contains("Point(:x is int, :y is int)"), "{}", ctor.hover);
+    assert_eq!(ctor.definition.as_ref().unwrap().range.start.line, 1);
+    let offset = text.find("); 0;").unwrap() as u32;
+    let (label, _, _) = inspection.signature(text, text, offset).unwrap();
+    assert_eq!(label, "Point(:x is int, :y is int)");
+    let edited = text.replace("x: 2", "x: 2, ");
+    let offset = edited.find("); 0;").unwrap() as u32;
+    let names = inspection.argument_names(text, &edited, offset);
+    assert_eq!(names.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["y:"]);
+    let rejected = inspect(&text.replace("x: 2", "2"));
+    assert!(rejected.diagnostics.iter().any(|d| d.message.contains("takes named arguments only")));
+}
+
+#[test]
+fn successor_self_alias_goes_to_its_object() {
+    let text = "module app;\nobject Self { Self(); }\nobject Box<T> { Box(); copy() is ^Self {} other() is Self { Self(); } }";
+    let inspection = inspect(text);
+    for (needle, line) in [("^Self", 2), ("is Self", 1)] {
+        let symbol = at(&inspection, text, needle, 0, needle.len() as u32 - 2);
+        assert_eq!(symbol.definition.as_ref().unwrap().range.start.line, line);
+    }
+}
+
+#[test]
+fn grouped_delegation_navigation() {
+    let text = "module app;\nobject T { T(); f() is int { 1; } }\nobject W { has store is T; W(:store); by store {\n f() is int;\n } }";
+    let inspection = inspect(text);
+    assert!(at(&inspection, text, "by store", 0, 4).hover.contains("has store"));
+    let bad = inspect(&text.replace("f() is int;", "f() is bool;"));
+    assert!(bad.diagnostics.iter().any(|d| d.message.contains("signature mismatch") && d.range.start.line == 3));
+}
+
+#[test]
+fn cap_bindings_distinguish_computed_fields_and_local_renames() {
+    let text = r#"module app;
+object Card {
+    Card();
+    cap Public {
+        id is int { 1; }
+        name is string { "Ada"; }
+    }
+}
+main() is int {
+    let (:id as key, :name) = Card()::Public;
+    key + name.length();
+}"#;
+    let inspection = inspect(text);
+    let field = at(&inspection, text, ":id as", 0, 1);
+    assert!(!field.local);
+    assert!(field.hover.contains("Public::id is int"));
+    assert_eq!(field.definition.as_ref().unwrap().range.start.line, 4);
+    let alias = at(&inspection, text, "key +", 0, 0);
+    assert!(alias.local);
+    assert_eq!(alias.definition.as_ref().unwrap().range.start.line, 9);
+    let mut edited = text.to_owned();
+    for (occurrence, new) in [("key +", "number"), ("name.length", "label")] {
+        let position = edited.find(occurrence).unwrap() as u32;
+        let fresh = inspect(&edited);
+        let occurrences = fresh.occurrences(position);
+        assert_eq!(occurrences.len(), 2);
+        for symbol in occurrences.into_iter().rev() {
+            let (span, replacement) = symbol.rename_edit(&edited, new);
+            edited.replace_range(span.range(), &replacement);
+        }
+    }
+    assert!(edited.contains("let (:id as number, :name as label) = Card()::Public;"));
+    assert!(edited.contains("number + label.length();"));
+    assert!(!inspect(&edited).diagnostics.iter().any(|d| d.severity == Severity::Error));
 }

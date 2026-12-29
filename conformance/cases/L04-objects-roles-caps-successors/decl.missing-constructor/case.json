@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
   "id": "L04.decl.missing-constructor",
-  "title": "every object must declare a constructor",
-  "purpose": "The construct is invalid and must not complete.",
+  "title": "An automatic constructor refuses positional arguments",
+  "purpose": "Reject Marker(1) at the call, although Marker(n: 1) is well typed.",
   "level": "L04",
   "contracts": [
     {
@@ -12,7 +12,7 @@
       ]
     },
     {
-      "contract": "OBJ.CONSTRUCTORS",
+      "contract": "OBJ.SHORTHAND",
       "aspects": [
         "invalid"
       ]
@@ -39,7 +39,7 @@
       ],
       "line": {
         "file": "main.ok",
-        "line": 5
+        "line": 11
       }
     },
     "stdout": {
@@ -51,14 +51,14 @@
     "docs/OkkamaBible/chapters/en/12-objects.md#12.1",
     "docs/agents/language.md#3.2",
     "docs/OkkamaBible/chapters/en/12-objects.md#12.3",
-    "docs/OkkamaBible/chapters/en/12-objects.md#12.5"
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.4"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.3: an object without a constructor is a semantic registration error even when it is never constructed. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
+    "origin": "Updated for automatic field constructors (#1795)",
+    "expected_basis": "The automatic constructor takes only named arguments."
   },
   "status": "mandatory",
   "control_of": "L04.decl.missing-constructor.control"

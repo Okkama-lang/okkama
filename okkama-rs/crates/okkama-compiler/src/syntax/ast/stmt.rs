@@ -16,8 +16,26 @@ pub struct Stmt {
     pub span: Span,
 }
 
+/// One selected computed field in `let (:id as key, :name) = card;` (#1803).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CapBinding {
+    pub field: Name,
+    pub alias: Option<Name>,
+    pub span: Span,
+}
+
+impl CapBinding {
+    pub fn binding(&self) -> &Name {
+        self.alias.as_ref().unwrap_or(&self.field)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
+    CapBindings {
+        fields: Vec<CapBinding>,
+        value: Expr,
+    },
     /// `let name is Type = value;`, or `once let …;` (#491): computed once
     /// per object and kept in a hidden slot.
     Let {
@@ -53,6 +71,7 @@ pub enum StmtKind {
     /// `^field = value;`, with an optional postfix `if cond` (#1535).
     SuccessorAssign {
         name: Name,
+        compound: Option<super::BinaryOp>,
         value: Expr,
         condition: Option<Expr>,
     },

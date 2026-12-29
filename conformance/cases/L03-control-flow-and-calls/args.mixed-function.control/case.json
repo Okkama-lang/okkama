@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
   "id": "L03.args.mixed-function.control",
-  "title": "positional control: function",
-  "purpose": "All ordinary call forms preserve the positional/named exclusion (#1629 second review).",
+  "title": "valid binding: function",
+  "purpose": "Action values take only positional arguments.",
   "level": "L03",
   "contracts": [
     {
@@ -32,7 +32,7 @@
   },
   "provenance": {
     "origin": "#1629 second review finding 1",
-    "expected_basis": "Arguments in one call are either all positional or all named."
+    "expected_basis": "Action values take only positional arguments."
   },
   "status": "mandatory"
 }

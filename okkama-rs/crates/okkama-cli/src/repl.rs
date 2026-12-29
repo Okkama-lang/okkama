@@ -565,11 +565,20 @@ impl Shape {
         };
         let at = |span: okkama_compiler::source::Span| (span.start as usize - prefix.len(), span.end as usize - prefix.len());
         let mut shape = Self::default();
-        for stmt in &main.body.stmts {
-            if let ast::StmtKind::Let { name, .. } = &stmt.kind
-                && !shape.lets.contains(&name.text)
-            {
+        let mut remember = |name: &ast::Name| {
+            if !shape.lets.contains(&name.text) {
                 shape.lets.push(name.text.clone());
+            }
+        };
+        for stmt in &main.body.stmts {
+            match &stmt.kind {
+                ast::StmtKind::Let { name, .. } => remember(name),
+                ast::StmtKind::CapBindings { fields, .. } => {
+                    for field in fields {
+                        remember(field.binding());
+                    }
+                }
+                _ => {}
             }
         }
         if let Some(stmt) = main.body.stmts.last()

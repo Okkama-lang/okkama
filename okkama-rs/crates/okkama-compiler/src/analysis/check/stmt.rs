@@ -62,6 +62,7 @@ impl Checker<'_, '_> {
     ) -> (Stmt, Flow) {
         let span = stmt.span;
         let (kind, flow) = match &stmt.kind {
+            ast::StmtKind::CapBindings { fields, value } => self.cap_bindings(fields, value),
             ast::StmtKind::Let { name, ty, value, once, exit } => {
                 self.let_stmt(name, ty.as_ref(), value, *once, exit.as_deref())
             }
@@ -208,6 +209,37 @@ impl Checker<'_, '_> {
         self.reg.objects[object.0].fields[field].ty.clone()
     }
 
+    /// #1803: the same sequence as a single cap acquisition and ordinary
+    /// `let x = card::field;` declarations, including the last let's value.
+    fn cap_bindings(&mut self, fields: &[ast::CapBinding], value: &ast::Expr) -> (StmtKind, Flow) {
+        let source = self.value(value, Expected::Free);
+        let diverges = source.diverges;
+        if !matches!(source.ty, Some(Ty::Cap(..) | Ty::Error)) && !diverges {
+            self.error(value.span, "Cap bindings require an explicit cap value");
+        }
+        let (mut binding, card) = self.selection_bind(source, value.span);
+        let mut selected = std::collections::HashSet::new();
+        let mut flow = Flow::unit();
+        for field in fields {
+            self.before.push(binding);
+            let name = &field.field;
+            let read = if selected.insert(&name.text) {
+                self.read_cap(card.clone(), name, name.span)
+            } else {
+                self.error(name.span, format!("Cap field \"{}\" is selected more than once", name.text));
+                Self::poisoned(name.span)
+            };
+            let local = self.declare(field.binding(), Self::ty_of(&read), false);
+            self.locals[local.0].cap_shorthand = field.alias.is_none();
+            flow = Flow::of(&read);
+            binding = Stmt {
+                kind: StmtKind::Let { local, value: read, once: false },
+                span: field.span,
+            };
+        }
+        (binding.kind, if diverges { Flow::diverged() } else { flow })
+    }
+
     fn let_stmt(
         &mut self,
         name: &ast::Name,
@@ -308,11 +340,17 @@ impl Checker<'_, '_> {
     }
 
     /// Связать поле строящегося объекта или staged-поле successor.
-    fn bind_field(&mut self, field: usize, value: &ast::Expr, staged: bool) -> (StmtKind, Flow) {
+    fn bind_field(&mut self, field: usize, value: &ast::Expr, staged: bool, compound: Option<(ast::BinaryOp, Span)>) -> (StmtKind, Flow) {
         let ty = self.field_type(field);
-        let checked = match &strip_grouping(value).kind {
-            ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
-            _ => self.value(value, Expected::Required(&ty)),
+        let checked = if let Some((op, span)) = compound {
+            // A parameter can shadow a field. The read always belongs to the receiver.
+            let lhs = Self::typed(ExprKind::Field(field), ty.clone(), span);
+            self.compound_value(op, lhs, value)
+        } else {
+            match &strip_grouping(value).kind {
+                ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
+                _ => self.value(value, Expected::Required(&ty)),
+            }
         };
         let object = self.object.expect("field binds belong to an object");
         let name = self.reg.objects[object.0].fields[field].name.clone();
@@ -480,7 +518,7 @@ impl Checker<'_, '_> {
                 // В конструкторе имя поля важнее одноимённой локальной привязки.
                 if self.kind == Kind::Ctor
                     && let Some(field) = self.own_field(&name.text) {
-                        return self.bind_field(field, value, false);
+                        return self.bind_field(field, value, false, None);
                     }
                 self.rebind(name, value)
             }
@@ -496,7 +534,7 @@ impl Checker<'_, '_> {
                     (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
                 } else {
                     match self.own_field(&name.text) {
-                        Some(field) => self.bind_field(field, value, false),
+                        Some(field) => self.bind_field(field, value, false, None),
                         None => {
                             self.no_field(name);
                             let _ = self.value(value, Expected::Free);
@@ -505,7 +543,7 @@ impl Checker<'_, '_> {
                     }
                 }
             }
-            ast::StmtKind::SuccessorAssign { name, value, .. } => {
+            ast::StmtKind::SuccessorAssign { name, compound, value, .. } => {
                 let allowed = match self.kind {
                     Kind::Destroy => {
                         self.error(span, "Successor assignment is not allowed inside destroy");
@@ -521,7 +559,7 @@ impl Checker<'_, '_> {
                     }
                 };
                 match self.own_field(&name.text) {
-                    Some(field) if allowed => self.bind_field(field, value, true),
+                    Some(field) if allowed => self.bind_field(field, value, true, compound.map(|op| (op, name.span))),
                     found => {
                         if allowed && found.is_none() {
                             self.no_field(name);

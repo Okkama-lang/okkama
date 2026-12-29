@@ -273,10 +273,55 @@ impl Parser<'_> {
         self.consume(TokenKind::LeftBrace, "Expect \"{\" before object body.")?;
         let mut members = Vec::new();
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
-            members.push(self.object_member(owner)?);
+            if self.check_name() && self.lexeme(self.peek()) == "by" && !self.check_next(TokenKind::LeftParen) {
+                self.delegation_group(&mut members)?;
+            } else {
+                members.push(self.object_member(owner)?);
+            }
         }
         let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after object body.")?;
         Ok((members, close.span))
+    }
+
+    // Expand the listed signatures only. The ordinary delegation checker handles each one.
+    fn delegation_group(&mut self, members: &mut Vec<ObjectMember>) -> PResult<()> {
+        let start = self.advance().span;
+        let field = self.consume_member_identifier("Expect a direct field name after by.")?;
+        self.consume(TokenKind::LeftBrace, "Expect a block of delegated action signatures.")?;
+        let first = members.len();
+        if self.check(TokenKind::RightBrace) {
+            return Err(self.error_here("List at least one action signature in a delegation group."));
+        }
+        while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
+            let at = self.peek().span;
+            let visibility = if self.check_hidden_action() {
+                self.advance();
+                Visibility::Hidden
+            } else {
+                Visibility::Public
+            };
+            let signature = self.action_signature(ParamContext::Action)?;
+            let span = at.to(signature.span);
+            members.push(ObjectMember::Action(ActionDecl {
+                keyed: None,
+                is_async: signature.is_async,
+                name: signature.name,
+                params: signature.params,
+                result: signature.result,
+                visibility,
+                delegate: Some(field.clone()),
+                delegation_group: None,
+                body: Block { stmts: Vec::new(), span: self.previous().span },
+                span,
+            }));
+        }
+        let end = self.consume(TokenKind::RightBrace, "Expect a closing brace after delegated actions.")?;
+        for member in &mut members[first..] {
+            if let ObjectMember::Action(action) = member {
+                action.delegation_group = Some(start.to(end.span));
+            }
+        }
+        Ok(())
     }
 
     /// `hidden` before an action (#365) is contextual: `hidden(` is an action
@@ -548,7 +593,7 @@ impl Parser<'_> {
             let result = self.result_spec()?;
             let body = self.block()?;
             return Ok(ActionDecl {
-                keyed: Some(Box::new((binding, key))), delegate: None, is_async, visibility,
+                keyed: Some(Box::new((binding, key))), delegation_group: None, delegate: None, is_async, visibility,
                 name, params, result, span: start.to(body.span), body,
             });
         }
@@ -578,6 +623,7 @@ impl Parser<'_> {
         };
         Ok(ActionDecl {
             keyed: None,
+            delegation_group: None,
             delegate,
             is_async,
             visibility,
@@ -590,7 +636,7 @@ impl Parser<'_> {
     }
 
     /// A role signature: `async? name(params) is Result;`
-    fn action_signature(&mut self) -> PResult<ActionSignature> {
+    fn action_signature(&mut self, context: ParamContext) -> PResult<ActionSignature> {
         let start = self.peek().span;
         let is_async = if self.check_async_modifier() {
             self.advance();
@@ -599,7 +645,7 @@ impl Parser<'_> {
             false
         };
         let name = self.consume_action_name("Expect action name.")?;
-        let params = self.parameter_list(ParamContext::Signature)?;
+        let params = self.parameter_list(context)?;
         self.consume(
             TokenKind::Is,
             "Action requires an explicit result: \"is <type>\" or \"is void\".",
@@ -887,7 +933,7 @@ impl Parser<'_> {
             return Ok(RoleMember::Test(self.async_test_block()?));
         }
         if self.check_async_modifier() || self.check_name() {
-            return Ok(RoleMember::Signature(self.action_signature()?));
+            return Ok(RoleMember::Signature(self.action_signature(ParamContext::Signature)?));
         }
         let token = self.peek().clone();
         self.reject_reserved(&token)?;
