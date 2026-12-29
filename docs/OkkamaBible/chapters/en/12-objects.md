@@ -321,6 +321,22 @@ Caps are the object-oriented answer to "I need a getter for this one
 caller". The answer is not to open the field to everyone, but to grant a
 named, typed view to whoever is handed it.
 
+### Binding selected fields
+
+A printer can take both strings from the same card in one statement.
+
+    let (:full_name as label, :initials) = customer::BusinessCard;
+
+This evaluates `customer::BusinessCard` once. It binds `label` to the result
+of reading `full_name`, then binds `initials` under its own name. Both locals
+have the computed fields' types. If the first read throws, the second never
+runs. To read just one field of a stored view, write `let (:initials) = card;`.
+
+The cap keeps its owner alive exactly as in separate reads through a local
+view. Only fields of that cap can be selected. A private field such as
+`card_number` is inaccessible. Repeating a field or a local name is an error.
+To read two cards in the same scope, use different aliases for their fields.
+
 ### Inside the object or beside it
 
 A cap is usually declared inside its object, as above. It can also be

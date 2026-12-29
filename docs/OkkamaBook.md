@@ -2650,6 +2650,15 @@ operation. A full owner never converts implicitly. Caps cannot become owners,
 sibling caps or roles, cannot be constructed directly, and cannot be acquired
 by unwrapping a restricted role reference.
 
+To bind a field, write `let (:full_name as label) = customer::BusinessCard;`.
+This introduces only `label`, with the type of `full_name`. With a stored
+view, `let (:full_name) = card;` keeps the field name. Separate selections
+with commas. Both the fields and the local names must be distinct.
+
+The source must be a cap. It runs once and keeps its owner alive just as a
+local cap would. Each selected field is read once in the order written.
+An error stops the remaining reads. Unselected fields never run.
+
 Bodies use ordinary Okkama blocks, local bindings, control flow, result checks
 and error handling. Private fields of the immediate owner are readable by name.
 A same-named computed field reads the owner field; locals may shadow it.

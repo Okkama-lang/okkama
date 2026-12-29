@@ -789,3 +789,11 @@ fn array_patterns_computed_call_arguments_are_literals() {
     parse_ok(&wrap("match e { case E.data([[x, tail...]]): x; else { 0; } }"));
     assert_rejects(&wrap("match e { case E.data([a..., b...]): 0; else { 1; } }"), "Only one rest");
 }
+
+#[test]
+fn cap_bindings_require_nonempty_named_selections_and_well_formed_aliases() {
+    parse_ok(&wrap("let (:id as customerId, :name) = customer::Public; 0;"));
+    for selection in ["()", "(id)", "(:id as)", "(:id as _)", "(:id as 42)", "(:id as :other)", "(:id, name)"] {
+        assert!(parse_in(&wrap(&format!("let {selection} = card;")), ParseMode::Full).is_err(), "{selection}");
+    }
+}

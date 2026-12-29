@@ -962,3 +962,12 @@ fn grouped_delegation_round_trip() {
         assert!(formatted.contains(text), "{formatted}");
     }
 }
+
+#[test]
+fn cap_bindings_round_trip() {
+    let formatted = fmt("module app; main() is int {let(:id as customerId,:name)=customer::Public; customerId;}");
+    assert!(formatted.contains("let (:id as customerId, :name) = customer::Public;"));
+    let multiline = fmt("module app; main() is int {let(:id as key,\n/* two */ :name,)=card; key;}");
+    assert!(multiline.contains("/* two */"));
+    assert!(multiline.contains(":id as key,"));
+}

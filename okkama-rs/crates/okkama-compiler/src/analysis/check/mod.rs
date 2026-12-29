@@ -148,7 +148,8 @@ pub(super) struct Checker<'r, 'a> {
     /// The scope depth of the action body's own statements: a `once let`
     /// stands there, not in a nested block (#491).
     pub body_scope: Option<usize>,
-    /// The variables of regex groups met in the current statement (#1546): declared just before it.
+    /// Local declarations evaluated immediately before the current statement:
+    /// regex groups (#1546), the cap source and preceding bindings (#1803).
     pub before: Vec<Stmt>,
     /// The names of every regex group of the body so far, for the message where one is out of sight.
     pub group_names: Vec<String>,
@@ -775,6 +776,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             ty,
             rebindable,
             variadic,
+            cap_shorthand: false,
             span: name.span,
         });
         LocalId(self.locals.len() - 1)

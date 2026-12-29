@@ -414,7 +414,7 @@
     },
     {
       "id": "CAP.ACQUIRE-READ",
-      "title": "`owner::Cap` acquires lazily; `cap::field` recomputes on every read; caps retain their original owner",
+      "title": "A cap retains its owner and computes each field on read. A selected binding evaluates its cap once and reads distinct fields in written order, with optional local aliases",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.13",

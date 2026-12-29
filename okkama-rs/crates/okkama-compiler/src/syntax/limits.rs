@@ -285,7 +285,7 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
                 push(Node::Stmt(exit));
             }
         }
-        StmtKind::Defer { value } => push(Node::Expr(value)),
+        StmtKind::CapBindings { value, .. } | StmtKind::Defer { value } => push(Node::Expr(value)),
         StmtKind::SuccessorAssign { value, condition, .. }
         | StmtKind::FieldBind { value, condition, .. }
         | StmtKind::SelfFieldBind { value, condition, .. } => {

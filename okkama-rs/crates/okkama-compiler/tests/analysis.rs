@@ -4618,3 +4618,45 @@ fn grouped_delegation_checks_each_signature() {
         assert!(errors.iter().any(|e| e.contains(expected)), "{members}: {errors:?}");
     }
 }
+
+const CAP_BINDINGS: &str = r#"
+object Card<T> {
+    has secret is T;
+    Card(:secret);
+    cap Public {
+        id is T { secret; }
+        name is string { "Ada"; }
+    }
+}
+"#;
+
+#[test]
+fn cap_bindings_read_generic_fields_and_scope_only_the_local_names() {
+    let program = format!(r#"{CAP_BINDINGS}
+    main() is int {{
+        let card = Card(secret: 3)::Public;
+        let (:id as left, :name) = card;
+        let (:id as right) = Card(secret: "abc")::Public;
+        let id = 1;
+        let total is int = left + id + name.length() + right.length();
+        total;
+    }}"#);
+    assert_eq!(messages(&program), Vec::<String>::new());
+}
+
+#[test]
+fn cap_bindings_require_a_cap_unique_fields_and_fresh_names() {
+    for (statement, expected) in [
+        ("let (:id) = owner;", "Cap bindings require an explicit cap value"),
+        ("let (:id) = 12;", "Cap bindings require an explicit cap value"),
+        ("let (:secret) = card;", "Cap has no computed field \"secret\""),
+        ("let (:missing as other) = card;", "Cap has no computed field \"missing\""),
+        ("let (:id, :id as other) = card;", "Cap field \"id\" is selected more than once"),
+        ("let (:id as x, :name as x) = card;", "Variable \"x\" is already defined in this scope"),
+        ("let (:id as card) = card;", "Variable \"card\" is already defined in this scope"),
+        ("let (:id as key) = card; let x = id;", "Undefined variable \"id\""),
+    ] {
+        let program = format!("{CAP_BINDINGS} main() is int {{ let owner = Card(secret: 1); let card = owner::Public; {statement} 0; }}");
+        assert_eq!(messages(&program), [expected], "{statement}");
+    }
+}

@@ -352,6 +352,13 @@ fn if_stmt_node(stmt: &IfStmt) -> Node {
 fn stmt_node(stmt: &Stmt) -> Node {
     let span = stmt.span;
     match &stmt.kind {
+        StmtKind::CapBindings { fields, value } => Node::new("CapBindings", span)
+            .field("fields", list(fields, |field| {
+                Node::new("CapBinding", field.span)
+                    .field("field", name(&field.field))
+                    .field("alias", opt_name(field.alias.as_ref()))
+            }))
+            .field("value", Value::node(expr_node(value))),
         StmtKind::Let {
             name: binding,
             ty,

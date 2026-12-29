@@ -3,7 +3,7 @@
 use super::{PResult, Parser};
 use crate::source::Span;
 use crate::syntax::ast::{
-    Block, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
+    Block, CapBinding, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
     MatchBody, MatchCase, Name, Stmt, StmtKind, TryBody,
 };
 use crate::syntax::token::{TokenKind, TokenValue};
@@ -312,9 +312,35 @@ impl Parser<'_> {
             && self.tokens[self.pos + 3].kind == TokenKind::Equal
     }
 
+    /// A nonempty list of computed fields. Selection and local names can differ (#1803).
+    fn cap_bindings(&mut self) -> PResult<StmtKind> {
+        let mut fields = Vec::new();
+        loop {
+            let colon = self.consume(TokenKind::Colon, "Expect ':field' in a cap binding.")?;
+            let field = self.consume_binding_name("Expect a computed field name after ':'.")?;
+            let alias = if self.eat(TokenKind::As) {
+                Some(self.consume_binding_name("Expect a local name after 'as'.")?)
+            } else {
+                None
+            };
+            fields.push(CapBinding { field, alias, span: colon.span.to(self.previous().span) });
+            if !self.eat(TokenKind::Comma) || self.check(TokenKind::RightParen) {
+                break;
+            }
+        }
+        self.consume(TokenKind::RightParen, "Expect ')' after cap bindings.")?;
+        self.consume(TokenKind::Equal, "Expect '=' after cap bindings.")?;
+        let value = self.expression()?;
+        self.consume(TokenKind::Semicolon, "Expect ';' after cap bindings.")?;
+        Ok(StmtKind::CapBindings { fields, value })
+    }
+
     /// `once? let name ("is" type)? "=" expr ";"`; the `once` is already read.
     fn let_statement(&mut self, once: bool) -> PResult<StmtKind> {
         self.advance();
+        if !once && self.eat(TokenKind::LeftParen) {
+            return self.cap_bindings();
+        }
         let name = self.consume_binding_name("Expect variable name after \"let\".")?;
         let ty = if self.eat(TokenKind::Is) {
             Some(self.type_expr()?)

@@ -127,6 +127,18 @@ pub struct Symbol {
     pub ty: Option<String>,
     /// Локальная или параметр: все вхождения в этом файле, можно переименовать.
     pub local: bool,
+    cap_shorthand: bool,
+}
+
+impl Symbol {
+    /// Renaming the local in `let (:name) = card;` introduces an alias.
+    /// The cap field keeps its name, including in a commented selection.
+    pub fn rename_edit(&self, text: &str, new: &str) -> (Span, String) {
+        if self.cap_shorthand {
+            return (Span::empty(self.span.end), format!(" as {new}"));
+        }
+        rename_edit(text, self.span, new)
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -269,8 +281,8 @@ impl Inspection {
 
 /// The edit that renames the occurrence of a local at `span` to `new` (#1567). An occurrence written as the
 /// shorthand argument `:name` is both the label and the value, so renaming the local keeps the label and writes
-/// the named argument out: `Customer(:name)` becomes `Customer(name: new)`. Only a call argument has a colon
-/// right after its `(` or `,`.
+/// the named argument out: `Customer(:name)` becomes `Customer(name: new)`. For cap binding declarations
+/// use [`Symbol::rename_edit`] to preserve the selection.
 pub fn rename_edit(text: &str, span: Span, new: &str) -> (Span, String) {
     let start = span.start as usize;
     let before = text.get(..start).unwrap_or_default();

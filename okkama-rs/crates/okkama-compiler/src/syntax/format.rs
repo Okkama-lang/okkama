@@ -1290,6 +1290,27 @@ impl<'s> Printer<'s> {
 
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
+            StmtKind::CapBindings { fields, value } => {
+                self.word("let ");
+                self.list(
+                    "(",
+                    ")",
+                    fields,
+                    value.span.start,
+                    |p, binding| {
+                        p.word(":");
+                        p.word(&binding.field.text);
+                        if let Some(alias) = &binding.alias {
+                            p.word(" as ");
+                            p.word(&alias.text);
+                        }
+                    },
+                    |binding| binding.span,
+                );
+                self.word(" = ");
+                self.expr(value);
+                self.word(";");
+            }
             StmtKind::Let { name, ty, value, once, exit } => {
                 if *once {
                     self.word("once ");
