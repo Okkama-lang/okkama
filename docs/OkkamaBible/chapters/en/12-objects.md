@@ -297,16 +297,16 @@ treatment, with overloading, default arguments and successors, is Chapter
   written body. `by` is a word only in this position; elsewhere it is an
   ordinary name.
 
-## 12.8 Caps: a read-only view of an object
+## 12.8 Views of an object
 
 Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-**capability** is a named contract of computed fields that the object grants
-explicitly:
+**view** is a named set of read-only computed fields. An object shows a
+view by declaring it with `shows`:
 
 {{example:12-cap}}
 
-{{figure:cap|Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.}}
+{{figure:cap|Figure 12.1. The object shows a named, read-only view; nothing else of the object is reachable through it.}}
 
 - `shows BusinessCard { full_name is string { … } }` declares the computed
   fields. Their bodies read the owner's fields by name, but have no `self`
@@ -317,7 +317,7 @@ explicitly:
   call `charge`, read `card_number`, or turn the view back into a
   `Customer`.
 
-Caps are the object-oriented answer to "I need a getter for this one
+Views are the object-oriented answer to "I need a getter for this one
 caller". The answer is not to open the field to everyone, but to grant a
 named, typed view to whoever is handed it.
 
@@ -332,100 +332,100 @@ of reading `full_name`, then binds `initials` under its own name. Both locals
 have the computed fields' types. If the first read throws, the second never
 runs. To read just one field of a stored view, write `let (:initials) = card;`.
 
-The cap keeps its owner alive exactly as in separate reads through a local
-view. Only fields of that cap can be selected. A private field such as
+The view keeps its owner alive exactly as in separate reads through a local
+view. Only fields of that view can be selected. A private field such as
 `card_number` is inaccessible. Repeating a field or a local name is an error.
 To read two cards in the same scope, use different aliases for their fields.
 
 ### Inside the object or beside it
 
-A cap is usually declared inside its object, as above. It can also be
+A view is usually declared inside its object, as above. It can also be
 declared at module scope, beside an object of the same module. Its body
 then names the owner's fields through the owner type, `Box::label`:
 
 {{example:12-cap-outside}}
 
-Both forms share one namespace, so an object cannot have two caps of the
-same name. An imported object cannot be given a cap: only the module that
-owns an object decides what it shows. A cap of a generic object takes the
+Both forms share one namespace, so an object cannot have two views of the
+same name. An imported object cannot be given a view: only the module that
+owns an object decides what it shows. A view of a generic object takes the
 object's type parameters. It is written `Box::Tag` where it is declared and
 `Box<int>::Tag` where it is used.
 
-### What a cap field may do
+### What a view field may do
 
-A cap field's body is an ordinary Okkama block, with local bindings,
+A view field's body is an ordinary Okkama block, with local bindings,
 `if`, `match`, `confirm` and errors. It reads the owner's private fields by
 name. Three things are missing on purpose.
 
 - There is no `self`, not even inside a nested anonymous action, so the
-  body cannot call the owner's actions. Writing `self.norm()` in a cap is
+  body cannot call the owner's actions. Writing `self.norm()` in a view is
   an error:
 
   {{example:12-cap-self-rejected}}
 
-- A field cannot name the cap's other fields. Each field stands on the
+- A field cannot name the view's other fields. Each field stands on the
   owner alone.
 - A field is synchronous: there is no `await`. It may still return a
   Future it makes explicitly.
 
-A cap cannot write fields or stage a successor. It may call actions of the
+A view cannot write fields or stage a successor. It may call actions of the
 objects its owner holds, as `Report` below calls `hits.value()`.
 
 ### Every read computes
 
-Acquiring a cap evaluates the owner expression once. Every read of a field
+Acquiring a view evaluates the owner expression once. Every read of a field
 runs its body again, and nothing is cached, neither a value nor an error:
 
 {{example:12-cap-reads}}
 
 The first read of `share` throws `NoHits.none`, and the read after two hits
-returns 50. A cap is a view, not a copy. A field whose answer is expensive
+returns 50. A view does not copy its owner. A field whose answer is expensive
 belongs in an action, where `once let` (Section 13.13) can keep it.
 
-### A cap keeps its owner whole
+### A view keeps its owner whole
 
-A cap holds its owner, the whole object with everything it owns,
-including resources in its fields. For ownership (Section 11.5) a cap is
-its owner. A cap of a fresh object that an action returns moves the object
-to the caller. A cap of an object that a scope already owns borrows it,
+A view holds its owner, the whole object with everything it owns,
+including resources in its fields. For ownership (Section 11.5) a view is
+its owner. A view of a fresh object that an action returns moves the object
+to the caller. A view of an object that a scope already owns borrows it,
 like an alias:
 
 {{example:12-cap-owner}}
 
 `ada`'s log is closed when `main` ends, because her account came to `main`
-inside the cap. `bob`'s log is closed when the inner block that owns his
+inside the view. `bob`'s log is closed when the inner block that owns his
 account ends.
 
-A cap is also bound to the version it was taken from. A successor
-(Chapter 13) is a new version, with caps of its own:
+A view is also bound to the version it was taken from. A successor
+(Chapter 13) is a new version, with views of its own:
 
 {{example:12-cap-snapshot}}
 
 `before` still reads the open order after `settled()` made the paid one.
 
-### What a cap is not
+### What a view is not
 
-A cap's type is exact. Locals, parameters, results, fields, collections,
+A view's type is exact. Locals, parameters, results, fields, collections,
 generics, closures and Futures keep `Customer::BusinessCard` as it is.
-A cap cannot be boxed as `any`. Nothing turns a cap back into its owner: there is no
+A view cannot be boxed as `any`. Nothing turns a view back into its owner: there is no
 conversion, and no pattern or reflection reaches the owner through it.
 
-A cap has no equality, no ordering and no hashing, so it cannot be a map
-key. Neither can anything that holds one: comparing an object with a cap
+A view has no equality, no ordering and no hashing, so it cannot be a map
+key. Neither can anything that holds one: comparing an object with a view
 field, or an array of such objects, is refused too, and the message walks
-the path to the cap, `Cannot compare @Holder and @Holder: @Holder → Holder.v
-→ Owner::View is a cap`. A cap is not formatted or serialized automatically:
+the path to the view, `Cannot compare @Holder and @Holder: @Holder → Holder.v
+→ Owner::View is a view`. A view is not formatted or serialized automatically:
 
 {{example:12-cap-compare-rejected}}
 
-A cap cannot become a role, have constructors, actions, `has` fields or
-nested caps, or be constructed by hand. It is an interface boundary and
+A view cannot become a role, have constructors, actions, `has` fields or
+nested views, or be constructed by hand. It is an interface boundary and
 nothing more. It promises no secrecy against code that holds the full
 object, no purity, since a field may call actions of objects the owner
-holds, and no revocation: a cap handed out stays readable as long as it
+holds, and no revocation: a view handed out stays readable as long as it
 lives.
 
-### Cap, role or hidden action
+### View, role or hidden action
 
 Three tools look alike.
 
@@ -433,22 +433,22 @@ Three tools look alike.
 |---|---|---|
 | hidden action | what the object does inside | the object, for itself |
 | role (Chapter 14) | what any object of the role can do | the role, for every implementation |
-| cap | what this object shows to whoever it hands it | the object, for one view |
+| view | what this object shows to whoever it hands it | the object, for one view |
 
 A role is behaviour that many objects provide; a caller holding a role does
-not know which object it holds. A cap belongs to one object and shows its
+not know which object it holds. A view belongs to one object and shows its
 state; the caller knows exactly whose view it reads. A hidden action is not
 seen at all.
 
 The standard library follows one rule (Chapter 22): **an object reveals
-itself through a cap**. It declares about 130 caps, named for the part they
+itself through a view**. It declares about 130 views, named for the part they
 show: `page::Head::status`, `date::Calendar::year`, `range::Bounds::start`,
-`duration::Span::seconds`. A cap holds facts that are already computed, or
+`duration::Span::seconds`. A view holds facts that are already computed, or
 that are trivial to compute, such as a parsed part of a URL or a date's
 year. Anything that is work stays an action: `file.text()` reads a file and
-`response.body()` reads a body, so neither is a cap.
+`response.body()` reads a body, so neither is a view.
 
-### Caps elsewhere
+### Views elsewhere
 
 Most languages answer "show this caller a few facts" with accessors that
 everyone can call. A Java record gives every component a public accessor
@@ -464,9 +464,9 @@ gets the rest [@tscompat].
 Object-capability languages take another view of what a reference
 means: holding one *is* the authority to use it, and a narrower facet is a
 separate object that forwards only some requests [@miller2006]. An Okkama
-cap is closer to such a facet than to a getter. It is a separate,
+view is closer to such a facet than to a getter. It is a separate,
 nominal type, the holder cannot widen it, and the owner chooses what it
-shows. It is not an authority boundary, though: a cap shows state and
+shows. It is not an authority boundary, though: a view shows state and
 grants no actions.
 
 ## 12.9 Objects are values
@@ -485,7 +485,7 @@ behind it (Section 4.7). The rule reaches through every level: an object
 that holds an `Order` with a role field is not comparable either, and the
 compiler names the path, `Cannot compare Basket and Basket: Basket.order →
 Order.pricing → Pricing is a role`. A field of type `any` does the same
-(`Box.v → any is opaque`), and so does a cap (§12.8).
+(`Box.v → any is opaque`), and so does a view (§12.8).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are
@@ -494,7 +494,7 @@ as map keys: a `%Card:int` keys on the card's fields, ordered by them, so
 `more[Card(10, Suit.hearts)]` finds an entry made with another `Card` of
 the same rank and suit. A key object must be a value through and through:
 every field a scalar, an enum or another such object, and no `destroy` and
-no caps. `%Tagged:int` for an object with a `tags is @string` field is
+no views. `%Tagged:int` for an object with a `tags is @string` field is
 rejected: `Map key type Tagged cannot be a key: field "tags" is @string`.
 Objects that should compare by something else, such as a business key,
 expose an action for it, and the map keys on that action's result instead.

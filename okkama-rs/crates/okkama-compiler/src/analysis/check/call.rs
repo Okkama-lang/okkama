@@ -2167,7 +2167,7 @@ impl Checker<'_, '_> {
             ) || (self.kind == Kind::Closure && self.self_ty.is_some());
             if !available {
                 if self.kind == Kind::CapField {
-                    self.error(receiver.span, "self is not available inside a cap field");
+                    self.error(receiver.span, "self is not available inside a view field");
                 } else {
                     self.error(
                         receiver.span,

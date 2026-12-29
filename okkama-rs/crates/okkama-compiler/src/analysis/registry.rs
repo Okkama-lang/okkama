@@ -806,7 +806,7 @@ impl<'a> Registry<'a> {
             }
             for cap in &info.caps {
                 for (name, ty, _) in &cap.fields {
-                    uses.push((ty.clone(), false, format!("cap field \"{}::{name}\" has type {}", cap.name, shown(ty))));
+                    uses.push((ty.clone(), false, format!("view field \"{}::{name}\" has type {}", cap.name, shown(ty))));
                 }
             }
             for (role, args) in &info.does {
@@ -901,7 +901,7 @@ impl<'a> Registry<'a> {
             return Some(format!("{} has a destroy block", self.type_name(ty)));
         }
         if !info.caps.is_empty() {
-            return Some(format!("{} holds capabilities", self.type_name(ty)));
+            return Some(format!("{} holds views", self.type_name(ty)));
         }
         if crate::lowering::intrinsics::runtime_backed(&self.modules[info.module].name, &info.name) {
             return Some(format!("{} is held by the runtime and compares by identity", self.type_name(ty)));
@@ -1449,7 +1449,7 @@ impl<'a> Registry<'a> {
                 _ => self.error(
                     owner.span,
                     format!(
-                        "Cap owner \"{}\" must be an object declared in this module",
+                        "View owner \"{}\" must be an object declared in this module",
                         owner.text
                     ),
                 ),
@@ -1465,7 +1465,7 @@ impl<'a> Registry<'a> {
             .iter()
             .any(|other| other.name == cap.name.text)
         {
-            self.error(cap.name.span, format!("Duplicate cap {}", cap.name.text));
+            self.error(cap.name.span, format!("Duplicate view {}", cap.name.text));
             return;
         }
         self.objects[object.0].caps.push(CapInfo {
@@ -1841,7 +1841,7 @@ impl<'a> Registry<'a> {
                             None => {
                                 self.error(
                                     name.span,
-                                    format!("Object has no cap \"{}\"", name.text),
+                                    format!("Object has no view \"{}\"", name.text),
                                 );
                                 Ty::Error
                             }
@@ -1851,7 +1851,7 @@ impl<'a> Registry<'a> {
                     other => {
                         self.error(
                             ty.span,
-                            format!("Type {} has no caps", self.type_name(&other)),
+                            format!("Type {} has no views", self.type_name(&other)),
                         );
                         Ty::Error
                     }
@@ -2410,7 +2410,7 @@ impl<'a> Registry<'a> {
                         module,
                         cap.span,
                         format!(
-                            "Cap \"{}\" field \"{field}\" of public object \"{}\" exposes hidden type \"{hidden}\"",
+                            "View \"{}\" field \"{field}\" of public object \"{}\" exposes hidden type \"{hidden}\"",
                             cap.name, object.name
                         ),
                     ));

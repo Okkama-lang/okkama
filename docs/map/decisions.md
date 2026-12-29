@@ -4,16 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## Capability declarations (#1807, owner, 2026-12-29)
+## View declarations (#1807, owner, 2026-12-29)
 
 `shows` is contextual in objects and at module scope. Reject `cap` declarations with a migration
-diagnostic. Keep capability semantics, `::`, IR and Sparrow assembly unchanged.
+diagnostic. An object shows a view. Keep view semantics, `::`, IR and Sparrow assembly unchanged.
 
 ## Language batch for 0.13 (owner, 2026-12-29)
 
 #1795 reuses shorthand constructor binding only in the absence of explicit declarations.
 #1797 resolves bare `^Self` only on object successors. #1798 reads the original receiver before staging.
-#1800 expands a group into explicit signatures. #1803 acquires one cap and binds selected reads in source order.
+#1800 expands a group into explicit signatures. #1803 acquires one view and binds selected reads in source order.
 #1805 checks a positional prefix independently for each candidate and preserves source evaluation order.
 Run release CI once for the batch because hosted macOS capacity is limited.
 

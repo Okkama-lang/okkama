@@ -381,7 +381,7 @@ impl Checker<'_, '_> {
                 .unwrap_or_default();
             self.error(
                 name.span,
-                format!("External cap owner fields require {owner}:: qualification"),
+                format!("External view owner fields require {owner}:: qualification"),
             );
             return Self::poisoned(name.span);
         }
@@ -430,7 +430,7 @@ impl Checker<'_, '_> {
                 Self::typed(ExprKind::SelfValue, ty, span)
             }
             Kind::CapField => {
-                self.error(span, "self is not available inside a cap field");
+                self.error(span, "self is not available inside a view field");
                 Self::poisoned(span)
             }
             _ => {
@@ -2499,7 +2499,7 @@ impl Checker<'_, '_> {
             self.error(
                 owner.span,
                 format!(
-                    "\"{}::{}\" is available only in an external cap of {}",
+                    "\"{}::{}\" is available only in an external view of {}",
                     owner.text, name.text, owner.text
                 ),
             );
@@ -2527,7 +2527,7 @@ impl Checker<'_, '_> {
                 {
                     self.error(
                         name.span,
-                        "Cannot obtain a cap before construction completes",
+                        "Cannot obtain a view before construction completes",
                     );
                     return Self::poisoned(span);
                 }
@@ -2547,7 +2547,7 @@ impl Checker<'_, '_> {
                         span,
                     ),
                     None => {
-                        self.error(name.span, format!("Object has no cap \"{}\"", name.text));
+                        self.error(name.span, format!("Object has no view \"{}\"", name.text));
                         Self::poisoned(span)
                     }
                 }
@@ -2555,7 +2555,7 @@ impl Checker<'_, '_> {
             Ty::Cap(..) => self.read_cap(owner, name, span),
             Ty::Error => Self::poisoned(span),
             _ => {
-                self.error(name.span, "Cap selection requires a full object reference");
+                self.error(name.span, "View selection requires a full object reference");
                 Self::poisoned(span)
             }
         }
@@ -2576,7 +2576,7 @@ impl Checker<'_, '_> {
         else {
             self.error(
                 name.span,
-                format!("Cap has no computed field \"{}\"", name.text),
+                format!("View has no computed field \"{}\"", name.text),
             );
             return Self::poisoned(span);
         };

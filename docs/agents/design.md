@@ -186,14 +186,14 @@ rewritten.
 | What the client needs | Solution |
 |---|---|
 | To ask for behaviour | Pass the object. Declare a `role` if it helps to narrow the available actions or to make implementations interchangeable |
-| To receive a representation | Pass a capability limited by the meaning of that interaction. Computed information without external effects is fine |
+| To receive a representation | Pass a view limited by the meaning of that interaction. Computed information without external effects is fine |
 | To tell apart a closed set of meaningful outcomes | Use an enum with payloads (a variant). Put the `match` with the owner of the interpretation |
 | To choose one of several implementations of behaviour | Use polymorphism through a role. Spare the client from dispatching on the implementation's type |
 | To express an acceptable absence | Use `Maybe<T>`. When omission, explicit clearing and passing a value differ, keep all three meanings (`Presence<T>`) |
 
 Keep a plain value when it expresses the contract completely. Do not create a
-role for every object or a cap for every field. Do not move domain decisions
-into a consumer through a wide cap, a universal data structure or a set of
+role for every object or a view for every field. Do not move domain decisions
+into a consumer through a wide view, a universal data structure or a set of
 getters.
 
 Tell apart equality of whole values, domain equivalence and the identity of a
@@ -229,26 +229,26 @@ is a separate path. Examine it when the promise reserves creation or withdrawal
 across the application. A role alone establishes no such authorisation rule.
 Do not charge the code for a defect that requires rewriting the provider.
 
-### Representation independence of caps
+### Representation independence of views
 
-For each cap, name its consumers and what they may rely on as stable. Two
-consumers may share a cap if they understand its information in the same way and
+For each view, name its consumers and what they may rely on as stable. Two
+consumers may share a view if they understand its information in the same way and
 require the same guarantees when it changes. Matching names and types of fields
 are not enough.
 
-**The same criterion holds inside one module.** Several caps may rest on a
+**The same criterion holds inside one module.** Several views may rest on a
 common fact or computation of the owner while meaning, units, precision and the
 moment of observation coincide. Even an unformatted number may express a
 decision for one consumer. For example, a rounded duration is good enough to
 estimate a waiting time but may change the decision whether a deadline has
 passed. If rounding is part of a shared rule, fix it with the owner of the rule.
 
-When a consumer needs information from another consumer's cap, establish what
+When a consumer needs information from another consumer's view, establish what
 exactly it needs.
 
 - If it makes a decision that belongs to the source object, ask that object for an action or a meaningful answer.
 - If the consumer is responsible for the decision, give it the smallest sufficient information with the needed units, precision and meaning. Do not recover it from formatted text, a localized value or a display order when those properties are not part of its contract.
-- If several representations need a common computation, leave it with the owner of the meaning. Do not make one public cap a necessary intermediary of another to reuse a computation.
+- If several representations need a common computation, leave it with the owner of the meaning. Do not make one public view a necessary intermediary of another to reuse a computation.
 
 **Test of independence.** In your head, change what may be changed for one
 consumer, keeping the meaning of the source value. Check that the independent
@@ -258,14 +258,14 @@ after formatting. If a result changed, find the hidden dependency and remove it,
 or state explicitly why the contract is shared. Check the `fake`
 implementations too.
 
-**Before you split a cap**, name the concrete independent need, the piece of
+**Before you split a view**, name the concrete independent need, the piece of
 information disclosed in excess, or the permitted change of one representation
 that would break the promise to another consumer. If both receive one exact fact
-on the same conditions and each chooses its outward form itself, the shared cap
+on the same conditions and each chooses its outward form itself, the shared view
 may stay. Compare the benefit of the split with the price of keeping two
 descriptions of one fact in step.
 
-A value may use a peer's cap to answer a question it owns. Two weights can
+A value may use a peer's view to answer a question it owns. Two weights can
 compare exact quantities in a shared unit. Keep the comparison in the weight
 object. A rounded shipping label has a different contract.
 
@@ -275,7 +275,7 @@ object. A rounded shipping label has a different contract.
 - [ ] Which events may each participant declare? Can it declare, in its own name, that someone else's work is complete?
 - [ ] What can the producer base each permitted outcome on at the moment of the answer? Which fact appears only at the next step?
 - [ ] In a thought experiment, change the permitted format or precision of another consumer's representation. Do order, selection, equality and the decisions of independent consumers hold, `fake` included?
-- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the caps of one module too. Which concrete dependency or excess authority would a split remove?
+- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the views of one module too. Which concrete dependency or excess authority would a split remove?
 
 ## 4. Define the meaning of state and effects
 
@@ -371,7 +371,7 @@ transaction.
 **Try removal first.** Can the disputed step disappear without moving a duty
 or losing a guarantee? Before adding a role, callback or wrapper, compare the
 simpler collaboration with the proposed one on the same client.
-For a new object, role, cap, result variant or intermediary, name at least one
+For a new object, role, view, result variant or intermediary, name at least one
 concrete gain. Which rule gets an owner, which authority disappears, which
 guarantee can now be expressed or which dependency can be isolated? Count the
 price in new names, places of assembly, conversions and duties of the client. If
@@ -684,7 +684,7 @@ The guide rests on the accepted idioms of Okkama (`okkama agents idioms`), on
 experiments with the encapsulation of effects and the collaboration of objects,
 and on Romain Rochegude's article [Rethinking Hexagonal Architecture with Elegant
 Objects](https://dev.to/roroche/rethinking-hexagonal-architecture-with-elegant-objects-278j).
-Independence of caps and the separation of fake and fixture develop OI-009,
+Independence of views and the separation of fake and fixture develop OI-009,
 OI-064 and OI-061 as recommendations for design and review.
 
 The vending machine and book examples adapt David West's *Object Thinking*,

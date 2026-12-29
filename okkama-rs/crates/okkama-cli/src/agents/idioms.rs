@@ -176,7 +176,7 @@ compiler (those are in `okkama agents language`). These short definitions are de
 2. Open every idiom that applies, or might, to the decision at hand.
 3. Before you deliver, go through `okkama agents idioms --checklist` against the actual result.
 
-Do not add a role, a cap, a fake, a cache or a file to please an idiom: leaving sound code alone is a good outcome.
+Do not add a role, a view, a fake, a cache or a file to please an idiom: leaving sound code alone is a good outcome.
 ",
         field(manifest, "revision"),
         idioms.len()
@@ -219,6 +219,7 @@ fn accepted_part(heading: &str, idiom: &Idiom, manifest: &Value) -> String {
 Verbatim: `{source}` of {catalogue} at revision
 `{revision}`, accepted by `{decision}`. {copyright}, {licence} License.
 Its links are relative to the catalogue; `okkama agents idioms OI-NNN` prints a linked idiom.
+{terminology}
 
 ---
 
@@ -229,6 +230,11 @@ Its links are relative to the catalogue; `okkama agents idioms OI-NNN` prints a 
         decision = field(&row, "decision"),
         copyright = field(manifest, "copyright"),
         licence = field(manifest, "licence"),
+        terminology = if idiom.accepted.split(|c: char| !c.is_alphabetic()).any(|word| matches!(word, "cap" | "caps" | "Cap" | "Caps")) {
+            "The original term `cap` below means a view. Declare a view with `shows`.\n"
+        } else {
+            ""
+        },
         accepted = idiom.accepted,
         end = if idiom.accepted.ends_with('\n') { "" } else { "\n" }
     )

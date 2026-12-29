@@ -41,7 +41,7 @@ impl Parser<'_> {
             return Ok(Item::Cap(self.cap_declaration(true)?));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         if self.check(TokenKind::Async) && self.check_next(TokenKind::Native) {
             return Err(self.error_here("Native declarations cannot be async."));
@@ -366,12 +366,12 @@ impl Parser<'_> {
         }
         if self.check_cap_declaration() {
             if owner.is_none() {
-                return Err(self.error_here("Caps are only allowed inside objects."));
+                return Err(self.error_here("Declare a view inside an object or at module scope."));
             }
             return Ok(ObjectMember::Cap(self.cap_declaration(false)?));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         self.reject_native_outside_module()?;
         let token = self.peek().clone();
@@ -828,7 +828,7 @@ impl Parser<'_> {
     /// (at module scope, `external`).
     fn cap_declaration(&mut self, external: bool) -> PResult<CapDecl> {
         if self.lexeme(self.peek()) == "cap" {
-            return Err(self.error_here("Replace 'cap' with 'shows' to declare a capability.")
+            return Err(self.error_here("Replace 'cap' with 'shows' to declare a view.")
                 .fixed_by(Some(Fix { span: self.peek().span, text: "shows".into() })));
         }
         let keyword = self.advance().span;
@@ -838,16 +838,16 @@ impl Parser<'_> {
             let owner = self.name_of(&token);
             self.consume(
                 TokenKind::DoubleColon,
-                "A module-level cap requires Owner::Name.",
+                "A module-level view requires Owner::Name.",
             )?;
             Some(owner)
         } else {
             None
         };
-        let name = self.consume_name("Expect cap name.")?;
+        let name = self.consume_name("Expect view name.")?;
         self.consume(
             TokenKind::LeftBrace,
-            "A cap contains only synchronous computed fields; expect \"{\".",
+            "A view contains only synchronous computed fields; expect \"{\".",
         )?;
         let previous_owner = std::mem::replace(
             &mut self.external_cap_owner,
@@ -868,10 +868,10 @@ impl Parser<'_> {
         let mut fields = Vec::new();
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
             let name =
-                self.consume_binding_name("A cap contains only synchronous computed fields.")?;
+                self.consume_binding_name("A view contains only synchronous computed fields.")?;
             self.consume(
                 TokenKind::Is,
-                "A cap field uses \"name is Type { body }\"; methods and declarations are not allowed.",
+                "A view field uses \"name is Type { body }\"; methods and declarations are not allowed.",
             )?;
             if self.check(TokenKind::Caret) {
                 return Err(self.error_here("A computed field cannot declare a successor result."));
@@ -885,7 +885,7 @@ impl Parser<'_> {
                 body,
             });
         }
-        let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after cap.")?;
+        let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after view.")?;
         Ok((fields, close.span))
     }
 
@@ -919,10 +919,10 @@ impl Parser<'_> {
 
     fn role_member(&mut self) -> PResult<RoleMember> {
         if self.check_cap_declaration() {
-            return Err(self.error_here("Caps are only allowed inside objects."));
+            return Err(self.error_here("Declare a view inside an object or at module scope."));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         self.reject_native_outside_module()?;
         let token = self.peek().clone();

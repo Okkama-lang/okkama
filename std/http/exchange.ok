@@ -125,8 +125,8 @@ object ExchangeHop {
 }
 
 // What a client got back for a request: the final response, the hops before
-// it and how it travelled. Its head is the cap `Head` and the exchange around
-// it the cap `Exchange`. The body is read once: whole with `bytes()`, `text()`
+// it and how it travelled. Its head is the view `Head` and the exchange around
+// it the view `Exchange`. The body is read once: whole with `bytes()`, `text()`
 // or `json()`, or piece by piece through `reading()`.
 object ClientResponse {
     has request is Request;

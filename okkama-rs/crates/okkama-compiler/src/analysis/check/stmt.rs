@@ -215,7 +215,7 @@ impl Checker<'_, '_> {
         let source = self.value(value, Expected::Free);
         let diverges = source.diverges;
         if !matches!(source.ty, Some(Ty::Cap(..) | Ty::Error)) && !diverges {
-            self.error(value.span, "Cap bindings require an explicit cap value");
+            self.error(value.span, "View bindings require an explicit view value");
         }
         let (mut binding, card) = self.selection_bind(source, value.span);
         let mut selected = std::collections::HashSet::new();
@@ -226,7 +226,7 @@ impl Checker<'_, '_> {
             let read = if selected.insert(&name.text) {
                 self.read_cap(card.clone(), name, name.span)
             } else {
-                self.error(name.span, format!("Cap field \"{}\" is selected more than once", name.text));
+                self.error(name.span, format!("View field \"{}\" is selected more than once", name.text));
                 Self::poisoned(name.span)
             };
             let local = self.declare(field.binding(), Self::ty_of(&read), false);

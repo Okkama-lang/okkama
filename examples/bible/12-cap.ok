@@ -1,6 +1,6 @@
 module bible/caps v1.0.0;
 
-// A cap is a named, read-only view of an object: a few computed fields,
+// An object shows a named, read-only view: a few computed fields,
 // acquired explicitly with `::`, and nothing else of the owner.
 import "io/stdout" take Stdout;
 

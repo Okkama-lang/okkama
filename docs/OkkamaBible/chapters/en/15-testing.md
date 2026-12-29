@@ -66,7 +66,7 @@ not imported; using its assertions outside a running test fails at run time:
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
   language's structural equality, deep through collections and objects,
-  with its limits: a value that holds a role, a cap or `any` is refused at
+  with its limits: a value that holds a role, a view or `any` is refused at
   compile time, as `==` refuses it (Section 4.7);
 - `test.close(actual, expected, tolerance)` compares two floats: they pass
   when equal or no further apart than the tolerance, and a NaN is never

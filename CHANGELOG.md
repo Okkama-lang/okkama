@@ -8,7 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
-- **Breaking (#1807)** Declare a capability with `shows` in both positions.
+- **Breaking (#1807)** Declare a view (formerly “capability”) with `shows` instead of `cap` in both positions.
   Change only the declaration keyword. Types, acquisition and reads still use
   `Customer::BusinessCard`, `customer::BusinessCard` and `card::full_name`.
   Both `shows()` and `cap()` remain valid action names.
@@ -31,7 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - An object action can return `^Self` with the current type arguments (#1797).
 - Successor updates support `+=`, `-=` and `*=`. They read the original field even after a staged write (#1798).
 - Group delegated signatures with `by store { count() is int; reset() is void; }` (#1800).
-- Select fields from a cap once, in order, with optional aliases, e.g. `let (:id as key, :name) = card;` (#1803).
+- Select fields from a view once, in order, with optional aliases, e.g. `let (:id as key, :name) = card;` (#1803).
 - Positional arguments may precede named arguments on actions and full constructors. A call such as
   `payment.send(amount, currency: code)` evaluates arguments in source order, then omitted defaults (#1805).
 - **Action delegation (#1794).** Replace `uses` with `by` after the signature, e.g. `close() is void by origin;`.

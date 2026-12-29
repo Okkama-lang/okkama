@@ -1269,11 +1269,11 @@ fn calls_through_a_cap_name_the_cap() {
              c.greet(); c.full_name(); c.other(); 0; }"
         ),
         [
-            "Action \"greet\" of \"Customer\" is not available through cap \"Customer::Public\": \
-             a cap has no actions; read its computed fields with \"::\" (full_name)",
-            "\"full_name\" is a computed field of cap \"Customer::Public\", not an action: \
+            "Action \"greet\" of \"Customer\" is not available through view \"Customer::Public\": \
+             a view has no actions; read its computed fields with \"::\" (full_name)",
+            "\"full_name\" is a computed field of view \"Customer::Public\", not an action: \
              read it with \"::full_name\"",
-            "Cap \"Customer::Public\" has no actions; read its computed fields with \"::\" (full_name)",
+            "View \"Customer::Public\" has no actions; read its computed fields with \"::\" (full_name)",
         ]
     );
 }
@@ -4648,11 +4648,11 @@ fn cap_bindings_read_generic_fields_and_scope_only_the_local_names() {
 #[test]
 fn cap_bindings_require_a_cap_unique_fields_and_fresh_names() {
     for (statement, expected) in [
-        ("let (:id) = owner;", "Cap bindings require an explicit cap value"),
-        ("let (:id) = 12;", "Cap bindings require an explicit cap value"),
-        ("let (:secret) = card;", "Cap has no computed field \"secret\""),
-        ("let (:missing as other) = card;", "Cap has no computed field \"missing\""),
-        ("let (:id, :id as other) = card;", "Cap field \"id\" is selected more than once"),
+        ("let (:id) = owner;", "View bindings require an explicit view value"),
+        ("let (:id) = 12;", "View bindings require an explicit view value"),
+        ("let (:secret) = card;", "View has no computed field \"secret\""),
+        ("let (:missing as other) = card;", "View has no computed field \"missing\""),
+        ("let (:id, :id as other) = card;", "View field \"id\" is selected more than once"),
         ("let (:id as x, :name as x) = card;", "Variable \"x\" is already defined in this scope"),
         ("let (:id as card) = card;", "Variable \"card\" is already defined in this scope"),
         ("let (:id as key) = card; let x = id;", "Undefined variable \"id\""),

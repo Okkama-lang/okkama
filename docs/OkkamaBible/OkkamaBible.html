@@ -1876,8 +1876,8 @@ what comes out without reading the body.</li>
 <td>14</td>
 </tr>
 <tr class="even">
-<td>Cap</td>
-<td><code>Owner::Cap</code></td>
+<td>View</td>
+<td><code>Owner::View</code></td>
 <td><code>Vault::Reader</code></td>
 <td>12.8</td>
 </tr>
@@ -2049,7 +2049,7 @@ state it, <code>(n is int) is int { n * 2; }</code>.</p>
 <h2 id="46-the-top-type-any"><span class="num">4.6</span> The top type <code>any</code></h2>
 <p><code>any</code> accepts scalar values, enums, ranges, collections,
 objects and role values, subject to the Cell restrictions of Section
-18.6. Action values, futures, caps and opaque handles cannot enter it.
+18.6. Action values, futures, views and opaque handles cannot enter it.
 It exists for the places where heterogeneity is the point: a database
 row of mixed columns, a log record with fields of different kinds, a
 generic transport.</p>
@@ -2144,7 +2144,7 @@ compile-time error, and so is comparing an array, a map, an object or an
 enum payload that holds a role. The program compares what the role
 answers, <code>first.area() == second.area()</code>, or a value it
 chooses for the purpose (Chapter 14). The same holds for an
-<code>any</code> and for a cap (Section 12.8): they are opaque, and the
+<code>any</code> and for a view (Section 12.8): they are opaque, and the
 compiler refuses a comparison that reaches one at any depth, naming the
 path to it ("Cannot compare Order and Order: Order.shape → Shape is a
 role"). Every operation that compares follows this rule —
@@ -5824,7 +5824,7 @@ key component (<code>byte</code> included), recursively:
 array in any case's payload cannot key one, not even through a case
 without a payload (issue #289, since 0.7.9). Value objects are objects
 whose fields are all scalars (<code>byte</code> included), enums, such
-variants or such objects, with no <code>destroy</code> and no caps.
+variants or such objects, with no <code>destroy</code> and no views.
 Because objects are immutable, an object key is its fields: two equal
 cards are one key, exactly as <code>==</code> says. The map keeps its
 keys <strong>in sorted order</strong> — objects field by field in
@@ -9841,7 +9841,7 @@ its ownership and taken over by the caller. In the opening example,
 fields of an object and an <code>any</code> box hold the identities they
 contain. A fresh resource put into a fresh array is owned by whoever
 owns the array, and repeated references never duplicate ownership.</li>
-<li><strong>A cap is its owner.</strong> A cap (Section 12.8) carries
+<li><strong>A view is its owner.</strong> A view (Section 12.8) carries
 the object it was taken from. Returned from an action, it moves the
 object and its resources to the caller; taken from an object a scope
 owns, it borrows.</li>
@@ -11334,14 +11334,14 @@ bodies. Anything beyond a plain forward, such as a conversion or a
 different name, needs a written body. <code>by</code> is a word only in
 this position; elsewhere it is an ordinary name.</p></li>
 </ul>
-<h2 id="128-caps-a-read-only-view-of-an-object"><span class="num">12.8</span> Caps: a read-only view of an object</h2>
+<h2 id="128-views-of-an-object"><span class="num">12.8</span> Views of an object</h2>
 <p class="lead-in">Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-<strong>capability</strong> is a named contract of computed fields that
-the object grants explicitly:</p>
+<strong>view</strong> is a named set of read-only computed fields. An
+object shows a view by declaring it with <code>shows</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/caps v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap is a named, read-only view of an object: a few computed fields,</span>
+<span class="c">// An object shows a named, read-only view: a few computed fields,</span>
 <span class="c">// acquired explicitly with `::`, and nothing else of the owner.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
@@ -11398,8 +11398,8 @@ main() <span class="k">is</span> int {
 <pre class="text"><code>Ada Lovelace (AL)
 charged 10 to 1234</code></pre>
 <p><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NjAgMjEwIiB3aWR0aD0iNzYwIiBoZWlnaHQ9IjIxMCIgcm9sZT0iaW1nIj4KPHJlY3Qgd2lkdGg9Ijc2MCIgaGVpZ2h0PSIyMTAiIHJ4PSIxNCIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjZGRlMmU4Ii8+CjxkZWZzPjxtYXJrZXIgaWQ9Im0wIiB2aWV3Qm94PSIwIDAgMTAgMTAiIHJlZlg9IjkiIHJlZlk9IjUiIG1hcmtlcldpZHRoPSI3IiBtYXJrZXJIZWlnaHQ9IjciIG9yaWVudD0iYXV0byI+PHBhdGggZD0iTTAsMCBMMTAsNSBMMCwxMCB6IiBmaWxsPSIjNmI1ZmIwIi8+PC9tYXJrZXI+PC9kZWZzPgo8cmVjdCB4PSIyNCIgeT0iMjQiIHdpZHRoPSIyNjAiIGhlaWdodD0iMTYwIiByeD0iMTIiIGZpbGw9IiNmYmVlZTYiIHN0cm9rZT0iI2MyNTcxYSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz4KPHRleHQgeD0iNDAiIHk9IjQ4IiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+Q3VzdG9tZXI8L3RleHQ+Cjx0ZXh0IHg9IjQwIiB5PSI2OCIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmhhcyBuYW1lLCBzdXJuYW1lPC90ZXh0Pgo8dGV4dCB4PSI0MCIgeT0iODYiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5oYXMgY2FyZF9udW1iZXI8L3RleHQ+Cjx0ZXh0IHg9IjQwIiB5PSIxMDQiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5jaGFyZ2Uoc3VtKSBpcyBeQ3VzdG9tZXI8L3RleHQ+CjxyZWN0IHg9IjM4MCIgeT0iMjQiIHdpZHRoPSIyMDAiIGhlaWdodD0iODYiIHJ4PSIxMiIgZmlsbD0iI2VmZWRmOCIgc3Ryb2tlPSIjNmI1ZmIwIiBzdHJva2Utd2lkdGg9IjEuNiIvPgo8dGV4dCB4PSIzOTYiIHk9IjQ4IiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+Q3VzdG9tZXI6OkJ1c2luZXNzQ2FyZDwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSI2OCIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmZ1bGxfbmFtZTwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSI4NiIgZmlsbD0iIzVkNmI3YSIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjEyIiBmb250LXdlaWdodD0iNDAwIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPmluaXRpYWxzPC90ZXh0Pgo8cmVjdCB4PSIzODAiIHk9IjEyOCIgd2lkdGg9IjIwMCIgaGVpZ2h0PSI1NiIgcng9IjEyIiBmaWxsPSIjZWFmMWY5IiBzdHJva2U9IiMyZjZmYjMiIHN0cm9rZS13aWR0aD0iMS42Ii8+Cjx0ZXh0IHg9IjM5NiIgeT0iMTUyIiBmaWxsPSIjMTYyMDJiIiBmb250LWZhbWlseT0iR29sb3MgVGV4dCwgU2Vnb2UgVUksIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+UHJpbnRlci5wcmludChjYXJkKTwvdGV4dD4KPHRleHQgeD0iMzk2IiB5PSIxNzIiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5yZWFkcyBjYXJkOjpmdWxsX25hbWU8L3RleHQ+CjxwYXRoIGQ9Ik0yODQsNjYgTDM3OCw2NiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNmI1ZmIwIiBzdHJva2Utd2lkdGg9IjEuOCIgbWFya2VyLWVuZD0idXJsKCNtMCkiLz4KPHRleHQgeD0iMzMxIiB5PSI1NiIgZmlsbD0iIzZiNWZiMCIgZm9udC1mYW1pbHk9IkpldEJyYWlucyBNb25vLCBTRiBNb25vLCBNZW5sbywgbW9ub3NwYWNlIiBmb250LXNpemU9IjExLjUiIGZvbnQtd2VpZ2h0PSI1MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPmN1c3RvbWVyOjpCdXNpbmVzc0NhcmQ8L3RleHQ+CjxwYXRoIGQ9Ik00ODAsMTEwIEw0ODAsMTI2IiBmaWxsPSJub25lIiBzdHJva2U9IiM2YjVmYjAiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI20wKSIvPgo8cmVjdCB4PSI2MTIiIHk9IjI0IiB3aWR0aD0iMTI0IiBoZWlnaHQ9IjE2MCIgcng9IjEyIiBmaWxsPSIjZjllOWU4IiBzdHJva2U9IiNiMzI2MWUiIHN0cm9rZS13aWR0aD0iMS42Ii8+Cjx0ZXh0IHg9IjYyOCIgeT0iNDgiIGZpbGw9IiMxNjIwMmIiIGZvbnQtZmFtaWx5PSJHb2xvcyBUZXh0LCBTZWdvZSBVSSwgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjcwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5ub3QgcmVhY2hhYmxlPC90ZXh0Pgo8dGV4dCB4PSI2MjgiIHk9IjY4IiBmaWxsPSIjNWQ2YjdhIiBmb250LWZhbWlseT0iSmV0QnJhaW5zIE1vbm8sIFNGIE1vbm8sIE1lbmxvLCBtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTIiIGZvbnQtd2VpZ2h0PSI0MDAiIHRleHQtYW5jaG9yPSJzdGFydCI+Y2hhcmdlKCk8L3RleHQ+Cjx0ZXh0IHg9IjYyOCIgeT0iODYiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij5jYXJkX251bWJlcjwvdGV4dD4KPHRleHQgeD0iNjI4IiB5PSIxMDQiIGZpbGw9IiM1ZDZiN2EiIGZvbnQtZmFtaWx5PSJKZXRCcmFpbnMgTW9ubywgU0YgTW9ubywgTWVubG8sIG1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiIgZm9udC13ZWlnaHQ9IjQwMCIgdGV4dC1hbmNob3I9InN0YXJ0Ij50aGUgQ3VzdG9tZXI8L3RleHQ+Cjwvc3ZnPg=="
-alt="Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it." /></p>
-<p class="caption">Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.</p>
+alt="Figure 12.1. The object shows a named, read-only view; nothing else of the object is reachable through it." /></p>
+<p class="caption">Figure 12.1. The object shows a named, read-only view; nothing else of the object is reachable through it.</p>
 
 <ul>
 <li><code>shows BusinessCard { full_name is string { … } }</code>
@@ -11413,7 +11413,7 @@ and <code>card::initials</code>. It cannot call <code>charge</code>,
 read <code>card_number</code>, or turn the view back into a
 <code>Customer</code>.</li>
 </ul>
-<p>Caps are the object-oriented answer to "I need a getter for this one
+<p>Views are the object-oriented answer to "I need a getter for this one
 caller". The answer is not to open the field to everyone, but to grant a
 named, typed view to whoever is handed it.</p>
 <h3 id="binding-selected-fields">Binding selected fields</h3>
@@ -11426,21 +11426,21 @@ binds <code>initials</code> under its own name. Both locals have the
 computed fields' types. If the first read throws, the second never runs.
 To read just one field of a stored view, write
 <code>let (:initials) = card;</code>.</p>
-<p>The cap keeps its owner alive exactly as in separate reads through a
-local view. Only fields of that cap can be selected. A private field
+<p>The view keeps its owner alive exactly as in separate reads through a
+local view. Only fields of that view can be selected. A private field
 such as <code>card_number</code> is inaccessible. Repeating a field or a
 local name is an error. To read two cards in the same scope, use
 different aliases for their fields.</p>
 <h3 id="inside-the-object-or-beside-it">Inside the object or beside
 it</h3>
-<p class="lead-in">A cap is usually declared inside its object, as above. It can also be
-declared at module scope, beside an object of the same module. Its body
-then names the owner's fields through the owner type,
+<p class="lead-in">A view is usually declared inside its object, as above. It can also
+be declared at module scope, beside an object of the same module. Its
+body then names the owner's fields through the owner type,
 <code>Box::label</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_outside v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap declared beside its object, in the object&#x27;s module: the body names</span>
-<span class="c">// the owner&#x27;s fields through the owner type. A generic owner&#x27;s cap takes the</span>
+<span class="c">// A view declared beside its object, in the object&#x27;s module: the body names</span>
+<span class="c">// the owner&#x27;s fields through the owner type. A generic owner&#x27;s view takes the</span>
 <span class="c">// owner&#x27;s type arguments.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
@@ -11467,26 +11467,26 @@ main() <span class="k">is</span> int {
 
 <p class="lead-in">Output:</p>
 <pre class="text"><code>[answer]</code></pre>
-<p>Both forms share one namespace, so an object cannot have two caps of
-the same name. An imported object cannot be given a cap: only the module
-that owns an object decides what it shows. A cap of a generic object
-takes the object's type parameters. It is written <code>Box::Tag</code>
-where it is declared and <code>Box&lt;int&gt;::Tag</code> where it is
-used.</p>
-<h3 id="what-a-cap-field-may-do">What a cap field may do</h3>
-<p>A cap field's body is an ordinary Okkama block, with local bindings,
+<p>Both forms share one namespace, so an object cannot have two views of
+the same name. An imported object cannot be given a view: only the
+module that owns an object decides what it shows. A view of a generic
+object takes the object's type parameters. It is written
+<code>Box::Tag</code> where it is declared and
+<code>Box&lt;int&gt;::Tag</code> where it is used.</p>
+<h3 id="what-a-view-field-may-do">What a view field may do</h3>
+<p>A view field's body is an ordinary Okkama block, with local bindings,
 <code>if</code>, <code>match</code>, <code>confirm</code> and errors. It
 reads the owner's private fields by name. Three things are missing on
 purpose.</p>
 <ul>
 <li><p class="lead-in">There is no <code>self</code>, not even inside a nested anonymous
 action, so the body cannot call the owner's actions. Writing
-<code>self.norm()</code> in a cap is an error:</p>
+<code>self.norm()</code> in a view is an error:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_self v1.<span class="n">0.0</span>;
 
 </li>
 </ul>
-<p><span class="c">// A cap body has no <code>self</code> and cannot
+<p><span class="c">// A view body has no <code>self</code> and cannot
 call the owner's actions.</span> <span class="k">object</span>
 <span class="t">Point</span> { <span class="k">has</span> x, y
 <span class="k">is</span> int; <span class="t">Point</span>(:x, :y);
@@ -11498,23 +11498,23 @@ norm() <span class="k">is</span> int { x * x + y * y; } shows
 <span class="n">2</span>)::<span class="t">Shown</span>::norm;
 }</code></pre></p>
 <p class="lead-in">The compiler answers:</p>
-<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field</code></pre>
+<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a view field</code></pre>
 <ul>
-<li>A field cannot name the cap's other fields. Each field stands on the
-owner alone.</li>
+<li>A field cannot name the view's other fields. Each field stands on
+the owner alone.</li>
 <li>A field is synchronous: there is no <code>await</code>. It may still
 return a Future it makes explicitly.</li>
 </ul>
-<p>A cap cannot write fields or stage a successor. It may call actions
+<p>A view cannot write fields or stage a successor. It may call actions
 of the objects its owner holds, as <code>Report</code> below calls
 <code>hits.value()</code>.</p>
 <h3 id="every-read-computes">Every read computes</h3>
-<p class="lead-in">Acquiring a cap evaluates the owner expression once. Every read of a
+<p class="lead-in">Acquiring a view evaluates the owner expression once. Every read of a
 field runs its body again, and nothing is cached, neither a value nor an
 error:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_reads v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap computes on every read: nothing is cached, neither a value nor an</span>
+<span class="c">// A view computes on every read: nothing is cached, neither a value nor an</span>
 <span class="c">// error.</span>
 <span class="k">import</span> <span class="s">&quot;async/atomic&quot;</span> <span class="k">take</span> <span class="t">Atomic</span>;
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -11555,19 +11555,19 @@ no share yet
 2 hits
 50</code></pre>
 <p>The first read of <code>share</code> throws <code>NoHits.none</code>,
-and the read after two hits returns 50. A cap is a view, not a copy. A
-field whose answer is expensive belongs in an action, where
+and the read after two hits returns 50. A view does not copy its owner.
+A field whose answer is expensive belongs in an action, where
 <code>once let</code> (Section 13.13) can keep it.</p>
-<h3 id="a-cap-keeps-its-owner-whole">A cap keeps its owner whole</h3>
-<p class="lead-in">A cap holds its owner, the whole object with everything it owns,
-including resources in its fields. For ownership (Section 11.5) a cap is
-its owner. A cap of a fresh object that an action returns moves the
-object to the caller. A cap of an object that a scope already owns
+<h3 id="a-view-keeps-its-owner-whole">A view keeps its owner whole</h3>
+<p class="lead-in">A view holds its owner, the whole object with everything it owns,
+including resources in its fields. For ownership (Section 11.5) a view
+is its owner. A view of a fresh object that an action returns moves the
+object to the caller. A view of an object that a scope already owns
 borrows it, like an alias:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_owner v1.<span class="n">0.0</span>;
 
-<span class="c">// For ownership a cap is its owner: a cap of a fresh object moves the</span>
-<span class="c">// object, resources and all, to whoever receives it; a cap of an object a</span>
+<span class="c">// For ownership a view is its owner: a view of a fresh object moves the</span>
+<span class="c">// object, resources and all, to whoever receives it; a view of an object a</span>
 <span class="c">// scope already owns borrows it.</span>
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -11612,14 +11612,15 @@ close bob
 after inner
 close ada</code></pre>
 <p><code>ada</code>'s log is closed when <code>main</code> ends, because
-her account came to <code>main</code> inside the cap. <code>bob</code>'s
-log is closed when the inner block that owns his account ends.</p>
-<p class="lead-in">A cap is also bound to the version it was taken from. A successor
-(Chapter 13) is a new version, with caps of its own:</p>
+her account came to <code>main</code> inside the view.
+<code>bob</code>'s log is closed when the inner block that owns his
+account ends.</p>
+<p class="lead-in">A view is also bound to the version it was taken from. A successor
+(Chapter 13) is a new version, with views of its own:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_snapshot v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap stays bound to the version of the object it was taken from; a</span>
-<span class="c">// successor has caps of its own.</span>
+<span class="c">// A view stays bound to the version of the object it was taken from; a</span>
+<span class="c">// successor has views of its own.</span>
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
 
 <span class="k">object</span> <span class="t">Order</span> {
@@ -11649,22 +11650,22 @@ main() <span class="k">is</span> int {
 #7 paid</code></pre>
 <p><code>before</code> still reads the open order after
 <code>settled()</code> made the paid one.</p>
-<h3 id="what-a-cap-is-not">What a cap is not</h3>
-<p>A cap's type is exact. Locals, parameters, results, fields,
+<h3 id="what-a-view-is-not">What a view is not</h3>
+<p>A view's type is exact. Locals, parameters, results, fields,
 collections, generics, closures and Futures keep
-<code>Customer::BusinessCard</code> as it is. A cap cannot be boxed as
-<code>any</code>. Nothing turns a cap back into its owner: there is no
+<code>Customer::BusinessCard</code> as it is. A view cannot be boxed as
+<code>any</code>. Nothing turns a view back into its owner: there is no
 conversion, and no pattern or reflection reaches the owner through
 it.</p>
-<p class="lead-in">A cap has no equality, no ordering and no hashing, so it cannot be a
+<p class="lead-in">A view has no equality, no ordering and no hashing, so it cannot be a
 map key. Neither can anything that holds one: comparing an object with a
-cap field, or an array of such objects, is refused too, and the message
-walks the path to the cap,
-<code>Cannot compare @Holder and @Holder: @Holder → Holder.v → Owner::View is a cap</code>.
-A cap is not formatted or serialized automatically:</p>
+view field, or an array of such objects, is refused too, and the message
+walks the path to the view,
+<code>Cannot compare @Holder and @Holder: @Holder → Holder.v → Owner::View is a view</code>.
+A view is not formatted or serialized automatically:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/cap_compare v1.<span class="n">0.0</span>;
 
-<span class="c">// A cap has no equality: two views are not values to compare.</span>
+<span class="c">// A view has no equality: two views are not values to compare.</span>
 <span class="k">object</span> <span class="t">Point</span> {
     <span class="k">has</span> x, y <span class="k">is</span> int;
     <span class="t">Point</span>(:x, :y);
@@ -11677,14 +11678,14 @@ main() <span class="k">is</span> int {
 }</code></pre>
 
 <p class="lead-in">The compiler answers:</p>
-<pre class="text"><code>12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a cap</code></pre>
-<p>A cap cannot become a role, have constructors, actions,
-<code>has</code> fields or nested caps, or be constructed by hand. It is
-an interface boundary and nothing more. It promises no secrecy against
-code that holds the full object, no purity, since a field may call
-actions of objects the owner holds, and no revocation: a cap handed out
-stays readable as long as it lives.</p>
-<h3 id="cap-role-or-hidden-action">Cap, role or hidden action</h3>
+<pre class="text"><code>12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a view</code></pre>
+<p>A view cannot become a role, have constructors, actions,
+<code>has</code> fields or nested views, or be constructed by hand. It
+is an interface boundary and nothing more. It promises no secrecy
+against code that holds the full object, no purity, since a field may
+call actions of objects the owner holds, and no revocation: a view
+handed out stays readable as long as it lives.</p>
+<h3 id="view-role-or-hidden-action">View, role or hidden action</h3>
 <p class="lead-in">Three tools look alike.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -11706,26 +11707,26 @@ stays readable as long as it lives.</p>
 <td>the role, for every implementation</td>
 </tr>
 <tr class="odd">
-<td>cap</td>
+<td>view</td>
 <td>what this object shows to whoever it hands it</td>
 <td>the object, for one view</td>
 </tr>
 </tbody>
 </table></div>
 <p>A role is behaviour that many objects provide; a caller holding a
-role does not know which object it holds. A cap belongs to one object
+role does not know which object it holds. A view belongs to one object
 and shows its state; the caller knows exactly whose view it reads. A
 hidden action is not seen at all.</p>
 <p>The standard library follows one rule (Chapter 22): <strong>an object
-reveals itself through a cap</strong>. It declares about 130 caps, named
-for the part they show: <code>page::Head::status</code>,
+reveals itself through a view</strong>. It declares about 130 views,
+named for the part they show: <code>page::Head::status</code>,
 <code>date::Calendar::year</code>, <code>range::Bounds::start</code>,
-<code>duration::Span::seconds</code>. A cap holds facts that are already
-computed, or that are trivial to compute, such as a parsed part of a URL
-or a date's year. Anything that is work stays an action:
+<code>duration::Span::seconds</code>. A view holds facts that are
+already computed, or that are trivial to compute, such as a parsed part
+of a URL or a date's year. Anything that is work stays an action:
 <code>file.text()</code> reads a file and <code>response.body()</code>
-reads a body, so neither is a cap.</p>
-<h3 id="caps-elsewhere">Caps elsewhere</h3>
+reads a body, so neither is a view.</p>
+<h3 id="views-elsewhere">Views elsewhere</h3>
 <p>Most languages answer "show this caller a few facts" with accessors
 that everyone can call. A Java record gives every component a public
 accessor [<a href="#ref-jep395">Bierman 2021</a>]. A Kotlin data class
@@ -11741,10 +11742,11 @@ the rest [<a href="#ref-tscompat">TypeScript Handbook</a>].</p>
 <p>Object-capability languages take another view of what a reference
 means: holding one <em>is</em> the authority to use it, and a narrower
 facet is a separate object that forwards only some requests [<a
-href="#ref-miller2006">Miller 2006</a>]. An Okkama cap is closer to such
-a facet than to a getter. It is a separate, nominal type, the holder
-cannot widen it, and the owner chooses what it shows. It is not an
-authority boundary, though: a cap shows state and grants no actions.</p>
+href="#ref-miller2006">Miller 2006</a>]. An Okkama view is closer to
+such a facet than to a getter. It is a separate, nominal type, the
+holder cannot widen it, and the owner chooses what it shows. It is not
+an authority boundary, though: a view shows state and grants no
+actions.</p>
 <h2 id="129-objects-are-values"><span class="num">12.9</span> Objects are values</h2>
 <p>Two <code>Cash</code> objects with the same fields are equal:
 <code>Cash(1, 0) == Cash(1, 0)</code> is <code>true</code> in the
@@ -11764,7 +11766,7 @@ with a role field is not comparable either, and the compiler names the
 path,
 <code>Cannot compare Basket and Basket: Basket.order → Order.pricing → Pricing is a role</code>.
 A field of type <code>any</code> does the same
-(<code>Box.v → any is opaque</code>), and so does a cap (§12.8).</p>
+(<code>Box.v → any is opaque</code>), and so does a view (§12.8).</p>
 <p>That matches how immutable objects are used. A value that cannot
 change is characterised by what it holds. Two copies of the same amount
 of money are the same amount, wherever they were made. It also makes
@@ -11773,7 +11775,7 @@ card's fields, ordered by them, so
 <code>more[Card(10, Suit.hearts)]</code> finds an entry made with
 another <code>Card</code> of the same rank and suit. A key object must
 be a value through and through: every field a scalar, an enum or another
-such object, and no <code>destroy</code> and no caps.
+such object, and no <code>destroy</code> and no views.
 <code>%Tagged:int</code> for an object with a
 <code>tags is @string</code> field is rejected:
 <code>Map key type Tagged cannot be a key: field "tags" is @string</code>.
@@ -13727,9 +13729,8 @@ href="#ref-saltzer1975">Saltzer 1975</a>]. A function that receives a
 <code>Labelled</code> can print a label. It cannot learn the balance,
 even with a cast, because the language has no cast to try.</p>
 <p>A role limits what a holder may <em>do</em>. To let a holder only
-<em>see</em> part of an object's state, the object grants a cap instead
-(Section 12.8): a named view of computed fields, with no actions at
-all.</p>
+<em>see</em> part of an object's state, the object shows a view (Section
+12.8) with computed fields and no actions.</p>
 <p class="lead-in">Exceptions do not reopen the restriction either. Objects cannot do
 <code>Error</code>:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/object_error v1.<span class="n">0.0</span>;
@@ -14792,8 +14793,8 @@ test fails at run time:</p>
 <li><code>test.is(actual, expected)</code> and
 <code>test.isnt(actual, expected)</code> use the language's structural
 equality, deep through collections and objects, with its limits: a value
-that holds a role, a cap or <code>any</code> is refused at compile time,
-as <code>==</code> refuses it (Section 4.7);</li>
+that holds a role, a view or <code>any</code> is refused at compile
+time, as <code>==</code> refuses it (Section 4.7);</li>
 <li><code>test.close(actual, expected, tolerance)</code> compares two
 floats: they pass when equal or no further apart than the tolerance, and
 a NaN is never close;</li>
@@ -17270,7 +17271,7 @@ square as a <code>Shape</code>.</p>
 <h3 id="a-parameter-that-a-body-compares">A parameter that a body
 compares</h3>
 <p class="lead-in">Equality is a static rule (Section 4.7): values of a role type,
-<code>any</code>, caps and opaque handles do not compare, at any depth.
+<code>any</code>, views and opaque handles do not compare, at any depth.
 A generic body does not know its <code>T</code>, so the rule is checked
 where <code>T</code> is known, at the specialization. When a declaration
 compares values whose type contains a parameter (with <code>==</code> or
@@ -17369,7 +17370,8 @@ types</td>
 <tr class="odd">
 <td><code>Generic parameter "T" for object "X" is compared (…): Cannot compare …</code></td>
 <td>a parameter that the declaration compares got a type that does not
-compare (a role, <code>any</code>, a cap, or something holding one)</td>
+compare (a role, <code>any</code>, a view, or something holding
+one)</td>
 <td>compare what the role declares, or use a concrete type</td>
 </tr>
 <tr class="even">
@@ -19412,7 +19414,7 @@ hidden type crosses only under a public one: a role it does,
 (Chapter 14), so outside code holds only the view.</li>
 <li><strong>Public signatures cannot name hidden types.</strong>
 Parameters and results of public actions, constructor parameters, role
-signatures, enum payloads, generic arguments and bounds, cap fields and
+signatures, enum payloads, generic arguments and bounds, view fields and
 the types of public constants are all public. Any of them that names or
 holds a hidden type is an error at the declaration:
 <code>const DEFAULT = [Secret.a];</code> must be
@@ -23680,18 +23682,18 @@ Lieberherr and Holland [<a href="#ref-lieberherr1989">Lieberherr
 Elegant Objects [<a href="#ref-bugayenko2016">Bugayenko 2016</a>].</li>
 <li><strong>An object knows what it gives, and in what form.</strong> A
 caller never wraps an answer in a decoder or a formatter to use it. A
-captured process answers its output as text through a cap,
+captured process answers its output as text through a view,
 <code>done::Captured::output</code>, and as exact bytes through another,
 <code>done::Bytes::output</code>; an instant answers
 <code>instant.string()</code>; a date answers
 <code>date.days_until(other)</code>. Decoders and formatters still exist
 for the rare explicit case, and the object uses them inside its own
 actions.</li>
-<li><strong>An object reveals itself through a cap</strong> (Section
-12.8). What callers may see of an object is a cap of computed fields,
+<li><strong>An object reveals itself through a view</strong> (Section
+12.8). What callers may see of an object is a view of computed fields,
 named for the part it shows: <code>page::Head::status</code>,
 <code>date::Calendar::year</code>, <code>range::Bounds::start</code>. A
-cap holds only what is already computed or trivially computable; work —
+view holds only what is already computed or trivially computable; work —
 opening a stream, parsing a body — stays an action:
 <code>file.text()</code>, <code>response.body()</code>.</li>
 <li><strong>Constructors bind; actions compute.</strong> A constructor
@@ -24147,7 +24149,7 @@ answers with a field read becomes an object with an action:
 name and to find, and <code>okkama man</code> is part of the answer to
 the finding.</li>
 <li><strong>Less familiar shapes.</strong> A programmer arriving from
-Java looks for <code>getStatus()</code> and finds a cap,
+Java looks for <code>getStatus()</code> and finds a view,
 <code>page::Head::status</code>, or an action named for its answer. The
 shape is learnt once, but it is learnt.</li>
 <li><strong>Renames have a price.</strong> Making one name mean one
@@ -24336,7 +24338,7 @@ already given the earlier records when it meets a mistake.</p>
 <h3 id="addresses-url">Addresses: <code>url</code></h3>
 <pre class="okkama"><code><span class="k">module</span> bible/url v1.<span class="n">0.0</span>;
 
-<span class="c">// A URL taken apart through its cap, its query read by name, and a relative</span>
+<span class="c">// A URL taken apart through its view, its query read by name, and a relative</span>
 <span class="c">// reference resolved against it (RFC 3986).</span>
 <span class="k">import</span> <span class="s">&quot;url/value&quot;</span> <span class="k">take</span> <span class="t">ParsedUrl</span>;
 <span class="k">import</span> <span class="s">&quot;url/query&quot;</span> <span class="k">take</span> <span class="t">ParsedQuery</span>;
@@ -24361,7 +24363,7 @@ lang en, v 2
 https://ada@example.org:8443/docs/api/ref
 https://ada@example.org:8443/</code></pre>
 <p><code>ParsedUrl(text).parts()</code> takes a URL apart without
-changing it, and the parts are read through a cap (Section 12.8):
+changing it, and the parts are read through a view (Section 12.8):
 <code>page::Parts::host</code> is a <code>Maybe&lt;string&gt;</code>,
 because a URL may have no host. The query is a separate object, read by
 name. <code>resolved</code> follows RFC 3986: <code>../api/ref</code>
@@ -29103,7 +29105,7 @@ href="#ref-kotlininheritance">Kotlin documentation</a>]</td>
 <td><code>pub</code> fields, methods</td>
 <td>record fields, export lists</td>
 <td>record fields, abstract types</td>
-<td>caps the object grants (Section 12.8)</td>
+<td>views the object shows (Section 12.8)</td>
 </tr>
 <tr class="even">
 <td>Failures</td>
@@ -29580,10 +29582,10 @@ neither constructor accepts a negative initial balance.</li>
 </ul>
 <p>What the port did not need: getters (<code>shown()</code> is the one
 question the program asks; a caller that needed a few facts would get a
-cap, Section 12.8), a <code>final</code> keyword (every field is final),
-and a check that <code>owner</code> is not null (a <code>string</code>
-cannot be absent). The port is about as long as the original; it says
-more about what can happen.</p>
+view, Section 12.8), a <code>final</code> keyword (every field is
+final), and a check that <code>owner</code> is not null (a
+<code>string</code> cannot be absent). The port is about as long as the
+original; it says more about what can happen.</p>
 <h2 id="2615-what-the-comparison-shows"><span class="num">26.15</span> What the comparison shows</h2>
 <p>Three things stand out.</p>
 <ul>
@@ -29940,7 +29942,7 @@ parser enforces case by position, with three classes.</p>
 <pre class="text"><code>WORD       = ( letter | &quot;_&quot; ) { letter | digit | &quot;_&quot; } ;   (* ASCII only *)
 LOWER_NAME = ( &quot;a&quot;…&quot;z&quot; | &quot;_&quot; ) { letter | digit | &quot;_&quot; } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = &quot;A&quot;…&quot;Z&quot; { letter | digit | &quot;_&quot; } ;            (* objects, roles, enums, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)</code></pre>
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, view and view-field names: any case *)</code></pre>
 <p>A standalone <code>_</code> cannot name a binding or parameter;
 <code>_name</code> and wildcard/remainder patterns remain valid.</p>
 <ul>
@@ -29981,7 +29983,7 @@ something only in one position:</p>
 </tr>
 <tr class="even">
 <td><code>shows</code></td>
-<td>starts a capability when another identifier follows</td>
+<td>starts a view declaration when another identifier follows</td>
 </tr>
 <tr class="odd">
 <td><code>once</code></td>
@@ -30110,7 +30112,7 @@ declarations."). A standard-library path such as
 <code>std.io.stdout.Stdout()</code> is an ordinary expression (A.4), not
 an import form.</p>
 <pre class="text"><code>module_item = [ &quot;hidden&quot; ] ( object_decl | role_decl | enum_decl | const_decl )
-            | external_cap
+            | external_view
             | test_decl
             | native_decl
             | main_decl ;
@@ -30129,14 +30131,14 @@ object_body   = &quot;{&quot; { object_member } &quot;}&quot; ;
 delegation_group = &quot;by&quot; LOWER_NAME &quot;{&quot; delegated { delegated } &quot;}&quot; ;
 delegated = [ &quot;hidden&quot; ] [ &quot;async&quot; ] LOWER_NAME parameter_list &quot;is&quot; result &quot;;&quot; ;
 object_member = delegation_group | has_decl | constructor | action_decl | &quot;hidden&quot; action_decl
-              | cap_decl | destroy_decl | test_decl ;
+              | view_decl | destroy_decl | test_decl ;
 has_decl      = &quot;has&quot; LOWER_NAME { &quot;,&quot; LOWER_NAME } [ &quot;is&quot; type ] [ &quot;=&quot; expression ] &quot;;&quot; ;
 destroy_decl  = [ &quot;async&quot; ] &quot;destroy&quot; block ;</code></pre>
 <ul>
 <li>An object header takes no parameters: "Object headers do not accept
 parameters in v1.0."</li>
 <li><code>hidden</code> may stand only before an action. Before a
-constructor, a field, a cap, <code>destroy</code> or a test it is a
+constructor, a field, a view, <code>destroy</code> or a test it is a
 syntax error. <code>hidden(</code> is an action named
 <code>hidden</code>, and <code>has(</code> is an action named
 <code>has</code>.</li>
@@ -30184,11 +30186,11 @@ variadic.</li>
 payloads, natives (syntax error), and actions with a variadic
 parameter.</li>
 </ul>
-<h3 id="caps">Caps</h3>
-<pre class="text"><code>cap_decl     = &quot;shows&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
-external_cap = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
-cap_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
-<p>Inside an external cap, <code>Owner::field</code> reads a private
+<h3 id="views">Views</h3>
+<pre class="text"><code>view_decl     = &quot;shows&quot; BINDING &quot;{&quot; { view_field } &quot;}&quot; ;               (* inside an object *)
+external_view = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { view_field } &quot;}&quot; ;     (* at module scope *)
+view_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
+<p>Inside an external view, <code>Owner::field</code> reads a private
 field of the owner.</p>
 <h3 id="roles-fakes-and-enums">Roles, fakes and enums</h3>
 <pre class="text"><code>role_decl   = &quot;role&quot; TYPE_NAME [ generic_params ] &quot;{&quot; { role_member } &quot;}&quot; ;
@@ -30196,7 +30198,7 @@ role_member = signature | fake_decl | test_decl ;
 signature   = [ &quot;async&quot; ] LOWER_NAME parameter_list &quot;is&quot; result &quot;;&quot; ;
 fake_decl   = &quot;fake&quot; object_body ;</code></pre>
 <p class="lead-in">Role type parameters cannot have bounds: "Generic bounds are
-currently supported only on object declarations." A cap in a role or a
+currently supported only on object declarations." A view in a role or a
 fake is an error. A fake body uses the object-member grammar without the
 constructor-name check.</p>
 <pre class="text"><code>enum_decl = &quot;enum&quot; TYPE_NAME [ generic_params ] [ &quot;is&quot; TYPE_NAME ] &quot;=&quot;
@@ -30232,7 +30234,7 @@ type_param     = TYPE_NAME [ &quot;:&quot; type ] ;                          (* 
 <p>A parameter may not repeat or shadow the declaration's own name.</p>
 <h2 id="a3-statements"><span class="num">A.3</span> Statements</h2>
 <pre class="text"><code>block     = &quot;{&quot; { statement } &quot;}&quot; ;
-statement = let_stmt | cap_bindings | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | view_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;</code></pre>
@@ -30241,8 +30243,8 @@ an expression statement, a compact <code>if</code> or a stub
 <code>...</code>. <code>if</code>, <code>match</code>, <code>loop</code>
 and <code>try</code> statements take one optional <code>;</code>.</p>
 <pre class="text"><code>let_stmt       = &quot;let&quot; BINDING [ &quot;is&quot; type ] &quot;=&quot; expression [ &quot;else&quot; let_exit ] &quot;;&quot; ;
-cap_bindings   = &quot;let&quot; &quot;(&quot; cap_binding { &quot;,&quot; cap_binding } [ &quot;,&quot; ] &quot;)&quot; &quot;=&quot; expression &quot;;&quot; ;
-cap_binding    = &quot;:&quot; BINDING [ &quot;as&quot; BINDING ] ;
+view_bindings   = &quot;let&quot; &quot;(&quot; view_binding { &quot;,&quot; view_binding } [ &quot;,&quot; ] &quot;)&quot; &quot;=&quot; expression &quot;;&quot; ;
+view_binding    = &quot;:&quot; BINDING [ &quot;as&quot; BINDING ] ;
 let_exit       = &quot;next&quot; | &quot;last&quot; [ expression ] | &quot;return&quot; [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = &quot;once&quot; let_stmt ;                  (* checker: only at top level of an object&#39;s action *)
 rebind         = BINDING &quot;=&quot; expression [ &quot;if&quot; expression ] &quot;;&quot; ;       (* local rebind, or constructor field bind: the names a binding takes *)
@@ -30554,7 +30556,7 @@ another type.</li>
 an action result marker."</li>
 <li>Type arguments take no trailing comma.</li>
 <li><code>ns.Name</code> names a type through an import namespace.
-<code>Owner::Cap</code> and <code>Box&lt;int&gt;::Tag</code> name cap
+<code>Owner::View</code> and <code>Box&lt;int&gt;::Tag</code> name view
 types.</li>
 <li>The built-in names are ordinary identifiers that the checker
 resolves: <code>int</code>, <code>float</code>, <code>rat</code>,
@@ -30595,7 +30597,7 @@ parameters (A.2).</li>
 </tr>
 <tr class="even">
 <td><code>Customer::BusinessCard</code></td>
-<td>cap type</td>
+<td>view type</td>
 </tr>
 </tbody>
 </table></div>
@@ -30974,7 +30976,7 @@ convert.</p>
 <p><code>contains</code>, <code>index_of</code> and <code>-</code>
 compare with <code>==</code>, so they take only elements that compare:
 on an array of a role, or of anything that holds a role,
-<code>any</code> or a cap, they are refused at compile time, as
+<code>any</code> or a view, they are refused at compile time, as
 <code>==</code> is (<code>Cannot compare R and R: R is a role</code>,
 Section 4.7).</p>
 <h2 id="b5-maps-kv"><span class="num">B.5</span> Maps <code>%K:V</code></h2>
@@ -33160,7 +33162,7 @@ when it returns, unless it returns it (§11.5).</p>
 value, <code>(value is int) is int { value * 2; }</code>. It captures
 values, not variables (§18.1), and may be async (§18.7).</p>
 <p><strong>any</strong> — An opaque common type for admissible values
-(excluding direct action values, futures, caps and native handles). A
+(excluding direct action values, futures, views and native handles). A
 value put into <code>any</code> becomes an opaque box: it can be stored
 and passed on, but not narrowed back to what it was, and it does not
 compare with <code>==</code> (§4.6, §4.7).</p>
@@ -33204,9 +33206,6 @@ B).</p>
 <p><strong>Cancelled</strong> — The built-in failure that
 <code>await</code> throws for a future whose cancellation has finished
 (§20.5).</p>
-<p><strong>cap</strong> — A named contract of computed fields that an
-object grants: a read-only view, acquired with <code>object::Cap</code>
-and read with <code>card::field</code> (§12.8).</p>
 <p><strong>Cell</strong> — <code>cell</code>'s
 <code>Cell&lt;T&gt;</code>: a mutable container confined to synchronous
 code. It cannot be a field and cannot be used in async code
@@ -33394,11 +33393,15 @@ failure into a <code>Maybe</code> (<code>try?</code>) or into a panic
 state, where each transition returns the role of the next state
 (§14.5).</p>
 <p><strong>value object</strong> — An object whose fields are scalars,
-enums or other value objects, with no <code>destroy</code> and no caps.
+enums or other value objects, with no <code>destroy</code> and no views.
 It compares by its fields and can be a map key (§12.9).</p>
 <p><strong>variadic parameter</strong> — A last parameter
 <code>values is ...T</code> that takes zero or more positional
 arguments, unpacked with <code>values...</code> (§13.4).</p>
+<p><strong>view</strong> — A named set of read-only computed fields. An
+object declares a view with <code>shows Card { … }</code>. Use
+<code>object::Card</code> to obtain it and <code>card::field</code> to
+read it (§12.8).</p>
 <p><strong>void</strong> — The marker for an action that returns no
 value. It is not a type (§13.1).</p>
 <div class="tailpiece"><img class="drollery" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTIwIiB3aWR0aD0iMjAwIiBoZWlnaHQ9IjEyMCI+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTIyLDEwMCBDOCw5OCA4LDExMiAyMCwxMTAgQzQ4LDEwMiAxNTIsMTE0IDE4MCwxMDYgQzE5MiwxMDIgMTkyLDExNiAxNzgsMTE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzZjhmNmIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjAgMTA2KSByb3RhdGUoLTE1MCkgc2NhbGUoMC41NSAwLjU1KSI+PHBhdGggZD0iTTAsMCBDLTQsLTMgLTksLTMgLTksLTggQy05LC0xMiAtNCwtMTIgMCwtMTYgQzQsLTEyIDksLTEyIDksLTggQzksLTMgNCwtMyAwLDBaIiBmaWxsPSIjYjMyNjFlIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMCwtMSBMMCwtMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDAgMTEwKSByb3RhdGUoMTUwKSBzY2FsZSgwLjU1IDAuNTUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwMCAxMTApIHJvdGF0ZSgxODApIHNjYWxlKDAuNSAwLjUpIj48cGF0aCBkPSJNMCwwIEMtNCwtMyAtOSwtMyAtOSwtOCBDLTksLTEyIC00LC0xMiAwLC0xNiBDNCwtMTIgOSwtMTIgOSwtOCBDOSwtMyA0LC0zIDAsMFoiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0wLC0xIEwwLC0xMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjxjaXJjbGUgY3g9IjIwIiBjeT0iMTA0IiByPSIyLjIiIGZpbGw9IiNjOWEyMjciIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwLjgiLz48Y2lyY2xlIGN4PSIxODAiIGN5PSIxMDkiIHI9IjIuMiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYyIDEwNCkgc2NhbGUoMC44MiAwLjgyKSI+PHBhdGggZD0iTS05LC0zNCBMLTExLC0yIEwtMywtMiBMLTEsLTMwWiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTksLTM0IEwxMSwtMiBMMywtMiBMMSwtMzBaIiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTksLTI4IGw2LDEgTS0xMCwtMjAgbDYsMSBNLTEwLC0xMiBsNiwxIE00LC0yNyBsNiwtMSBNNCwtMTkgbDYsLTEgTTQsLTExIGw2LC0xIiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTEzLC0zIEwtMiwtMyBMLTEsMSBMLTE0LDFaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEzLC0zIEwyLC0zIEwxLDEgTDE0LDFaIiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xNSwtNjIgTDE1LC02MiBMMTgsLTMwIEwxMiwtMjYgTDAsLTMwIEwtMTIsLTI2IEwtMTgsLTMwWiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0yLC01OCBMMiwtNTggTDIsLTUwIEw4LC01MCBMOCwtNDYgTDIsLTQ2IEwyLC0zNCBMLTIsLTM0IEwtMiwtNDYgTC04LC00NiBMLTgsLTUwIEwtMiwtNTBaIiBmaWxsPSIjYzlhMjI3IiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xNSwtNDQgTDE1LC00NCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzlhMjI3IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTS0xMCwtNjQgTC0xMCwtODIgUS0xMCwtOTAgMCwtOTAgUTEwLC05MCAxMCwtODIgTDEwLC02NFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tOSwtNzggTDksLTc4IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNLTEsLTc0IEwtMSwtNjYgTTMsLTc0IEwzLC02NiBNNywtNzQgTDcsLTY3IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMCwtOTAgTDAsLTY0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMC44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMCwtOTAgQy00LC0xMDAgNCwtMTA2IDEyLC0xMDIgQzYsLTEwMCA0LC05NiA0LC05MFoiIGZpbGw9IiNiMzI2MWUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMjcsLTU4IEwtOSwtNTggTC05LC00NCBRLTksLTMwIC0xOCwtMjQgUS0yNywtMzAgLTI3LC00NFoiIGZpbGw9IiMyYTRkOWIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMjMsLTUyIEwtMTMsLTUyIEwtMTgsLTQwWiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xNCwtNTggQzIwLC02MCAyNCwtNjQgMjYsLTcwIEwyMiwtNzIgQzIwLC02NyAxNywtNjMgMTIsLTYyWiIgZmlsbD0iI2IzMjYxZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSItNzIiIHI9IjIuNiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuMSIvPjxwYXRoIGQ9Ik0yNCwtNzQgTDM2LC0xMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yNCwtNzQgTDM2LC0xMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xOSwtNzcgTDMwLC03MSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGNpcmNsZSBjeD0iMjMiIGN5PSItNzEiIHI9IjEuNiIgZmlsbD0iI2M5YTIyNyIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjAuOCIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDAgMTA1KSBzY2FsZSgtMS4zNSAxLjM1KSI+PHBhdGggZD0iTS0yNCwwIEMtMjQsLTQgLTE0LC02IDYsLTYgQzE2LC02IDIyLC0xMiAyNiwtMjIgTDI5LC0yMSBDMjcsLTEwIDI0LC0yIDMwLDBaIiBmaWxsPSIjZmJmN2VjIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMjQsLTE5IEwyMiwtMzQgTTI3LC0yMCBMMzAsLTM0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSIyMiIgY3k9Ii0zNSIgcj0iMS44IiBmaWxsPSIjMmIxZDEyIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMCIvPjxjaXJjbGUgY3g9IjMwIiBjeT0iLTM1IiByPSIxLjgiIGZpbGw9IiMyYjFkMTIiIHN0cm9rZT0iIzJiMWQxMiIgc3Ryb2tlLXdpZHRoPSIwIi8+PGNpcmNsZSBjeD0iLTIiIGN5PSItMjAiIHI9IjE2IiBmaWxsPSIjYzg4YTJiIiBzdHJva2U9IiMyYjFkMTIiIHN0cm9rZS13aWR0aD0iMS44Ii8+PHBhdGggZD0iTS0yLC0yMCBtMCwwIGM0LDAgNSw0IDIsNiBjLTQsMyAtMTAsMCAtOSwtNiBjMSwtOCAxMiwtMTEgMTcsLTQgYzYsOCAwLDE5IC0xMCwxOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmIxZDEyIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9nPjwvc3ZnPgo=" alt=""></div><h1 class="appendix" id="appendix-e-references" data-running="Appendix E · References"><small>Appendix E</small>References</h1>

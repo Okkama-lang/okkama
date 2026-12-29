@@ -932,7 +932,7 @@ fn a_section_of_a_guide_prints_by_its_number() {
     let language = LONG[0].1;
     let (_, declarations, _) = agents(&["language", "3"]);
     // The whole chapter stays available, and says how to read it in pieces.
-    assert!(declarations.contains("## 3. Declarations\n") && declarations.contains("### 3.13 Caps"), "{declarations}");
+    assert!(declarations.contains("## 3. Declarations\n") && declarations.contains("### 3.13 Views"), "{declarations}");
     let start: String = declarations.chars().take(400).collect();
     assert!(start.contains("in steps: `okkama agents language 3-3."), "{start}");
     let (_, roles, _) = agents(&["language", "3.5"]);

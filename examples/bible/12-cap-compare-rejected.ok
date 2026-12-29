@@ -1,6 +1,6 @@
 module bible/cap_compare v1.0.0;
 
-// A cap has no equality: two views are not values to compare.
+// A view has no equality: two views are not values to compare.
 object Point {
     has x, y is int;
     Point(:x, :y);

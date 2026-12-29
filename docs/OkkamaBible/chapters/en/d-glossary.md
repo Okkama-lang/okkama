@@ -20,7 +20,7 @@ it (§11.5).
 (§18.1), and may be async (§18.7).
 
 **any** — An opaque common type for admissible values (excluding direct
-action values, futures, caps and native handles). A value put into `any`
+action values, futures, views and native handles). A value put into `any`
 becomes an opaque box: it can
 be stored and passed on, but not narrowed back to what it was, and it does
 not compare with `==` (§4.6, §4.7).
@@ -65,10 +65,6 @@ standard declarations in scope, such as `Comparing` for object ordering
 
 **Cancelled** — The built-in failure that `await` throws for a future whose
 cancellation has finished (§20.5).
-
-**cap** — A named contract of computed fields that an object grants: a
-read-only view, acquired with `object::Cap` and read with `card::field`
-(§12.8).
 
 **Cell** — `cell`'s `Cell<T>`: a mutable container confined to synchronous code.
 It cannot be a field and cannot be used in async code (§13.11).
@@ -269,11 +265,15 @@ a `Type` and returns the error caught (§15.2).
 transition returns the role of the next state (§14.5).
 
 **value object** — An object whose fields are scalars, enums or other value
-objects, with no `destroy` and no caps. It compares by its fields and can
+objects, with no `destroy` and no views. It compares by its fields and can
 be a map key (§12.9).
 
 **variadic parameter** — A last parameter `values is ...T` that takes zero or
 more positional arguments, unpacked with `values...` (§13.4).
+
+**view** — A named set of read-only computed fields. An object declares
+a view with `shows Card { … }`. Use `object::Card` to obtain it and `card::field` to read it
+(§12.8).
 
 **void** — The marker for an action that returns no value. It is not a type
 (§13.1).

@@ -461,8 +461,20 @@ fn inline_enum_cases_have_named_comment_docs_without_code_edits() {
 fn coverage_excludes_caps_of_hidden_owners_and_does_not_inherit_parent_comments() {
     let hidden = doc("module demo;\nhidden object Secret {}\n// Hidden view.\nshows Secret::View { value is int { 1; } }\n");
     assert_eq!(hidden.coverage().total, 0);
-    let public = doc("module demo;\n// Object docs cannot document the inline constructor.\nobject Public { Public(); }\n// Cap docs cannot document the inline field.\nshows Public::View { value is int { 1; } }\n");
+    let public = doc("module demo;\n// Object docs cannot document the inline constructor.\nobject Public { Public(); }\n// View docs cannot document the inline field.\nshows Public::View { value is int { 1; } }\n");
     assert_eq!((public.coverage().documented, public.coverage().total), (2, 4));
+}
+
+#[test]
+fn view_headings_keep_the_declaration_keyword_and_json_schema() {
+    use super::publish;
+    let module = doc("module demo; object Order {} shows Order::Card { id is int { 1; } }");
+    for output in [publish::module_html(&module), publish::module_man(&module)] {
+        assert!(output.contains("view Order::Card"), "{output}");
+        assert!(output.contains("shows Order::Card"), "{output}");
+    }
+    let data: serde_json::Value = serde_json::from_str(&publish::json(&[module])).unwrap();
+    assert_eq!(data["modules"][0]["items"][1]["kind"], "cap");
 }
 
 #[test]

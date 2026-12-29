@@ -72,7 +72,7 @@ impl Checker<'_, '_> {
                 ..Summary::default()
             },
             Ty::Any => self.equality_leaf(ty, "opaque"),
-            Ty::Cap(..) => self.equality_leaf(ty, "a cap"),
+            Ty::Cap(..) => self.equality_leaf(ty, "a view"),
             Ty::Handle(_) => self.equality_leaf(ty, "an opaque handle"),
             // A consumer never gets an implementation's structural equality by receiving a role (#1348, #1352).
             Ty::Role(..) => self.equality_leaf(ty, "a role"),
@@ -172,7 +172,7 @@ impl Checker<'_, '_> {
             let fallback = match self.kind {
                 super::Kind::Ctor => info.name.as_str(),
                 super::Kind::Destroy => "destroy",
-                super::Kind::CapField => "cap field",
+                super::Kind::CapField => "view field",
                 _ => "default",
             };
             format!("{}.{}", self.type_name(&Ty::Object(object, Vec::new())), method.map_or(fallback, |method| method.decl.map_or(method.name.as_str(), |decl| decl.name.text.as_str())))

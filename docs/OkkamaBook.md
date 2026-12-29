@@ -325,7 +325,7 @@ Rules to remember:
 - Executable modules must declare `main()`. Library modules may omit it;
   `okkama run` on a module without `main` is a compile error.
 - Only *declarations* are allowed at module scope: objects, roles, enums,
-  constants, native declarations, test blocks, module-level caps and the
+  constants, native declarations, test blocks, module-level views and the
   entry point `main`. Every other action belongs to an object (`Only main()
   may be declared at module scope.`), and there are no top-level executable
   statements.
@@ -1092,7 +1092,7 @@ let empty_map = [:];
   declared in, then by their payloads.
 - A **value object** is a key when every field is a scalar (`byte`
   included), a key enum or another such object, and it has no `destroy`
-  block and no capabilities. Objects are immutable, so a key compares by its
+  block and no views. Objects are immutable, so a key compares by its
   fields exactly like `==`, and `keys()` orders object keys field by field in
   declaration order:
 
@@ -1210,7 +1210,7 @@ first boundary establishes its type.
 
 Some values do not compare at all (#1348–#1350). A value of a **role** type
 has no `==`: a consumer that receives a `Pricing` must not observe the fields
-of whatever object stands behind it. The same holds for `any`, caps and opaque
+of whatever object stands behind it. The same holds for `any`, views and opaque
 native handles, and for anything that holds one at a statically visible depth
 — an object field, an array element, a map value, a variant payload, a generic
 argument. The message names the path to the leaf:
@@ -2676,9 +2676,11 @@ This is Elegant Objects' "no getters" rule made mechanical: if a caller needs
 something derived from state, the object exposes a *behavior* (`total_cents()`)
 — never the raw state.
 
-### 16.3 Object capabilities (`shows`)
+### 16.3 Object views (`shows`)
 
-An object may declare a named contract of synchronous computed fields:
+An object shows a **view** of its state. A view names a set of synchronous
+computed fields. Declare it with `shows` inside the object or at module scope.
+Selecting a view does not perform a runtime authorization check.
 
 <!-- check: decls -->
 ```typescript okkama
@@ -2691,7 +2693,7 @@ object Customer {
 }
 ```
 
-A capability may also be declared at module scope for an object owned by that module:
+A view may also be declared at module scope for an object owned by that module:
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```typescript okkama
@@ -2702,10 +2704,10 @@ shows Customer::BusinessCard {
 
 The external body requires owner-type qualification for private fields.
 `Customer::given_name` reads the selected instance; it does not expose a receiver,
-owner methods or sibling caps. Internal declarations keep short field names.
+owner methods or sibling views. Internal declarations keep short field names.
 Both forms share one nominal namespace, so duplicates are errors. Declaration
 order is irrelevant, and linked files of the same module may differ; imports
-resolve in the capability's defining file. Imported objects cannot be extended.
+resolve in the view's defining file. Imported objects cannot be extended.
 An external `shows Box::Public` inherits the parameters of `object Box<T>` and
 uses `Box::item` in its body; consumers still use `Box<int>::Public`.
 
@@ -2713,8 +2715,8 @@ Inside `Customer`, this declares the nominal type `Customer::BusinessCard`.
 Acquire it explicitly with `customer::BusinessCard`; read with `card::full_name`
 or `customer::BusinessCard::full_name`. The owner expression runs once per
 acquisition. Operand type resolves `::`; identifier case does not select the
-operation. A full owner never converts implicitly. Caps cannot become owners,
-sibling caps or roles, cannot be constructed directly, and cannot be acquired
+operation. A full owner never converts implicitly. Views cannot become owners,
+sibling views or roles, cannot be constructed directly, and cannot be acquired
 by unwrapping a restricted role reference.
 
 To bind a field, write `let (:full_name as label) = customer::BusinessCard;`.
@@ -2722,8 +2724,8 @@ This introduces only `label`, with the type of `full_name`. With a stored
 view, `let (:full_name) = card;` keeps the field name. Separate selections
 with commas. Both the fields and the local names must be distinct.
 
-The source must be a capability. It runs once and keeps its owner alive just as a
-local cap would. Each selected field is read once in the order written.
+The source must be a view. It runs once and keeps its owner alive just as a
+local view would. Each selected field is read once in the order written.
 An error stops the remaining reads. Unselected fields never run.
 
 Bodies use ordinary Okkama blocks, local bindings, control flow, result checks
@@ -2732,30 +2734,30 @@ A same-named computed field reads the owner field; locals may shadow it.
 There is no `self`, including in nested closures, no implicit owner method
 receiver or substitute owner binding, and no implicit sibling-field lookup.
 Nested objects retain their privacy. Owner writes and successor writes are
-forbidden. Each field has a synchronous context with no `await`; explicit
-capabilities may still have effects. A field may explicitly return a Future.
+forbidden. Each field has a synchronous context with no `await`. Calls to
+other objects may still have effects. A field may explicitly return a Future.
 
 Acquisition is lazy; every read recomputes its body, with no value/error cache.
-Typed errors and panic retain their existing categories. A capability retains the
+Typed errors and panic retain their existing categories. A view retains the
 entire owner lifetime graph, including hidden resources, and remains bound to
 its original immutable snapshot after a successor. Locals, parameters, returns,
 object fields, collections, generics, closures and local async/Future transport
-preserve the exact cap type. `any` remains opaque. Returned values keep their
+preserve the exact view type. `any` remains opaque. Returned values keep their
 own contracts, including restricted roles and explicitly broad object results.
 
 Identity includes the defining owner, module/ABI major and owner type arguments
 (`Box<int>::Public`). Existing imports and aliases apply. Version 0.0.1 permits
 only unique computed fields: no methods, constructors, roles, `has`, lifecycle
-blocks, nested caps or async fields. Ordinary dot access does not provide an
+blocks, nested views or async fields. Ordinary dot access does not provide an
 alternative API. Equality, ordering, hashing, automatic formatting,
 serialization and owner reflection are unavailable; structural/dynamic paths
-cannot unwrap the owner. Diagnostic formatting may safely name the cap type.
+cannot unwrap the owner. Diagnostic formatting may safely name the view type.
 This is an interface boundary with no general secrecy, purity or revocation
-promise. Other full references retain their capabilities.
+promise. Other full references still expose the original interface.
 
-Object views and `#projected` have been removed. Roles keep their
-separate contracts. Objects and caps compile like everything else;
-`okkama ir FILE.ok` shows how a cap is lowered.
+The old `#projected` mechanism has been removed. Roles keep their
+separate contracts. Objects and views compile like everything else;
+`okkama ir FILE.ok` shows how a view is lowered.
 
 ## Chapter 17. Constructors
 
@@ -3119,7 +3121,7 @@ action is callable only through `self` from the same object's actions. Each
 action is marked on its own, wherever it stands among the members, and
 `hidden async` marks an async action. Only actions take `hidden` inside an
 object: a constructor is how the object is made and is always public, and
-fields, caps, `destroy` and tests are not part of the contract anyway, so
+fields, views, `destroy` and tests are not part of the contract anyway, so
 `hidden Cash(...)` and `hidden has ...` are syntax errors. An action may still
 be named `hidden`: `hidden()` is an ordinary public action.
 
@@ -3426,7 +3428,7 @@ object Stats {
 The rules keep the stored value right for every later call:
 
 - `once let` stands among the statements of an object's action, not in a
-  nested block, a constructor, a cap, a test or `main`.
+  nested block, a constructor, a view, a test or `main`.
 - Its value reads only fields, `self`, constants and earlier `once let`s. A
   parameter or an ordinary local makes the value depend on the call:
   `once let cannot depend on "n"`.
@@ -4987,7 +4989,7 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 - A public declaration cannot name a hidden type where other modules see it:
   parameters and results of public actions (including collections, `Maybe`,
   successors, async and action types), constructor parameters, role
-  signatures, enum payloads, generic arguments and bounds, cap fields, and
+  signatures, enum payloads, generic arguments and bounds, view fields, and
   the type of a public constant, inferred or written (a hidden one needs
   `hidden const`). Hidden actions, fields and bodies may use hidden types.
 - A public object cannot do a hidden role — the `does` list is part of its
@@ -5370,7 +5372,7 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/` and
 `i18n/` show each area.
 
-`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the cap `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
+`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the view `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
 
 `http/server` serves HTTP on a listener. A `Handling` object answers
 `handling(request, context)` with a
@@ -5557,7 +5559,7 @@ replace. Offsets count Unicode scalars.
 `UnicodeCharacter(c).name()` Unicode 17.0.0.
 
 `url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
-or a relative reference into one `UrlParts`, whose cap `Parts` holds `scheme`,
+or a relative reference into one `UrlParts`, whose view `Parts` holds `scheme`,
 `userinfo`, `host`, `port`, `path`, `query` and `fragment`. Optional parts are
 `Maybe`, so an absent query is told apart from an empty one.
 `parts.absolute()` tells whether it has a scheme, `base.resolved(reference)`
@@ -6054,7 +6056,7 @@ okkama man --format markdown json   the page as Markdown
 A page has the sections NAME, VERSION, SYNOPSIS, DESCRIPTION, PUBLIC API,
 ERRORS, ENGINE NOTES and SEE ALSO, each only when there is something to say.
 Signatures come from the declarations themselves; hidden declarations, stored
-fields and tests never appear. Public enum cases and computed cap fields are
+fields and tests never appear. Public enum cases and computed view fields are
 part of the reference. Enums that are `Error` go under ERRORS.
 
 Where a comment belongs:
@@ -6167,7 +6169,7 @@ example names, which contain `doctest FILE:LINE`.
 
 `missing-docs` warns about undocumented public API in user modules. For std,
 only completed migration waves are errors; there is no global error yet.
-Coverage counts actual declarations, overloads, enum cases and computed cap
+Coverage counts actual declarations, overloads, enum cases and computed view
 fields, excluding hidden API and implementation code. An inline enum case
 can be documented in its enum comment with a list entry such as
 ``- `reading`: Opens an existing file for reading.``. The completed pilot wave
@@ -6481,7 +6483,7 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 ### 31.4 Private fields and owner operations
 
 Only lexical owner fields and `self.field` read private state. Other objects,
-role implementations and cap computations have no access grants. Move an
+role implementations and view computations have no access grants. Move an
 operation into the owner; adapters delegate and retain that owner for resource
 lifetime. Return a deliberate typed value/resource rather than a private native
 handle.
@@ -6822,10 +6824,10 @@ conformance cases under `conformance/cases/` and implementation tests under
 - enums, payload enums with exhaustive patterns, recursive variants, nested
   variant patterns, literal subpatterns and case guards, `Maybe` / `Presence`
   with `else` and `fold()`, compact `match` cases, variants as map keys;
-- static equality: role values, `any`, caps and opaque handles do not compare,
+- static equality: role values, `any`, views and opaque handles do not compare,
   at any visible depth; enum constructors direct `==`;
 - `...` stubs with startup warnings;
-- module constants (`const`, `hidden const`), `once let`, object caps, `Cell`,
+- module constants (`const`, `hidden const`), `once let`, object views, `Cell`,
   operator roles;
 - `async`/`await`, `async destroy`, process-parallel `spawn`, typed channels;
 - error enums (`enum E is Error`), catch patterns and type lists, `try?` /
