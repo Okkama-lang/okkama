@@ -31,7 +31,7 @@ readiness for release or the author's qualification from them.
 |---|---|
 | Revision | 0.3.0, evidence for authority and file boundaries (see History) |
 | Object of evaluation | One fixed version of an application, a library or an explicitly bounded part of a system |
-| Grounds | The 18 accepted Okkama idioms (`okkama agents idioms`), Application Design v0.7 (`okkama agents design`), Project Layout v0.5 (`okkama agents layout`) |
+| Grounds | The 18 accepted Okkama idioms (`okkama agents idioms`), Application Design v0.8 (`okkama agents design`), Project Layout v0.5 (`okkama agents layout`) |
 | Two results | A profile of adherence to the idioms, OI, and an independent evaluation of ten design properties, D |
 | Default mode | A static, read-only review: reading the sources, the contracts, the build description and the behavioural tests |
 | Purpose | Self-check, blind review, comparison of implementations and analysis of design changes |

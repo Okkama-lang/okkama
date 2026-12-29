@@ -1,8 +1,8 @@
-# Okkama application design (v0.7)
+# Okkama application design (v0.8)
 
-**This guide is 42 KB, more than many tools show of one command.** Read it in
+**This guide is 44 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
-`okkama agents design 0-5`, each step ends with the command of the next one.
+`okkama agents design 0-4`, each step ends with the command of the next one.
 `okkama agents design --index` lists the steps and every section with its size;
 `okkama agents design 3` prints one section alone.
 
@@ -149,6 +149,17 @@ ensure the invariants of the result. Do not make the client assemble one
 transition from a series of field replacements. Account for how the successor is
 used on every path of execution, including early exit.
 
+**Choose when to establish each fact.** If a request starts with many
+checks, trace each fact back to the change that established it. Could the
+owner of that change keep an answer ready for later requests? Weigh the
+work saved against the cost of keeping the answer current.
+A direct check may be simpler.
+
+A vending machine can update its menu when a slot is stocked, emptied or
+disabled. The keypad then asks whether the menu offers A5. The amount paid
+belongs to this purchase. The menu alone cannot settle whether the machine
+may dispense the item (AD-04).
+
 **The test of a changed rule.** In your head, change one domain rule and keep the
 external requirements as they are. Which clients have to reorder their calls,
 change their conditions or repeat a check? If the mandatory order expresses one
@@ -159,6 +170,7 @@ keep that choice.
 ### Checklist AD-02 · The owner of a rule
 
 - [ ] Which rule does the task change? Who enforces it at creation, at restoration and at a transition? Follow every affected path.
+- [ ] Which checks belong to the change that establishes a fact? Which still depend on this request? Who would keep an earlier answer current?
 - [ ] Which relation is required between arguments that are each acceptable? Can its check be bypassed? Can you get public answers that contradict each other, or tie a value to someone else's resource?
 - [ ] Change one rule in your head. Which clients are forced to change the order of their calls, and why does that knowledge belong to them?
 - [ ] Is the original value preserved after a transition? Follow the successor to every exit, including a failure after it was created.
@@ -325,11 +337,19 @@ Find repeated accesses to resources, especially inside walks and while building
 representations. Defer computations that are not needed yet. Remember a result
 only when it is justifiably stable for as long as it is used.
 
+**Try to invalidate an earlier answer.** Suppose A5 stays on the menu after
+the last bar sells or expires. Time alone can change the answer.
+What keeps each condition true until the machine acts? A reservation may
+secure the last bar while its expiry still matters. For each condition left
+open, have the owner enforce it as part of the operation that depends on it.
+A second read followed by an unprotected action leaves the same gap.
+
 ### Checklist AD-04 · The moment of observation and commit
 
 - [ ] Where does the computation of a value end and the external effect begin? Can the representation be obtained without reaching the live resource again?
 - [ ] Who determines the need for access, the period of ownership and the mechanism of acquiring the resource? Who answers for the release on every exit?
 - [ ] If the resource changes between two observations, is the composite answer still acceptable? For a promised snapshot, name what ties its parts together.
+- [ ] Change a fact or advance the clock after selection. What protects the decision until the effect, and what does the client learn if the condition lapses?
 - [ ] If two clients act on the same state, which outcomes are acceptable? Say where, and against which version, the client's decision is protected.
 - [ ] If you found an unacceptable outcome, does it reproduce on the original version? Check the limits of the task against AD-09 before changing behaviour.
 
@@ -364,6 +384,18 @@ has to reproduce the conditions under which one inner transition of a
 participant is allowed, apply the test of a changed rule from AD-02. Even a
 single client can take an object's decision away from it.
 
+**One object may speak for a group (OI-060).** A client can ask a book to
+revise a sentence on page 58. The book may delegate every action and still
+own the promise to return a revised book with the other pages intact. Try
+replacing individual pages with chapters that locate the text internally.
+Can the client make the same request without learning how to find the text
+or rebuild the book?
+
+Now put a second object in front of the book. It forwards the same request
+to the same public contract, with the same authority and guarantees. If the
+client can use the book directly without learning anything new or taking on
+a duty, remove that extra object. Calling it a proxy adds no justification.
+
 **The two-pass removal test.** First remove the whole object in your head and
 connect its participants directly. Which promise disappears? Which rule,
 conversion or mandatory sequence moves to the wrong owner? If clients would have
@@ -382,6 +414,7 @@ to rebuild the whole. Check each action on its own merits.
 
 - [ ] Can you remove the step before adding a boundary? Which decision, transition or guarantee would the client then have to preserve?
 - [ ] What does the client lose if the whole object is removed? What changes if the object is kept and only one delegating action is removed? Compare the knowledge and authority the client needs in each case.
+- [ ] If every action delegates, what promise does the group make through this object? Change how the work is divided inside. Which detail would reach the client if it called the participants directly?
 - [ ] Do the reverse check. Do independent clients repeat the same sequence with the same conditions of stopping and recovery? Establish whether that sequence has a meaning of its own.
 - [ ] If one object makes decisions for several participants, whom does each decision belong to? Check that the coordination leaves the participants their own rules.
 
@@ -653,3 +686,7 @@ and on Romain Rochegude's article [Rethinking Hexagonal Architecture with Elegan
 Objects](https://dev.to/roroche/rethinking-hexagonal-architecture-with-elegant-objects-278j).
 Independence of caps and the separation of fake and fixture develop OI-009,
 OI-064 and OI-061 as recommendations for design and review.
+
+The vending machine and book examples adapt David West's *Object Thinking*,
+chapter 4. The checks for stale state and the immutable revision are applications
+to Okkama.
