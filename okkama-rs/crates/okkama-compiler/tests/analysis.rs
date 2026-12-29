@@ -4429,3 +4429,18 @@ fn membership_review_panic_right() {
     let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn successor_self_alias() {
+    for program in [
+        "hidden object Box<T> { has item is T; Box(:item); replace(v is T) is ^Self { ^item = v; } }",
+        "role Changed { change() is ^Changed; } object C does Changed { C(); change() is ^Self {} }",
+        "object Self { Self(); } object C { C(); copy() is ^Self {} original() is Self { Self(); } }",
+        "role Self { copy() is ^Self; } object C does Self { C(); copy() is ^C {} }",
+    ] {
+        assert_eq!(messages(program), Vec::<String>::new(), "{program}");
+    }
+    assert_eq!(messages("role R { copy() is ^Self; }"), ["Type \"Self\" is not declared"]);
+    assert_eq!(messages("object C { C(); copy() is ^Self {} } main() is int { C().copy(); 0; }"),
+        ["Successor action result must be used"]);
+}

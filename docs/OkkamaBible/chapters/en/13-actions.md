@@ -224,13 +224,19 @@ result type is `^Type`.
 {{figure:successor|Figure 13.1. A successor is a new object. The original stays as it was, and both can be used.}}
 
 ```typescript okkama
-ordered(price is int) is ^Tab {
+ordered(price is int) is ^Self {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
     ^items = items + 1;
     ^total = total + price;
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 - `^field = value;` *stages* a new value for a field. It is allowed only in
   a successor action. Anywhere else it is an error:

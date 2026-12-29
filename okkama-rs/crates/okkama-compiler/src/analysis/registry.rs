@@ -2994,7 +2994,11 @@ impl<'a> Registry<'a> {
         let mut methods: Vec<MethodInfo<'a>> = Vec::new();
         for action in actions {
             let (params, variadic) = self.signature_params(&action.params, &scope, None);
-            let mut result = self.resolve_result(&action.result, &scope);
+            let mut result = if action.result.successor_self_span().is_some() {
+                Some(Ty::Successor(Box::new(self_type.clone())))
+            } else {
+                self.resolve_result(&action.result, &scope)
+            };
             let successor = matches!(action.result, ast::ResultSpec::Successor { .. });
             let hidden = action.visibility == ast::Visibility::Hidden;
             // Successor объекта — его собственная копия (§11.9); `^Role` бывает

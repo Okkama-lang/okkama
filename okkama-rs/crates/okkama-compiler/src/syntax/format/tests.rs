@@ -924,3 +924,9 @@ fn metaoperator_grouping_round_trip() {
     assert!(text.contains("@+ xs[..3] else 0"));
     assert_eq!(fmt(&text), text);
 }
+
+#[test]
+fn successor_self_alias_round_trip() {
+    let text = fmt("module app; object C<T> { C(); copy() is ^Self {} }");
+    assert!(text.contains("copy() is ^Self"));
+}

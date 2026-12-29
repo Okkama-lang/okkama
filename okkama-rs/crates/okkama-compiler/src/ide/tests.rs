@@ -1579,3 +1579,13 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+#[test]
+fn successor_self_alias_goes_to_its_object() {
+    let text = "module app;\nobject Self { Self(); }\nobject Box<T> { Box(); copy() is ^Self {} other() is Self { Self(); } }";
+    let inspection = inspect(text);
+    for (needle, line) in [("^Self", 2), ("is Self", 1)] {
+        let symbol = at(&inspection, text, needle, 0, needle.len() as u32 - 2);
+        assert_eq!(symbol.definition.as_ref().unwrap().range.start.line, line);
+    }
+}

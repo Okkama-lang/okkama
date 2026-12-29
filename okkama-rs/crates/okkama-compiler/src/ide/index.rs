@@ -1241,6 +1241,12 @@ impl<'r, 'a> Builder<'r, 'a> {
                 .map(|(index, field)| (index, field.span))
                 .collect();
             for (method, span) in methods {
+                if let Some(alias) = self.registry.objects[id].methods[method].decl
+                    .and_then(|decl| decl.result.successor_self_span())
+                    && let Some((hover, definition)) = self.type_info(TypeRef::Object(object))
+                {
+                    self.push(alias, hover, definition);
+                }
                 let (hover, definition) = self.method_info(object, method);
                 self.push(span, hover, definition);
             }
