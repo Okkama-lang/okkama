@@ -1,6 +1,6 @@
 # Okkama for agents: the language
 
-**This guide is 91 KB, more than many tools show of one command.** Read it in
+**This guide is 93 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents language 0-2`, each step ends with the command of the next one.
 `okkama agents language --index` lists the steps and every section with its size;
