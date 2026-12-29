@@ -185,7 +185,7 @@ object MediaType {
     }
 
     // The type and subtype.
-    cap Type {
+    shows Type {
         type is string {
             major;
         }
@@ -218,7 +218,7 @@ object MediaTypeLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         parameters is int {
             maximum_parameters;
         }

@@ -786,7 +786,7 @@ impl Parser<'_> {
             if self.eat(TokenKind::DoubleColon) {
                 let name = self.consume_name("Expect selection name after \"::\".")?;
                 let span = expr.span.to(name.span);
-                // Inside `cap Owner::Name { }`, `Owner::field` reads a private
+                // Inside `shows Owner::Name { }`, `Owner::field` reads a private
                 // field of the owner rather than selecting a cap.
                 let owner_field = match (&expr.kind, &self.external_cap_owner) {
                     (ExprKind::Name(owner), Some(cap_owner)) if owner.text == *cap_owner => {

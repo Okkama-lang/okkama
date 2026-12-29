@@ -65,7 +65,7 @@ object ProblemReply does Responding {
     }
 
     // The status and detail.
-    cap Problem {
+    shows Problem {
         status is Status {
             code;
         }

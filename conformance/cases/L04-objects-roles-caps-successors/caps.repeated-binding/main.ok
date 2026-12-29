@@ -3,7 +3,7 @@ module app v1.0.0;
 hidden object Card {
     Card();
 
-    cap Public {
+    shows Public {
         id is int {
             1;
         }

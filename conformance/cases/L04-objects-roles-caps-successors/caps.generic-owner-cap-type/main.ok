@@ -5,7 +5,7 @@ import "io/stdout" take Stdout;
 object Box<T> {
     has item is T;
     Box(:item);
-    cap Tag {
+    shows Tag {
         label is string { "box"; }
     }
 }

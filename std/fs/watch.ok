@@ -53,7 +53,7 @@ object FileEvent {
     }
 
     // What happened to the path.
-    cap Change {
+    shows Change {
         // The kind of the change.
         kind is FileEventKind {
             change;

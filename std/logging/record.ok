@@ -54,7 +54,7 @@ object LogRecord {
     }
 
     // Everything it says. fields is a JSON object, name the logger's name.
-    cap Entry {
+    shows Entry {
         time is Instant {
             time;
         }

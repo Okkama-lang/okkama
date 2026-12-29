@@ -186,7 +186,7 @@ rewritten.
 | What the client needs | Solution |
 |---|---|
 | To ask for behaviour | Pass the object. Declare a `role` if it helps to narrow the available actions or to make implementations interchangeable |
-| To receive a representation | Pass a `cap` limited by the meaning of that interaction. Computed information without external effects is fine |
+| To receive a representation | Pass a capability limited by the meaning of that interaction. Computed information without external effects is fine |
 | To tell apart a closed set of meaningful outcomes | Use an enum with payloads (a variant). Put the `match` with the owner of the interpretation |
 | To choose one of several implementations of behaviour | Use polymorphism through a role. Spare the client from dispatching on the implementation's type |
 | To express an acceptable absence | Use `Maybe<T>`. When omission, explicit clearing and passing a value differ, keep all three meanings (`Presence<T>`) |

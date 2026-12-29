@@ -115,7 +115,7 @@ object ImapUidSetLimits {
     }
 
     // UIDs and argument bytes.
-    cap Limits {
+    shows Limits {
         entries is int {
             entries;
         }

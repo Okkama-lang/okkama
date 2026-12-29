@@ -1072,7 +1072,7 @@ object HeaderLimits {
     }
 
     // The number of fields and of bytes.
-    cap Limits {
+    shows Limits {
         entries is int {
             count;
         }
@@ -1409,7 +1409,7 @@ object MediaType {
     }
 
     // `text/html`, and its halves.
-    cap Type {
+    shows Type {
         name is string {
             name;
         }
@@ -1706,7 +1706,7 @@ hidden object TargetParts {
         }
     }
 
-    cap Target {
+    shows Target {
         path is string {
             path;
         }
@@ -2299,7 +2299,7 @@ object RequestHead {
     }
 
     // The method, target, fields and version.
-    cap Head {
+    shows Head {
         method is Method {
             method;
         }
@@ -2406,7 +2406,7 @@ object Request does Adding<Header, Request> {
     }
 
     // The method, target, fields and version.
-    cap Head {
+    shows Head {
         method is Method {
             head::Head::method;
         }
@@ -2541,7 +2541,7 @@ object UpgradedConnection {
     }
 
     // The request, the server's URL, both directions and what closes them.
-    cap Connection {
+    shows Connection {
         request is Request {
             request;
         }
@@ -2582,7 +2582,7 @@ object ResponseHead {
     }
 
     // The status, its code and class, the fields and the version.
-    cap Head {
+    shows Head {
         status is Status {
             status;
         }
@@ -2670,7 +2670,7 @@ object Response does Responding, Answering {
     }
 
     // The status, its code and class, the fields and the version.
-    cap Head {
+    shows Head {
         status is Status {
             head::Head::status;
         }

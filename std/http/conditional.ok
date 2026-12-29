@@ -55,7 +55,7 @@ object EntityTag does HeaderField {
     }
 
     // The value without quotes, and whether the tag is weak.
-    cap Tag {
+    shows Tag {
         value is string {
             value;
         }
@@ -167,7 +167,7 @@ object ByteRange {
     }
 
     // The first byte, the last one, and how many there are.
-    cap Bounds {
+    shows Bounds {
         start is int {
             start;
         }

@@ -47,7 +47,7 @@ object PgServer {
     PgServer(:version, :status, :process, :secret);
 
     // The same.
-    cap Facts {
+    shows Facts {
         version is string {
             version;
         }
@@ -981,7 +981,7 @@ object PgPlan {
     PgPlan(:name, :parameters, :description);
 
     // The same.
-    cap Plan {
+    shows Plan {
         name is string {
             name;
         }
@@ -1312,7 +1312,7 @@ object PgDescription {
     PgDescription(:schema, :types);
 
     // The same.
-    cap Description {
+    shows Description {
         schema is DbSchema {
             schema;
         }

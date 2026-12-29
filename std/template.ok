@@ -282,7 +282,7 @@ object TemplateLimits {
     }
 
     // Structural and per-render budgets.
-    cap Bounds {
+    shows Bounds {
         // Aggregate reachable source scalars, each source counted once.
         characters is int {
             characters;
@@ -616,7 +616,7 @@ hidden object TemplateCompilation {
         ^names = if names.contains(key): names else: names + [key];
     }
 
-    cap State {
+    shows State {
         sources is %string:@TemplateNode {
             sources;
         }

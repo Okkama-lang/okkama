@@ -50,7 +50,7 @@ object Datagram does ByteSource {
     }
 
     // Whether the datagram was cut to the read limit.
-    cap Received {
+    shows Received {
         truncated is bool {
             incomplete;
         }

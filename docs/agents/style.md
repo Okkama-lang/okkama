@@ -399,13 +399,13 @@ main() is int {
 Good day, Dr. Ada
 ```
 
-### 1.5 When callers must see parts, grant a cap (review)
+### 1.5 When callers must see parts, grant a capability (review)
 
 Idioms: OI-009, OI-002.
 
 **Why.** Sometimes what a consumer needs is a representation: a date's year
 for a calendar, the fields of a payment for a report. Then the object grants
-a *cap*, a named read-only view, instead of a getter per field. A cap says
+a *capability*, a named read-only view, instead of a getter per field. A cap says
 what its consumer needs to see, not what the object contains. Its fields may
 be stored values or computed ones (a full name, a total, formatted text), and
 may use effect-free actions of composed objects. Reading a cap must not do
@@ -461,7 +461,7 @@ object Day {
     Day(:year, :month, :day);
 
     // The calendar parts of the day.
-    cap Calendar {
+    shows Calendar {
         // The year.
         year is int {
             year;

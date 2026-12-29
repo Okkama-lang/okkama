@@ -160,7 +160,7 @@ object ImapCommandLimits {
     }
 
     // Responses, bytes and bytes per read.
-    cap Limits {
+    shows Limits {
         responses is int {
             responses;
         }

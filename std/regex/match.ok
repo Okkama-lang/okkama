@@ -197,7 +197,7 @@ object RegexCapture {
     }
 
     // Its index and name ("" for an unnamed group).
-    cap Group {
+    shows Group {
         index is int {
             position;
         }

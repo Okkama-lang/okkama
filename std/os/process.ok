@@ -56,7 +56,7 @@ object Exit {
     }
 
     // How the process ended.
-    cap Status {
+    shows Status {
         kind is ExitKind {
             classification;
         }

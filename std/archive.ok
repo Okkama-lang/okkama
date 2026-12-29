@@ -743,7 +743,7 @@ object ArchiveLimits {
     }
 
     // The limits as given.
-    cap Limits {
+    shows Limits {
         // How many entries there may be.
         entries is int {
             most_entries;

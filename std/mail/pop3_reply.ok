@@ -54,7 +54,7 @@ object PopReplyLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         status_bytes is int {
             status_bytes;
         }
@@ -100,7 +100,7 @@ object PopReply {
 
     // Whether it is +OK, the status text, the body, its line count and whether
     // it was multiline.
-    cap Reply {
+    shows Reply {
         successful is bool {
             success;
         }

@@ -125,7 +125,7 @@ object NumberFormat {
     }
 
     // All of it; the two numbers of digits after the point mean nothing when usual is set.
-    cap Rules {
+    shows Rules {
         integer is int {
             integer;
         }
@@ -260,7 +260,7 @@ object LocaleNumbers {
     }
 
     // The signs that the language writes numbers with.
-    cap Symbols {
+    shows Symbols {
         decimal is string {
             data::Symbols::decimal;
         }
@@ -671,7 +671,7 @@ hidden object NumberData {
     }
 
     // The signs, the separators and how many digits stand before the first separator at least.
-    cap Symbols {
+    shows Symbols {
         decimal is string {
             symbols[0];
         }
@@ -771,7 +771,7 @@ hidden object NumberPattern {
     }
 
     // The texts with their marks: {minus}, {percent}, {currency}.
-    cap Affixes {
+    shows Affixes {
         prefix is string {
             values[0];
         }
@@ -790,7 +790,7 @@ hidden object NumberPattern {
     }
 
     // The sizes.
-    cap Sizes {
+    shows Sizes {
         primary is int {
             primary;
         }
@@ -902,7 +902,7 @@ hidden object DigitRules {
     }
 
     // Digits before the point, and the fewest after it.
-    cap Limits {
+    shows Limits {
         integer is int {
             integer;
         }
@@ -1221,7 +1221,7 @@ hidden object WrittenNumber {
     }
 
     // Both.
-    cap Parts {
+    shows Parts {
         text is string {
             text;
         }

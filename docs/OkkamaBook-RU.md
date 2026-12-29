@@ -145,7 +145,7 @@ object Display {
         empty() is bool;
     }
 
-    cap Reading {
+    shows Reading {
         count is int {
             counter.value();
         }
@@ -2723,7 +2723,7 @@ object Cash {
 именем в одном модуле запрещены. Заголовки объектов не принимают параметров
 (состояние никогда не объявляется в заголовке).
 
-Тело объекта может содержать: объявления `has` и `cap`, конструкторы, не более
+Тело объекта может содержать: объявления `has` и `shows`, конструкторы, не более
 одного блока `destroy`, тестовые блоки и действия; действие с пометкой `hidden`
 вызывается только через `self`.
 
@@ -2762,7 +2762,7 @@ has label = "cash";            // тип даёт инициализатор: st
 
 Вычисления объект предоставляет действиями (`total_cents()`).
 
-### 16.3 Capabilities (`cap`)
+### 16.3 Capabilities (`shows`)
 
 Cap задаёт именованный интерфейс вычисляемых значений конкретного
 завершённого immutable владельца:
@@ -2772,7 +2772,7 @@ Cap задаёт именованный интерфейс вычисляемы�
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
-    cap BusinessCard {
+    shows BusinessCard {
         full_name is string { given_name + " " + family_name; }
     }
 }
@@ -2782,7 +2782,7 @@ Cap можно объявить отдельно от объекта в том �
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```typescript okkama
-cap Customer::BusinessCard {
+shows Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
 }
 ```
@@ -2795,7 +2795,7 @@ cap Customer::BusinessCard {
 cap; это не статическое поле и не ссылка на владельца. Квалификатор обозначает
 пространство типа даже при одноимённом локальном binding. Методы владельца и
 соседние cap через него недоступны. Внутренняя форма сохраняет короткие имена.
-Дублирование имени между двумя формами — ошибка. Внешний cap наследует generic-параметры владельца: `cap Box::Public { value is T { Box::item; } }` для
+Дублирование имени между двумя формами — ошибка. Внешний cap наследует generic-параметры владельца: `shows Box::Public { value is T { Box::item; } }` для
 `object Box<T>`. Получение и тип значения остаются `box::Public` и
 `Box<int>::Public`. Импорты тела берутся из файла объявления cap.
 
@@ -7024,7 +7024,7 @@ null nil none isa super abstract protected with finally ? ?? ?. **
 Имена в форме ключевых слов допускаются там, где ожидается член или метка:
 сегменты пути модуля вроде `test` в `module test/more`, объявляемые метки
 действий вроде `is` и `has`, `fake` в `Role.fake()` и имена утверждений в
-`test.ok(...)`. `cap`, `once` (перед `let`) и `void` (после `is`) —
+`test.ok(...)`. `shows`, `once` (перед `let`) и `void` (после `is`) —
 контекстные, а не зарезервированные слова. Имена встроенных действий вроде
 `size`, `slice`, `length`, `trim`, `keys`, `values`, `less` и `greater` —
 обычные идентификаторы со встроенным смыслом у определённых получателей.

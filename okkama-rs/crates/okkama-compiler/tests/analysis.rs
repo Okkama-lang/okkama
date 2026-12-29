@@ -1264,7 +1264,7 @@ fn calls_through_a_cap_name_the_cap() {
         messages(
             "object Customer { has given, family is string; Customer(:given, :family); \
              greet() is void {} \
-             cap Public { full_name is string { given + \" \" + family; } } } \
+             shows Public { full_name is string { given + \" \" + family; } } } \
              main() is int { let owner = Customer(given: \"J\", family: \"D\"); let c = owner::Public; \
              c.greet(); c.full_name(); c.other(); 0; }"
         ),
@@ -4624,7 +4624,7 @@ const CAP_BINDINGS: &str = r#"
 object Card<T> {
     has secret is T;
     Card(:secret);
-    cap Public {
+    shows Public {
         id is T { secret; }
         name is string { "Ada"; }
     }

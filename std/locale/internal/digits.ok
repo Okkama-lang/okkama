@@ -43,7 +43,7 @@ object LocaleDigits {
 
     // What the tables of CLDR are asked with: the system of digits, the profiles of the signs and of the patterns, and how many
     // digits stand before the first separator at least.
-    cap Keys {
+    shows Keys {
         system is string {
             system;
         }

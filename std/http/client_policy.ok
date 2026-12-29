@@ -39,7 +39,7 @@ object HttpLimits {
     }
 
     // The limits. Of a compressed answer that the client decodes, body_bytes counts the decoded bytes.
-    cap Limits {
+    shows Limits {
         header_bytes is int {
             header_bytes;
         }
@@ -75,7 +75,7 @@ object ClientTimeouts {
     }
 
     // The timeouts.
-    cap Timeouts {
+    shows Timeouts {
         connection is Duration {
             connection;
         }
@@ -120,7 +120,7 @@ object ClientPolicy {
     }
 
     // The parts.
-    cap Policy {
+    shows Policy {
         protocols is HttpProtocols {
             protocols;
         }

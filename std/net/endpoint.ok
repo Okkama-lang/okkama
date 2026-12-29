@@ -80,7 +80,7 @@ object HostEndpoint {
     }
 
     // The port.
-    cap Parts {
+    shows Parts {
         port is int {
             port;
         }
@@ -156,7 +156,7 @@ object IpEndpoint {
     }
 
     // The port and the IPv6 zone ("" when absent).
-    cap Parts {
+    shows Parts {
         port is int {
             number;
         }

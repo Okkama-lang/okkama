@@ -113,7 +113,7 @@ object ExchangeHop {
     }
 
     // The request and the response.
-    cap Exchange {
+    shows Exchange {
         request is Request {
             request;
         }
@@ -158,7 +158,7 @@ object ClientResponse {
     }
 
     // The status, its code and class, the fields and the version.
-    cap Head {
+    shows Head {
         status is Status {
             response::Head::status;
         }
@@ -182,7 +182,7 @@ object ClientResponse {
 
     // The request that got it, the response, the hops before it and the
     // details.
-    cap Exchange {
+    shows Exchange {
         request is Request {
             request;
         }

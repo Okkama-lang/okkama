@@ -667,7 +667,7 @@ object FileStat {
     }
 
     // What it is, and how many bytes it holds.
-    cap Shape {
+    shows Shape {
         // What it is.
         kind is FileKind {
             KindCode(facts[0]).kind();
@@ -680,7 +680,7 @@ object FileStat {
     }
 
     // The number of its device, and its own number there.
-    cap Identity {
+    shows Identity {
         // The number of its device.
         device is int {
             facts[7];
@@ -802,7 +802,7 @@ object Permissions {
     }
 
     // What is allowed.
-    cap Access {
+    shows Access {
         // Reading, or listing a directory.
         readable is bool {
             (bits & 4) != 0;

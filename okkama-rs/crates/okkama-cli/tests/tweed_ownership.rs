@@ -1296,12 +1296,12 @@ const DISCARDED: &str = r#"
     object Bank {
         has log is Log;
         Bank(:log);
-        cap Open { vault is Vault { Vault(log: log, id: 4); } }
+        shows Open { vault is Vault { Vault(log: log, id: 4); } }
     }
     object Safe {
         has vault is Vault;
         Safe(:vault);
-        cap View { vault is Vault { vault; } }
+        shows View { vault is Vault { vault; } }
     }
     role Maker { make(log is Log) is Vault; }
     object Factory does Maker {

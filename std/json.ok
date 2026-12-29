@@ -80,7 +80,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     has root is JsonNodeState;
 
     // The runtime node of any Json, for building arrays and objects of them.
-    cap Node {
+    shows Node {
         // The immutable runtime node; it remains owned by this Json value.
         state is JsonNodeState {
             node;
@@ -631,7 +631,7 @@ object JsonField {
     }
 
     // The member, as Json.fields() gives it.
-    cap Member {
+    shows Member {
         // The unescaped JSON member name.
         name is string {
             member;

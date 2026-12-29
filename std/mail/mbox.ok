@@ -105,7 +105,7 @@ object MboxLimits {
     }
 
     // Messages and bytes in all.
-    cap Limits {
+    shows Limits {
         messages is int {
             messages;
         }

@@ -25,7 +25,7 @@ object WebSocketFrame {
     }
 
     // Its parts; the payload is unmasked.
-    cap Frame {
+    shows Frame {
         opcode is int {
             opcode;
         }
@@ -125,7 +125,7 @@ object WebSocketFrameHead {
     }
 
     // Its parts.
-    cap Head {
+    shows Head {
         opcode is int {
             opcode;
         }

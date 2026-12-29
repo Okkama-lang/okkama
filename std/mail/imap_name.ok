@@ -37,7 +37,7 @@ object ImapNameLimits {
     }
 
     // Characters and encoded bytes.
-    cap Limits {
+    shows Limits {
         scalars is int {
             scalars;
         }

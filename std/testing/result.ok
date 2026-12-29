@@ -28,7 +28,7 @@ object TestPosition {
     }
 
     // The source, line and column.
-    cap Position {
+    shows Position {
         source is string {
             source;
         }
@@ -118,7 +118,7 @@ object TestFailure {
     }
 
     // The message and how deep its causes go.
-    cap Failure {
+    shows Failure {
         message is string {
             message;
         }
@@ -165,7 +165,7 @@ object TestOutput {
     }
 
     // The output, the errors and whether they were cut short.
-    cap Captured {
+    shows Captured {
         output is @byte {
             output;
         }
@@ -258,7 +258,7 @@ object TestResult {
     }
 
     // Its name, status and skip reason.
-    cap Outcome {
+    shows Outcome {
         name is string {
             name;
         }
@@ -292,7 +292,7 @@ object TestCounts {
     }
 
     // Passes, failures and skips.
-    cap Counts {
+    shows Counts {
         passes is int {
             passes;
         }

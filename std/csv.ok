@@ -55,7 +55,7 @@ object CsvDialect {
     }
 
     // The signs as given.
-    cap Dialect {
+    shows Dialect {
         // What stands between two fields.
         delimiter is string {
             separator;
@@ -102,7 +102,7 @@ object CsvLimits {
     }
 
     // The limits as given.
-    cap Limits {
+    shows Limits {
         // Bytes in the text.
         total_size is int {
             most_total_size;

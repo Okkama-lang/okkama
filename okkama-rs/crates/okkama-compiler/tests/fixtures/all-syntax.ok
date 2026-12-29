@@ -55,7 +55,7 @@ object Account<T: Comparing<T>, U> does Comparing<T>, io.Printable {
         owner;
     }
 
-    cap Summary {
+    shows Summary {
         label is string { owner + " " + nickname; }
         public_balance is int { balance; }
     }
@@ -77,7 +77,7 @@ object Account<T: Comparing<T>, U> does Comparing<T>, io.Printable {
     hidden hidden() is string { "x"; }
 }
 
-cap Account::Audit {
+shows Account::Audit {
     trail is @string { [Account::owner]; }
 }
 

@@ -84,7 +84,7 @@ object PoolOptions {
     }
 
     // What was asked for.
-    cap Settings {
+    shows Settings {
         minimum is int {
             minimum;
         }
@@ -115,7 +115,7 @@ object PoolSnapshot {
     PoolSnapshot(:leased, :idle, :waiting, :capacity);
 
     // Connections lent and idle, requests that wait for one, and the maximum.
-    cap Counts {
+    shows Counts {
         leased is int {
             leased;
         }

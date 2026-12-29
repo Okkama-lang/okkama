@@ -172,10 +172,15 @@ obstacle. Reviewers apply the same criterion, even to a small proposed API.
 For example, before proposing `map_values` for a blog map, try the existing key/value form of `reduce`:
 
 ```okkama
-let source = ["k": 1];
-let result is %string:int = source.reduce([:]) -> acc, key, value {
-    acc + [key: value + 1];
-};
+module example;
+
+main() is int {
+    let source = ["k": 1];
+    let result is %string:int = source.reduce([:]) -> acc, key, value {
+        acc + [key: value + 1];
+    };
+    if result == ["k": 2] { 0; } else { 1; }
+}
 ```
 
 For an array page, check `drop(offset).take(limit)` (see `okkama agents language 4`): a short final page keeps the

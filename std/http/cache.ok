@@ -86,7 +86,7 @@ object CachedResponse {
     }
 
     // The URL it came from, and its status and fields without those of the connection.
-    cap Head {
+    shows Head {
         url is string {
             origin::Exchange::request::Head::target.string();
         }
@@ -256,7 +256,7 @@ object MemoryCache does CacheStoring, Closing {
     }
 
     // How many responses it holds, and how many bytes they take.
-    cap Usage {
+    shows Usage {
         responses is int {
             shelves.value().values().reduce(0) -> total, shelf {
                 total + shelf.size();

@@ -405,7 +405,7 @@ hidden object LanguageTag {
         extensions = extended;
     }
 
-    cap Parts {
+    shows Parts {
         language is string {
             language;
         }

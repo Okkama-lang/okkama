@@ -6,7 +6,7 @@ object Unknown {
     Unknown();
 }
 
-cap Unknown::View {
+shows Unknown::View {
     x is int { 1; }
 }
 

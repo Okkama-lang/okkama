@@ -87,7 +87,7 @@ object Http2Frame {
     }
 
     // Its type, its stream, its flags and its bytes.
-    cap Frame {
+    shows Frame {
         kind is int {
             kind;
         }

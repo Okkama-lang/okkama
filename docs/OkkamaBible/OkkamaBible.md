@@ -10448,7 +10448,7 @@ cannot share a name. The body may hold:
 - zero or more constructor declarations;
 - actions, public or marked `hidden`;
 - at most one `destroy` (Chapter 11);
-- `cap` contracts (§12.8);
+- `shows` contracts (§12.8);
 - test blocks.
 
 The order of these parts does not matter to the compiler. The style used in
@@ -10770,7 +10770,7 @@ treatment, with overloading, default arguments and successors, is Chapter
 
 Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-**cap** is a named contract of computed fields that the object grants
+**capability** is a named contract of computed fields that the object grants
 explicitly:
 
 ```typescript okkama
@@ -10789,7 +10789,7 @@ object Customer {
     Customer(:given, :family, :card_number);
 
     // The two fields the printer may read.
-    cap BusinessCard {
+    shows BusinessCard {
         // Given and family names separated by a space.
         full_name is string {
             given + " " + family;
@@ -10841,7 +10841,7 @@ charged 10 to 1234
 
 *Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.*
 
-- `cap BusinessCard { full_name is string { … } }` declares the computed
+- `shows BusinessCard { full_name is string { … } }` declares the computed
   fields. Their bodies read the owner's fields by name, but have no `self`
   and cannot call the owner's actions.
 - `customer::BusinessCard` acquires the view, and its type is
@@ -10890,7 +10890,7 @@ object Box<T> {
     Box(:item, :label);
 }
 
-cap Box::Tag {
+shows Box::Tag {
     text is string { "[" + Box::label + "]"; }
 }
 
@@ -10936,7 +10936,7 @@ object Point {
     has x, y is int;
     Point(:x, :y);
     norm() is int { x * x + y * y; }
-    cap Shown { norm is int { self.norm(); } }
+    shows Shown { norm is int { self.norm(); } }
 }
 
 main() is int { Point(x: 1, y: 2)::Shown::norm; }
@@ -10945,7 +10945,7 @@ main() is int { Point(x: 1, y: 2)::Shown::norm; }
 The compiler answers:
 
 ```text
-12-cap-self-rejected.ok:8:31: semantic error: self is not available inside a cap field
+12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field
 ```
 
 - A field cannot name the cap's other fields. Each field stands on the
@@ -10977,7 +10977,7 @@ object Counter {
 
     hit() is void { hits.replace(hits.value() + 1); }
 
-    cap Report {
+    shows Report {
         seen is string { hits.value().string() + " hits"; }
         share is rat {
             confirm hits.value() > 0 else throw NoHits.none;
@@ -11040,7 +11040,7 @@ object Account {
     has log is Log;
     has owner is string;
     Account(:owner) { log = Log(name: owner); }
-    cap Label { text is string { "account of " + owner; } }
+    shows Label { text is string { "account of " + owner; } }
 }
 
 object Bank {
@@ -11095,7 +11095,7 @@ object Order {
 
     settled() is ^Order { ^paid = true; }
 
-    cap Status {
+    shows Status {
         line is string { "#" + number.string() + (if paid { " paid"; } else { " open"; }); }
     }
 }
@@ -11140,7 +11140,7 @@ module bible/cap_compare v1.0.0;
 object Point {
     has x, y is int;
     Point(:x, :y);
-    cap Shown { text is string { x.string() + "," + y.string(); } }
+    shows Shown { text is string { x.string() + "," + y.string(); } }
 }
 
 main() is int {
@@ -29112,7 +29112,7 @@ position:
 | Word | Meaning |
 |---|---|
 | `hidden` | before `object`, `role`, `enum` or `const` at module scope; before an action in an object |
-| `cap` | starts a cap when another identifier follows |
+| `shows` | starts a capability when another identifier follows |
 | `once` | only directly before `let` |
 | `void` | result marker after `is` |
 | `main` | the only action allowed at module scope |
@@ -29282,8 +29282,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Caps
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
+cap_decl     = "shows" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "shows" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 

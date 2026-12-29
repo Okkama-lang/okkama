@@ -152,7 +152,7 @@ object Message {
     }
 
     // What it is looked up by.
-    cap Key {
+    shows Key {
         id is string {
             id;
         }

@@ -11041,7 +11041,7 @@ module cannot share a name. The body may hold:</p>
 <li>zero or more constructor declarations;</li>
 <li>actions, public or marked <code>hidden</code>;</li>
 <li>at most one <code>destroy</code> (Chapter 11);</li>
-<li><code>cap</code> contracts (§12.8);</li>
+<li><code>shows</code> contracts (§12.8);</li>
 <li>test blocks.</li>
 </ul>
 <p>The order of these parts does not matter to the compiler. The style
@@ -11337,8 +11337,8 @@ this position; elsewhere it is an ordinary name.</p></li>
 <h2 id="128-caps-a-read-only-view-of-an-object"><span class="num">12.8</span> Caps: a read-only view of an object</h2>
 <p class="lead-in">Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-<strong>cap</strong> is a named contract of computed fields that the
-object grants explicitly:</p>
+<strong>capability</strong> is a named contract of computed fields that
+the object grants explicitly:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/caps v1.<span class="n">0.0</span>;
 
 <span class="c">// A cap is a named, read-only view of an object: a few computed fields,</span>
@@ -11354,7 +11354,7 @@ object grants explicitly:</p>
     <span class="t">Customer</span>(:given, :family, :card_number);
 
     <span class="c">// The two fields the printer may read.</span>
-    cap <span class="t">BusinessCard</span> {
+    shows <span class="t">BusinessCard</span> {
         <span class="c">// Given and family names separated by a space.</span>
         full_name <span class="k">is</span> string {
             given + <span class="s">&quot; &quot;</span> + family;
@@ -11402,9 +11402,10 @@ alt="Figure 12.1. A cap grants a named, read-only view; nothing else of the obje
 <p class="caption">Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.</p>
 
 <ul>
-<li><code>cap BusinessCard { full_name is string { … } }</code> declares
-the computed fields. Their bodies read the owner's fields by name, but
-have no <code>self</code> and cannot call the owner's actions.</li>
+<li><code>shows BusinessCard { full_name is string { … } }</code>
+declares the computed fields. Their bodies read the owner's fields by
+name, but have no <code>self</code> and cannot call the owner's
+actions.</li>
 <li><code>customer::BusinessCard</code> acquires the view, and its type
 is <code>Customer::BusinessCard</code>. A function that takes that type,
 like <code>Printer.print</code>, can read <code>card::full_name</code>
@@ -11449,7 +11450,7 @@ then names the owner's fields through the owner type,
     <span class="t">Box</span>(:item, :label);
 }
 
-cap <span class="t">Box</span>::<span class="t">Tag</span> {
+shows <span class="t">Box</span>::<span class="t">Tag</span> {
     text <span class="k">is</span> string { <span class="s">&quot;[&quot;</span> + <span class="t">Box</span>::label + <span class="s">&quot;]&quot;</span>; }
 }
 
@@ -11489,7 +11490,7 @@ action, so the body cannot call the owner's actions. Writing
 call the owner's actions.</span> <span class="k">object</span>
 <span class="t">Point</span> { <span class="k">has</span> x, y
 <span class="k">is</span> int; <span class="t">Point</span>(:x, :y);
-norm() <span class="k">is</span> int { x * x + y * y; } cap
+norm() <span class="k">is</span> int { x * x + y * y; } shows
 <span class="t">Shown</span> { norm <span class="k">is</span> int {
 <span class="k">self</span>.norm(); } } }</p>
 <p>main() <span class="k">is</span> int {
@@ -11497,7 +11498,7 @@ norm() <span class="k">is</span> int { x * x + y * y; } cap
 <span class="n">2</span>)::<span class="t">Shown</span>::norm;
 }</code></pre></p>
 <p class="lead-in">The compiler answers:</p>
-<pre class="text"><code>12-cap-self-rejected.ok:8:31: semantic error: self is not available inside a cap field</code></pre>
+<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field</code></pre>
 <ul>
 <li>A field cannot name the cap's other fields. Each field stands on the
 owner alone.</li>
@@ -11526,7 +11527,7 @@ error:</p>
 
     hit() <span class="k">is</span> void { hits.replace(hits.value() + <span class="n">1</span>); }
 
-    cap <span class="t">Report</span> {
+    shows <span class="t">Report</span> {
         seen <span class="k">is</span> string { hits.value().string() + <span class="s">&quot; hits&quot;</span>; }
         share <span class="k">is</span> rat {
             <span class="k">confirm</span> hits.value() &gt; <span class="n">0</span> <span class="k">else</span> <span class="k">throw</span> <span class="t">NoHits</span>.<span class="k">none</span>;
@@ -11581,7 +11582,7 @@ borrows it, like an alias:</p>
     <span class="k">has</span> log <span class="k">is</span> <span class="t">Log</span>;
     <span class="k">has</span> owner <span class="k">is</span> string;
     <span class="t">Account</span>(:owner) { log = <span class="t">Log</span>(name: owner); }
-    cap <span class="t">Label</span> { text <span class="k">is</span> string { <span class="s">&quot;account of &quot;</span> + owner; } }
+    shows <span class="t">Label</span> { text <span class="k">is</span> string { <span class="s">&quot;account of &quot;</span> + owner; } }
 }
 
 <span class="k">object</span> <span class="t">Bank</span> {
@@ -11628,7 +11629,7 @@ log is closed when the inner block that owns his account ends.</p>
 
     settled() <span class="k">is</span> ^<span class="t">Order</span> { ^paid = <span class="n">true</span>; }
 
-    cap <span class="t">Status</span> {
+    shows <span class="t">Status</span> {
         line <span class="k">is</span> string { <span class="s">&quot;#&quot;</span> + number.string() + (<span class="k">if</span> paid { <span class="s">&quot; paid&quot;</span>; } <span class="k">else</span> { <span class="s">&quot; open&quot;</span>; }); }
     }
 }
@@ -11667,7 +11668,7 @@ A cap is not formatted or serialized automatically:</p>
 <span class="k">object</span> <span class="t">Point</span> {
     <span class="k">has</span> x, y <span class="k">is</span> int;
     <span class="t">Point</span>(:x, :y);
-    cap <span class="t">Shown</span> { text <span class="k">is</span> string { x.string() + <span class="s">&quot;,&quot;</span> + y.string(); } }
+    shows <span class="t">Shown</span> { text <span class="k">is</span> string { x.string() + <span class="s">&quot;,&quot;</span> + y.string(); } }
 }
 
 main() <span class="k">is</span> int {
@@ -29979,8 +29980,8 @@ something only in one position:</p>
 <code>const</code> at module scope; before an action in an object</td>
 </tr>
 <tr class="even">
-<td><code>cap</code></td>
-<td>starts a cap when another identifier follows</td>
+<td><code>shows</code></td>
+<td>starts a capability when another identifier follows</td>
 </tr>
 <tr class="odd">
 <td><code>once</code></td>
@@ -30184,8 +30185,8 @@ payloads, natives (syntax error), and actions with a variadic
 parameter.</li>
 </ul>
 <h3 id="caps">Caps</h3>
-<pre class="text"><code>cap_decl     = &quot;cap&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
-external_cap = &quot;cap&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
+<pre class="text"><code>cap_decl     = &quot;shows&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
+external_cap = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
 cap_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
 <p>Inside an external cap, <code>Owner::field</code> reads a private
 field of the owner.</p>

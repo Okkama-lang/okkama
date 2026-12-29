@@ -195,7 +195,7 @@ object SqliteOptions {
     }
 
     // What was asked for.
-    cap Settings {
+    shows Settings {
         read_only is bool {
             read_only;
         }

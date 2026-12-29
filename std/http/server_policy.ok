@@ -44,7 +44,7 @@ object ServerTimeouts {
     }
 
     // The timeouts.
-    cap Timeouts {
+    shows Timeouts {
         headers is Duration {
             headers;
         }
@@ -87,7 +87,7 @@ object ServerPolicy {
     }
 
     // The parts.
-    cap Policy {
+    shows Policy {
         protocols is HttpProtocols {
             protocols;
         }

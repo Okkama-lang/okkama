@@ -50,7 +50,7 @@ object IniEntry {
     }
 
     // The entry as it is read back.
-    cap Entry {
+    shows Entry {
         // Its name.
         name is string {
             label;
@@ -97,7 +97,7 @@ object IniSection {
     }
 
     // The section as it is read back.
-    cap Section {
+    shows Section {
         // Its name, "" for the entries before the first header.
         name is string {
             label;

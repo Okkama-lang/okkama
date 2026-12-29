@@ -16,7 +16,7 @@ object Account {
     has log is Log;
     has owner is string;
     Account(:owner) { log = Log(name: owner); }
-    cap Label { text is string { "account of " + owner; } }
+    shows Label { text is string { "account of " + owner; } }
 }
 
 object Bank {

@@ -85,7 +85,7 @@ object Option {
     }
 
     // The option as declared.
-    cap Spec {
+    shows Spec {
         // Its long name, without dashes.
         name is string {
             long;
@@ -147,7 +147,7 @@ object Flag {
     }
 
     // The flag as declared.
-    cap Spec {
+    shows Spec {
         // Its long name, without dashes.
         name is string {
             long;
@@ -207,7 +207,7 @@ object Operand {
     }
 
     // The operand as declared.
-    cap Spec {
+    shows Spec {
         // Its name in the usage text.
         name is string {
             label;
@@ -290,7 +290,7 @@ object CliCommand {
     }
 
     // The command as declared.
-    cap Spec {
+    shows Spec {
         // The word it is called by.
         name is string {
             label;

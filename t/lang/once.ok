@@ -71,7 +71,7 @@ object Pair {
     has right is int;
     Pair(:left, :right);
 
-    cap Sides {
+    shows Sides {
         right is int {
             right;
         }

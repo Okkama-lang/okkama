@@ -83,7 +83,7 @@ object SourcePosition {
     }
 
     // One-based line/column, zero-based offset, source name and include trace.
-    cap Location {
+    shows Location {
         // The original source's diagnostic name.
         source is string {
             source_name;
@@ -310,7 +310,7 @@ object FilterInvocation {
     }
 
     // The statically parsed call, independent of any filter registry.
-    cap Call {
+    shows Call {
         // Registered name.
         name is string {
             name;

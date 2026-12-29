@@ -84,7 +84,7 @@ fn roles_are_refused_at_every_depth_and_entry_point() {
 
 #[test]
 fn caps_recursion_and_constant_limits() {
-    let cap = "object Owner { Owner(); cap View { number is int { 1; } } }";
+    let cap = "object Owner { Owner(); shows View { number is int { 1; } } }";
     refuses(&format!("{cap} {BOX} main() is int {{ let b = Box(value: Owner()::View); b == b; [b].contains(b); [b] - [b]; 0; }}"), "Box.value → Owner::View");
     refuses(&format!("{cap} main() is int {{ let c = Owner()::View; c == c; 0; }}"), "Cannot compare");
     // Module constants cannot hold even a payload-free case of a variant today.
@@ -197,7 +197,7 @@ fn selected_payload_checks_substitution_and_each_named_field() {
     accepts(&format!("{decls} main() is int {{ let e is E<string> = E.end; e == E.selected(1, \"x\"); 0; }}"));
     refuses(&format!("{decls} main() is int {{ let opaque is any = 1; let e is E<any> = E.end; e == E.selected(1, opaque); 0; }}"), "E.selected(second) → any");
     refuses("native object Handle; object Box { has hidden is Handle; Box(:hidden); eq() is bool { self == self; } } main() is int { 0; }", "Box.hidden → Handle");
-    let decls = "object Owner { Owner(); cap View { number is int { 1; } } } object Wrapped { has view is Owner::View; Wrapped(:view); } enum E = (end, bad(value is Wrapped));";
+    let decls = "object Owner { Owner(); shows View { number is int { 1; } } } object Wrapped { has view is Owner::View; Wrapped(:view); } enum E = (end, bad(value is Wrapped));";
     accepts(&format!("{decls} main() is int {{ let e = E.end; e == E.end; 0; }}"));
     refuses(&format!("{decls} main() is int {{ let e = E.end; e == E.bad(Wrapped(view: Owner()::View)); 0; }}"), "E.bad(value) → Wrapped.view → Owner::View");
 }
@@ -221,7 +221,7 @@ fn nested_object_paths_and_caps_at_every_entry() {
     for expr in ["o == o", "o != o", "[o].contains(o)", "[o].index_of(o)", "[o] - [o]"] {
         refuses(&format!("{decls} main() is int {{ let o = Order(items: [[\"k\": Leaf(secret: 1)]]); {expr}; 0; }}"), "Order.items → @%string:Leaf → %string:Leaf → Leaf.secret → any");
     }
-    let decls = format!("object Owner {{ Owner(); cap View {{ number is int {{ 1; }} }} }} {BOX}");
+    let decls = format!("object Owner {{ Owner(); shows View {{ number is int {{ 1; }} }} }} {BOX}");
     for expr in ["b == b", "b != b", "[b] == [b]", "[b].contains(b)", "[b].index_of(b)", "[b] - [b]"] {
         refuses(&format!("{decls} main() is int {{ let b = Box(value: Owner()::View); {expr}; 0; }}"), "Box.value → Owner::View");
     }
@@ -418,7 +418,7 @@ fn generic_direct_obligations_are_checked_at_written_and_inferred_instances() {
         refuses(&format!("{COMPARED} main() is int {{ let opaque is any = 1; {construction} 0; }}"), "Generic parameter \"T\" for object \"Box\" is compared");
     }
     refuses(&format!("{COMPARED} object Holder {{ has hidden is any; Holder(:hidden); }} main() is int {{ let b = Box(value: Holder(hidden: 1)); 0; }}"), "Holder.hidden → any");
-    refuses(&format!("{COMPARED} object Owner {{ Owner(); cap View {{ number is int {{ 1; }} }} }} main() is int {{ let b = Box(value: Owner()::View); 0; }}"), "Owner::View");
+    refuses(&format!("{COMPARED} object Owner {{ Owner(); shows View {{ number is int {{ 1; }} }} }} main() is int {{ let b = Box(value: Owner()::View); 0; }}"), "Owner::View");
     accepts(&format!("{COMPARED} object Value {{ has n is int; Value(:n); }} main() is int {{ Box(value: 1); Box(value: Maybe.some(1)); Box(value: Value(n: 1)); 0; }}"));
     // A role argument of a compared parameter is refused since #1352.
     refuses(&format!("{COMPARED} role R {{ n() is int; }} object V does R {{ V(); n() is int {{ 1; }} }} main() is int {{ let r is R = V(); Box(value: r); 0; }}"), "R is a role");
@@ -559,7 +559,7 @@ fn generic_constructor_closure_and_expected_role_inference_carry_obligations() {
 
 #[test]
 fn generic_atomic_nested_refusals_bound_wrappers_and_identity_leaves() {
-    let cap = "object Owner { Owner(); cap View { n is int { 1; } } }";
+    let cap = "object Owner { Owner(); shows View { n is int { 1; } } }";
     for text in [
         format!("{cap} main() is int {{ let c = Owner()::View; Atomic(c).compare_and_replace(c, c); 0; }}"),
         "object Holder { has hidden is any; Holder(:hidden); } main() is int { let h = Holder(hidden: 1); Atomic(h).compare_and_replace(h, h); 0; }".to_string(),

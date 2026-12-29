@@ -13,7 +13,7 @@ hidden object Card<T> {
         Stdout().writeln("release");
     }
 
-    cap Public {
+    shows Public {
         id is T {
             Stdout().writeln("id");
             value;

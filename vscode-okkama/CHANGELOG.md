@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.5
+
+- Highlight contextual `shows` and offer object and module capability snippets (#1807).
+
 ## 0.15.4
 
 - Highlight contextual `by` for individual and grouped action delegation (#1794, #1800).

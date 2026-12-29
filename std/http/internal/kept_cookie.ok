@@ -134,7 +134,7 @@ object KeptCookie does Comparing<KeptCookie> {
     }
 
     // Where it goes, and its age.
-    cap Place {
+    shows Place {
         domain is string {
             domain;
         }
@@ -401,7 +401,7 @@ hidden object ReceivedAttributes {
         }
     }
 
-    cap Attributes {
+    shows Attributes {
         domain is string {
             domain;
         }

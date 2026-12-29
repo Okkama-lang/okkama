@@ -747,7 +747,7 @@ object Tab does Labelled {
         self.kept();
         total;
     }
-    cap Card {
+    shows Card {
         total is int { total; }
     }
     test "tab" {
@@ -1652,7 +1652,7 @@ fn array_patterns_binding_types_navigation_and_rename() {
 
 #[test]
 fn cap_fields_have_hover_definition_and_completion() {
-    let library = "module blog;\nobject Post {\n has title is string;\n Post(:title);\n cap Card {\n title is string { title; }\n }\n}\n";
+    let library = "module blog;\nobject Post {\n has title is string;\n Post(:title);\n shows Card {\n title is string { title; }\n }\n}\n";
     let text = "module page;\nimport \"blog\" take Post;\nobject Page {\n Page();\n render(post is Post::Card) is string { post::title; }\n}\n";
     let file = SourceFile::new("/app/page.ok", text).unwrap();
     let mut loader = Memory(HashMap::from([("blog".into(), library.into())]));
@@ -2526,7 +2526,7 @@ fn cap_bindings_distinguish_computed_fields_and_local_renames() {
     let text = r#"module app;
 object Card {
     Card();
-    cap Public {
+    shows Public {
         id is int { 1; }
         name is string { "Ada"; }
     }
@@ -2557,4 +2557,11 @@ main() is int {
     assert!(edited.contains("let (:id as number, :name as label) = Card()::Public;"));
     assert!(edited.contains("number + label.length();"));
     assert!(!inspect(&edited).diagnostics.iter().any(|d| d.severity == Severity::Error));
+}
+
+#[test]
+fn completion_offers_only_the_current_capability_keyword() {
+    let words = complete::keywords();
+    assert!(words.iter().any(|word| word.label == "shows"));
+    assert!(!words.iter().any(|word| word.label == "cap"));
 }

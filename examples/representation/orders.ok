@@ -11,7 +11,7 @@ hidden object Customer {
         self.name = name;
     }
 
-    cap Presentation {
+    shows Presentation {
         value is Representation {
             Record(Field("name", name));
         }
@@ -27,7 +27,7 @@ hidden object Order {
         self.customer = customer;
     }
 
-    cap Presentation {
+    shows Presentation {
         value is Representation {
             Record(Field("number", number), Field("customer", customer::Presentation::value));
         }

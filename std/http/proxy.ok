@@ -86,7 +86,7 @@ object Proxy does Proxying {
     }
 
     // Where it is, without a user name and a password.
-    cap Proxy {
+    shows Proxy {
         url is UrlParts {
             url;
         }

@@ -58,7 +58,7 @@ next object panic return role self spawn take test throw true try
 | Слово | Значение |
 |---|---|
 | `hidden` | перед `object`, `role`, `enum` или `const` на уровне модуля; перед действием в объекте |
-| `cap` | начинает cap, если за ним идёт ещё один идентификатор |
+| `shows` | начинает cap, если за ним идёт ещё один идентификатор |
 | `once` | только непосредственно перед `let` |
 | `void` | маркер результата после `is` |
 | `main` | единственное действие, допустимое на уровне модуля |
@@ -229,8 +229,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Cap
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
+cap_decl     = "shows" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "shows" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 

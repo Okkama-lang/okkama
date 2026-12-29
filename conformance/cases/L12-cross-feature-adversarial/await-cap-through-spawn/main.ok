@@ -6,7 +6,7 @@ import "async/event" take Event;
 object Customer {
     has name is string;
     Customer(:name);
-    cap Card {
+    shows Card {
         title is string { "card of " + name; }
     }
 }

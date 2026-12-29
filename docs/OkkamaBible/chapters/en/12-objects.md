@@ -42,7 +42,7 @@ cannot share a name. The body may hold:
 - zero or more constructor declarations;
 - actions, public or marked `hidden`;
 - at most one `destroy` (Chapter 11);
-- `cap` contracts (§12.8);
+- `shows` contracts (§12.8);
 - test blocks.
 
 The order of these parts does not matter to the compiler. The style used in
@@ -301,14 +301,14 @@ treatment, with overloading, default arguments and successors, is Chapter
 
 Sometimes a caller should see a few derived facts about an object and
 nothing else. Passing the whole object hands over all its behaviour. A
-**cap** is a named contract of computed fields that the object grants
+**capability** is a named contract of computed fields that the object grants
 explicitly:
 
 {{example:12-cap}}
 
 {{figure:cap|Figure 12.1. A cap grants a named, read-only view; nothing else of the object is reachable through it.}}
 
-- `cap BusinessCard { full_name is string { … } }` declares the computed
+- `shows BusinessCard { full_name is string { … } }` declares the computed
   fields. Their bodies read the owner's fields by name, but have no `self`
   and cannot call the owner's actions.
 - `customer::BusinessCard` acquires the view, and its type is

@@ -484,7 +484,7 @@ object SmtpRefusal {
 
     // The recipient, the reply code (4xx transient, 5xx permanent) and its
     // text.
-    cap Refusal {
+    shows Refusal {
         recipient is string {
             address;
         }

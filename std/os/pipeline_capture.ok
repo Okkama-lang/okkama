@@ -154,7 +154,7 @@ object CompletedPipeline {
     // What the last command wrote to stdout, and what each wrote to stderr,
     // as UTF-8 text. Output that is not UTF-8 throws EncodingError here;
     // ::Bytes keeps it exact.
-    cap Captured {
+    shows Captured {
         output is string {
             Utf8Decoded(captured_output).string();
         }
@@ -167,7 +167,7 @@ object CompletedPipeline {
     }
 
     // The exact bytes of stdout and of each command's stderr.
-    cap Bytes {
+    shows Bytes {
         output is @byte {
             captured_output;
         }

@@ -497,7 +497,7 @@ mod tests {
     fn an_intrinsic_helper_needs_its_fields_cap_and_action() {
         let program = |fields: &str| {
             format!("module async/timeout v1.0.0;\n\
-                object Span5 {{ Span5(); cap Span {{ seconds is int {{ 5; }} }} }}\n\
+                object Span5 {{ Span5(); shows Span {{ seconds is int {{ 5; }} }} }}\n\
                 object Clock {{ Clock(); async wait(seconds is int) is void {{}} }}\n\
                 object Still {{ Still(); }}\n\
                 object Within<T> {{ has origin is Future<T>; {fields} Within(origin is Future<T>) {{ self.origin = origin; }}\n\

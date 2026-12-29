@@ -195,7 +195,7 @@ mod tests {
             "module m;\nimport \"io/*\" take Stdout;\n// object Comment {}\nobject A<T> does R { B(); inner() is void { let object_like = \"object S {}\"; } }\n\
              hidden object H {}\nhidden role HR {}\nrole R { test \"t\" {} }\nenum E is Error = (one(text is string), two);\n\
              hidden const SECRET = [1, 2];\nconst LIMIT = 10;\nnative async sleep_ms(duration is int) is void;\nnative object Handle;\n\
-             cap A::Reader { }\ntest \"x\" { let a = 1; }\nmain() is int { 0; }\n",
+             shows A::Reader { }\ntest \"x\" { let a = 1; }\nmain() is int { 0; }\n",
         );
         let public: Vec<(&str, NameKind)> = names.public.iter().map(|(name, kind)| (name.as_str(), *kind)).collect();
         assert_eq!(

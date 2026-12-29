@@ -58,7 +58,7 @@ object WebSocketMessage {
     }
 
     // Which of the two it is.
-    cap Message {
+    shows Message {
         kind is WebSocketMessageKind {
             kind;
         }
@@ -108,7 +108,7 @@ object WebSocketLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         message_bytes is int {
             message_bytes;
         }

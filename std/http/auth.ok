@@ -304,7 +304,7 @@ object AuthenticationChallenge {
     }
 
     // The scheme in lower case, "digest", and the token, if there is one.
-    cap Challenge {
+    shows Challenge {
         scheme is string {
             scheme;
         }

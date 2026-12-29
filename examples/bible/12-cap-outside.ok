@@ -11,7 +11,7 @@ object Box<T> {
     Box(:item, :label);
 }
 
-cap Box::Tag {
+shows Box::Tag {
     text is string { "[" + Box::label + "]"; }
 }
 

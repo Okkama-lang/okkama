@@ -173,7 +173,7 @@ object RgbColor does TerminalColor {
     }
 
     // The red, green and blue bytes.
-    cap Channels {
+    shows Channels {
         red is byte {
             red;
         }

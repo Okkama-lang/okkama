@@ -274,7 +274,7 @@ object Path does Comparing<Path> {
     }
 
     // The lexical grammar, without probing the host filesystem.
-    cap Grammar {
+    shows Grammar {
         // The platform whose grammar it follows.
         style is PathStyle {
             path_style;

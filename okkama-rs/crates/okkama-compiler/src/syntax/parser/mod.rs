@@ -104,7 +104,7 @@ pub(crate) struct Parser<'s> {
     selector_depth: Option<usize>, // #1599
     subscript_depth: usize, // #1599
     max_depth: usize,
-    /// While parsing the body of an external `cap Owner::Name { }`, the owner
+    /// While parsing the body of an external `shows Owner::Name { }`, the owner
     /// name: `Owner::field` then means a private field read.
     external_cap_owner: Option<String>,
     /// While parsing the top level of a `for` source: an arrow there belongs

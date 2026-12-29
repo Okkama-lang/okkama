@@ -11162,7 +11162,7 @@ InvalidCash.negative(-50)</code></pre>
 <li>ноль или несколько объявлений конструкторов;</li>
 <li>действия, публичные или с пометкой <code>hidden</code>;</li>
 <li>не больше одного <code>destroy</code> (глава 11);</li>
-<li>контракты <code>cap</code> (§12.8);</li>
+<li>контракты <code>shows</code> (§12.8);</li>
 <li>блоки тестов.</li>
 </ul>
 <p>Порядок этих частей компилятору не важен. Стиль стандартной
@@ -11460,8 +11460,8 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb10
 <h2 id="128-cap-вид-объекта-только-для-чтения"><span class="num">12.8</span> cap: вид объекта только для чтения</h2>
 <p class="lead-in">Иногда вызывающему нужно увидеть несколько производных фактов об
 объекте и ничего больше. Передача всего объекта отдаёт всё его
-поведение. <strong>cap</strong> — именованный контракт вычисляемых
-полей, который объект явно выдаёт:</p>
+поведение. <strong>capability</strong> — именованный контракт
+вычисляемых полей, который объект явно выдаёт:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/caps v1.<span class="n">0.0</span>;
 
 <span class="c">// A cap is a named, read-only view of an object: a few computed fields,</span>
@@ -11477,7 +11477,7 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb10
     <span class="t">Customer</span>(:given, :family, :card_number);
 
     <span class="c">// The two fields the printer may read.</span>
-    cap <span class="t">BusinessCard</span> {
+    shows <span class="t">BusinessCard</span> {
         <span class="c">// Given and family names separated by a space.</span>
         full_name <span class="k">is</span> string {
             given + <span class="s">&quot; &quot;</span> + family;
@@ -11525,7 +11525,7 @@ alt="Рисунок 12.1. Кап даёт именованный вид толь
 <p class="caption">Рисунок 12.1. Кап даёт именованный вид только для чтения; больше ничего от объекта через него не достать.</p>
 
 <ul>
-<li><code>cap BusinessCard { full_name is string { … } }</code>
+<li><code>shows BusinessCard { full_name is string { … } }</code>
 объявляет вычисляемые поля. Их тела читают поля владельца по имени, но у
 них нет <code>self</code> и они не могут вызывать действия
 владельца.</li>
@@ -11572,7 +11572,7 @@ alt="Рисунок 12.1. Кап даёт именованный вид толь
     <span class="t">Box</span>(:item, :label);
 }
 
-cap <span class="t">Box</span>::<span class="t">Tag</span> {
+shows <span class="t">Box</span>::<span class="t">Tag</span> {
     text <span class="k">is</span> string { <span class="s">&quot;[&quot;</span> + <span class="t">Box</span>::label + <span class="s">&quot;]&quot;</span>; }
 }
 
@@ -11612,7 +11612,7 @@ main() <span class="k">is</span> int {
 call the owner's actions.</span> <span class="k">object</span>
 <span class="t">Point</span> { <span class="k">has</span> x, y
 <span class="k">is</span> int; <span class="t">Point</span>(:x, :y);
-norm() <span class="k">is</span> int { x * x + y * y; } cap
+norm() <span class="k">is</span> int { x * x + y * y; } shows
 <span class="t">Shown</span> { norm <span class="k">is</span> int {
 <span class="k">self</span>.norm(); } } }</p>
 <p>main() <span class="k">is</span> int {
@@ -11620,7 +11620,7 @@ norm() <span class="k">is</span> int { x * x + y * y; } cap
 <span class="n">2</span>)::<span class="t">Shown</span>::norm;
 }</code></pre></p>
 <p class="lead-in">Ответ компилятора:</p>
-<pre class="text"><code>12-cap-self-rejected.ok:8:31: semantic error: self is not available inside a cap field</code></pre>
+<pre class="text"><code>12-cap-self-rejected.ok:8:33: semantic error: self is not available inside a cap field</code></pre>
 <ul>
 <li>Поле не может назвать другие поля того же cap. Каждое поле опирается
 только на владельца.</li>
@@ -11650,7 +11650,7 @@ Future, которую создаёт явно.</li>
 
     hit() <span class="k">is</span> void { hits.replace(hits.value() + <span class="n">1</span>); }
 
-    cap <span class="t">Report</span> {
+    shows <span class="t">Report</span> {
         seen <span class="k">is</span> string { hits.value().string() + <span class="s">&quot; hits&quot;</span>; }
         share <span class="k">is</span> rat {
             <span class="k">confirm</span> hits.value() &gt; <span class="n">0</span> <span class="k">else</span> <span class="k">throw</span> <span class="t">NoHits</span>.<span class="k">none</span>;
@@ -11705,7 +11705,7 @@ no share yet
     <span class="k">has</span> log <span class="k">is</span> <span class="t">Log</span>;
     <span class="k">has</span> owner <span class="k">is</span> string;
     <span class="t">Account</span>(:owner) { log = <span class="t">Log</span>(name: owner); }
-    cap <span class="t">Label</span> { text <span class="k">is</span> string { <span class="s">&quot;account of &quot;</span> + owner; } }
+    shows <span class="t">Label</span> { text <span class="k">is</span> string { <span class="s">&quot;account of &quot;</span> + owner; } }
 }
 
 <span class="k">object</span> <span class="t">Bank</span> {
@@ -11753,7 +11753,7 @@ close ada</code></pre>
 
     settled() <span class="k">is</span> ^<span class="t">Order</span> { ^paid = <span class="n">true</span>; }
 
-    cap <span class="t">Status</span> {
+    shows <span class="t">Status</span> {
         line <span class="k">is</span> string { <span class="s">&quot;#&quot;</span> + number.string() + (<span class="k">if</span> paid { <span class="s">&quot; paid&quot;</span>; } <span class="k">else</span> { <span class="s">&quot; open&quot;</span>; }); }
     }
 }
@@ -11792,7 +11792,7 @@ main() <span class="k">is</span> int {
 <span class="k">object</span> <span class="t">Point</span> {
     <span class="k">has</span> x, y <span class="k">is</span> int;
     <span class="t">Point</span>(:x, :y);
-    cap <span class="t">Shown</span> { text <span class="k">is</span> string { x.string() + <span class="s">&quot;,&quot;</span> + y.string(); } }
+    shows <span class="t">Shown</span> { text <span class="k">is</span> string { x.string() + <span class="s">&quot;,&quot;</span> + y.string(); } }
 }
 
 main() <span class="k">is</span> int {
@@ -30253,7 +30253,7 @@ next object panic return role self spawn take test throw true try</code></pre>
 <code>const</code> на уровне модуля; перед действием в объекте</td>
 </tr>
 <tr class="even">
-<td><code>cap</code></td>
+<td><code>shows</code></td>
 <td>начинает cap, если за ним идёт ещё один идентификатор</td>
 </tr>
 <tr class="odd">
@@ -30459,8 +30459,8 @@ parameter      = LOWER_NAME &quot;is&quot; [ &quot;...&quot; ] type [ &quot;=&qu
 объявлениях это синтаксическая ошибка.</li>
 </ul>
 <h3 id="cap">Cap</h3>
-<pre class="text"><code>cap_decl     = &quot;cap&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
-external_cap = &quot;cap&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
+<pre class="text"><code>cap_decl     = &quot;shows&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;               (* inside an object *)
+external_cap = &quot;shows&quot; name &quot;::&quot; BINDING &quot;{&quot; { cap_field } &quot;}&quot; ;     (* at module scope *)
 cap_field    = BINDING &quot;is&quot; type block ;                           (* no &quot;^&quot;, no parameters *)</code></pre>
 <p>Внутри внешнего cap <code>Owner::field</code> читает приватное поле
 владельца.</p>

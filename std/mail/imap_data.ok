@@ -45,7 +45,7 @@ object ImapDataLimits {
     }
 
     // Tokens and depth.
-    cap Limits {
+    shows Limits {
         tokens is int {
             tokens;
         }

@@ -64,7 +64,7 @@ object PluralNumber {
     }
 
     // The number in the words of the rules of CLDR.
-    cap Operands {
+    shows Operands {
         // The digits before the point, as an int.
         whole is int {
             whole;

@@ -20,7 +20,7 @@ object Http2Settings {
     }
 
     // What they are.
-    cap Settings {
+    shows Settings {
         streams is int {
             streams;
         }

@@ -25,7 +25,7 @@ object HpackField {
     }
 
     // Both.
-    cap Field {
+    shows Field {
         name is string {
             name;
         }

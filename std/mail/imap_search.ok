@@ -47,7 +47,7 @@ object ImapSearchLimits {
     }
 
     // Nodes, depth and bytes.
-    cap Limits {
+    shows Limits {
         nodes is int {
             nodes;
         }

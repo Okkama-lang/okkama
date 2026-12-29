@@ -76,7 +76,7 @@ object PostgresCredentials {
     }
 
     // The user and the password.
-    cap Credentials {
+    shows Credentials {
         user is string {
             user;
         }
@@ -129,7 +129,7 @@ object PostgresOptions {
     }
 
     // What was given.
-    cap Settings {
+    shows Settings {
         database is string {
             database;
         }
@@ -185,7 +185,7 @@ object PostgresTransport does Closing {
     }
 
     // The bytes from the server and to it, and the way to cancel.
-    cap Channels {
+    shows Channels {
         input is AsyncReading {
             input;
         }

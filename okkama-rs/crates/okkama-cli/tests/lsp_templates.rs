@@ -182,7 +182,7 @@ const BLOG: &str = "module blog;
 object Post {
     has title is string;
     Post(:title);
-    cap Card {
+    shows Card {
         title is string { title; }
     }
 }

@@ -53,7 +53,7 @@ object Year does Comparing<Year>, Sequencing<Month>, Iterating<Month>, Sizing {
     }
 
     // The number of the year.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
         year is int {
             year_value;
@@ -128,7 +128,7 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The numbers of the year and of the month in it.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
         year is int {
             year_value;
@@ -242,7 +242,7 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // Its place in time.
-    cap Calendar {
+    shows Calendar {
         // The day number of the first day, as Date.day_number() answers it.
         day_number is int {
             start;
@@ -335,7 +335,7 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // The numbers of the week's year and of the week in it.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
         year is int {
             year_value;

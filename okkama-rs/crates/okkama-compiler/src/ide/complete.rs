@@ -1131,7 +1131,7 @@ pub fn keywords() -> Vec<Completion> {
         "let", "if", "else", "match", "case", "for", "loop", "return", "confirm", "throw", "try",
         "catch", "defer", "await", "async", "spawn", "panic", "next", "last", "true", "false",
         "is", "object", "role", "enum", "has", "does", "import", "take", "module", "test",
-        "native", "hidden", "destroy", "cap", "void", "as", "fake", "const", "self", "once",
+        "native", "hidden", "destroy", "shows", "void", "as", "fake", "const", "self", "once",
     ]
     .iter()
     .map(|word| keyword(word))

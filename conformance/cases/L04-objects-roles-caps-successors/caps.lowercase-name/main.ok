@@ -4,7 +4,7 @@ import "io/stdout" take Stdout;
 
 object A {
     A();
-    cap card {
+    shows card {
         x is int { 1; }
     }
 }

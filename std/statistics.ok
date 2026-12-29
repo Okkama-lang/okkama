@@ -348,7 +348,7 @@ object FittedLine {
     }
 
     // The line, y = slope * x + intercept.
-    cap Line {
+    shows Line {
         slope is float {
             gradient;
         }

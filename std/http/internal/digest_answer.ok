@@ -46,7 +46,7 @@ object DigestChallenge {
     }
 
     // What the server sent.
-    cap Challenge {
+    shows Challenge {
         realm is string {
             realm;
         }

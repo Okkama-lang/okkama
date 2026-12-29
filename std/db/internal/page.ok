@@ -28,7 +28,7 @@ object DbSchema {
     }
 
     // The names and the declared types, by index.
-    cap Columns {
+    shows Columns {
         names is @string {
             names;
         }

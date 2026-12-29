@@ -76,7 +76,7 @@ object GettextComment {
     }
 
     // Its parts.
-    cap Comment {
+    shows Comment {
         kind is GettextCommentKind {
             kind;
         }
@@ -154,7 +154,7 @@ object GettextEntry does Adding<GettextComment, GettextEntry> {
     }
 
     // Its parts.
-    cap Entry {
+    shows Entry {
         // None, or some, also an empty one.
         context is Maybe<string> {
             context;

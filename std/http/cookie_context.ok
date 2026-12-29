@@ -104,7 +104,7 @@ object CookieContext {
     }
 
     // The path, at least "/", whether it goes over TLS, and whether the host is an address.
-    cap Target {
+    shows Target {
         path is string {
             if url::Parts::path == "": "/" else: url::Parts::path;
         }

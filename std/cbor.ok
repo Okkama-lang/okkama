@@ -100,7 +100,7 @@ object Cbor {
     has root is CborNodeState;
 
     // The runtime node of any Cbor, for building arrays, maps and tags of them.
-    cap Node {
+    shows Node {
         // The immutable runtime node; values share it.
         state is CborNodeState {
             node;
@@ -777,7 +777,7 @@ object CborEntry {
     }
 
     // Read by Cbor(entries), which builds the map.
-    cap Entry {
+    shows Entry {
         // The entry's key.
         key is Cbor {
             entry_key;

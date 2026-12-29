@@ -410,7 +410,7 @@ object XmlRpcField {
     }
 
     // Read by XmlRpcValue(fields:), which writes the member.
-    cap Member {
+    shows Member {
         name is string {
             name;
         }
@@ -758,7 +758,7 @@ object XmlRpcCall {
     }
 
     // The name of the method.
-    cap Call {
+    shows Call {
         method is string {
             method;
         }

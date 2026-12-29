@@ -46,7 +46,7 @@ object TimeOfDay does Comparing<TimeOfDay> {
     }
 
     // The parts of the time, already checked by the constructor.
-    cap Clock {
+    shows Clock {
         hour is int {
             hour_value;
         }

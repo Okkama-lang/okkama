@@ -89,7 +89,7 @@ hidden object RouteSegment {
         self.text = text;
     }
 
-    cap Segment {
+    shows Segment {
         kind is RouteSegmentKind {
             kind;
         }
@@ -323,7 +323,7 @@ object Route {
     }
 
     // The method, none for every one, the pattern, and the name, "" when it has none.
-    cap Entry {
+    shows Entry {
         method is Maybe<Method> {
             method;
         }

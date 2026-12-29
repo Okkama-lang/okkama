@@ -94,7 +94,7 @@ object ServerEvent {
     }
 
     // The parts. An event that was read has in id the last one the stream gave, "" before the first.
-    cap Event {
+    shows Event {
         data is string {
             data;
         }

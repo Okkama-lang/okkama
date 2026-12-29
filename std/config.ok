@@ -73,7 +73,7 @@ object Setting does SettingSource {
     }
 
     // The setting as a source of settings gives it.
-    cap Entry {
+    shows Entry {
         // Its dotted name.
         key is string {
             name;

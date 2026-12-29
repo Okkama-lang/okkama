@@ -345,7 +345,7 @@ object Statement {
     }
 
     // The SQL and what is bound to it.
-    cap Parts {
+    shows Parts {
         text is string {
             text;
         }
@@ -380,7 +380,7 @@ object Column {
     Column(:index, :name, :declaration);
 
     // What it is.
-    cap Parts {
+    shows Parts {
         index is int {
             index;
         }
@@ -861,7 +861,7 @@ object TransactionOptions {
     }
 
     // What was asked for.
-    cap Mode {
+    shows Mode {
         isolation is Isolation {
             isolation;
         }

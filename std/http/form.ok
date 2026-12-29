@@ -68,7 +68,7 @@ object FormLimits {
     }
 
     // The limits.
-    cap Limits {
+    shows Limits {
         fields is int {
             fields;
         }
@@ -153,7 +153,7 @@ object FormPart {
     }
 
     // The name of the field, and that of the file when the part is one.
-    cap Part {
+    shows Part {
         name is string {
             name;
         }
