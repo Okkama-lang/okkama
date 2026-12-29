@@ -831,13 +831,13 @@ impl Inspection {
         }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();
         wanted.extend(arg_name(&current));
+        let prefix = before.iter().take_while(|arg| arg.is_none()).count();
         let label = candidates
             .iter()
             .find(|label| {
                 let params = parameters(label);
-                wanted
-                    .iter()
-                    .all(|name| params.iter().any(|param| param_name(param) == Some(*name)))
+                (prefix == 0 || (prefix < params.len() && !params[0].starts_with(':')))
+                    && wanted.iter().all(|name| params.iter().skip(prefix).any(|param| param_name(param) == Some(*name)))
             })
             .or_else(|| candidates.first())?
             .clone();
@@ -940,30 +940,34 @@ impl CallSite {
                 .position(|param| *param == name)
                 .unwrap_or(position);
         }
-        if self.before.is_empty() || self.before.iter().any(Option::is_none) {
+        if self.before.is_empty() {
             return position;
         }
+        let prefix = self.before.iter().take_while(|arg| arg.is_none()).count();
         let typed = self.current.trim();
         let free = |param: &&str| !self.before.iter().flatten().any(|name| name == param);
-        names
-            .iter()
-            .position(|param| free(param) && param.starts_with(typed))
-            .or_else(|| names.iter().position(free))
-            .unwrap_or(position)
+        let remaining = names.iter().skip(prefix);
+        remaining.clone().position(|param| free(param) && param.starts_with(typed))
+            .or_else(|| remaining.clone().position(free))
+            .map_or(position, |index| prefix + index)
     }
 
-    /// `name:` для параметров, ещё не названных в вызове; в позиционном
-    /// вызове (уже есть позиционный аргумент) — ничего: смешивать нельзя.
+    /// Offer only parameters left unbound by both forms of argument.
     fn argument_names(&self) -> Vec<Completion> {
         let Some(names) = self.names() else {
             return Vec::new();
         };
-        if self.before.iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
+        let prefix = self.before.iter().take_while(|arg| arg.is_none()).count();
+        if !self.current.trim().bytes().all(is_ident)
+            || self.before[prefix..].iter().any(Option::is_none)
+            || (prefix > 0 && self.params.first().is_some_and(|p| p.starts_with(':')))
+        {
             return Vec::new();
         }
         names
             .iter()
             .zip(&self.params)
+            .skip(prefix)
             .filter(|(name, _)| !self.before.iter().flatten().any(|used| used == *name))
             .map(|(name, param)| Completion {
                 label: format!("{name}:"),
@@ -989,6 +993,10 @@ fn param_name(param: &str) -> Option<&str> {
 /// Имя именованного аргумента `zip: 12345` (без значения — тоже).
 fn arg_name(arg: &str) -> Option<&str> {
     let arg = arg.trim_start();
+    if let Some(short) = arg.strip_prefix(':') {
+        let name = short.trim();
+        return (!name.is_empty() && name.bytes().all(is_ident)).then_some(name);
+    }
     let end = arg.bytes().take_while(|byte| is_ident(*byte)).count();
     let (name, rest) = arg.split_at(end);
     let first = name.bytes().next()?;

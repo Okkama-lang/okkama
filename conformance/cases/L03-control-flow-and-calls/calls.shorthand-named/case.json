@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L03.calls.shorthand-named",
   "title": "calls.shorthand-named",
-  "purpose": "Observe local, parameter and field lookup through shorthand, empty text, first/last parameters supplied in reverse order, defaults omitted singly or together, mixed long and short named forms, shorthand construction, receiver then written argument evaluation once, and omitted defaults afterwards in declaration order.",
+  "purpose": "Observe local, parameter and field lookup through shorthand, empty text, first/last parameters supplied in reverse order, defaults omitted singly or together, a positional prefix followed by long and short named forms, shorthand construction, receiver then written argument evaluation once, and omitted defaults afterwards in declaration order.",
   "level": "L03",
   "contracts": [
     {
@@ -23,7 +23,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "local:parameter\nfirstlast\nLR:firstR:Llast\nreceiver;right;firstright;\n[]\nreceiver;T;D1;D1;ST;\nD1;D2;D3;D1;D2;D3;\n"
+      "text": "local:parameter\nfirstlast\nLR:firstR:Llast\nreceiver;right;firstright;\n[]\nreceiver;T;D1;D1;ST;\nD1;D2;D3;D1;D2;D3;\nreceiver;P;T;P;ST;\nP;T;D2;P;D2;T;\nfirstlast\n"
     }
   },
   "spec_refs": [

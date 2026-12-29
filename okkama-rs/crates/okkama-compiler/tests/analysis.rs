@@ -2403,6 +2403,87 @@ fn an_untyped_empty_reduce_accumulator_says_what_to_write() {
     }
 }
 
+// #1805: the prefix binds the leading parameters before names are considered.
+#[test]
+fn positional_prefix_selects_a_signature_before_applying_defaults() {
+    let script = r#"
+        role Sum { sum(a is int, b is int) is int; }
+        object Box<T> does Sum {
+            has item is T;
+            Box(seed is int, value is T, optional is string = "") { item = value; }
+            sum(a is int, b is int) is int { a + b; }
+            choose(a is int, b is string = "", c is int = 0) is int { c; }
+            choose(c is int, a is int) is string { ""; }
+        }
+        main() is int {
+            let c = 3;
+            let box = Box(1, value: c);
+            let sum is Sum = box;
+            let first is int = box.choose(2, :c);
+            let second is string = box.choose(2, a: c);
+            sum.sum(1, b: first);
+        }
+    "#;
+    assert_eq!(messages(script), Vec::<String>::new());
+}
+
+#[test]
+fn positional_prefix_ranks_the_same_arguments_across_reordered_parameters() {
+    // In declaration order both signatures have a different best slot.
+    // The first wins on the actual argument for b and ties on a and c.
+    let script = r#"
+        role R { n() is int; }
+        object Item does R { Item(); n() is int { 1; } }
+        object V {
+            V();
+            f(a is int, b is R, c is int) is int { a; }
+            f(a is int, c is int, b is any) is string { ""; }
+        }
+        main() is int { V().f(1, c: 2, b: Item()); }
+    "#;
+    assert_eq!(messages(script), Vec::<String>::new());
+}
+
+#[test]
+fn positional_prefix_errors_point_to_the_offender() {
+    let prefix = "module app; object C { C(); f(a, b, c is int) is int { a; } }";
+    for (args, token, expected) in [
+        ("a: 1, 2, c: 3", "2", "Positional argument"),
+        (":a, 2, c: 3", "2", "Positional argument"),
+        ("1, b: 2, 3", "3", "Positional argument"),
+        ("1, :a, c: 3", "a", "Duplicate argument"),
+        ("1, b: 2, :c, c: 4", "c", "Duplicate argument"),
+        ("1, z: 3, :c", "z", "Unknown argument"),
+        ("1, b: 2, c: false", "false", "accepts"),
+    ] {
+        let source = format!("{prefix} main() is int {{ let a = 1; let c = 3; C().f({args}); }}");
+        let found = errors(&source);
+        let e = found.iter().find(|e| e.message.contains(expected)).unwrap_or_else(|| panic!("{args}: {found:?}"));
+        assert_eq!(&source[e.span.start as usize..e.span.end as usize], token, "{args}: {found:?}");
+    }
+    assert!(errors(&format!("{prefix} main() is int {{ C().f(1, c: 3); }}"))
+        .iter().any(|e| e.message.contains("Missing argument \"b\"")));
+}
+
+#[test]
+fn positional_prefix_respects_call_boundaries_and_ties() {
+    let point = "object Point { has x, y is int; Point(:x, :y); }";
+    let many = "object V { V(); f(n is int, rest is ...int) is int { n; } }";
+    for (decl, expr) in [
+        (point, "let p = Point(1, y: 2);"),
+        (many, "V().f(1, rest: [2]);"),
+        (many, "V().f(n: 1, [2]...);"),
+        ("", "let f = (x, y is int) is int { x + y; }; f(1, y: 2);"),
+    ] {
+        assert!(!messages(&format!("{decl} main() is int {{ {expr} 0; }}")).is_empty(), "{expr}");
+    }
+    for (left, right) in [("int", "any"), ("any", "int")] {
+        let found = messages(&format!("object V {{ V(); f(a is {left}, b is {right}) is int {{ 1; }}
+            f(a is {right}, b is {left}) is int {{ 2; }} }} main() is int {{ V().f(1, b: 2); }}"));
+        assert!(found.iter().any(|e| e.contains("Ambiguous call")), "{found:?}");
+    }
+}
+
 #[test]
 fn an_ambiguous_call_names_the_argument_types_and_the_tied_candidates() {
     // #273: as the no-match case names the argument types.

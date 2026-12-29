@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
   "id": "L04.ctor.full-selection",
-  "title": "full constructors: positional, named, exact arity",
+  "title": "full constructors: positional, named, positional prefix, exact arity",
   "purpose": "Observe object, role, cap and successor semantics.",
   "level": "L04",
   "contracts": [
@@ -33,7 +33,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "150\n205\n400\n0\n6\n7\n"
+      "text": "150\n205\n325\n400\n0\n6\n7\n"
     }
   },
   "spec_refs": [
@@ -48,7 +48,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.3: full constructors are selected by exact arity; named arguments bind parameter names in any order; shorthand defaults apply."
+    "expected_basis": "spec 11.3: full constructors are selected by exact arity; named arguments bind remaining parameters after any positional prefix; shorthand defaults apply."
   },
   "status": "mandatory"
 }

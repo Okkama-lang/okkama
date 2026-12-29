@@ -101,9 +101,12 @@ action of an object, where the reader can find both the call and the exit.
 - **Grouped names.** Names before one type share it: `full(separator,
   suffix is string)`. The grouping works in every parameter list except
   for a variadic parameter, which takes its own type.
-- **Positional or named, never both.** `hello.greet("Ada", "?")` and
-  `hello.greet(mark: ".", name: "Alan")` are calls; a mix of the two is an
-  error. Named arguments may come in any order.
+- **Positional arguments come first.** `hello.greet("Ada", "?")`,
+  `hello.greet(mark: "?", name: "Ada")` and `hello.greet("Ada", mark: "?")`
+  all pass the same values. Positional arguments fill consecutive parameters
+  from the first. Once a name appears, including `:name`, only names may
+  follow, in any order. `hello.greet("Ada", name: "Alan")` supplies the
+  same parameter twice and is an error.
 - **Shorthand arguments.** `:name` is the named argument `name: name`, the
   call-site twin of a shorthand constructor (Section 12.4):
   `Article(:id, :title, published: true)` passes the locals, parameters or
@@ -149,9 +152,9 @@ neither of the others accepts a float.
 
 The rules are short, and they never guess:
 
-1. Candidates with the wrong arity drop out, and so do those without a
-   parameter of each name a named call gives. Then argument types are
-   checked against declared types.
+1. For each candidate, bind the positional arguments, then the names to
+   remaining parameters. Drop candidates with missing required parameters,
+   extra arguments, unknown names or duplicate bindings. Then check types.
 2. If a fixed candidate fits, variadic candidates are not considered.
    Among the remaining candidates, one needing no omitted defaults wins
    over one that needs them.
