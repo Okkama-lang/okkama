@@ -5757,6 +5757,7 @@ computes (26.3.2), not objects.
 
 The standard streams are ordinary objects:
 
+<!-- check: run exit=1 -->
 ```typescript okkama
 module app v1.0.0;
 
@@ -5766,12 +5767,12 @@ import "io/stdout" take Stdout, Stderr;
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    let value = Stdin().line() else {
-        Stderr().writeln("no input");
-        return 1;
-    };
-    out <- "your value is " <- value <- "\n";
-    return 0;
+    if let value = Stdin().line() {
+        out <- "your value is " <- value <- "\n";
+        return 0;
+    }
+    Stderr().writeln("no input");
+    return 1;
 }
 ```
 

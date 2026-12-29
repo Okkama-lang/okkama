@@ -393,6 +393,7 @@ object Messages {
     Messages();
     text(=> "hello", name is string) is string { "Hello, " + name; }
     text(=> "debug" as key, message is string) is string { key + ": " + message; }
+    text(=> "pair", left is string, right is string) is string { left + right; }
     text(=> "empty") is string { ""; }
     status(=> NOT_FOUND as code) is int { code; }
     status(=> 200) is int { 200; }
@@ -402,11 +403,13 @@ main() is int {
     let messages = Messages();
     let name = "Ada";
     Stdout().writeln(messages.text(=> "hello", :name), " ", messages.status(=> 0x194));
+    Stdout().writeln(messages.text(=> "pair", "Hi ", right: name));
     0;
 }
 ```
 ```output
 Hello, Ada 404
+Hi Ada
 ```
 
 The static receiver, name and canonical key select one action before ordinary
@@ -428,7 +431,8 @@ local constant of the exact key type, cannot clash with a parameter and is
 substituted in the body. Without `as` there is no implicit name. The binding
 adds no argument, arity or public API parameter.
 
-Arguments after the key remain all positional or all named. Shorthand `:name`,
+The key consumes no parameter. After it, positional arguments may precede
+named ones. Once a name appears, all later arguments need names. Shorthand `:name`,
 reordered names, trailing defaults and the ordinary evaluation order remain:
 receiver and explicit expressions once in source order, then omitted defaults
 in declaration order. An ordinary same-name action may coexist; the arrow
