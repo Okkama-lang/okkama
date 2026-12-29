@@ -75,6 +75,11 @@ class CheckVsix(unittest.TestCase):
         entries = {k: v for k, v in self.entries.items() if k != "extension/extension.js"}
         self.assert_fails(entries, "extension/extension.js is missing")
 
+    def test_capability_snippets_ship_unchanged(self):
+        entries = dict(self.entries)
+        entries["extension/capabilities.code-snippets"] += b" "
+        self.assert_fails(entries, "capabilities.code-snippets differs")
+
     def test_the_licence_ships(self):
         entries = {k: v for k, v in self.entries.items() if k != "extension/LICENSE.txt"}
         self.assert_fails(entries, "LICENSE.txt is missing")

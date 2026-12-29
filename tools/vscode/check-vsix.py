@@ -28,6 +28,7 @@ COPIED = {
     "extension.js": "extension.js",
     "syntaxes/okkama.tmLanguage.json": "syntaxes/okkama.tmLanguage.json",
     "language-configuration.json": "language-configuration.json",
+    "capabilities.code-snippets": "capabilities.code-snippets",
     "icon.png": "icon.png",
     "README.md": "readme.md",
     "CHANGELOG.md": "changelog.md",
