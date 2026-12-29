@@ -1,0 +1,20 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has id is int;
+    has name is string;
+    has active is bool = true;
+
+    label() is string {
+        if active: name else: "#" + id.string();
+    }
+}
+
+main() is int {
+    let first = Customer(id: 1, name: "Alex");
+    let second = Customer(name: "John", active: false, id: 2);
+    Stdout().writeln(first.label(), " ", second.label());
+    0;
+}

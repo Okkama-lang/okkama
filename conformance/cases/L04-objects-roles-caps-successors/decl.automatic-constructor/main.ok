@@ -1,0 +1,22 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Marker {}
+
+object Box<T> {
+    has item is T;
+    has copies = 1;
+
+    repeated() is @T {
+        if copies == 2: [item, item] else: [item];
+    }
+}
+
+main() is int {
+    let marker = Marker();
+    let out = Stdout();
+    out.writeln(Box(item: "a").repeated().join(","));
+    out.writeln(Box(copies: 2, item: "b").repeated().join(","));
+    0;
+}

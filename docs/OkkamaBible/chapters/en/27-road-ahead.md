@@ -139,8 +139,9 @@ work the new entity would do that nothing present can.
 
 **A shorthand for data objects.** Chapter 3 conceded that some objects are
 just data: a point, a date, a row from a database. For them, an action per
-field is boilerplate, and a declaration that generated the constructor and
-the accessors would remove it. Against it stands the rule it would bend.
+field is boilerplate. The automatic constructor (§12.3) already accepts
+fields by name. Generating accessors too would remove that boilerplate,
+but it would also change a rule.
 The manifesto makes "an object answers questions about itself" the default
 and "an object hands out its fields" a decision written in the object; a
 record syntax would turn that around for every object declared with it, and

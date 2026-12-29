@@ -1454,8 +1454,8 @@ fn fake_errors_name_the_role_and_point_at_the_fake() {
 
 /// A refused constructor is reported once (#1463): a construction that no constructor fits, because the one it
 /// may mean was refused at its declaration, is that error's echo, not a second error with an empty list of
-/// constructors. A fake whose field needs a default, a shorthand that leaves a required field, an object with no
-/// constructor: each is one message, its use in a test or a body none.
+/// constructors. A fake whose field needs a default and a shorthand that leaves a required field each
+/// give one message, their uses in a test or a body none.
 #[test]
 fn a_refused_constructor_is_reported_once() {
     let fake = "role Reader {\n read() is int;\n fake {\n has value is int;\n read() is int { value; }\n }\n}\n\
@@ -1466,12 +1466,10 @@ fn a_refused_constructor_is_reported_once() {
     let found: Vec<String> =
         analysis::analyze_mode(vec![module], 1, true).err().unwrap_or_default().into_iter().map(|error| error.message).collect();
     assert_eq!(found, ["Fake field \"value\" of role \"Reader\" needs a default: a fake takes no constructor arguments"]);
-    for (object, message) in [
-        ("object Point { has x is int; has y is int; Point(:x); }", "Constructor shorthand for \"Point\" cannot initialize required field \"y\""),
-        ("object Point { has x is int = 0; }", "Object \"Point\" must declare a constructor"),
-    ] {
-        assert_eq!(messages(&format!("{object} main() is int {{ let p = Point(x: 1); 0; }}")), [message], "{object}");
-    }
+    assert_eq!(
+        messages("object Point { has x is int; has y is int; Point(:x); } main() is int { let p = Point(x: 1); 0; }"),
+        ["Constructor shorthand for \"Point\" cannot initialize required field \"y\""]
+    );
     // A constructor that exists and does not fit is still an error, with the list of those that do exist.
     assert_eq!(
         messages("object Point { has x is int; Point(:x); } main() is int { let p = Point(x: \"one\", y: 2); 0; }"),
@@ -4428,4 +4426,66 @@ fn membership_review_panic_left() {
 fn membership_review_panic_right() {
     let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
     assert!(found.is_empty(), "{found:?}");
+}
+
+// #1795: an omitted constructor exposes all fields by name, including defaulted ones.
+#[test]
+fn automatic_constructor_binds_named_fields_and_infers_generic_arguments() {
+    let found = messages(r#"
+        object Marker {}
+        object Box<T> {
+            has value is T;
+            has active = true;
+            get() is T { value; }
+        }
+        object Count { has n is int = 0; }
+        main() is int {
+            let marker = Marker();
+            let zero = Count();
+            let first is int = Box(value: 2).get();
+            let second = Box(active: false, value: "abc");
+            first + second.get().length();
+        }"#);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn automatic_constructor_checks_the_call() {
+    for (args, expected) in [
+        ("1", "takes named arguments only"),
+        ("", "No constructor"),
+        ("other: 1", "No constructor"),
+        ("x: 1, x: 2", "Duplicate argument"),
+        ("x: 1, active: 2", "bool"),
+    ] {
+        let found = messages(&format!(
+            "object Point {{ has x is int; has active is bool = true; }}
+             main() is int {{ let p = Point({args}); 0; }}"
+        ));
+        assert!(found.iter().any(|message| message.contains(expected)), "{args}: {found:?}");
+    }
+}
+
+#[test]
+fn automatic_constructor_never_bypasses_an_explicit_constructor() {
+    for (ctor, args) in [
+        ("Money(value is int) { confirm value >= 0; amount = value; }", "amount: -1"),
+        ("Money(:amount);", "amount: 1, internal: false"),
+    ] {
+        let found = messages(&format!(
+            "object Money {{ has amount is int; has internal is bool = true; {ctor} }}
+             main() is int {{ let money = Money({args}); 0; }}"
+        ));
+        assert!(found.iter().any(|message| message.contains("No constructor")), "{args}: {found:?}");
+    }
+}
+
+#[test]
+fn automatic_constructor_exposes_input_types_but_an_explicit_list_can_hide_defaults() {
+    let object = "hidden enum Secret = (a, b); object Token { has id is int; has key = Secret.a;";
+    assert_eq!(
+        messages(&format!("{object} }}")),
+        [r#"Constructor of public object "Token" exposes hidden type "Secret""#]
+    );
+    assert!(messages(&format!("{object} Token(:id); }}")).is_empty());
 }

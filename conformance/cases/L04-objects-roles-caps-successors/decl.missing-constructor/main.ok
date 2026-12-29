@@ -8,7 +8,7 @@ object Marker {
 
 main() is int {
     let out = Stdout();
-    let x = 1;
-    out.writeln("unreachable");
+    let marker = Marker(1);
+    out.writeln("constructed");
     0;
 }
