@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Highlight backtick strings, nested expressions and format specifications (#1811).
+
 ## 0.14.1
 
 - Highlight collection metaoperators in prefix form (`@+ xs`, `@<= xs`).

@@ -169,8 +169,8 @@ is($raw_string->{end}, '```',
     'fenced raw string ends with exactly three backticks');
 is($raw_string->{name}, 'string.quoted.other.raw.fenced.okkama',
     'fenced raw string receives a raw string scope');
-ok(section_matches('invalidSyntax', '`'),
-    'an isolated backtick remains invalid outside a raw string');
+ok(section_matches('strings', '`') && !section_matches('invalidSyntax', '`'),
+    'a single backtick begins an interpolated string (#1811)');
 ok(
     grep(
         $_->{open} eq '```' && $_->{close} eq '```',

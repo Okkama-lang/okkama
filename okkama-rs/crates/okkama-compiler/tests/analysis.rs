@@ -4429,3 +4429,40 @@ fn membership_review_panic_right() {
     let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn interpolation_checks_each_spec_at_its_own_source_span() {
+    for (field, marked, diagnostic) in [
+        ("missing", "missing", "Undefined variable"),
+        ("name:.2f", ".2f", "does not accept string"),
+        ("true:04", "04", "does not accept bool"),
+        ("1.0:x", "x", "does not accept float"),
+        ("1:>0", ">0", "Invalid format specification"),
+        ("1:^10001", "^10001", "Invalid format specification"),
+        ("1:.101f", ".101f", "Invalid format specification"),
+        ("1:.2q", ".2q", "Invalid format specification"),
+        ("1:z", "z", "Invalid format specification"),
+        ("[1]", "[1]", "Cannot interpolate"),
+    ] {
+        let source = format!("module app; main() is int {{ let name = \"abc\"; let s = `π {{{field}}}`; 0; }}");
+        let found = errors(&source);
+        assert_eq!(found.len(), 1, "{field}: {found:?}");
+        assert!(found[0].message.contains(diagnostic), "{field}: {found:?}");
+        let span = found[0].span;
+        assert_eq!(&source[span.start as usize..span.end as usize], marked, "{field}");
+    }
+}
+
+#[test]
+fn interpolation_is_a_string_and_uses_the_same_text_conversion_as_variadic_calls() {
+    let found = messages(r#"object Item {
+        Item();
+        string() is string { "item"; }
+    }
+    main() is int {
+        let name = "ok";
+        let s is string = `{name} {Item():^6} {true} {1 / 2:.1%} {`{1 + 1}`}`;
+        s.length();
+    }"#);
+    assert!(found.is_empty(), "{found:?}");
+}

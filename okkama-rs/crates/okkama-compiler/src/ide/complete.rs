@@ -229,7 +229,7 @@ impl Context {
                 }
                 None => Context::Plain,
             },
-            b'"' => Context::Member {
+            b'"' | b'`' => Context::Member {
                 anchor: ((end - 1) as u32, end as u32),
                 literal: true,
             },
@@ -434,7 +434,7 @@ impl Inspection {
         }
         let scope = scope_offset(analyzed, text, end as u32);
         match bytes[end - 1] {
-            b'"' => Some("string".to_string()),
+            b'"' | b'`' => Some("string".to_string()),
             b']' => {
                 let open = matching_open(bytes, end - 1, b'[', b']')?;
                 let collection = self.infer(analyzed, text, open, depth + 1)?;
@@ -758,29 +758,31 @@ impl Inspection {
         let offset = (offset as usize).min(bytes.len());
         let mut depth = 0usize;
         let mut commas = Vec::new();
-        let mut index = offset;
-        let open = loop {
-            if index == 0 {
-                return None;
-            }
-            index -= 1;
-            match bytes[index] {
-                b')' | b']' => depth += 1,
-                b'(' | b'[' if depth > 0 => depth -= 1,
-                b'(' => break index,
-                b'[' | b'{' | b'}' | b';' => return None,
-                b',' if depth == 0 => commas.push(index),
+        use crate::syntax::{lexer, token::TokenKind};
+        let tokens = lexer::lex(text.get(..offset)?).tokens;
+        let mut open = None;
+        // #1811: a completed backtick literal is one argument. Inside a substitution
+        // the closing backtick is still ahead, so a nested call is visible normally.
+        let mut literals = 0usize;
+        for token in tokens.iter().rev() {
+            match token.kind {
+                TokenKind::InterpolationEnd => literals += 1,
+                TokenKind::InterpolationStart if literals > 0 => literals -= 1,
+                _ if literals > 0 => continue,
+                TokenKind::InterpolationStart => return None,
+                TokenKind::RightParen | TokenKind::RightBracket => depth += 1,
+                TokenKind::LeftParen | TokenKind::LeftBracket if depth > 0 => depth -= 1,
+                TokenKind::LeftParen => { open = Some(token.span.start as usize); break; }
+                TokenKind::LeftBracket | TokenKind::LeftBrace | TokenKind::RightBrace | TokenKind::Semicolon => return None,
+                TokenKind::Comma if depth == 0 => commas.push(token.span.start as usize),
                 _ => {}
             }
-        };
-        let mut start = open;
-        while start > 0 && is_ident(bytes[start - 1]) {
-            start -= 1;
         }
-        if start == open {
-            return None;
-        }
-        let name = &text[start..open];
+        let open = open?;
+        let name_token = tokens.iter().rev().find(|token| token.span.end as usize <= open)?;
+        if name_token.kind != TokenKind::Identifier { return None; }
+        let start = name_token.span.start as usize;
+        let name = &text[start..name_token.span.end as usize];
         let mut bounds = vec![open + 1];
         bounds.extend(commas.iter().rev().map(|comma| comma + 1));
         let before: Vec<Option<String>> = bounds

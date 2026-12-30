@@ -35,6 +35,7 @@ fn nested(shape: &str, depth: usize) -> String {
         "try?" => ("try? ", "1", ""),
         "try!" => ("try! ", "1", ""),
         "calls" => ("f(", "1", ")"),
+        "interpolation" => ("`{", "1", "}`"),
         "lambdas" => ("() is int { ", "1", "; }"),
         "types" => ("@", "int", ""),
         "generics" => ("Box<", "int", ">"),
@@ -50,9 +51,9 @@ fn nested(shape: &str, depth: usize) -> String {
     }
 }
 
-const SHAPES: [&str; 13] = [
+const SHAPES: [&str; 14] = [
     "metaoperator", "parens", "brackets", "blocks", "ifs", "unary", "await", "try?", "try!", "calls", "lambdas",
-    "types", "generics",
+    "types", "generics", "interpolation",
 ];
 
 /// `try?` and `try!` are prefixes: each mark is one nesting level, so a long

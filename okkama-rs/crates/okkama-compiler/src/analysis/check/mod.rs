@@ -22,6 +22,7 @@ mod expected;
 mod expr;
 mod frame;
 mod generics;
+mod interpolation;
 mod membership;
 mod regex;
 mod selection; // #1599

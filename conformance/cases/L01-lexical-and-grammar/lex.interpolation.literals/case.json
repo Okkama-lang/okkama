@@ -1,0 +1,61 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.interpolation.literals",
+  "title": "quoted, fenced and interpolated literal boundaries",
+  "purpose": "Only single backticks substitute. A doubled brace is literal. The inner map yields 7 and the nested literal yields 9. Centre padding counts two Unicode scalars and puts the odd space on the right. Width never truncates. One eighth is 12.50 percent.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.INTERPOLATION",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "LEX.RAW-STRINGS",
+      "aspects": [
+        "boundary",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "LEX.STRING-LITERALS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "0/0\n{x}{x}\\n\n{3}\n  `\tα\n000007 9\n| é🦀  |-00017|ff|12345|12.50%|\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1811",
+    "expected_basis": "Only single backticks substitute. A doubled brace is literal. The inner map yields 7 and the nested literal yields 9. Centre padding counts two Unicode scalars and puts the odd space on the right. Width never truncates. One eighth is 12.50 percent."
+  },
+  "status": "mandatory"
+}

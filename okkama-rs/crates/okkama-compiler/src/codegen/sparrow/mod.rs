@@ -327,6 +327,7 @@ impl FunctionGen<'_> {
                     ir::StrOp::TrimEnd => str_fn(StrFn::TrimEnd),
                     ir::StrOp::Lower => str_fn(StrFn::Lower),
                     ir::StrOp::Upper => str_fn(StrFn::Upper),
+                    ir::StrOp::Format => str_fn(StrFn::Format),
                     ir::StrOp::Repeat => str_fn(StrFn::Repeat),
                     ir::StrOp::Characters => str_fn(StrFn::Characters),
                 }

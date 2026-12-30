@@ -84,7 +84,7 @@ DESCRIPTIONS = {
     "str.trim": ("strip surrounding white space", "обрезка пробелов по краям"),
     "str.chomp": ("strip one trailing line end", "удаление одного конца строки"),
     "str.utf8": ("the UTF-8 bytes (`array byte`)", "байты UTF-8 (`array byte`)"),
-    "str.fn": ("a string function (`find` and `find_last` give −1 when absent): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters`", "строковая функция (`find` и `find_last` дают −1, если подстроки нет): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters`"),
+    "str.fn": ("a string function (`find` and `find_last` give −1 when absent): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters`, `format`", "строковая функция (`find` и `find_last` дают −1, если подстроки нет): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters`, `format`"),
     "global.get": ("the value of a module constant, built once by its init function", "значение константы модуля, построенное один раз её функцией init"),
     "region.settle": ("close a region in an async function: destroys run from the last identity, each async destroy is awaited, a cancellation waits until the close ends", "закрыть регион в async-функции: destroy идут с последней идентичности, каждый async destroy ожидается, отмена ждёт конца закрытия"),
     "region.settle_unwind": ("`region.settle` on a failure path; the result is the failure with destroy failures as secondary", "`region.settle` на пути отказа; результат — отказ с отказами destroy как вторичными"),

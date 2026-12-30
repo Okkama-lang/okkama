@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1811 — interpolated strings (2026-12-31)
+
+`feature/1811` started on `release/013-interpolation` from main 465d9f5b1.
+The report, exact decimals, boundaries and failure order in `t/lang/interpolation.ok`
+passed on both Sparrow paths. Analysis tests pin the offending byte ranges.
+Check Wave and release CI before integrating into develop.
+
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
 
 Branch `release/0126` from main; the defects were found by the std revision in develop.

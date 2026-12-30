@@ -119,6 +119,50 @@
     "strings": {
       "patterns": [
         {
+          "comment": "#1811. Fenced raw strings take precedence. Only the text between substitutions is a string.",
+          "name": "meta.string.interpolated.okkama",
+          "begin": "`",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.okkama" }
+          },
+          "end": "`",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.okkama" }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\([nrt`\"\\\\]|u\\{[0-9A-Fa-f]{1,6}\\})|\\{\\{|\\}\\}"
+            },
+            {
+              "name": "invalid.illegal.escape.okkama",
+              "match": "\\\\.|\\}"
+            },
+            {
+              "name": "meta.embedded.expression.okkama",
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": { "name": "punctuation.section.interpolation.begin.okkama" }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": { "name": "punctuation.section.interpolation.end.okkama" }
+              },
+              "patterns": [
+                {
+                  "name": "constant.other.format-specifier.okkama",
+                  "match": "(?<!:):(?:[<>^][1-9][0-9]*(?:\\.[0-9]+[f%]|x)?|0[1-9][0-9]*x?|\\.[0-9]+[f%]|x)(?=\\})"
+                },
+                { "include": "$self" }
+              ]
+            },
+            {
+              "name": "string.quoted.other.interpolated.okkama",
+              "match": "[^`{}\\\\]+"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.okkama",
           "begin": "\"",
           "beginCaptures": {
@@ -836,7 +880,7 @@
         },
         {
           "name": "invalid.illegal.unknown-character.okkama",
-          "match": "[`#]|\\$(?=[A-Za-z0-9_&{])"
+          "match": "#|\\$(?=[A-Za-z0-9_&{])"
         }
       ]
     },

@@ -27,6 +27,17 @@ pub mod token;
 use crate::diagnostics::Diagnostic;
 use crate::source::SourceFile;
 
+/// Compiler-only callee of a backtick literal (#1811). Its arguments are a
+/// text segment followed by zero or more triples (expression, spec, text).
+/// Literal segments and specs are strings, including empty ones. A missing
+/// spec has an empty span at the closing brace.
+pub const INTERPOLATE: &str = "$interpolate";
+
+/// Is this call's callee the marker for an interpolated string?
+pub fn is_interpolation(callee: &ast::Expr) -> bool {
+    matches!(&callee.kind, ast::ExprKind::Name(name) if name.text == INTERPOLATE)
+}
+
 /// How `test` and `fake` bodies are treated.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ParseMode {

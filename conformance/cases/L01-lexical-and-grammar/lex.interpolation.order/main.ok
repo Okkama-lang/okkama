@@ -1,0 +1,38 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Fault is Error = (bad);
+
+object Probe {
+    Probe();
+
+    mark(n is int) is int {
+        Stdout().write(n.string());
+        n;
+    }
+
+    string() is string {
+        Stdout().write("s");
+        "probe";
+    }
+
+    fail() is int {
+        Stdout().write("!");
+        throw Fault.bad;
+    }
+}
+
+main() is int {
+    let p = Probe();
+    let line = `{p.mark(n: 1)}{p}{p.mark(2)}`;
+    Stdout().writeln("=", line);
+    let result = try {
+        `{p.mark(3)}{p.fail():06}{p.mark(4)}`;
+    }
+    catch e is Fault {
+        "caught";
+    };
+    Stdout().writeln("=", result);
+    0;
+}

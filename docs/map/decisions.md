@@ -4028,6 +4028,18 @@ every declaration is open (#1005, owner decision).
 - A crate whose `zeroize` feature a wrapper does not forward gets a direct
   dependency only to enable it (`ed25519` for `KeypairBytes`).
 
+## Single backticks and formatting (#1811, 2026-12-31)
+
+- Keep expression tokens in their source file. The parser uses an unspellable
+  call so the ordinary visitors traverse expressions in their lexical scope.
+  Each value uses the conversion of a variadic string argument. Format before
+  evaluating the next value. Width counts Unicode scalar values, precision
+  rounds ties to even, and Decimal keeps its canonical base-ten representation.
+- SPB 22 belongs to develop's `int.div`. The main-based feature uses 23 for
+  `str.fn format`. Use a distinct version for the union of both instruction sets.
+- If hosted macOS capacity runs out, recheck and retry the cancelled job about
+  once an hour (owner, LLM-GUIDE §1.1).
+
 ## Every new opcode bumps SPB (#1061, 2026-11-26)
 
 - `codec::VERSION` changes with every new instruction, operation-enum code or

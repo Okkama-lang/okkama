@@ -10,10 +10,15 @@ are relative to `okkama-rs/crates/`. `OKKAMA_DEV=lower` covers the compiler stag
 | 2 | imports, analysis | `lowering::modules::load_graph`, `analysis::analyze_mode` (okkama-compiler/src/analysis) | names, types, roles, caps, errors (THIR) | the language's static rules (semantic errors) | — |
 | 3 | lowering | `lowering::lower_linked*` → `lower_modules` (okkama-compiler/src/lowering) | OIR-2: typed SSA with unwind targets and **cleanup regions** (`region.enter/adopt/track/transfer/leave/unwind/settle`), the ownership rules of the Bible | refuses what it cannot lower | lower (`ir lowered`) |
 | 4 | IR passes | `lower_modules`: `statics`, `regions` (plainness, unused regions), `tail-calls`, `caps` (reads of local caps become direct calls, #1514), `inline`, `scalars`, `fold`, `hoist`, `dce`, `undef`, `jumps` (okkama-compiler/src/ir) | the same meaning with fewer operations | `ir::verify` after them, then the ownership linearity check in debug builds or with `OKKAMA_VERIFY_OWNERSHIP=1` (#910); `OKKAMA_IR_PASSES=none` turns them off | lower (`ir after passes`, pass timers) |
-| 5 | Sparrow codegen | `codegen::sparrow::generate` (okkama-compiler/src/codegen/sparrow) | SPB 20: registers, instructions, handlers | register allocation check (debug, gate) | — (#912) |
+| 5 | Sparrow codegen | `codegen::sparrow::generate` (okkama-compiler/src/codegen/sparrow) | SPB 23: registers, instructions, handlers | register allocation check (debug, gate) | — (#912) |
 | 6 | SPB load | `okkama_sparrow::decode`, `Program::verify`, `sparrow-core` contracts, `Program::stub_fields` | a verified program; the fields an `undef` stub may reach (#1076) | types, budgets, intrinsic contracts | jit (#1404 native instruction intervals: decode/verify; core contracts in runtime construction) |
 | 7 | JIT | `sparrow-core/src/jit.rs` (Cranelift, whole function on first call) | machine code, stack maps, helper calls | Cranelift verifier in debug; a read of a field a stub may reach (`Emitter::bound_field`, #1076) | jit (`stub-checked field reads`; #1404 emit/codegen/install instructions, CLIF shape, separate codegen timer); jit-calls (executed/inline entries, separate diagnostic run) |
 | 8 | run time | `sparrow-core`: `failures.rs` (identities, regions, resource walks, destroy), `tasks.rs` (async frames, `rt_region_settle`), `heap.rs` (GC), `drivers.rs`, `intrinsics.rs` | when each resource is destroyed (reverse serial order), cancellation and settling | at-most-once destroy, `already_closed`, budgets | runtime, gc; cleanup-count / cleanup-time (#329) |
+
+For interpolated strings (#1811), the lexer resumes text after a balanced substitution.
+`analysis/check/interpolation.rs` checks each slot and builds ordered string operations.
+`okkama-runtime-core/src/interpolation.rs` provides the shared grammar and rendering
+used by `str.fn format` in Sparrow.
 
 A failure names its stage: `syntax error`, `semantic error`, a lowering error, `internal compiler error: lowering
 produced invalid IR` (`LoweringError::Internal`, also used for linearity failures;

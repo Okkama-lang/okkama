@@ -9184,6 +9184,98 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [
+      "L01.lex.interpolation.literals",
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.literals",
+      "L09.decimal.interpolation"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.order",
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.order",
+      "L09.decimal.interpolation"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L01.lex.interpolation.empty-expression",
+      "L01.lex.interpolation.incompatible-type",
+      "L01.lex.interpolation.precision-overflow",
+      "L01.lex.interpolation.unknown-name",
+      "L01.lex.interpolation.unknown-specifier",
+      "L01.lex.interpolation.unmatched-brace",
+      "L01.lex.interpolation.width-overflow",
+      "L01.lex.raw.double-backtick",
+      "L01.lex.raw.single-backtick"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.empty-expression",
+      "L01.lex.interpolation.incompatible-type",
+      "L01.lex.interpolation.precision-overflow",
+      "L01.lex.interpolation.unknown-name",
+      "L01.lex.interpolation.unknown-specifier",
+      "L01.lex.interpolation.unmatched-brace",
+      "L01.lex.interpolation.width-overflow",
+      "L01.lex.raw.double-backtick",
+      "L01.lex.raw.single-backtick"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L01.lex.interpolation.empty-expression.control",
+      "L01.lex.interpolation.incompatible-type.control",
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.precision-overflow.control",
+      "L01.lex.interpolation.unknown-name.control",
+      "L01.lex.interpolation.unknown-specifier.control",
+      "L01.lex.interpolation.unmatched-brace.control",
+      "L01.lex.interpolation.width-overflow.control",
+      "L01.lex.raw.double-backtick.control",
+      "L01.lex.raw.single-backtick.control"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.empty-expression.control",
+      "L01.lex.interpolation.incompatible-type.control",
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.precision-overflow.control",
+      "L01.lex.interpolation.unknown-name.control",
+      "L01.lex.interpolation.unknown-specifier.control",
+      "L01.lex.interpolation.unmatched-brace.control",
+      "L01.lex.interpolation.width-overflow.control",
+      "L01.lex.raw.double-backtick.control",
+      "L01.lex.raw.single-backtick.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "LEX.INTERPOLATION",
+   "discrepancies": [],
+   "family": "Lexical structure",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
+   ],
+   "status": "mandatory",
+   "title": "Single backticks interpolate expressions once in source order with checked format specifications, escaped delimiters and ordinary string conversion"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [],
      "mandatory_cases": [],
      "requirement": "n/a: a character is in the token set or it is not"
@@ -9197,27 +9289,23 @@
      "cases": [
       "L01.lex.invalid-char.backslash",
       "L01.lex.invalid-char.dollar",
-      "L01.lex.invalid-char.question",
-      "L01.lex.raw.single-backtick"
+      "L01.lex.invalid-char.question"
      ],
      "mandatory_cases": [
       "L01.lex.invalid-char.backslash",
       "L01.lex.invalid-char.dollar",
-      "L01.lex.invalid-char.question",
-      "L01.lex.raw.single-backtick"
+      "L01.lex.invalid-char.question"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
       "L01.gram.let.no-initializer.control",
-      "L01.lex.invalid-char.question.control",
-      "L01.lex.raw.double-backtick.control"
+      "L01.lex.invalid-char.question.control"
      ],
      "mandatory_cases": [
       "L01.gram.let.no-initializer.control",
-      "L01.lex.invalid-char.question.control",
-      "L01.lex.raw.double-backtick.control"
+      "L01.lex.invalid-char.question.control"
      ],
      "requirement": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise"
     }
@@ -9389,10 +9477,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.empty-and-backticks",
       "L01.lex.raw.multiline"
      ],
      "mandatory_cases": [
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.empty-and-backticks",
       "L01.lex.raw.multiline"
      ],
@@ -9401,23 +9491,21 @@
     "interaction": {
      "cases": [
       "L01.lex.crlf.raw-string-keeps-cr",
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.concatenation"
      ],
      "mandatory_cases": [
       "L01.lex.crlf.raw-string-keeps-cr",
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.concatenation"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
-      "L01.lex.raw.double-backtick",
-      "L01.lex.raw.single-backtick",
       "L01.lex.raw.unterminated"
      ],
      "mandatory_cases": [
-      "L01.lex.raw.double-backtick",
-      "L01.lex.raw.single-backtick",
       "L01.lex.raw.unterminated"
      ],
      "requirement": "required"
@@ -9425,12 +9513,10 @@
     "normal": {
      "cases": [
       "L01.lex.raw.basic",
-      "L01.lex.raw.double-backtick.control",
       "L01.lex.raw.unterminated.control"
      ],
      "mandatory_cases": [
       "L01.lex.raw.basic",
-      "L01.lex.raw.double-backtick.control",
       "L01.lex.raw.unterminated.control"
      ],
      "requirement": "required"
@@ -9443,10 +9529,11 @@
    "spec_refs": [
     "docs/agents/language.md#1",
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
-    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
    ],
    "status": "mandatory",
-   "title": "Triple-backtick fenced strings keep every character literally; unterminated fences and isolated backticks are errors"
+   "title": "Triple-backtick fenced strings keep every character literally and must be closed by another triple backtick"
   },
   {
    "aspects": {
@@ -9551,10 +9638,12 @@
     },
     "interaction": {
      "cases": [
-      "L01.lex.comments.markers-inside-strings"
+      "L01.lex.comments.markers-inside-strings",
+      "L01.lex.interpolation.literals"
      ],
      "mandatory_cases": [
-      "L01.lex.comments.markers-inside-strings"
+      "L01.lex.comments.markers-inside-strings",
+      "L01.lex.interpolation.literals"
      ],
      "requirement": "required"
     },
@@ -24502,8 +24591,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L09.decimal.interpolation"
+     ],
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
@@ -37001,5 +37094,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "723d78eda48307fc68a835d3f7ad2f285b689dcfb0f73e6e18ed91694747ddf6"
+ "suite_tree_sha256": "46931b7d1732bcdabc6b9914c0f1d7e6e74160eebc4877a272b7145fc620746b"
 }

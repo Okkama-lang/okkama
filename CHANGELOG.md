@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- Single backticks interpolate expressions from left to right (#1811). Write
+  `` `Order {id:06} costs {price:>10.2f}` `` for a padded ID and a fixed-point
+  price. Double literal braces. Format specifications are checked at compile
+  time. Decimal rounding stays exact. The editor understands expressions
+  inside substitutions. Double quotes, raw fences and runtime patterns with
+  `Formatted` retain their meanings.
+
+### Changed
+
+- Sparrow adds `str.fn format` (SPB 23 on the main-based branch). Rebuild
+  existing `.spb` files with the matching compiler.
+
 ## [0.12.6] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of

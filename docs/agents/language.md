@@ -98,6 +98,46 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 | `Regex` | `qr/^\d+$/i`, `qr{^/usr/}` | checked at compile time; `m/…/` and `s/…/…/` stand only after `=~` (4.1) |
 | `@string` | `qw/GET POST/`, `qw{/a /b}`, `qw//` | words split on whitespace at compile time (#1566); punctuation is part of a word; escapes only `\/`, `\{ \}`, `\\`; `qw/` and `qw{` always start one |
 
+**Interpolation (#1811).** Single backticks yield a string. Use `{{` and
+`}}` for literal braces and a backslash before a literal backtick. Standard
+escapes work and line breaks and spaces are preserved. Each expression runs
+once in scope, from left to right. A failure stops the remaining substitutions.
+A view access such as `customer::Public::name` or a named argument can appear
+before the format colon.
+
+```typescript okkama,run
+module receipt;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let id = 31;
+    let price = Decimal("2.665");
+    Stdout().writeln(`{{order {id:06}}} {price:.2f} {1 / 8:.2%}`);
+    0;
+}
+```
+```output
+{order 000031} 2.66 12.50%
+```
+
+Use plain substitutions for strings and values accepted by a variadic
+`string` parameter. Use `strings/format.Formatted` for a runtime pattern.
+The compiler checks each literal spec against the static type.
+
+- `<N`, `>N`, `^N` align left, right or centre with spaces. Width is a
+  minimum of 1 to 10000 Unicode scalar values. Extra space goes on the right
+  when centring. Longer text stays whole.
+- `x` is lowercase hexadecimal for `int`. `0N` or `0Nx` pads an integer
+  with zeroes after its sign.
+- `.Pf` and `.P%` print fixed point and percentage for `int`, `rat`, `float`
+  and `math/decimal.Decimal`. Precision is 0 to 100. Round ties to even
+  after scaling, keeping the minus sign for negative values rounded to zero.
+  Decimal stays exact. Expansion by more than 10000 whole digits fails.
+  Prefix a numeric spec with alignment, e.g. `>12.2f`. Write width and
+  precision without leading zeroes.
+
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 
 ```typescript okkama,run

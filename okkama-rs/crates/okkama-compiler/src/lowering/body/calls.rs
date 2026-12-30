@@ -598,6 +598,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             Builtin::StrTrimEnd => (str_op(StrOp::TrimEnd, receiver_id, &ids), Type::Str),
             Builtin::StrLower => (str_op(StrOp::Lower, receiver_id, &ids), Type::Str),
             Builtin::StrUpper => (str_op(StrOp::Upper, receiver_id, &ids), Type::Str),
+            Builtin::StrFormat => (str_op(StrOp::Format, receiver_id, &ids), Type::Str),
             Builtin::StrRepeat => (str_op(StrOp::Repeat, receiver_id, &ids), Type::Str),
             Builtin::StrCharacters => (
                 str_op(StrOp::Characters, receiver_id, &ids),

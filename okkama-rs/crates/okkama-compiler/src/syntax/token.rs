@@ -27,6 +27,10 @@ pub enum TokenKind {
     Int,
     Float,
     String,
+    /// Single backticks surround literal text and ordinary braced expressions.
+    InterpolationStart,
+    InterpolationText,
+    InterpolationEnd,
     Char,
     /// `m/…/`, `s/…/…/` (after `=~` or `!~` only) and `qr/…/` (#1546).
     Regex,
@@ -238,6 +242,9 @@ impl TokenKind {
             Int => "INT",
             Float => "FLOAT",
             String => "STRING",
+            InterpolationStart => "INTERPOLATION_START",
+            InterpolationText => "INTERPOLATION_TEXT",
+            InterpolationEnd => "INTERPOLATION_END",
             Char => "CHAR",
             Regex => "REGEX",
             WordList => "WORD_LIST",

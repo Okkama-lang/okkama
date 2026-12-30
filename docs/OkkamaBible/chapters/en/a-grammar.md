@@ -466,7 +466,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
+primary = literal | interpolated | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -474,6 +474,16 @@ primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array 
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
 literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
+
+interpolated = "`" { text_char | ESCAPE | "\`" | "{{" | "}}" | substitution } "`" ;
+substitution = "{" expression [ ":" format_spec ] "}" ;
+format_spec = alignment width [ numeric ] | "0" width [ "x" ] | numeric ;
+alignment   = "<" | ">" | "^" ;
+numeric     = "x" | "." precision ( "f" | "%" ) ;
+width       = nonzero { digit } ;                           (* 1..10000 *)
+precision   = "0" | nonzero { digit } ;                     (* 0..100 *)
+nonzero     = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+text_char   = (* a Unicode scalar other than a backtick, backslash or brace *) ;
 ```
 
 ```text

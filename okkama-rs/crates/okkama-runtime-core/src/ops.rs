@@ -134,6 +134,7 @@ pub enum StrOp {
     Lower,
     Upper,
     Repeat,
+    Format,
     /// The `@char` of a string (#231).
     Characters,
 }
@@ -155,7 +156,8 @@ impl StrOp {
             | StrOp::FindLast
             | StrOp::StartsWith
             | StrOp::EndsWith
-            | StrOp::Repeat => 2,
+            | StrOp::Repeat
+            | StrOp::Format => 2,
             StrOp::Slice | StrOp::Replace | StrOp::ReplaceFirst => 3,
         }
     }
@@ -420,6 +422,9 @@ pub fn string(op: StrOp, args: &[&Value]) -> Result<Value> {
         StrOp::Lower => Ok(Value::Str(Rc::from(args[0].as_string()?.to_lowercase()))),
         StrOp::Upper => Ok(Value::Str(Rc::from(args[0].as_string()?.to_uppercase()))),
         StrOp::Repeat => Ok(Value::Str(Rc::from(strings::repeat(args[0].as_string()?, args[1].as_int()?).map_err(trap)?))),
+        StrOp::Format => Ok(Value::Str(Rc::from(
+            crate::interpolation::format(args[0].as_string()?, args[1].as_string()?).map_err(trap)?,
+        ))),
         StrOp::Characters => Ok(ArrayHeap.characters(args[0].as_string()?)),
     }
 }

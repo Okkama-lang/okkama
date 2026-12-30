@@ -76,6 +76,7 @@ pub fn lex(text: &str) -> LexOutput {
         pos: 0,
         tokens: Vec::new(),
         diagnostics: Vec::new(),
+        substitutions: Vec::new(),
         starts: None,
     };
     lexer.run();
@@ -109,6 +110,7 @@ pub fn string_scalars(literal: &str) -> Option<StringScalars> {
         pos: 0,
         tokens: Vec::new(),
         diagnostics: Vec::new(),
+        substitutions: Vec::new(),
         starts: Some(Vec::new()),
     };
     lexer.run();
@@ -136,6 +138,9 @@ struct Lexer<'a> {
     pos: usize,
     tokens: Vec<Token>,
     diagnostics: Vec<Diagnostic>,
+    /// Opening brace and depth of ordinary blocks for each suspended backtick
+    /// string. A stack, not recursion: hostile nesting reaches the parser's limit.
+    substitutions: Vec<(Span, usize)>,
     /// Where each scalar of the last string literal is spelled, kept only for [`string_scalars`] (#1221).
     starts: Option<Vec<u32>>,
 }
@@ -145,6 +150,12 @@ impl Lexer<'_> {
         while !self.at_end() {
             self.start = self.pos;
             self.scan_token();
+        }
+        if let Some(&(open, _)) = self.substitutions.last() {
+            // A missing brace can make the closing backtick look like the
+            // start of another string. Point first to the unclosed brace.
+            let at = self.diagnostics.partition_point(|error| error.span.start < open.start);
+            self.diagnostics.insert(at, Diagnostic::lexical("Unclosed interpolation. Expect '}' after the expression.", open));
         }
         let end = self.offset(self.text.len());
         self.tokens
@@ -277,24 +288,36 @@ impl Lexer<'_> {
                     self.add(K::Slash);
                 }
             }
-            b'"' => self.string(),
+            b'"' => self.string(false),
             b'\'' => self.char_literal(),
             b'`' => {
                 if self.bytes[self.pos..].starts_with(b"``") {
                     self.pos += 2;
                     self.fenced_string();
                 } else {
-                    let span = self.span_from(self.start);
-                    self.error(
-                        "Unexpected character \"`\"; fenced raw strings use three backticks.",
-                        span,
-                    );
+                    self.add(K::InterpolationStart);
+                    self.string(true);
                 }
             }
             b'(' => self.add(K::LeftParen),
             b')' => self.add(K::RightParen),
-            b'{' => self.add(K::LeftBrace),
-            b'}' => self.add(K::RightBrace),
+            b'{' => {
+                self.add(K::LeftBrace);
+                if let Some((_, depth)) = self.substitutions.last_mut() {
+                    *depth += 1;
+                }
+            }
+            b'}' => {
+                self.add(K::RightBrace);
+                if let Some((_, depth)) = self.substitutions.last_mut() {
+                    if *depth == 0 {
+                        self.substitutions.pop();
+                        self.string(true);
+                    } else {
+                        *depth -= 1;
+                    }
+                }
+            }
             b'[' => self.add(K::LeftBracket),
             b']' => self.add(K::RightBracket),
             b';' => self.add(K::Semicolon),
@@ -775,7 +798,10 @@ impl Lexer<'_> {
 
     // ----- strings and chars -------------------------------------------------
 
-    fn string(&mut self) {
+    /// Decode a quoted string, or the text after an opening backtick or a
+    /// substitution. The main scanner handles the expression, so braces in
+    /// comments, regexes and other literals never affect the block depth.
+    fn string(&mut self, interpolated: bool) {
         let mut value = String::new();
         let mut valid = true;
         if let Some(starts) = &mut self.starts {
@@ -784,11 +810,39 @@ impl Lexer<'_> {
         loop {
             if self.at_end() {
                 let span = self.span_from(self.start);
-                self.error("Unterminated string.", span);
+                if interpolated {
+                    self.error("Unterminated interpolated string. Expect a closing backtick.", span);
+                } else {
+                    self.error("Unterminated string.", span);
+                }
                 return;
             }
             match self.peek() {
-                b'"' => {
+                brace @ (b'{' | b'}') if interpolated && self.peek_next() == brace => {
+                    value.push(brace as char);
+                    self.pos += 2;
+                }
+                b'}' if interpolated => {
+                    let at = self.pos;
+                    self.pos += 1;
+                    self.error("Unmatched '}' in interpolated string. Write '}}' for a literal brace.", self.span_from(at));
+                }
+                delimiter @ (b'`' | b'{') if interpolated => {
+                    self.start += 1; // exclude the preceding backtick or closing brace
+                    if self.start < self.pos {
+                        self.add_value(TokenKind::InterpolationText, TokenValue::Str(StrLiteral { value, form: StringForm::Quoted }));
+                    }
+                    self.start = self.pos;
+                    self.pos += 1;
+                    if delimiter == b'{' {
+                        self.substitutions.push((self.span_from(self.start), 0));
+                        self.add(TokenKind::LeftBrace);
+                    } else {
+                        self.add(TokenKind::InterpolationEnd);
+                    }
+                    return;
+                }
+                b'"' if !interpolated => {
                     self.pos += 1;
                     if valid {
                         self.add_value(
@@ -821,6 +875,7 @@ impl Lexer<'_> {
                                 self.error(format!("{problem} in string literal."), span);
                             }
                         },
+                        Some('`') if interpolated => value.push('`'),
                         Some(escape) => match decode_escape(escape, '"') {
                             Some(decoded) => {
                                 value.push(decoded);

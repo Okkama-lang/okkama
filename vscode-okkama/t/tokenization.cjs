@@ -115,6 +115,25 @@ let checks = 0;
   check('"cap Card {"', 0, 'cap', 'keyword.declaration.cap.okkama', true);
   check('```\ncap Card {\n```\nlet after is int = 1;', 1, 'cap', 'string.quoted.other.raw.fenced.okkama');
   check('cap Card {\n text is string { ```\n } cap Fake {\n ```; }\n nextValue is int { 1; }\n}', 4, 'nextValue', 'variable.other.property.cap.okkama');
+  // #1811: nested blocks, quotes and interpolation all own their closing delimiter.
+  const template = 'let row = `plain {{quoted}} \\``;';
+  check(template, 0, 'plain', 'string.quoted.other.interpolated.okkama');
+  check(template, 0, '{{', 'constant.character.escape.okkama');
+  check(template, 0, '}}', 'constant.character.escape.okkama');
+  check(template, 0, '\\`', 'constant.character.escape.okkama');
+  check('`` + `{1 + 2}`', 0, '2', 'constant.numeric.integer.okkama');
+  check('```{1 + 2}```', 0, '+', 'string.quoted.other.raw.fenced.okkama');
+  check('"{1 + 2}"', 0, '+', 'string.quoted.double.okkama');
+  const multiline = '`start\n{if ready { "}"; } else { `{customer::Public::name}`; }:^20}\nend`; return 0;';
+  check(multiline, 1, 'if', 'keyword.control.conditional.okkama');
+  check(multiline, 1, '}', 'string.quoted.double.okkama');
+  check(multiline, 1, 'name', 'variable.other.member.cap.okkama');
+  check(multiline, 1, ':^20', 'constant.other.format-specifier.okkama');
+  check(multiline, 2, 'end', 'string.quoted.other.interpolated.okkama');
+  check(multiline, 2, 'return', 'keyword.control.exception.okkama');
+  for (const spec of ['<10', '>8.2f', '06', '.2f', '.2%', 'x', '08x']) {
+    check('`{price(amount: 2):' + spec + '}`', 0, ':' + spec, 'constant.other.format-specifier.okkama');
+  }
   // hidden declarations: contextual modifier only
   check('hidden object Payment does Created {', 0, 'hidden', 'storage.modifier.hidden.okkama');
   check('hidden enum Stage = (created, done);', 0, 'hidden', 'storage.modifier.hidden.okkama');

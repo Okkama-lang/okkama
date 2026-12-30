@@ -5,8 +5,8 @@ Sparrow — байткод Okkama: его пишет `okkama build`, а рант
 Sparrow (`sparrow`, `okkama exec`; его текущая версия — Tweed) проверяет его и исполняет
 машинным кодом или на своём интерпретаторе (глава 17). Книга учит текстовой форме
 байткода — ассемблеру Sparrow (`.spa`) — настолько, чтобы читать то, что выдаёт
-компилятор, и писать программы вручную. Описана версия SPB 21, формат Okkama
-от 0.7.9 до 0.10.0.
+компилятор, и писать программы вручную. Описана версия SPB 23, формат Okkama
+0.13 (ветка от main).
 
 Все примеры лежат в [examples/](examples/); при сборке книги каждый из них
 ассемблируется, проверяется и запускается, а показанный после примера
@@ -62,7 +62,7 @@ got 300`). `run` и `test` принимают ещё бюджеты (`--max-step
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 21
+sparrow 23
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -104,7 +104,7 @@ Hello, Sparrow!
 ## 3. Устройство файла
 
 ```text
-sparrow 21                      ; версия формата
+sparrow 23                      ; версия формата
 module "name" "version"         ; имя и версия модуля (можно "")
 type t0 …                       ; таблица типов по порядку
 enum enum0 "Name" ["a", "b"]    ; enum и его варианты
@@ -199,7 +199,7 @@ function f2 "Lab.total" {
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 21
+sparrow 23
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -270,7 +270,7 @@ outside signed-64 range`), счётчик сдвига — в 0..63, а сдви
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 21
+sparrow 23
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -315,12 +315,16 @@ $ sparrow run fibonacci.spb; echo $?
 скалярных значениях Unicode; `str.fn find` даёт −1, если подстроки нет. В
 строковых константах есть `\n`, `\r`, `\t`, `\"`, `\\` и `\u{…}`.
 
+`str.fn format` принимает текст значения и строку с меткой типа и спецификацией.
+Метки `s`, `i`, `r`, `f`, `d` обозначают текст, целое, дробь, число binary64
+и Decimal. Например, `d.2f` выводит две цифры после точки.
+
 ## 9. Объекты, successor и роли
 
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 21
+sparrow 23
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -410,7 +414,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 21
+sparrow 23
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -484,7 +488,7 @@ $ sparrow run collections.spb; echo $?
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 21
+sparrow 23
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -529,7 +533,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 21
+sparrow 23
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -617,7 +621,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 21
+sparrow 23
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -691,7 +695,7 @@ closing data.txt
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 21
+sparrow 23
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -739,7 +743,7 @@ async.
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 21
+sparrow 23
 module "testing" "1.0.0"
 type t0 int
 type t1 bool
@@ -906,7 +910,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: r1 has type str, 
 | 76 | `str.replace_first rD, rX, rX, rX` | замена первого вхождения |
 | 77 | `str.trim rD, rX` | обрезка пробелов по краям |
 | 78 | `str.chomp rD, rX` | удаление одного конца строки |
-| 86 | `str.fn FN, rD, [rX, …]` | строковая функция (`find` и `find_last` дают −1, если подстроки нет): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters` |
+| 86 | `str.fn FN, rD, [rX, …]` | строковая функция (`find` и `find_last` дают −1, если подстроки нет): `find`, `find_last`, `starts_with`, `ends_with`, `trim_start`, `trim_end`, `lower`, `upper`, `repeat`, `characters`, `format` |
 | 87 | `global.get rD, N` | значение константы модуля, построенное один раз её функцией init |
 | 80 | `val.cmp CMP, rD, rX, rX` | глубокое равенство, только `eq` и `ne` |
 | 81 | `enum.case rD, enumN, N` | вариант enum по номеру |

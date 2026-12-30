@@ -238,11 +238,17 @@ fn round_drop(digits: &str, drop: usize) -> String {
 /// `BigDecimal(|value|).setScale(precision, HALF_EVEN).toPlainString()`.
 pub fn fixed_text(value: f64, precision: usize) -> String {
     let (digits, exponent) = exact_decimal(value.abs());
+    fixed_decimal(&digits, exponent, precision)
+}
+
+/// Format a nonnegative decimal magnitude with ties to even. The caller
+/// bounds the shift before expanding a user-supplied decimal exponent.
+pub(crate) fn fixed_decimal(digits: &str, exponent: i64, precision: usize) -> String {
     let shift = exponent + precision as i64;
     let integer = if shift >= 0 {
         format!("{digits}{}", "0".repeat(shift as usize))
     } else {
-        round_drop(&digits, (-shift) as usize)
+        round_drop(digits, (-shift) as usize)
     };
     let integer = integer.trim_start_matches('0');
     let integer = if integer.is_empty() { "0" } else { integer };

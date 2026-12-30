@@ -67,7 +67,20 @@ fn comments(text: &str) -> Vec<Comment> {
     let lexed = lexer::lex(text);
     let mut found = Vec::new();
     let mut previous = 0usize;
+    // #1811. A backtick literal is reproduced verbatim, comments in
+    // substitutions included. Do not print those comments a second time.
+    let mut interpolations = 0usize;
     for token in &lexed.tokens {
+        let inside = interpolations != 0;
+        match token.kind {
+            TokenKind::InterpolationStart => interpolations += 1,
+            TokenKind::InterpolationEnd => interpolations -= 1,
+            _ => {}
+        }
+        if inside {
+            previous = token.span.end as usize;
+            continue;
+        }
         let gap = &text[previous..token.span.start as usize];
         let mut index = 0;
         while index < gap.len() {
@@ -1690,6 +1703,7 @@ impl<'s> Printer<'s> {
                     self.expr(end);
                 }
             }
+            ExprKind::Call { callee, .. } if crate::syntax::is_interpolation(callee) => self.word(self.slice(expr.span)),
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Get { .. }) => self.chain(expr),
             ExprKind::Call { callee, args } => {
                 self.expr(callee);
