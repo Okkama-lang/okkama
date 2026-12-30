@@ -1,0 +1,86 @@
+module t v1.0.0;
+
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "math/decimal" take Decimal;
+
+enum Failed is Error = (stop);
+
+object Probe {
+    has digits is Atomic<int>;
+
+    Probe(:digits);
+
+    mark(n is int) is int {
+        digits.replace(digits.value() * 10 + n);
+        n;
+    }
+
+    string() is string {
+        self.mark(2).string();
+    }
+
+    fail() is int {
+        throw Failed.stop;
+    }
+}
+
+object Customer {
+    has name is string;
+
+    shows Public {
+        label is string {
+            name;
+        }
+    }
+
+    price(=> "retail", units is int, cents is int = 20) is int {
+        units * cents;
+    }
+}
+
+main() is int {
+    let t = Tap(12);
+    let customer = Customer(name: "Ada");
+    let invoice = `{customer::Public::label:<5}|{customer.price(=> "retail", 2, cents: 15):04}`;
+    t = t.is(invoice, "Ada  |0030", "view access and keyed arguments precede the format colon");
+    let date = "2026-12-31";
+    let cents = 123;
+    let rate = Decimal("0.125");
+    let income = Decimal("123456.785");
+    let tax = Decimal("25.995");
+    let row = `{date:<10} | {cents:>12.0f} | {rate:>8.2f} | {income:>16.2f} | {tax:>14.2f}`;
+    t = t.is(
+        row,
+        "2026-12-31 |          123 |     0.12 |        123456.78 |          26.00",
+        "fixed-width row"
+    );
+    t = t.is(
+        `{Decimal("12345678901234567890123456789.125"):.2f}`,
+        "12345678901234567890123456789.12",
+        "no float intermediate"
+    );
+    t = t.is(`{rate:.2%} {1 / 8:.1%} {2.5:.0f}`, "12.50% 12.5% 2", "percent and ties to even");
+    t = t.is(`{-17:06} {-255:x} {123456:>3}`, "-00017 -ff 123456", "sign and minimum width");
+    t = t.is(`|{"é🦀":^5}|`, "| é🦀  |", "width in Unicode scalar values");
+    t = t.is(
+        `{{{1 + 1}}}
+  \`text\``,
+        "{2}\n  `text`",
+        "multiline, escaped braces and backticks"
+    );
+    t = t.is(`` + ```{x}\n``` + "{y}", "{x}\\n{y}", "empty, raw and quoted");
+    let digits = Atomic(0);
+    let p = Probe(:digits);
+    t = t.is(`{p.mark(n: 1)}{p}{p.mark(3)}`, "123", "string conversion");
+    t = t.is(digits.value(), 123, "each slot once in source order");
+    let caught = try {
+        `{p.mark(4)}{p.fail():06}{p.mark(5)}`;
+    }
+    catch error is Failed {
+        "caught";
+    };
+    t = t.is(caught, "caught", "failure propagates");
+    t = t.is(digits.value(), 1234, "no later substitution");
+    t.done();
+}

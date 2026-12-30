@@ -264,7 +264,7 @@ impl Context {
                 }
                 None => Context::Plain,
             },
-            b'"' => Context::Member {
+            b'"' | b'`' => Context::Member {
                 anchor: ((end - 1) as u32, end as u32),
                 literal: true,
             },
@@ -477,7 +477,7 @@ impl Inspection {
         }
         let scope = scope_offset(analyzed, text, end as u32);
         match bytes[end - 1] {
-            b'"' => Some("string".to_string()),
+            b'"' | b'`' => Some("string".to_string()),
             b']' => {
                 let open = matching_open(bytes, end - 1, b'[', b']')?;
                 let collection = self.infer(analyzed, text, open, depth + 1)?;
@@ -830,10 +830,17 @@ impl Inspection {
         let mut depth = 0usize;
         let mut commas = Vec::new();
         use crate::syntax::{lexer, token::TokenKind};
-        let tokens = lexer::lex(&text[..offset]).tokens;
+        let tokens = lexer::lex(text.get(..offset)?).tokens;
         let mut open = None;
+        // #1811: a completed backtick literal is one argument. Inside a substitution
+        // the closing backtick is still ahead, so a nested call is visible normally.
+        let mut literals = 0usize;
         for token in tokens.iter().rev() {
             match token.kind {
+                TokenKind::InterpolationEnd => literals += 1,
+                TokenKind::InterpolationStart if literals > 0 => literals -= 1,
+                _ if literals > 0 => continue,
+                TokenKind::InterpolationStart => return None,
                 TokenKind::RightParen | TokenKind::RightBracket => depth += 1,
                 TokenKind::LeftParen | TokenKind::LeftBracket if depth > 0 => depth -= 1,
                 TokenKind::LeftParen => { open = Some(token.span.start as usize); break; }

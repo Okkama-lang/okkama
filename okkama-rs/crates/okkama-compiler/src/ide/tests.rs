@@ -799,6 +799,18 @@ fn members_of_locals_and_call_results_complete_while_the_text_does_not_parse() {
 }
 
 #[test]
+fn interpolation_keeps_completions_and_call_boundaries_while_typing() {
+    let edited = MAIN.replace("        sum;\n", "        `row: {sum.}`;\n");
+    assert_eq!(complete_after(&edited, "{sum."), ["cents", "plus"]);
+    let literal = MAIN.replace("        sum;\n", "        `{sum.cents():06}`.\n");
+    assert!(complete_after(&literal, "06}`.").iter().any(|name| name == "length"));
+
+    assert_eq!(active_at("`{b.size(label: ").0, "size(label is string) is int");
+    assert_eq!(active_at("b.action(`{b.size(width: 2):06}, {3}`, ").1, 1);
+    assert_eq!(argument_names_at("b.action(name: `{b.size(width: 2)}`, "), ["zip:"]);
+}
+
+#[test]
 fn self_enum_strings_and_take_lists_complete() {
     let with_self = MAIN.replace("        sum;\n", "        self.\n");
     assert_eq!(complete_after(&with_self, "self."), ["add", "total"]);

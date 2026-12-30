@@ -524,7 +524,7 @@ impl<'a> Typing<'a> {
             I::StrFn { op, dst, args } => {
                 let binary = matches!(
                     op,
-                    StrFn::Find | StrFn::FindLast | StrFn::StartsWith | StrFn::EndsWith | StrFn::Repeat
+                    StrFn::Find | StrFn::FindLast | StrFn::StartsWith | StrFn::EndsWith | StrFn::Repeat | StrFn::Format
                 );
                 if args.len() != 1 + usize::from(binary) {
                     return Err(format!("str.fn {} takes {} operands", op.name(), 1 + usize::from(binary)));
@@ -1357,7 +1357,7 @@ mod abi_tests {
     fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
         use crate::abi::{Signature, Type as A};
         let program = crate::assemble_unverified(
-            r#"sparrow 22
+            r#"sparrow 24
 module "abi-1223" "1.0.0"
 type t0 int
 type t1 float

@@ -614,6 +614,7 @@ pub enum Builtin {
     StrLower,
     StrUpper,
     StrRepeat,
+    StrFormat,
     /// `characters()`: `@char` строки (#231).
     StrCharacters,
     /// `c.code()`: code point символа (#231).

@@ -244,6 +244,9 @@ impl Checker<'_, '_> {
                 let message = self.panic_message(value);
                 Self::diverged(ExprKind::Panic(Box::new(message)), span)
             }
+            ast::ExprKind::Call { callee, args, .. } if crate::syntax::is_interpolation(callee) => {
+                self.interpolation(args, span)
+            }
             ast::ExprKind::Call { callee, args, key } => {
                 if let Some(key) = key { self.keyed_call(callee, key, args, span) }
                 else { self.call(callee, args, span, expected) }

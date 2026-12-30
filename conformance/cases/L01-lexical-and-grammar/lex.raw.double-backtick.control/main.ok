@@ -1,6 +1,6 @@
 module app v1.0.0;
 
 main() is int {
-    let s = ```x```;
+    let s = ``;
     0;
 }

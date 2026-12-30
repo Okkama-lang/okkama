@@ -478,8 +478,8 @@ comment-looking text, indentation and line endings — a CRLF or a lone CR
 included (#310) — have no special treatment.
 There is no interpolation, escape processing, dedenting, trimming or fence
 modifier. The first following three-backtick sequence closes the literal, so
-that exact sequence cannot occur inside this initial form. One or two
-backticks outside a fence and a missing closing fence are lexer errors.
+that sequence cannot occur inside a raw literal. A missing closing fence is
+a lexer error. Two backticks alone make an empty string (§6.2).
 
 There is no decimal literal and no built-in decimal type. A literal with a
 decimal point or an exponent is a `float` (binary64); exact arithmetic uses
@@ -779,8 +779,7 @@ Strings concatenate with `+`, and only with other strings:
 "n = " + 1;      // compile-time error: no implicit stringification
 ```
 
-There is no string repetition operator (`"ab".repeat(3)` is an action) and
-no interpolation in 1.0.
+To repeat a string, call `"ab".repeat(3)`. For substitutions, see §6.2.
 
 Portable builtin behaviors are available on every string (Chapter 10):
 
@@ -934,6 +933,65 @@ if name =~ /^a/ { 1; }    // Write: name =~ m/^a/
 
 A pattern that arrives as data goes to `Regex(expression)`. Section 31.3 has
 the dialect and the library around it.
+
+### 6.2 Interpolated strings
+
+In 0.13 a single backtick at each end makes a `string` with substitutions.
+Each `{expression}` runs once, in the surrounding scope, from left to right.
+If one fails, later expressions do not run. The usual string escapes work.
+A backslash before a backtick puts that backtick in the text. Write `{{` and
+`}}` for literal braces. Indentation and line breaks stay in the string.
+
+<!-- check: run output -->
+```typescript okkama
+module bible/interpolation v1.0.0;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let out = Stdout();
+    let id = 31;
+    let item = "Tea";
+    let price = Decimal("2.665");
+    let rate = 1 / 8;
+    out.writeln(`{{order {id:06}}} 0x{id:x}`);
+    out.writeln(`{item:<6} | {price:>6.2f} | {rate:.2%}`);
+    out.writeln(`Next order: {id + 1}`);
+    0;
+}
+```
+
+```text
+{order 000031} 0x1f
+Tea    |   2.66 | 12.50%
+Next order: 32
+```
+
+The colon after a complete expression starts a format specification.
+The compiler checks each specification against the expression's static type.
+For example, `{customer::Public::name:>20}` aligns a view field. The two
+double colons belong to the expression. A string cannot take `.2f`.
+
+| Form | Accepted values | Result |
+|---|---|---|
+| `{v}` | A string or any value that `Formatted` converts via `string()` | Ordinary text |
+| `{v:<8}`, `{v:>8}`, `{v:^8}` | Same | Left, right or centre in at least eight places |
+| `{v:06}`, `{v:x}`, `{v:06x}` | `int` | Zero padding, lowercase hex, or both |
+| `{v:.2f}`, `{v:.2%}` | `int`, `rat`, `float`, `math/decimal.Decimal` | Two fractional digits, optionally scaled by 100 with `%` appended |
+
+Use `<`, `>` or `^` and a width before `x`, `.2f` or `.2%` to align the
+result. Width is 1–10000 Unicode scalar values, including the sign and any
+suffix. Long values stay whole. Centring puts an odd extra space on the right.
+Zero padding goes after a minus sign. Precision is 0–100 fractional digits.
+Write both numbers without leading zeroes. The initial `0` in `06` is the
+padding instruction.
+
+Rounding goes to the nearest value, ties to even. The price still equals
+`2.665` after printing. `Decimal` stays exact, while `float` rounds the
+actual binary64 value. A negative sign survives rounding to zero. Expanding
+a decimal exponent by more than 10000 whole places fails at runtime.
+For a pattern supplied at runtime, use `Formatted` from `strings/format`.
 
 ## Chapter 7. Booleans and the Absence of Null
 

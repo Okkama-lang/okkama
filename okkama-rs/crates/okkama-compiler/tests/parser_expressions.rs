@@ -1225,3 +1225,39 @@ fn membership_has_no_dedicated_negation() {
         assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), "Expect \";\" after expression.");
     }
 }
+
+#[test]
+fn interpolation_preserves_specs_and_parses_nested_expressions() {
+    assert_eq!(
+        expr_sexpr("`{{{year + 1:06}}}`"),
+        r#"(InterpolatedString parts=[(Text value="{") (+ year 1) (FormatSpec value="06") (Text value="}")])"#
+    );
+    for expr in [
+        "``",
+        "`{customer::Public::name:<20}`",
+        r#"`{render(map: ["}": 42], title: "{"):>12}`"#,
+        r#"`{if ready { "yes"; } else { "no"; }:^5}`"#,
+        "`{if ready: 2 else: 3:>10.2f}`",
+        "`{`nested {n}`}{n:06}`",
+        r#"`{```} \n {```}`"#,
+        "`{amount /* } */ + 1:.2%}`",
+    ] {
+        let printed = expr_sexpr(expr);
+        assert!(printed.starts_with("(InterpolatedString "), "{expr}: {printed}");
+        assert!(!printed.contains("$interpolate"));
+    }
+}
+
+#[test]
+fn interpolation_rejects_missing_expressions_and_delimiters() {
+    for (literal, reason) in [
+        ("`{}`", "Expect an expression"),
+        ("`{:06}`", "Expect an expression"),
+        ("`{id:}`", "Expect a format specifier"),
+        ("`{a b}`", "Expect '}'"),
+        ("`{a:{w}}`", "format specifier"),
+        ("`}`", "Unmatched"),
+    ] {
+        assert_rejects(&format!("module app; main() is int {{ let s = {literal}; 0; }}"), reason);
+    }
+}

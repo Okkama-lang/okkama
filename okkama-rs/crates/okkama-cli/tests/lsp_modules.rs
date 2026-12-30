@@ -343,6 +343,50 @@ fn lsp_a_regex_case_group_hovers_and_renames_in_its_case() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1811: text and escaped braces stay inert. Substitutions use the surrounding scope and
+/// diagnostics point into the original UTF-16 line, even after an astral character.
+#[test]
+fn lsp_interpolation_tracks_expressions_and_specifiers() {
+    let dir = scratch("interpolation");
+    let text = "module app;\nmain() is int {\n    let name = \"Ada\";\n    let row = `😀 {{name}} {name:>10} {name.length()}`;\n    row.length();\n}\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]), "{:?}", client.published);
+    let column = |marker: &str| text.lines().nth(3).unwrap().split_once(marker).unwrap().0.encode_utf16().count() as u32;
+    let at = column("name:>10") + 1;
+    let definition = client.at("textDocument/definition", &main, 3, at);
+    assert_eq!(definition["range"]["start"], json!({"line": 2, "character": 8}), "{definition}");
+    let hover = client.at("textDocument/hover", &main, 3, at);
+    assert!(hover["contents"]["value"].as_str().unwrap().contains("let name is string"), "{hover}");
+    let edits = client.request("textDocument/rename", json!({
+        "textDocument": {"uri": main}, "position": {"line": 3, "character": at}, "newName": "label"
+    }));
+    let starts: Vec<_> = edits["changes"][&main].as_array().unwrap().iter().map(|edit| edit["range"]["start"].clone()).collect();
+    assert_eq!(starts, [
+        json!({"line": 2, "character": 8}),
+        json!({"line": 3, "character": column("name:>10")}),
+        json!({"line": 3, "character": column("name.length")}),
+    ]);
+
+    client.change(&main, 2, &text.replace("name.length()", "name."));
+    let items = client.at("textDocument/completion", &main, 3, column("length()"));
+    assert!(items.as_array().unwrap().iter().any(|item| item["label"] == "length"), "{items}");
+    for (version, edited, from, width) in [
+        (3, text.replace(":>10", ":.2f"), column(">10"), 3),
+        (4, text.replace("name:>10", "missing:>10"), column("name:>10"), 7),
+    ] {
+        client.change(&main, version, &edited);
+        client.settle(&main);
+        let diagnostics = &client.published[&main].1;
+        let range = json!({"start": {"line": 3, "character": from}, "end": {"line": 3, "character": from + width}});
+        assert!(diagnostics.iter().any(|d| d["severity"] == 1 && d["range"] == range), "{diagnostics:?}");
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1602: the enum of `[Color...]` hovers as the enum and leads to its declaration.
 #[test]
 fn lsp_an_enum_spread_names_its_enum() {

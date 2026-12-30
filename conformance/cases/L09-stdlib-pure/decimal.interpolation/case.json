@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.decimal.interpolation",
+  "title": "decimal report fields preserve exact digits",
+  "purpose": "Round decimal ties to even. The hundredths 12 and 78 stay even, 99 carries to 26.00, and 13 rounds up to 14 beyond binary64 integer precision. Percent scales only the displayed value.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "LEX.INTERPOLATION",
+      "aspects": [
+        "boundary",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "STD.MATH.DECIMAL",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2026-12-31 |          123 |     0.12 |        123456.78 |          26.00\n9007199254740993.14 12.50% 0.125\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811",
+    "std/math/decimal.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1811",
+    "expected_basis": "Round decimal ties to even. The hundredths 12 and 78 stay even, 99 carries to 26.00, and 13 rounds up to 14 beyond binary64 integer precision. Percent scales only the displayed value."
+  },
+  "status": "mandatory"
+}

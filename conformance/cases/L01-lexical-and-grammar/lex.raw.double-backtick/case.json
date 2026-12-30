@@ -1,12 +1,12 @@
 {
   "schema": "ocs-case/2",
   "id": "L01.lex.raw.double-backtick",
-  "title": "two isolated backticks are invalid",
-  "purpose": "Malformed source is rejected by the lexer/parser.",
+  "title": "an identifier cannot follow an empty backtick literal without an operator",
+  "purpose": "Two backticks form the empty string. An identifier cannot follow it without an operator.",
   "level": "L01",
   "contracts": [
     {
-      "contract": "LEX.RAW-STRINGS",
+      "contract": "LEX.INTERPOLATION",
       "aspects": [
         "invalid"
       ]
@@ -35,14 +35,15 @@
   "spec_refs": [
     "docs/agents/language.md#1",
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
-    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 4.2: one or two isolated backticks remain invalid characters."
+    "origin": "authored for #1811",
+    "expected_basis": "Two backticks form the empty string. An identifier cannot follow it without an operator."
   },
   "status": "mandatory",
   "control_of": "L01.lex.raw.double-backtick.control"

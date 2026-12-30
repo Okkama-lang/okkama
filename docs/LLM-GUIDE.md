@@ -65,6 +65,13 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
 Re-read this section at the start of every session and after every context
 summary.
 
+- **Hosted macOS capacity** (owner, 2026-12-31). If GitHub cancels a CI or
+  nightly job before it acquires a macOS runner, check the run about once
+  an hour. Retry only the affected jobs with `gh run rerun RUN --job JOB`
+  after the run ends. Leave queued and running jobs alone. Inspect test
+  failures separately. Confirm the commit before retrying publication so
+  a stale nightly cannot replace a newer build. Stop after CI and Packages
+  succeed and the nightly is available.
 - **Goal.** Tweed, Sparrow's version since 0.6.0, is built on the 0.5 pipeline. It keeps
   every optimization of Sparrow 0.5 and replaces the ownership tracking (#903). The
   ownership overhead must be at least on par with CPython

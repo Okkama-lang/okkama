@@ -8,6 +8,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
+- Single backticks interpolate expressions from left to right (#1811). Write
+  `` `Order {id:06} costs {price:>10.2f}` `` for a padded ID and a fixed-point
+  price. Double literal braces. Format specifications are checked at compile
+  time. Decimal rounding stays exact. The editor understands expressions
+  inside substitutions. Double quotes, raw fences and runtime patterns with
+  `Formatted` retain their meanings.
+- SPB 24 combines whole division and string formatting. Rebuild existing `.spb` files.
+
 - **Breaking (#1807)** Declare a view (formerly “capability”) with `shows` instead of `cap` in both positions.
   Change only the declaration keyword. Types, acquisition and reads still use
   `Customer::BusinessCard`, `customer::BusinessCard` and `card::full_name`.

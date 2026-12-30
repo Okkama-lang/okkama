@@ -1004,3 +1004,12 @@ fn shows_round_trips_both_declarations_and_access() {
         assert!(out.contains(part), "{out}");
     }
 }
+
+#[test]
+fn interpolation_round_trip_keeps_whitespace_escapes_specs_and_inner_comments() {
+    let literal = "`  {{ \\`\r\n   {x /* } */ + 1:>12.0f} {`{y:06}`}  }} `";
+    let output = fmt(&format!("module app;main()is int{{let s={literal}.size(); // after\ns;}}"));
+    assert!(output.contains(&format!("let s = {literal}.size();")), "{output}");
+    assert_eq!(output.matches("/* } */").count(), 1);
+    assert_eq!(output.matches("// after").count(), 1);
+}

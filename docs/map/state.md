@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1811 — interpolated strings (2026-12-31)
+
+`feature/1811` started on `release/013-interpolation` from main 465d9f5b1.
+The report, exact decimals, boundaries and failure order in `t/lang/interpolation.ok`
+passed on both Sparrow paths. Analysis tests pin the offending byte ranges.
+The develop merge uses SPB 24. All 12 TAP cases passed in JIT and interpreter, including a keyed call with a named argument and a view.
+
 ## View declarations (#1807, 2026-12-29)
 
 The parser, source tools, library and examples use `shows` for both declarations.

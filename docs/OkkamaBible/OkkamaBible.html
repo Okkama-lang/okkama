@@ -3768,14 +3768,99 @@ fenced by three backticks:</p>
 <p>Everything between the fences is kept exactly: no escapes, no
 interpolation, no trimming of indentation. The first closing fence ends
 the literal, so a raw literal cannot contain three backticks itself.</p>
-<p>There is no string interpolation. Text is assembled with
-<code>+</code>, which accepts only strings, so every number must be
-converted explicitly with <code>.string()</code>. The rule is the same
-as for numbers (Chapter 5): <code>"n = " + 1</code> is an error, not an
-implicit conversion. It costs some typing in output code and removes a
-whole class of formatting surprises; the standard library's
-<code>strings/format</code> offers positional formatting for longer
-templates.</p>
+<p>The operator <code>+</code> still takes two strings. For example,
+<code>"n = " + 1</code> fails the type check. To put an expression
+directly in a message, use interpolation.</p>
+<h3 id="631-interpolated-strings">6.3.1 Interpolated strings</h3>
+<p class="lead-in">In Okkama 0.13 a single backtick opens a string and another closes
+it. Two backticks alone make an empty string. Newlines, spaces and
+indentation stay in the result. The escapes of double-quoted strings
+work here too. A backslash escapes a backtick. Write <code>{{</code> and
+<code>}}</code> for literal braces. In double quotes,
+<code>"{id}"</code> still contains exactly four characters.</p>
+<pre class="okkama"><code><span class="k">module</span> bible/interpolation v1.<span class="n">0.0</span>;
+
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+<span class="k">import</span> <span class="s">&quot;math/decimal&quot;</span> <span class="k">take</span> <span class="t">Decimal</span>;
+
+main() <span class="k">is</span> int {
+    <span class="k">let</span> out = <span class="t">Stdout</span>();
+    <span class="k">let</span> id = <span class="n">31</span>;
+    <span class="k">let</span> item = <span class="s">&quot;Tea&quot;</span>;
+    <span class="k">let</span> price = <span class="t">Decimal</span>(<span class="s">&quot;2.665&quot;</span>);
+    <span class="k">let</span> rate = <span class="n">1</span> / <span class="n">8</span>;
+    out.writeln(`{{order {id:<span class="n">06</span>}}} 0x{id:x}`);
+    out.writeln(`{item:&lt;<span class="n">6</span>} | {price:&gt;<span class="n">6.2</span>f} | {rate:.<span class="n">2</span>%}`);
+    out.writeln(`Next order: {id + <span class="n">1</span>}`);
+    <span class="n">0</span>;
+}</code></pre>
+
+<p class="lead-in">Output:</p>
+<pre class="text"><code>{order 000031} 0x1f
+Tea    |   2.66 | 12.50%
+Next order: 32</code></pre>
+<p class="lead-in">The result is an ordinary <code>string</code>. The compiler reads a
+full expression between braces in the surrounding scope. It recognises
+the format separator only after that expression. In
+<code>{customer::Public::name:&gt;12}</code>, the two occurrences of
+<code>::</code> select a view and a field. Named arguments, map entries,
+nested blocks and quoted braces work as they do outside the string. Each
+expression and its conversion run once, left to right. If either fails,
+evaluation stops before the next expression.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr class="header">
+<th>Specification after the colon</th>
+<th>Static type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Omit the colon and specification</td>
+<td><code>string</code> or a value accepted by the
+<code>...string</code> tail of <code>Formatted</code></td>
+<td>Its text, using the value's own <code>string()</code> when
+needed</td>
+</tr>
+<tr class="even">
+<td><code>&lt;8</code>, <code>&gt;8</code>, <code>^8</code></td>
+<td>Same as above</td>
+<td>Pad with spaces on the right, on the left or on both sides</td>
+</tr>
+<tr class="odd">
+<td><code>06</code>, <code>x</code>, <code>06x</code></td>
+<td><code>int</code></td>
+<td>Zero padding, lowercase hexadecimal, or both</td>
+</tr>
+<tr class="even">
+<td><code>.2f</code>, <code>.2%</code></td>
+<td><code>int</code>, <code>rat</code>, <code>float</code>,
+<code>Decimal</code> from <code>math/decimal</code></td>
+<td>Fixed point or a percentage, here with two fractional digits</td>
+</tr>
+</tbody>
+</table></div>
+<p>An alignment and width can precede <code>x</code>, <code>.2f</code>
+or <code>.2%</code>. The width is a minimum of 1 to 10000 Unicode scalar
+values, including the sign and suffix. Longer values stay whole.
+Centring puts the spare space on the right. The minus sign comes before
+any zero padding. Precision is 0 to 100 fractional digits. Use decimal
+digits without leading zeroes in both fields. In <code>06</code>, the
+first zero selects padding and the width is six. The compiler rejects an
+empty substitution, an empty or unknown spec, an out-of-range field or a
+type mismatch such as <code>{item:.2f}</code>.</p>
+<p>The percentage form scales by 100 before rounding and adds
+<code>%</code>. Both numeric forms round once to the nearest value, ties
+to even, and retain trailing zeroes. A negative value keeps its sign
+even if it rounds to zero. The exact decimal <code>2.665</code> prints
+as <code>2.66</code> and <code>2.675</code> as <code>2.68</code>. The
+stored price remains unchanged. <code>Decimal</code> never passes
+through <code>float</code>. A <code>rat</code> uses its exact ratio, a
+<code>float</code> its actual binary64 value. If expanding a decimal
+exponent would append more than 10000 whole digits, formatting fails at
+runtime. For a pattern that arrives as data, use <code>Formatted</code>
+(§6.9).</p>
 <h2 id="64-what-a-string-can-do"><span class="num">6.4</span> What a string can do</h2>
 <p class="lead-in">The builtin actions of <code>string</code> cover measuring, cutting,
 searching, trimming, case and repetition. Until 0.4.1 searching and case
@@ -4000,10 +4085,9 @@ hundred such sites now call <code>contains</code>,
 (issue #260). The slicing that remains is a parser's cursor moving
 through its input, which is what slicing is for.</p>
 <h2 id="69-laying-out-text"><span class="num">6.9</span> Laying out text</h2>
-<p class="lead-in">Without interpolation, longer text is assembled from small objects
-that each know one transformation and answer <code>string()</code>. Two
-modules carry them: <code>strings/format</code> fills a pattern, and
-<code>text/layout</code> shapes paragraphs.</p>
+<p class="lead-in">When the pattern comes from a file or a caller,
+<code>strings/format</code> fills its slots at runtime. The objects in
+<code>text/layout</code> shape the result into paragraphs.</p>
 <pre class="okkama"><code><span class="k">module</span> app v1.<span class="n">0.0</span>;
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -11301,17 +11385,17 @@ object or enum (Chapter 19): not part of the public contract.</p></li>
 <li><p class="lead-in"><strong><code>by field;</code> forwards one action to a
 field.</strong> In place of a body that only passes the call on, an
 action may name the field that does the work:</p>
-<div class="sourceCode" id="cb105"><pre
-class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb105-1"><a href="#cb105-1" aria-hidden="true" tabindex="-1"></a><span class="kw">object</span> Conversation {</span>
-<span id="cb105-2"><a href="#cb105-2" aria-hidden="true" tabindex="-1"></a>    has origin is Connection<span class="op">;</span></span>
-<span id="cb105-3"><a href="#cb105-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb105-4"><a href="#cb105-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Conversation</span>(<span class="op">:</span>origin)<span class="op">;</span></span>
-<span id="cb105-5"><a href="#cb105-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb105-6"><a href="#cb105-6" aria-hidden="true" tabindex="-1"></a>    by origin {</span>
-<span id="cb105-7"><a href="#cb105-7" aria-hidden="true" tabindex="-1"></a>        <span class="fu">closed</span>() is bool<span class="op">;</span></span>
-<span id="cb105-8"><a href="#cb105-8" aria-hidden="true" tabindex="-1"></a>        <span class="fu">close</span>() is <span class="kw">void</span><span class="op">;</span></span>
-<span id="cb105-9"><a href="#cb105-9" aria-hidden="true" tabindex="-1"></a>    }</span>
-<span id="cb105-10"><a href="#cb105-10" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<div class="sourceCode" id="cb106"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb106-1"><a href="#cb106-1" aria-hidden="true" tabindex="-1"></a><span class="kw">object</span> Conversation {</span>
+<span id="cb106-2"><a href="#cb106-2" aria-hidden="true" tabindex="-1"></a>    has origin is Connection<span class="op">;</span></span>
+<span id="cb106-3"><a href="#cb106-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb106-4"><a href="#cb106-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Conversation</span>(<span class="op">:</span>origin)<span class="op">;</span></span>
+<span id="cb106-5"><a href="#cb106-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb106-6"><a href="#cb106-6" aria-hidden="true" tabindex="-1"></a>    by origin {</span>
+<span id="cb106-7"><a href="#cb106-7" aria-hidden="true" tabindex="-1"></a>        <span class="fu">closed</span>() is bool<span class="op">;</span></span>
+<span id="cb106-8"><a href="#cb106-8" aria-hidden="true" tabindex="-1"></a>        <span class="fu">close</span>() is <span class="kw">void</span><span class="op">;</span></span>
+<span id="cb106-9"><a href="#cb106-9" aria-hidden="true" tabindex="-1"></a>    }</span>
+<span id="cb106-10"><a href="#cb106-10" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
 <p>Group signatures under <code>by origin</code> when they forward to
 the same field. Each signature keeps its defaults and undergoes the same
 checks as a single delegation. Only listed actions are exposed.</p>
@@ -13419,12 +13503,12 @@ That is the intent, and it is also work.</li>
 name, wherever they appear in the object. Each declaration gives its own
 parameters and explicit result. All keys in the family have one type and
 all results agree:</p>
-<div class="sourceCode" id="cb136"><pre
-class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb136-1"><a href="#cb136-1" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;hello&quot;</span><span class="op">,</span> name is string) is string { <span class="st">&quot;Hello, &quot;</span> <span class="op">+</span> name<span class="op">;</span> }</span>
-<span id="cb136-2"><a href="#cb136-2" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;debug&quot;</span> <span class="im">as</span> key<span class="op">,</span> message is string) is string { key <span class="op">+</span> <span class="st">&quot;: &quot;</span> <span class="op">+</span> message<span class="op">;</span> }</span>
-<span id="cb136-3"><a href="#cb136-3" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;empty&quot;</span>) is string { <span class="st">&quot;&quot;</span><span class="op">;</span> }</span>
-<span id="cb136-4"><a href="#cb136-4" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="kw">=&gt;</span> <span class="dv">404</span> <span class="im">as</span> code) is int { code<span class="op">;</span> }</span>
-<span id="cb136-5"><a href="#cb136-5" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="kw">=&gt;</span> <span class="dv">200</span>) is int { <span class="dv">200</span><span class="op">;</span> }</span></code></pre></div>
+<div class="sourceCode" id="cb137"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb137-1"><a href="#cb137-1" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;hello&quot;</span><span class="op">,</span> name is string) is string { <span class="st">&quot;Hello, &quot;</span> <span class="op">+</span> name<span class="op">;</span> }</span>
+<span id="cb137-2"><a href="#cb137-2" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;debug&quot;</span> <span class="im">as</span> key<span class="op">,</span> message is string) is string { key <span class="op">+</span> <span class="st">&quot;: &quot;</span> <span class="op">+</span> message<span class="op">;</span> }</span>
+<span id="cb137-3"><a href="#cb137-3" aria-hidden="true" tabindex="-1"></a><span class="fu">text</span>(<span class="kw">=&gt;</span> <span class="st">&quot;empty&quot;</span>) is string { <span class="st">&quot;&quot;</span><span class="op">;</span> }</span>
+<span id="cb137-4"><a href="#cb137-4" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="kw">=&gt;</span> <span class="dv">404</span> <span class="im">as</span> code) is int { code<span class="op">;</span> }</span>
+<span id="cb137-5"><a href="#cb137-5" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="kw">=&gt;</span> <span class="dv">200</span>) is int { <span class="dv">200</span><span class="op">;</span> }</span></code></pre></div>
 <p>Call <code>messages.text(=&gt; "hello", name: "Ada")</code> or
 <code>messages.status(=&gt; 0x194)</code>. The static receiver, name and
 canonical key select one action before ordinary argument checking.
@@ -19606,20 +19690,20 @@ above it, and a <em>project</em> is a package that is not installed
 inside another project. <code>blade new demo</code> creates one in a new
 directory <code>demo</code> (it refuses a name that exists already or
 that is not a package name, such as <code>my-app</code>):</p>
-<div class="sourceCode" id="cb225"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb225-1"><a href="#cb225-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
-<span id="cb225-2"><a href="#cb225-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
-<span id="cb225-3"><a href="#cb225-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
-<span id="cb225-4"><a href="#cb225-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb225-5"><a href="#cb225-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
-<span id="cb225-6"><a href="#cb225-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
-<span id="cb225-7"><a href="#cb225-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
-<span id="cb225-8"><a href="#cb225-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb225-9"><a href="#cb225-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
-<span id="cb225-10"><a href="#cb225-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
-<span id="cb225-11"><a href="#cb225-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
-<span id="cb225-12"><a href="#cb225-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb225-13"><a href="#cb225-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb226"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb226-1"><a href="#cb226-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
+<span id="cb226-2"><a href="#cb226-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
+<span id="cb226-3"><a href="#cb226-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
+<span id="cb226-4"><a href="#cb226-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb226-5"><a href="#cb226-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
+<span id="cb226-6"><a href="#cb226-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
+<span id="cb226-7"><a href="#cb226-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
+<span id="cb226-8"><a href="#cb226-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb226-9"><a href="#cb226-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
+<span id="cb226-10"><a href="#cb226-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
+<span id="cb226-11"><a href="#cb226-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
+<span id="cb226-12"><a href="#cb226-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb226-13"><a href="#cb226-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
 <pre class="okkama"><code><span class="k">module</span> demo;
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -19658,10 +19742,10 @@ the build does not, so <code>blade run</code> never runs a program that
 compilation</h3>
 <p class="lead-in">Declare trusted Okkama generators at project level, including in a
 project with <code>[apps]</code>:</p>
-<div class="sourceCode" id="cb226"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb226-1"><a href="#cb226-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[</span><span class="dt">generate</span><span class="kw">]]</span></span>
-<span id="cb226-2"><a href="#cb226-2" aria-hidden="true" tabindex="-1"></a><span class="dt">inputs</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;data/**/*.txt&quot;</span><span class="op">]</span></span>
-<span id="cb226-3"><a href="#cb226-3" aria-hidden="true" tabindex="-1"></a><span class="dt">generator</span> <span class="op">=</span> <span class="st">&quot;generate.ok&quot;</span>        <span class="co"># or &quot;std:MODULE&quot; (MODULE.ok in toolchain std)</span></span></code></pre></div>
+<div class="sourceCode" id="cb227"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb227-1"><a href="#cb227-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[</span><span class="dt">generate</span><span class="kw">]]</span></span>
+<span id="cb227-2"><a href="#cb227-2" aria-hidden="true" tabindex="-1"></a><span class="dt">inputs</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;data/**/*.txt&quot;</span><span class="op">]</span></span>
+<span id="cb227-3"><a href="#cb227-3" aria-hidden="true" tabindex="-1"></a><span class="dt">generator</span> <span class="op">=</span> <span class="st">&quot;generate.ok&quot;</span>        <span class="co"># or &quot;std:MODULE&quot; (MODULE.ok in toolchain std)</span></span></code></pre></div>
 <p><code>inputs</code> is an array of package-relative globs:
 <code>*</code>, <code>?</code>, character classes and <code>**</code> as
 a whole directory segment. Absolute paths and <code>..</code> are
@@ -19697,8 +19781,8 @@ whose name has a backslash or a colon, or is not valid UTF-8, is never
 an input.</p>
 <p class="lead-in">Blade runs the toolchain's <code>okkama</code> in the package
 root:</p>
-<div class="sourceCode" id="cb228"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb228-1"><a href="#cb228-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run GENERATOR <span class="at">--</span> PACKAGE_ROOT INPUT1 OUTPUT1 INPUT2 OUTPUT2</span></code></pre></div>
+<div class="sourceCode" id="cb229"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb229-1"><a href="#cb229-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run GENERATOR <span class="at">--</span> PACKAGE_ROOT INPUT1 OUTPUT1 INPUT2 OUTPUT2</span></code></pre></div>
 <p>For <code>std:MODULE</code>, GENERATOR here is the resolved module
 file. PACKAGE_ROOT is absolute; input/output pairs are relative, sorted
 and deduplicated. Generators write diagnostics such as
@@ -19718,16 +19802,16 @@ web server and a command-line tool over one domain model. Each is an
 app, named by a project-relative path, and the manifest has
 <code>[apps]</code> instead of <code>[build]</code> and
 <code>[run]</code>:</p>
-<div class="sourceCode" id="cb229"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb229-1"><a href="#cb229-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">]</span></span>
-<span id="cb229-2"><a href="#cb229-2" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/cmd/web.ok&quot;</span>         <span class="co"># the default: src/NAME.ok</span></span>
-<span id="cb229-3"><a href="#cb229-3" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/cmd/web.spb&quot;</span>    <span class="co"># the default: target/NAME.spb</span></span>
-<span id="cb229-4"><a href="#cb229-4" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;--port&quot;</span><span class="op">,</span> <span class="st">&quot;8080&quot;</span><span class="op">]</span></span>
-<span id="cb229-5"><a href="#cb229-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb229-6"><a href="#cb229-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/cli&quot;</span><span class="kw">]</span></span>
-<span id="cb229-7"><a href="#cb229-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb229-8"><a href="#cb229-8" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">.</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb229-9"><a href="#cb229-9" aria-hidden="true" tabindex="-1"></a><span class="dt">httpkit</span> <span class="op">=</span> <span class="st">&quot;2.0.0&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb230"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb230-1"><a href="#cb230-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">]</span></span>
+<span id="cb230-2"><a href="#cb230-2" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/cmd/web.ok&quot;</span>         <span class="co"># the default: src/NAME.ok</span></span>
+<span id="cb230-3"><a href="#cb230-3" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/cmd/web.spb&quot;</span>    <span class="co"># the default: target/NAME.spb</span></span>
+<span id="cb230-4"><a href="#cb230-4" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;--port&quot;</span><span class="op">,</span> <span class="st">&quot;8080&quot;</span><span class="op">]</span></span>
+<span id="cb230-5"><a href="#cb230-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb230-6"><a href="#cb230-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/cli&quot;</span><span class="kw">]</span></span>
+<span id="cb230-7"><a href="#cb230-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb230-8"><a href="#cb230-8" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">apps</span><span class="kw">.</span><span class="dt">&quot;cmd/web&quot;</span><span class="kw">.</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb230-9"><a href="#cb230-9" aria-hidden="true" tabindex="-1"></a><span class="dt">httpkit</span> <span class="op">=</span> <span class="st">&quot;2.0.0&quot;</span></span></code></pre></div>
 <p><code>blade build cmd/web</code> and
 <code>blade run cmd/web -- ARGS</code> act on one app, named exactly as
 declared: <code>web</code> is not <code>cmd/web</code>. With several
@@ -19782,9 +19866,9 @@ that executes is one the project calls.</p>
 installs it:</p>
 <pre><code>blade add json https://example.org/okkama/json 1.4.0</code></pre>
 <p class="lead-in">writes</p>
-<div class="sourceCode" id="cb232"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb232-1"><a href="#cb232-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb232-2"><a href="#cb232-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb233"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb233-1"><a href="#cb233-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb233-2"><a href="#cb233-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
 <p>Without <code>MIN</code> the minimum is the repository's newest tag,
 so a new dependency starts current and the manifest says which version
 that was. A local directory is declared by hand,
@@ -23280,9 +23364,9 @@ application are in <code>examples/extensions/</code>.</p>
 <p class="lead-in"><strong>Loading is the host's decision.</strong> An import cannot
 choose or load a library. The command line names each trusted library
 explicitly:</p>
-<div class="sourceCode" id="cb270"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb270-1"><a href="#cb270-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
-<span id="cb270-2"><a href="#cb270-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
+<div class="sourceCode" id="cb271"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb271-1"><a href="#cb271-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
+<span id="cb271-2"><a href="#cb271-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
 <p>On macOS the library normally ends in <code>.dylib</code>.
 <code>--ext</code> may be repeated; <code>--no-native</code> suppresses
 extension loading regardless of option order, without disabling std
@@ -23290,14 +23374,14 @@ natives. A declaration without a provider still fails only when
 called.</p>
 <p class="lead-in">Blade carries the same decision through packages (Chapter 19). The
 package's manifest names its source crate:</p>
-<div class="sourceCode" id="cb271"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb271-1"><a href="#cb271-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb271-2"><a href="#cb271-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
-<p class="lead-in">The root project's manifest explicitly allows the native packages it
-trusts, including any transitive dependencies:</p>
 <div class="sourceCode" id="cb272"><pre
 class="sourceCode toml"><code class="sourceCode toml"><span id="cb272-1"><a href="#cb272-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb272-2"><a href="#cb272-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
+<span id="cb272-2"><a href="#cb272-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
+<p class="lead-in">The root project's manifest explicitly allows the native packages it
+trusts, including any transitive dependencies:</p>
+<div class="sourceCode" id="cb273"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb273-1"><a href="#cb273-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
+<span id="cb273-2"><a href="#cb273-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
 <p><code>blade sync</code> records native packages without building
 them. <code>blade build</code> builds the allowed libraries;
 <code>blade run</code> builds as needed and passes their paths to
@@ -23310,36 +23394,36 @@ is published on crates.io, so a crate names it as
 <code>okkama-ext = "0.1.0"</code>; a checkout of the Okkama repository
 at a release tag works too, by path. A minimal library is one
 <code>cdylib</code> crate:</p>
-<div class="sourceCode" id="cb273"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb273-1"><a href="#cb273-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
-<span id="cb273-2"><a href="#cb273-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
-<span id="cb273-3"><a href="#cb273-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
-<span id="cb273-4"><a href="#cb273-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
-<span id="cb273-5"><a href="#cb273-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
-<span id="cb273-6"><a href="#cb273-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb273-7"><a href="#cb273-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
-<span id="cb273-8"><a href="#cb273-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
-<span id="cb273-9"><a href="#cb273-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb273-10"><a href="#cb273-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb273-11"><a href="#cb273-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span></code></pre></div>
 <div class="sourceCode" id="cb274"><pre
-class="sourceCode rust"><code class="sourceCode rust"><span id="cb274-1"><a href="#cb274-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
-<span id="cb274-2"><a href="#cb274-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
-<span id="cb274-3"><a href="#cb274-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb274-4"><a href="#cb274-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb274-5"><a href="#cb274-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
-<span id="cb274-6"><a href="#cb274-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
-<span id="cb274-7"><a href="#cb274-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb274-8"><a href="#cb274-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb274-9"><a href="#cb274-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb274-10"><a href="#cb274-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb274-11"><a href="#cb274-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
-<span id="cb274-12"><a href="#cb274-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
-<span id="cb274-13"><a href="#cb274-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb274-14"><a href="#cb274-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
-<span id="cb274-15"><a href="#cb274-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb274-16"><a href="#cb274-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb274-17"><a href="#cb274-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb274-1"><a href="#cb274-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
+<span id="cb274-2"><a href="#cb274-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
+<span id="cb274-3"><a href="#cb274-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
+<span id="cb274-4"><a href="#cb274-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
+<span id="cb274-5"><a href="#cb274-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
+<span id="cb274-6"><a href="#cb274-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb274-7"><a href="#cb274-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
+<span id="cb274-8"><a href="#cb274-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
+<span id="cb274-9"><a href="#cb274-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb274-10"><a href="#cb274-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb274-11"><a href="#cb274-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb275"><pre
+class="sourceCode rust"><code class="sourceCode rust"><span id="cb275-1"><a href="#cb275-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
+<span id="cb275-2"><a href="#cb275-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
+<span id="cb275-3"><a href="#cb275-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb275-4"><a href="#cb275-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb275-5"><a href="#cb275-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
+<span id="cb275-6"><a href="#cb275-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
+<span id="cb275-7"><a href="#cb275-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb275-8"><a href="#cb275-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb275-9"><a href="#cb275-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb275-10"><a href="#cb275-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb275-11"><a href="#cb275-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
+<span id="cb275-12"><a href="#cb275-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
+<span id="cb275-13"><a href="#cb275-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb275-14"><a href="#cb275-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
+<span id="cb275-15"><a href="#cb275-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb275-16"><a href="#cb275-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb275-17"><a href="#cb275-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
 <p><code>#[native]</code> derives each signature from the Rust types
 (<code>i64</code> is <code>int</code>, <code>&amp;str</code> and
 <code>String</code> are <code>string</code>,
@@ -23354,14 +23438,14 @@ Linux.</p>
 <p class="lead-in"><code>okkama ext declare</code> loads the library, reads that
 descriptor without calling any of its natives, and prints a module to
 start from:</p>
-<div class="sourceCode" id="cb275"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb275-1"><a href="#cb275-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
-<span id="cb275-2"><a href="#cb275-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
-<span id="cb275-3"><a href="#cb275-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
-<span id="cb275-4"><a href="#cb275-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb275-5"><a href="#cb275-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
-<span id="cb275-6"><a href="#cb275-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb275-7"><a href="#cb275-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb276"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb276-1"><a href="#cb276-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
+<span id="cb276-2"><a href="#cb276-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
+<span id="cb276-3"><a href="#cb276-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
+<span id="cb276-4"><a href="#cb276-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb276-5"><a href="#cb276-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
+<span id="cb276-6"><a href="#cb276-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb276-7"><a href="#cb276-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
 <p class="lead-in">The symbols are <code>greet@0::add/2</code> and
 <code>greet@0::greeting/1</code>: a module without a version has major
 0, and a library of <code>module@N</code> gets
@@ -23379,12 +23463,12 @@ main() <span class="k">is</span> int {
     <span class="n">0</span>;
 }</code></pre>
 
-<div class="sourceCode" id="cb276"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb276-1"><a href="#cb276-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
-<span id="cb276-2"><a href="#cb276-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
-<span id="cb276-3"><a href="#cb276-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
-<span id="cb276-4"><a href="#cb276-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
-<span id="cb276-5"><a href="#cb276-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
+<div class="sourceCode" id="cb277"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb277-1"><a href="#cb277-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
+<span id="cb277-2"><a href="#cb277-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
+<span id="cb277-3"><a href="#cb277-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
+<span id="cb277-4"><a href="#cb277-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
+<span id="cb277-5"><a href="#cb277-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
 <p>A <code>Failure</code> reaches the program as an ordinary
 <code>NativeFailure</code>: <code>greeting("")</code> fails with code
 <code>empty_name</code>, domain <code>greet</code> and operation
@@ -25149,13 +25233,13 @@ with <code>inputs = ["views/**/*.tok"]</code> and
 <code>generator = "std:template2/generate"</code> names templates
 relative to <code>views/</code>, without the extension:
 <code>views/admin/users.tok</code> is <code>"admin/users"</code>.</p>
-<div class="sourceCode" id="cb294"><pre
-class="sourceCode html"><code class="sourceCode html"><span id="cb294-1"><a href="#cb294-1" aria-hidden="true" tabindex="-1"></a>% import &quot;blog&quot; take Post;</span>
-<span id="cb294-2"><a href="#cb294-2" aria-hidden="true" tabindex="-1"></a>% params (posts is @Post::Card);</span>
-<span id="cb294-3"><a href="#cb294-3" aria-hidden="true" tabindex="-1"></a>% layout &quot;layouts/main&quot;, title: &quot;Posts&quot;;</span>
-<span id="cb294-4"><a href="#cb294-4" aria-hidden="true" tabindex="-1"></a>% for posts -&gt; post {</span>
-<span id="cb294-5"><a href="#cb294-5" aria-hidden="true" tabindex="-1"></a><span class="er">&lt;</span>%= include &quot;card&quot;, post: post %&gt;</span>
-<span id="cb294-6"><a href="#cb294-6" aria-hidden="true" tabindex="-1"></a>% }</span></code></pre></div>
+<div class="sourceCode" id="cb295"><pre
+class="sourceCode html"><code class="sourceCode html"><span id="cb295-1"><a href="#cb295-1" aria-hidden="true" tabindex="-1"></a>% import &quot;blog&quot; take Post;</span>
+<span id="cb295-2"><a href="#cb295-2" aria-hidden="true" tabindex="-1"></a>% params (posts is @Post::Card);</span>
+<span id="cb295-3"><a href="#cb295-3" aria-hidden="true" tabindex="-1"></a>% layout &quot;layouts/main&quot;, title: &quot;Posts&quot;;</span>
+<span id="cb295-4"><a href="#cb295-4" aria-hidden="true" tabindex="-1"></a>% for posts -&gt; post {</span>
+<span id="cb295-5"><a href="#cb295-5" aria-hidden="true" tabindex="-1"></a><span class="er">&lt;</span>%= include &quot;card&quot;, post: post %&gt;</span>
+<span id="cb295-6"><a href="#cb295-6" aria-hidden="true" tabindex="-1"></a>% }</span></code></pre></div>
 <p class="lead-in">The parameter declaration is optional for pages without parameters.
 Imports precede parameters; a layout follows them, before the body.
 Layouts declare <code>content is Html</code> and insert the page with
@@ -29466,43 +29550,43 @@ to the object behind it (Section 14.3).</p>
 <h2 id="2614-a-port-step-by-step"><span class="num">26.14</span> A port, step by step</h2>
 <p class="lead-in">The rules are easiest to compare on one small class. Here is a bank
 account in Java, written the way a Java course would write it:</p>
-<div class="sourceCode" id="cb334"><pre
-class="sourceCode java"><code class="sourceCode java"><span id="cb334-1"><a href="#cb334-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
-<span id="cb334-2"><a href="#cb334-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
-<span id="cb334-3"><a href="#cb334-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb334-4"><a href="#cb334-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
-<span id="cb334-5"><a href="#cb334-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
-<span id="cb334-6"><a href="#cb334-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
-<span id="cb334-7"><a href="#cb334-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb334-8"><a href="#cb334-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb334-9"><a href="#cb334-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
-<span id="cb334-10"><a href="#cb334-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
-<span id="cb334-11"><a href="#cb334-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
-<span id="cb334-12"><a href="#cb334-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb334-13"><a href="#cb334-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb334-14"><a href="#cb334-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb334-15"><a href="#cb334-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
-<span id="cb334-16"><a href="#cb334-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
-<span id="cb334-17"><a href="#cb334-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb334-18"><a href="#cb334-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb334-19"><a href="#cb334-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
-<span id="cb334-20"><a href="#cb334-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb334-21"><a href="#cb334-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb334-22"><a href="#cb334-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
-<span id="cb334-23"><a href="#cb334-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
-<span id="cb334-24"><a href="#cb334-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
-<span id="cb334-25"><a href="#cb334-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
-<span id="cb334-26"><a href="#cb334-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb334-27"><a href="#cb334-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
-<span id="cb334-28"><a href="#cb334-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb334-29"><a href="#cb334-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
-<span id="cb334-30"><a href="#cb334-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
-<span id="cb334-31"><a href="#cb334-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb334-32"><a href="#cb334-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
-<span id="cb334-33"><a href="#cb334-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb334-34"><a href="#cb334-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb334-35"><a href="#cb334-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb334-36"><a href="#cb334-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb335"><pre
+class="sourceCode java"><code class="sourceCode java"><span id="cb335-1"><a href="#cb335-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
+<span id="cb335-2"><a href="#cb335-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
+<span id="cb335-3"><a href="#cb335-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-4"><a href="#cb335-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
+<span id="cb335-5"><a href="#cb335-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
+<span id="cb335-6"><a href="#cb335-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
+<span id="cb335-7"><a href="#cb335-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-8"><a href="#cb335-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb335-9"><a href="#cb335-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
+<span id="cb335-10"><a href="#cb335-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
+<span id="cb335-11"><a href="#cb335-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
+<span id="cb335-12"><a href="#cb335-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb335-13"><a href="#cb335-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-14"><a href="#cb335-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb335-15"><a href="#cb335-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
+<span id="cb335-16"><a href="#cb335-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
+<span id="cb335-17"><a href="#cb335-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb335-18"><a href="#cb335-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-19"><a href="#cb335-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
+<span id="cb335-20"><a href="#cb335-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-21"><a href="#cb335-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb335-22"><a href="#cb335-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
+<span id="cb335-23"><a href="#cb335-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
+<span id="cb335-24"><a href="#cb335-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
+<span id="cb335-25"><a href="#cb335-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
+<span id="cb335-26"><a href="#cb335-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb335-27"><a href="#cb335-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
+<span id="cb335-28"><a href="#cb335-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb335-29"><a href="#cb335-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb335-30"><a href="#cb335-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
+<span id="cb335-31"><a href="#cb335-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb335-32"><a href="#cb335-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
+<span id="cb335-33"><a href="#cb335-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb335-34"><a href="#cb335-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb335-35"><a href="#cb335-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb335-36"><a href="#cb335-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p class="lead-in">Run with Java 26, it prints:</p>
 <pre class="text"><code>ada 700
 no bob
@@ -30476,14 +30560,24 @@ an <code>else</code>: <code>try? f() else 0</code> is
 <li>An <code>else</code> followed by <code>{</code> or <code>:</code>
 never starts a fallback.</li>
 </ul>
-<pre class="text"><code>primary = literal | &quot;self&quot; | name | &quot;$&quot; | &quot;#&quot;   (* `#`: nearest enclosing array subscript only *)
+<pre class="text"><code>primary = literal | interpolated | &quot;self&quot; | name | &quot;$&quot; | &quot;#&quot;   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe&lt;int&gt;.none; Box&lt;int&gt;(…) is rejected by the checker: &quot;A type is not a value&quot; *)
         | &quot;(&quot; expression &quot;)&quot;
         | anon_action
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | &quot;true&quot; | &quot;false&quot; ;</code></pre>
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | &quot;true&quot; | &quot;false&quot; ;
+
+interpolated = &quot;`&quot; { text_char | ESCAPE | &quot;\`&quot; | &quot;{{&quot; | &quot;}}&quot; | substitution } &quot;`&quot; ;
+substitution = &quot;{&quot; expression [ &quot;:&quot; format_spec ] &quot;}&quot; ;
+format_spec = alignment width [ numeric ] | &quot;0&quot; width [ &quot;x&quot; ] | numeric ;
+alignment   = &quot;&lt;&quot; | &quot;&gt;&quot; | &quot;^&quot; ;
+numeric     = &quot;x&quot; | &quot;.&quot; precision ( &quot;f&quot; | &quot;%&quot; ) ;
+width       = nonzero { digit } ;                           (* 1..10000 *)
+precision   = &quot;0&quot; | nonzero { digit } ;                     (* 0..100 *)
+nonzero     = &quot;1&quot; | &quot;2&quot; | &quot;3&quot; | &quot;4&quot; | &quot;5&quot; | &quot;6&quot; | &quot;7&quot; | &quot;8&quot; | &quot;9&quot; ;
+text_char   = (* a Unicode scalar other than a backtick, backslash or brace *) ;</code></pre>
 <pre class="text"><code>anon_action   = [ &quot;async&quot; ] &quot;(&quot; [ anon_group { &quot;,&quot; anon_group } ] &quot;)&quot; &quot;is&quot; ( &quot;void&quot; | type ) block ;
 anon_group    = LOWER_NAME { &quot;,&quot; LOWER_NAME } &quot;is&quot; type ;   (* no defaults, no variadics *)
 array_literal = &quot;[&quot; &quot;]&quot; | &quot;[&quot; element { &quot;,&quot; element } [ &quot;,&quot; ] &quot;]&quot; ;

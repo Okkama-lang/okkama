@@ -1245,6 +1245,7 @@ impl Parser<'_> {
                 let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
                 Ok(Expr { span: start, kind: ExprKind::Regex(literal) })
             }
+            TokenKind::InterpolationStart => self.interpolated_string(),
             TokenKind::WordList => {
                 let token = self.advance();
                 let Some(TokenValue::Words(words)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
@@ -1316,6 +1317,63 @@ impl Parser<'_> {
                 Err(self.error_here(self.foreign_operator().unwrap_or("Expect expression.")))
             }
         }
+    }
+
+    /// #1811. Parse each substitution here with the ordinary expression
+    /// parser. Only a colon left over after that expression introduces a
+    /// specifier. In particular, a named argument, map or compact if keeps
+    /// its own colons. Preserve the spec's spelling, including leading zeroes.
+    fn interpolated_string(&mut self) -> PResult<Expr> {
+        use TokenKind as K;
+        fn arg(value: Expr) -> Argument {
+            Argument { span: value.span, name: None, shorthand: false, value }
+        }
+        fn text(value: String, span: Span) -> Argument {
+            let literal = StrLiteral { value, form: StringForm::Quoted };
+            arg(Expr { kind: ExprKind::Literal(Literal::String(literal)), span })
+        }
+
+        let start = self.advance().span;
+        let mut args = Vec::new();
+        loop {
+            if self.check(K::InterpolationText) {
+                let token = self.advance();
+                let Some(TokenValue::Str(literal)) = token.value else {
+                    return Err(self.error_at(&token, "Expect literal text."));
+                };
+                args.push(text(literal.value, token.span));
+            } else {
+                args.push(text(String::new(), Span::empty(self.peek().span.start)));
+            }
+            if self.eat(K::InterpolationEnd) {
+                break;
+            }
+            self.consume(K::LeftBrace, "Expect a substitution or the closing backtick.")?;
+            if matches!(self.peek_kind(), K::RightBrace | K::Colon) {
+                return Err(self.error_here("Expect an expression in the interpolation."));
+            }
+            args.push(arg(self.expression()?));
+            let spec = if self.eat(K::Colon) {
+                let colon = self.previous().span;
+                if self.check(K::RightBrace) {
+                    return Err(self.error_at_span(colon, "Expect a format specifier after ':'."));
+                }
+                while !matches!(self.peek_kind(), K::RightBrace | K::Eof) {
+                    if matches!(self.peek_kind(), K::LeftBrace | K::InterpolationStart) {
+                        return Err(self.error_here("A format specifier cannot contain a substitution or a string."));
+                    }
+                    self.advance();
+                }
+                Span::new(colon.end, self.peek().span.start)
+            } else {
+                Span::empty(self.peek().span.start)
+            };
+            args.push(text(self.text_of(spec).to_owned(), spec));
+            self.consume(K::RightBrace, "Expect '}' after the interpolation expression or format specifier.")?;
+        }
+        let name = Name { text: crate::syntax::INTERPOLATE.into(), span: start };
+        let callee = Box::new(Expr { kind: ExprKind::Name(name), span: start });
+        Ok(Expr { span: start.to(self.previous().span), kind: ExprKind::Call { callee, args, key: None } })
     }
 
     // #1614: speculative type parsing must not enlarge every primary frame.

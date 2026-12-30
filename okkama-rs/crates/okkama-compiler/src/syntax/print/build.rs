@@ -622,6 +622,21 @@ fn expr_node(expr: &Expr) -> Node {
             )
             .field("start", opt_node(start.as_deref(), expr_node))
             .field("end", opt_node(end.as_deref(), expr_node)),
+        ExprKind::Call { callee, args, .. } if crate::syntax::is_interpolation(callee) => {
+            // Represent the source form, without the synthetic callee.
+            let parts = args.iter().enumerate().map(|(i, arg)| {
+                let kind = match i % 3 {
+                    0 => "Text",
+                    1 => return Value::node(expr_node(&arg.value)),
+                    _ => "FormatSpec",
+                };
+                let ExprKind::Literal(Literal::String(literal)) = &arg.value.kind else {
+                    return Value::node(expr_node(&arg.value));
+                };
+                Value::node(Node::new(kind, arg.span).field("value", text(&literal.value)))
+            }).collect();
+            Node::new("InterpolatedString", span).field("parts", Value::List(parts))
+        }
         ExprKind::Call { callee, args, key } => {
             let node = Node::new("Call", span).field("callee", Value::node(expr_node(callee)))
                 .field("arguments", list(args, argument_node));

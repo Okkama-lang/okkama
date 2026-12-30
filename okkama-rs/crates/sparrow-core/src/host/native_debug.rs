@@ -86,7 +86,7 @@ mod tests {
     use okkama_sparrow::TypeRef;
 
     fn runtime() -> Box<Runtime> {
-        let program = okkama_sparrow::assemble(r#"sparrow 22
+        let program = okkama_sparrow::assemble(r#"sparrow 24
 module "data-dump-965" "1.0.0"
 type t0 int
 type t1 str
