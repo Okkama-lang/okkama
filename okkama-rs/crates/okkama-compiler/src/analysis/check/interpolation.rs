@@ -14,7 +14,7 @@ impl Checker<'_, '_> {
         // expression, specification and following literal (possibly empty).
         let Some((head, rest)) = args.split_first() else { return Self::poisoned(span) };
         let mut parts = vec![self.value(&head.value, Expected::Free)];
-        for slot in rest.chunks_exact(3) {
+        for slot in rest.as_chunks::<3>().0 {
             let value = self.value(&slot[0].value, Expected::Free);
             let ast::ExprKind::Literal(ast::Literal::String(spec)) = &slot[1].value.kind else {
                 return Self::poisoned(span);

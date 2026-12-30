@@ -687,7 +687,7 @@ fn comments_are_skipped_and_do_not_nest() {
 
 #[test]
 fn unexpected_characters_are_reported_and_skipped() {
-    let output = lex("a ` b é c \u{feff}");
+    let output = lex("a \u{7f} b é c \u{feff}");
     assert_eq!(output.diagnostics.len(), 3);
     let kinds: Vec<_> = output.tokens.iter().map(|t| t.kind.name()).collect();
     assert_eq!(kinds, vec!["IDENTIFIER", "IDENTIFIER", "IDENTIFIER", "EOF"]);
