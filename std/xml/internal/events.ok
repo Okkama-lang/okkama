@@ -556,10 +556,12 @@ hidden object XmlReader {
                 let semicolon = self.until(index, to, 59);
                 confirm semicolon >= 0 else throw XmlStop.at(index, "an unterminated reference");
                 let reference = origin.slice(index + 1, semicolon);
-                pieces.replace(pieces.value() + [
-                    origin.slice(run.value(), index),
-                    self.entity(reference, index)
-                ]);
+                pieces.replace(
+                    pieces.value() + [
+                        origin.slice(run.value(), index),
+                        self.entity(reference, index)
+                    ]
+                );
                 at.replace(semicolon + 1);
                 run.replace(semicolon + 1);
             }

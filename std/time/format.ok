@@ -150,15 +150,19 @@ object FormattedLocalDateTime {
         let local is LocalDateTime = self.local_date_time();
         let date is Date = local.date();
         let time is TimeOfDay = local.time();
-        TimePattern(pattern).text(true, [
-            date::Calendar::year,
-            date::Calendar::month,
-            date::Calendar::day,
-            time::Clock::hour,
-            time::Clock::minute,
-            time::Clock::second,
-            time::Clock::nanosecond
-        ]);
+        TimePattern(pattern)
+            .text(
+                true,
+                [
+                    date::Calendar::year,
+                    date::Calendar::month,
+                    date::Calendar::day,
+                    time::Clock::hour,
+                    time::Clock::minute,
+                    time::Clock::second,
+                    time::Clock::nanosecond
+                ]
+            );
     }
 }
 

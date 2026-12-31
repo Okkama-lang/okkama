@@ -269,16 +269,20 @@ hidden object Http2ReadingTestFrames {
 
     // A PING carrying value in its last byte.
     ping(value is int) is @byte {
-        Http2Frame(header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8), payload: [
-            0.byte(),
-            0.byte(),
-            0.byte(),
-            0.byte(),
-            0.byte(),
-            0.byte(),
-            0.byte(),
-            value.byte()
-        ]).bytes();
+        Http2Frame(
+            header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
+            payload: [
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                value.byte()
+            ]
+        )
+            .bytes();
     }
 }
 

@@ -1047,11 +1047,7 @@ test "values built in code are written compact and pretty" {
 test "repeated names are rejected when built and when parsed" {
     test.is(
         try {
-            Json([
-                JsonField("a", 1),
-                JsonField("b", 2),
-                JsonField("a", 3)
-            ]);
+            Json([JsonField("a", 1), JsonField("b", 2), JsonField("a", 3)]);
             "";
         }
         catch JsonError.duplicate_member(name) {
@@ -1061,10 +1057,7 @@ test "repeated names are rejected when built and when parsed" {
     );
     test.is(
         try {
-            Json([
-                JsonField("x", 1),
-                JsonField("x", 2)
-            ]);
+            Json([JsonField("x", 1), JsonField("x", 2)]);
             false;
         }
         catch JsonError.duplicate_member_at(_, _, _, _) {

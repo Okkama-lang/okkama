@@ -313,12 +313,15 @@ object DigestAuthorization does HttpAuthorizing {
             .request()::Head::target.string();
         method = MethodName(request::Head::method).string();
         self.cnonce = cnonce;
-        self.count = HexEncoded([
-            ((count >> 24) & 255).byte(),
-            ((count >> 16) & 255).byte(),
-            ((count >> 8) & 255).byte(),
-            (count & 255).byte()
-        ]).string();
+        self.count = HexEncoded(
+            [
+                ((count >> 24) & 255).byte(),
+                ((count >> 16) & 255).byte(),
+                ((count >> 8) & 255).byte(),
+                (count & 255).byte()
+            ]
+        )
+            .string();
     }
 
     // The Authorization field.

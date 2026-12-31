@@ -707,19 +707,22 @@ test "TAR octal fields enforce exact bounds" {
 }
 
 test "PAX lengths count UTF8 bytes and decimal width carries" {
-    test.is(TarPaxRecord(key: "path", origin: "я").bytes(), [
-        byte(49),
-        byte(49),
-        byte(32),
-        byte(112),
-        byte(97),
-        byte(116),
-        byte(104),
-        byte(61),
-        byte(209),
-        byte(143),
-        byte(10)
-    ]);
+    test.is(
+        TarPaxRecord(key: "path", origin: "я").bytes(),
+        [
+            byte(49),
+            byte(49),
+            byte(32),
+            byte(112),
+            byte(97),
+            byte(116),
+            byte(104),
+            byte(61),
+            byte(209),
+            byte(143),
+            byte(10)
+        ]
+    );
     let text = (0..90).reduce("") -> result, ignored { result + "a"; };
     test.is(TarPaxRecord(key: "path", origin: text).bytes().size(), 99);
     test.is(TarPaxRecord(key: "path", origin: text + "a").bytes().size(), 101);

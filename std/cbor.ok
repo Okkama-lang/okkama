@@ -1040,11 +1040,13 @@ test "repeated keys are refused when built and when decoded" {
     );
     test.is(
         try {
-            Cbor(entries: [
-                CborEntry(1, Cbor(1)),
-                CborEntry(Cbor(1.0), Cbor(2)),
-                CborEntry(1, Cbor(3))
-            ]);
+            Cbor(
+                entries: [
+                    CborEntry(1, Cbor(1)),
+                    CborEntry(Cbor(1.0), Cbor(2)),
+                    CborEntry(1, Cbor(3))
+                ]
+            );
             "";
         }
         catch CborError.repeated_key(key) {

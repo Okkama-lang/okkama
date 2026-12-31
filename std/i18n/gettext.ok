@@ -2510,15 +2510,18 @@ test "PO scanner preserves escapes, Unicode, comments and CRLF continuations" {
     test.is(entry::Entry::translations, ["\u{7}\u{8}\u{c}\n\r\t\u{b}'AB"]);
     let records = entry.comments().records();
     test.is(records.size(), 7);
-    test.is((0..records.size()).map() -> i { records.item(i)::Comment::kind; }, [
-        PoCommentKind.translator,
-        PoCommentKind.extracted,
-        PoCommentKind.reference,
-        PoCommentKind.flag,
-        PoCommentKind.flag,
-        PoCommentKind.previous,
-        PoCommentKind.flag
-    ]);
+    test.is(
+        (0..records.size()).map() -> i { records.item(i)::Comment::kind; },
+        [
+            PoCommentKind.translator,
+            PoCommentKind.extracted,
+            PoCommentKind.reference,
+            PoCommentKind.flag,
+            PoCommentKind.flag,
+            PoCommentKind.previous,
+            PoCommentKind.flag
+        ]
+    );
     test.is(document.trailing_comments().records().item(0)::Comment::text, "tail");
     test.is(
         PoString(ParsedPo(PoString(document).string()).document()).string(),

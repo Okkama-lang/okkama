@@ -153,20 +153,23 @@ test "a cipher seals and opens text" {
     let nonce is @byte = (0..12).map() -> index { byte(index); };
     let sealed = cipher.sealed(nonce, "record 7", "balance: 42 é");
     test.is(cipher.opened_text(nonce, "record 7", sealed), "balance: 42 é");
-    test.is(cipher.opened(nonce, "record 7", sealed), cipher.opened(
-        nonce,
-        [
-            114.byte(),
-            101.byte(),
-            99.byte(),
-            111.byte(),
-            114.byte(),
-            100.byte(),
-            32.byte(),
-            55.byte()
-        ],
-        sealed
-    ));
+    test.is(
+        cipher.opened(nonce, "record 7", sealed),
+        cipher.opened(
+            nonce,
+            [
+                114.byte(),
+                101.byte(),
+                99.byte(),
+                111.byte(),
+                114.byte(),
+                100.byte(),
+                32.byte(),
+                55.byte()
+            ],
+            sealed
+        )
+    );
     test.throws(AuthenticationFailed) {
         cipher.opened_text(nonce, "record 8", sealed);
     };

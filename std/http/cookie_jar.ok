@@ -612,7 +612,8 @@ hidden object CookieStoreText {
             limits::Limits::total.string(),
             limits::Limits::per_domain.string(),
             state.counter().string()
-        ].join("\t");
+        ]
+            .join("\t");
         let rows is @string = state.records().map() -> record { CookieStoreRow(record).string(); };
         let bytes = rows.reduce(header.length() + 1) -> total, row { total + row.length() + 1; };
         confirm bytes <= 67108864 else throw InvalidCookieStore.because("file byte limit exceeded");

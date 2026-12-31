@@ -1554,13 +1554,16 @@ async test "STARTTLS: verified TLS, a fresh EHLO whose capabilities replace the 
     test.ok(submission.complete());
     await session.quit();
     let heard = (await serving).split("\n");
-    test.is([heard[0], heard[1], heard[2], heard[3], heard[4]], [
-        "EHLO localhost",
-        "STARTTLS",
-        "EHLO localhost",
-        "AUTH PLAIN AGFkYQBzZWNyZXQ=",
-        "MAIL FROM:<ada@example.test>"
-    ]);
+    test.is(
+        [heard[0], heard[1], heard[2], heard[3], heard[4]],
+        [
+            "EHLO localhost",
+            "STARTTLS",
+            "EHLO localhost",
+            "AUTH PLAIN AGFkYQBzZWNyZXQ=",
+            "MAIL FROM:<ada@example.test>"
+        ]
+    );
     test.is(heard.last(), "QUIT");
 }
 
@@ -1810,7 +1813,8 @@ async test "server refusals keep the session open, 421 closes it, EHLO has no HE
             ],
             message: message,
             recipients: ["grace@example.test"]
-        ).result(),
+        )
+            .result(),
         "SmtpFailure.rejected(SmtpStep.data, 554, \"5.5.1 no valid recipients\") | open | EHLO localhost\n" +
             mail + "\n" + rcpt + "\nDATA\nRSET"
     );
@@ -1824,7 +1828,8 @@ async test "server refusals keep the session open, 421 closes it, EHLO has no HE
         ],
         message: message,
         recipients: ["grace@example.test"]
-    ).result();
+    )
+        .result();
     test.ok(
         final.starts_with(
             "SmtpFailure.rejected(SmtpStep.message, 552, \"5.3.4 too big\") | open | "
@@ -1887,7 +1892,8 @@ async test "a reply that breaks the protocol, or a lost connection, closes the s
         ],
         message: message,
         recipients: ["grace@example.test"]
-    ).result();
+    )
+        .result();
     test.ok(lost.starts_with("SmtpFailure.uncertain("));
     test.ok(lost.contains(" | closed | "));
     test.ok(lost.ends_with("</data>"));
@@ -1915,7 +1921,8 @@ async test "a step over its timeout closes the session; cancelling a submission 
         ],
         message: message,
         recipients: ["grace@example.test"]
-    ).result();
+    )
+        .result();
     test.ok(
         late.starts_with(
             "SmtpFailure.uncertain(\"SmtpFailure.timed_out(SmtpStep.message)\") | closed | "

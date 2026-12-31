@@ -307,12 +307,16 @@ object Compression does Surrounding {
         if small {
             return answer;
         }
-        let kept = HeadersWithout(origin: response::Head::headers, names: [
-            HeaderName("Content-Length"),
-            HeaderName("Accept-Ranges"),
-            HeaderName("ETag"),
-            HeaderName("Vary")
-        ]).headers();
+        let kept = HeadersWithout(
+            origin: response::Head::headers,
+            names: [
+                HeaderName("Content-Length"),
+                HeaderName("Accept-Ranges"),
+                HeaderName("ETag"),
+                HeaderName("Vary")
+            ]
+        )
+            .headers();
         let tag = response::Head::headers.maybe("ETag").text() else "";
         let tagged = if tag == "" {
             kept;

@@ -396,14 +396,16 @@ hidden object DbKeeper {
             failure.replace([e]);
         }
         catch e is NativeFailure {
-            failure.replace([
-                DbFailure.detailed(
-                    DbFailureKind.connection,
-                    DbOperation.closing,
-                    e.code(),
-                    "database pool cleanup failed"
-                )
-            ]);
+            failure.replace(
+                [
+                    DbFailure.detailed(
+                        DbFailureKind.connection,
+                        DbOperation.closing,
+                        e.code(),
+                        "database pool cleanup failed"
+                    )
+                ]
+            );
         }
     }
 

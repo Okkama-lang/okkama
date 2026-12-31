@@ -251,13 +251,17 @@ hidden object RedirectRequest {
         )
             .headers();
         let payload_fields = if rewritten {
-            HeadersWithout(origin: without_host, names: [
-                HeaderName("Content-Length"),
-                HeaderName("Transfer-Encoding"),
-                HeaderName("Content-Type"),
-                HeaderName("Content-Encoding"),
-                HeaderName("Expect")
-            ]).headers();
+            HeadersWithout(
+                origin: without_host,
+                names: [
+                    HeaderName("Content-Length"),
+                    HeaderName("Transfer-Encoding"),
+                    HeaderName("Content-Type"),
+                    HeaderName("Content-Encoding"),
+                    HeaderName("Expect")
+                ]
+            )
+                .headers();
         }
         else {
             without_host;
@@ -266,11 +270,15 @@ hidden object RedirectRequest {
             destination
         )
             .string() {
-            HeadersWithout(origin: payload_fields, names: [
-                HeaderName("Authorization"),
-                HeaderName("Cookie"),
-                HeaderName("Proxy-Authorization")
-            ]).headers();
+            HeadersWithout(
+                origin: payload_fields,
+                names: [
+                    HeaderName("Authorization"),
+                    HeaderName("Cookie"),
+                    HeaderName("Proxy-Authorization")
+                ]
+            )
+                .headers();
         }
         else {
             payload_fields;

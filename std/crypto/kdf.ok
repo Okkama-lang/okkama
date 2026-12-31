@@ -94,12 +94,18 @@ object Pbkdf2Secret {
 
     // The derived key.
     secret() is SecretBytes {
-        SecretBytes(HostOperation(operation: "pbkdf2-" + KdfHashName(hash).string(), arguments: [
-            password.export_bytes(),
-            salt,
-            DecimalArgument(iterations).bytes(),
-            DecimalArgument(length).bytes()
-        ]).bytes());
+        SecretBytes(
+            HostOperation(
+                operation: "pbkdf2-" + KdfHashName(hash).string(),
+                arguments: [
+                    password.export_bytes(),
+                    salt,
+                    DecimalArgument(iterations).bytes(),
+                    DecimalArgument(length).bytes()
+                ]
+            )
+                .bytes()
+        );
     }
 }
 

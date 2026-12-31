@@ -184,18 +184,21 @@ enum InvalidUtf32 is Error = (at(offset is int));
 // Empty observations are repeatable; codecs own only immutable input values.
 
 test "UTF encoders preserve noncharacters in every byte order" {
-    let text = Utf8Decoded([
-        byte(239),
-        byte(183),
-        byte(144),
-        byte(239),
-        byte(191),
-        byte(191),
-        byte(244),
-        byte(143),
-        byte(191),
-        byte(191)
-    ]).string();
+    let text = Utf8Decoded(
+        [
+            byte(239),
+            byte(183),
+            byte(144),
+            byte(239),
+            byte(191),
+            byte(191),
+            byte(244),
+            byte(143),
+            byte(191),
+            byte(191)
+        ]
+    )
+        .string();
     test.is(text.length(), 3);
     test.is(
         Utf16Encoded(origin: text, order: ByteOrder.big).bytes(),
@@ -205,34 +208,40 @@ test "UTF encoders preserve noncharacters in every byte order" {
         Utf16Encoded(origin: text, order: ByteOrder.little).bytes(),
         [byte(208), byte(253), byte(255), byte(255), byte(255), byte(219), byte(255), byte(223)]
     );
-    test.is(Utf32Encoded(origin: text, order: ByteOrder.big).bytes(), [
-        byte(0),
-        byte(0),
-        byte(253),
-        byte(208),
-        byte(0),
-        byte(0),
-        byte(255),
-        byte(255),
-        byte(0),
-        byte(16),
-        byte(255),
-        byte(255)
-    ]);
-    test.is(Utf32Encoded(origin: text, order: ByteOrder.little).bytes(), [
-        byte(208),
-        byte(253),
-        byte(0),
-        byte(0),
-        byte(255),
-        byte(255),
-        byte(0),
-        byte(0),
-        byte(255),
-        byte(255),
-        byte(16),
-        byte(0)
-    ]);
+    test.is(
+        Utf32Encoded(origin: text, order: ByteOrder.big).bytes(),
+        [
+            byte(0),
+            byte(0),
+            byte(253),
+            byte(208),
+            byte(0),
+            byte(0),
+            byte(255),
+            byte(255),
+            byte(0),
+            byte(16),
+            byte(255),
+            byte(255)
+        ]
+    );
+    test.is(
+        Utf32Encoded(origin: text, order: ByteOrder.little).bytes(),
+        [
+            byte(208),
+            byte(253),
+            byte(0),
+            byte(0),
+            byte(255),
+            byte(255),
+            byte(0),
+            byte(0),
+            byte(255),
+            byte(255),
+            byte(16),
+            byte(0)
+        ]
+    );
     for [ByteOrder.big, ByteOrder.little] -> order {
         test.is(
             Utf16Decoded(origin: Utf16Encoded(text, order).bytes(), order: order).string(),

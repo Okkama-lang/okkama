@@ -401,12 +401,15 @@ test "entries come sorted by name, one level only; a file is not a directory" {
     let file_path = Path(path_decode(temporary_file_path(file)));
     let listed is @string = DirectoryEntries(origin: Directory(path: root))
         .map() -> entry { entry.path().string(); };
-    test.is(listed, [
-        root.child("a").string(),
-        root.child("b").string(),
-        root.child("c").string(),
-        file_path.string()
-    ]);
+    test.is(
+        listed,
+        [
+            root.child("a").string(),
+            root.child("b").string(),
+            root.child("c").string(),
+            file_path.string()
+        ]
+    );
     let kinds is @FileKind = DirectoryEntries(origin: Directory(path: root))
         .map() -> entry { entry.kind(); };
     test.is(kinds, [FileKind.directory, FileKind.directory, FileKind.directory, FileKind.file]);

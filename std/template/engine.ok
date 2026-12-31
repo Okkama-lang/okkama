@@ -1291,7 +1291,8 @@ hidden object HtmlTemplateState {
             "source",
             "track",
             "wbr"
-        ].contains(tag);
+        ]
+            .contains(tag);
         confirm !slash || empty
             else throw TemplateError.html("self-closing non-void element");
         if empty {
@@ -1316,7 +1317,8 @@ hidden object HtmlTemplateState {
             "noembed",
             "noframes",
             "noscript"
-        ].contains(tag);
+        ]
+            .contains(tag);
         return HtmlTemplateState(
             mode: if raw {
                 "raw";

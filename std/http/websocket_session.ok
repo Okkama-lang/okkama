@@ -391,7 +391,8 @@ hidden object WebSocketSessionState {
                     Utf8Encoded(value::Close::reason).bytes()
                 ],
                 maximum: 125
-            ).bytes();
+            )
+                .bytes();
             let pending = output.control(8, payload).delivered();
             await pending;
             close_sent.set();

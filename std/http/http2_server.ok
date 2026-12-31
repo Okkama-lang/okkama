@@ -402,14 +402,16 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
             entry.cancel();
         }
         try {
-            let ticket = output.submit([
-                Http2GoAwayFrame(
-                    last_stream: highest.value(),
-                    code: Http2FaultView(failure).code(),
-                    debug: []
-                )
-                    .frame()
-            ]);
+            let ticket = output.submit(
+                [
+                    Http2GoAwayFrame(
+                        last_stream: highest.value(),
+                        code: Http2FaultView(failure).code(),
+                        debug: []
+                    )
+                        .frame()
+                ]
+            );
             let bounded is Within<bool> = Within(
                 origin: ticket.delivered(),
                 limit: Duration(seconds: 1.rat()),
@@ -630,11 +632,13 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     stop_accepting() is void {
         if !draining.ready() && !self.closed() {
             draining.set();
-            goodbye.replace([
-                output.submit(
-                    [Http2GoAwayFrame(last_stream: highest.value(), code: 0, debug: []).frame()]
-                )
-            ]);
+            goodbye.replace(
+                [
+                    output.submit(
+                        [Http2GoAwayFrame(last_stream: highest.value(), code: 0, debug: []).frame()]
+                    )
+                ]
+            );
             self.wake();
         }
     }

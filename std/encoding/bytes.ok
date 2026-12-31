@@ -360,7 +360,8 @@ test "byte ranges read fixed-width integers like Binary.int" {
                 ],
                 start: 0,
                 end: 9
-            ).integer(Signedness.unsigned, ByteOrder.big);
+            )
+                .integer(Signedness.unsigned, ByteOrder.big);
             "read";
         }
         catch InvalidArgument.because(reason) {

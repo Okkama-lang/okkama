@@ -142,7 +142,8 @@ object ClientPolicy {
             HttpVersion.http_1_0,
             HttpVersion.http_1_1,
             HttpVersion.http_2
-        ].filter() -> version { protocols.membership(version); };
+        ]
+            .filter() -> version { protocols.membership(version); };
         confirm selected.size() == count
             else throw InvalidClientPolicy.because("inconsistent protocol set");
         let snapshot is Set<HttpVersion> = OrderedSet(selected);

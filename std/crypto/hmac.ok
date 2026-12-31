@@ -125,7 +125,8 @@ test "HMAC matches RFC 4231 test case 2" {
         110,
         103,
         63
-    ].map() -> value { value.byte(); };
+    ]
+        .map() -> value { value.byte(); };
     test.is(
         HexEncoded(Hmac(hash: HmacHash.sha256, key: key, origin: message).bytes()).string(),
         "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"

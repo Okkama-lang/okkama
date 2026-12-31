@@ -742,9 +742,11 @@ hidden object HtmlReader {
                     value.replace(self.decoded(begin, at.value(), true));
                 }
             }
-            attributes.replace(attributes.value() + [
-                HtmlAttribute(name: name, valued: valued, value: value.value())
-            ]);
+            attributes.replace(
+                attributes.value() + [
+                    HtmlAttribute(name: name, valued: valued, value: value.value())
+                ]
+            );
         }
         attributes.value();
     }
@@ -3253,18 +3255,21 @@ test "HTML raw text ends only at a matching delimited name" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(log.events(), [
-        "<style[]>",
-        "text:&amp;<x></stylex>",
-        "</style>",
-        "text:a",
-        "<script[]/>",
-        "text:b&",
-        "<script[]>",
-        "text:x</ſcrıpt>",
-        "<style[]>",
-        "text:tail&amp;"
-    ]);
+    test.is(
+        log.events(),
+        [
+            "<style[]>",
+            "text:&amp;<x></stylex>",
+            "</style>",
+            "text:a",
+            "<script[]/>",
+            "text:b&",
+            "<script[]>",
+            "text:x</ſcrıpt>",
+            "<style[]>",
+            "text:tail&amp;"
+        ]
+    );
 }
 
 test "HTML comments declarations and instructions recover at EOF" {
@@ -3274,14 +3279,17 @@ test "HTML comments declarations and instructions recover at EOF" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(log.events(), [
-        "comment:a&copy;",
-        "declaration:DOCTYPE html",
-        "declaration:!",
-        "pi:XML:a",
-        "pi:target:data",
-        "comment:unfinished"
-    ]);
+    test.is(
+        log.events(),
+        [
+            "comment:a&copy;",
+            "declaration:DOCTYPE html",
+            "declaration:!",
+            "pi:XML:a",
+            "pi:target:data",
+            "comment:unfinished"
+        ]
+    );
     let tail = EventLog();
     for HtmlEvents("<!  tail  ") -> e {
         e.dispatch(tail);
@@ -3330,18 +3338,21 @@ test "HTML lexical declarations and ordinary title content" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(log.events(), [
-        "declaration:[CDATA[x&copy;]]",
-        "<title[]>",
-        "text:&",
-        "<b[]>",
-        "text:x",
-        "</b>",
-        "</title>",
-        "<textarea[]>",
-        "text:<",
-        "</textarea>"
-    ]);
+    test.is(
+        log.events(),
+        [
+            "declaration:[CDATA[x&copy;]]",
+            "<title[]>",
+            "text:&",
+            "<b[]>",
+            "text:x",
+            "</b>",
+            "</title>",
+            "<textarea[]>",
+            "text:<",
+            "</textarea>"
+        ]
+    );
 }
 
 test "HTML cursors repeat independently and reject exhausted observations" {
