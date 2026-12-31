@@ -60,18 +60,13 @@ object LocaleSorting {
 
     // The texts from first to last. Those that are the same to the rules stay as they stood.
     sorted(texts is @string) is @string {
-        let places is @PlacedKey = (0..texts.size()).map() -> index {
-            PlacedKey(self.key(texts[index]), index);
-        };
-        places.ordering().map() -> place {
-            texts[place.index()];
-        };
+        let places is @PlacedKey = (0..texts.size())
+            .map() -> index { PlacedKey(self.key(texts[index]), index); };
+        places.ordering().map() -> place { texts[place.index()]; };
     }
 
     // How two texts stand to each other.
-    order(left is string, right is string) is Order {
-        self.key(left).order(self.key(right));
-    }
+    order(left is string, right is string) is Order { self.key(left).order(self.key(right)); }
 
     // Whether two texts differ in nothing that counts.
     same(left is string, right is string) is bool {
@@ -80,9 +75,7 @@ object LocaleSorting {
 
     // What a text is sorted by. LocaleError.sorting for a text of more than 8192 characters, for a number of more than 254 digits with
     // numeric, and for a keyword `co` that the language does not have.
-    key(text is string) is SortKey {
-        rules.key(text);
-    }
+    key(text is string) is SortKey { rules.key(text); }
 }
 
 // The place of a text in an order. Keys of the same LocaleSorting compare as their texts do.
@@ -97,14 +90,10 @@ object SortKey does Comparing<SortKey> {
     }
 
     // Bytes that sort as the text does, for the index of a database.
-    bytes() is @byte {
-        bytes;
-    }
+    bytes() is @byte { bytes; }
 
     // The locale and the choices that the key was made with. Keys of other rules, or of another version of the data, do not compare.
-    rules() is string {
-        rules;
-    }
+    rules() is string { rules; }
 
     // InvalidArgument for a key of other rules.
     order(other is SortKey) is Order {
@@ -133,13 +122,9 @@ hidden object PlacedKey does Comparing<PlacedKey> {
         self.index = index;
     }
 
-    key() is SortKey {
-        key;
-    }
+    key() is SortKey { key; }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     order(other is PlacedKey) is Order {
         let found = key.order(other.key());

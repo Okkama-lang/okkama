@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.6
+
+- Highlight backtick strings, nested expressions and format specifications (#1811).
+
+## 0.15.5
+
+- Highlight contextual `shows` and offer object and module capability snippets (#1807).
+
+## 0.15.4
+
+- Highlight contextual `by` for individual and grouped action delegation (#1794, #1800).
+
 ## 0.15.3
 
 - Highlight collection metaoperators in brackets (`[+] xs`, `[<=] xs`), which replace `@+ xs` (#1661).

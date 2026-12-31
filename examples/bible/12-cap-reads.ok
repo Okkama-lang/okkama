@@ -1,6 +1,6 @@
 module bible/cap_reads v1.0.0;
 
-// A cap computes on every read: nothing is cached, neither a value nor an
+// A view computes on every read: nothing is cached, neither a value nor an
 // error.
 import "async/atomic" take Atomic;
 import "io/stdout" take Stdout;
@@ -13,7 +13,7 @@ object Counter {
 
     hit() is void { hits.replace(hits.value() + 1); }
 
-    cap Report {
+    shows Report {
         seen is string { hits.value().string() + " hits"; }
         share is rat {
             confirm hits.value() > 0 else throw NoHits.none;

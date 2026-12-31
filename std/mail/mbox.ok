@@ -40,21 +40,17 @@ object MboxSeparator {
         }
         confirm origin.starts_with("From ") && origin.slice(5, 6) != " "
             else throw InvalidMbox.located(0, "separator requires From and a sender token");
-        let spaces = (6..origin.length()).filter() -> index {
-            origin.slice(index, index + 1) == " ";
-        };
+        let spaces = (6..origin.length())
+            .filter() -> index { origin.slice(index, index + 1) == " "; };
         confirm spaces.size() > 0 else throw InvalidMbox.located(5, "separator lacks metadata");
-        let present = (spaces[0] + 1..origin.length()).reduce(false) -> found, index {
-            found || origin.slice(index, index + 1) != " ";
-        };
+        let present = (spaces[0] + 1..origin.length())
+            .reduce(false) -> found, index { found || origin.slice(index, index + 1) != " "; };
         confirm present else throw InvalidMbox.located(spaces[0], "separator lacks metadata");
         self.origin = origin;
     }
 
     // The line.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // A message with its separator line.
@@ -69,14 +65,10 @@ object MboxRecord {
     }
 
     // The separator.
-    separator() is MboxSeparator {
-        separator;
-    }
+    separator() is MboxSeparator { separator; }
 
     // The message.
-    message() is MailMessage {
-        message;
-    }
+    message() is MailMessage { message; }
 }
 
 // How large an archive may be.
@@ -101,19 +93,13 @@ object MboxLimits {
     }
 
     // The MIME limits of each message.
-    mime() is MimeLimits {
-        mime;
-    }
+    mime() is MimeLimits { mime; }
 
     // Messages and bytes in all.
-    cap Limits {
-        messages is int {
-            messages;
-        }
+    shows Limits {
+        messages is int { messages; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -196,9 +182,7 @@ object ParsedMbox {
     }
 
     // The records; InvalidMbox says where the bytes are wrong.
-    records() is Sequencing<MboxRecord> {
-        MboxParsing(origin: origin, limits: limits).records();
-    }
+    records() is Sequencing<MboxRecord> { MboxParsing(origin: origin, limits: limits).records(); }
 }
 
 // Bytes that are not an archive; offset and reason say where and why.
@@ -221,9 +205,7 @@ hidden object MboxRecordsSnapshot {
         confirm size >= 0
             else throw InvalidArgument.because("mbox source size must be nonnegative");
         confirm size <= maximum else throw MboxLimitExceeded.kind("messages");
-        let values is @MboxRecord = (0..size).map() -> index {
-            origin.item(index);
-        };
+        let values is @MboxRecord = (0..size).map() -> index { origin.item(index); };
         values;
     }
 }
@@ -261,9 +243,7 @@ hidden object MboxBytes {
     }
 
     bytes() is @byte {
-        let bytes is @byte = (start..stop).map() -> index {
-            origin[index];
-        };
+        let bytes is @byte = (start..stop).map() -> index { origin[index]; };
         bytes;
     }
 }
@@ -275,9 +255,7 @@ hidden object MboxFromLine {
         self.origin = origin;
     }
 
-    plain() is bool {
-        self.prefix(0);
-    }
+    plain() is bool { self.prefix(0); }
 
     escaped() is bool {
         for (0..origin.size()) -> index {
@@ -381,13 +359,9 @@ hidden object MboxRecordStart {
         self.separator = separator;
     }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    separator() is MboxSeparator {
-        separator;
-    }
+    separator() is MboxSeparator { separator; }
 
     following(start is int, separator is MboxSeparator) is ^MboxRecordStart {
         ^start = start;
@@ -430,7 +404,8 @@ hidden object MboxParsing {
                         stop: start,
                         separator: current.separator(),
                         limits: limits.mime()
-                    ).record()
+                    )
+                        .record()
                 );
                 confirm records.size() < limits::Limits::messages
                     else throw MboxLimitExceeded.kind("messages");
@@ -448,7 +423,8 @@ hidden object MboxParsing {
                 stop: origin.size(),
                 separator: current.separator(),
                 limits: limits.mime()
-            ).record()
+            )
+                .record()
         );
         records.entries();
     }

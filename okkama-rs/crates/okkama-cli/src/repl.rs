@@ -1,6 +1,6 @@
 //! `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 //!
-//! **Input.** Declarations (`object`, `enum`, `role`, `const`, `native`, `cap`, including
+//! **Input.** Declarations (`object`, `enum`, `role`, `const`, `native`, `shows`, including
 //! `hidden` declarations) and imports accumulate in a `<repl>` file. `test` and `fake`
 //! declarations are refused. Statements become a cell: an action `ReplCellN.run(<previous variables>)`
 //! in a second file of the same module (spec §5.1), which returns its variables as `ReplKeep<T>` values.
@@ -21,7 +21,7 @@ use okkama_compiler::codegen;
 use okkama_compiler::commands;
 use okkama_compiler::lowering::ModuleLoader;
 use okkama_compiler::source::SourceFile;
-use okkama_compiler::syntax::{self, ParseOptions, ast};
+use okkama_compiler::syntax::{self, ParseOptions, ast, lexer, token::TokenKind};
 use sparrow_core::program::Loaded;
 use sparrow_core::runtime::{Capacities, Runtime};
 use sparrow_core::word::{Repr, Word};
@@ -37,7 +37,7 @@ const CAPACITIES: Capacities = Capacities { functions: 16_384, objects: 4_096 };
 
 const HELP: &str = "\
 Enter statements, expressions, declarations (object, enum, role, const, native,
-cap, hidden ones too) or imports. An input that ends inside brackets, a fenced
+shows, hidden ones too) or imports. An input that ends inside brackets, a fenced
 raw string or a block comment, or on an operator, goes on on the next line.
 The value of a trailing expression is dumped; variables live on between inputs.
 
@@ -271,7 +271,12 @@ impl Session {
             // Tests and fakes run in test mode only (#1017: they reached the
             // cell and failed as a statement).
             "test" | "fake" => eprintln!("okkama: {first} declarations belong to test mode (`okkama run -t`); the REPL runs none"),
-            "object" | "enum" | "role" | "native" | "cap" | "const" | "hidden" => {
+            // Like the parser, route only a keyword followed by a name to the
+            // declaration path. The parser supplies the migration error for cap.
+            "shows" | "cap" if lexer::lex(text).tokens.get(1).is_none_or(|t| t.kind != TokenKind::Identifier) => {
+                self.statements(text);
+            }
+            "object" | "enum" | "role" | "native" | "shows" | "cap" | "const" | "hidden" => {
                 self.decls.push(text.to_string());
                 if let Err(errors) = self.load(None) {
                     self.decls.pop();
@@ -565,11 +570,20 @@ impl Shape {
         };
         let at = |span: okkama_compiler::source::Span| (span.start as usize - prefix.len(), span.end as usize - prefix.len());
         let mut shape = Self::default();
-        for stmt in &main.body.stmts {
-            if let ast::StmtKind::Let { name, .. } = &stmt.kind
-                && !shape.lets.contains(&name.text)
-            {
+        let mut remember = |name: &ast::Name| {
+            if !shape.lets.contains(&name.text) {
                 shape.lets.push(name.text.clone());
+            }
+        };
+        for stmt in &main.body.stmts {
+            match &stmt.kind {
+                ast::StmtKind::Let { name, .. } => remember(name),
+                ast::StmtKind::CapBindings { fields, .. } => {
+                    for field in fields {
+                        remember(field.binding());
+                    }
+                }
+                _ => {}
             }
         }
         if let Some(stmt) = main.body.stmts.last()

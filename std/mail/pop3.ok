@@ -37,14 +37,10 @@ object PopNumber {
     }
 
     // The number.
-    number() is int {
-        origin;
-    }
+    number() is int { origin; }
 
     // Its decimal text.
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 }
 
 // A UIDL id: 1 to 70 printable ASCII characters.
@@ -64,9 +60,7 @@ object PopIdentifier {
     }
 
     // The id.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // How large a listing may be.
@@ -88,14 +82,10 @@ object PopListingLimits {
     }
 
     // Messages and digits per number.
-    cap Limits {
-        entries is int {
-            entries;
-        }
+    shows Limits {
+        entries is int { entries; }
 
-        decimal_digits is int {
-            digits;
-        }
+        decimal_digits is int { digits; }
     }
 }
 
@@ -115,19 +105,13 @@ object PopMessage {
     }
 
     // Its number.
-    number() is PopNumber {
-        number;
-    }
+    number() is PopNumber { number; }
 
     // Its size in bytes, as the server counts it.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // Whether the UIDL id is known.
-    identified() is bool {
-        identifiers.size() == 1;
-    }
+    identified() is bool { identifiers.size() == 1; }
 
     // The UIDL id; MissingPopIdentifier when it is not known.
     identifier() is PopIdentifier {
@@ -187,19 +171,13 @@ object PopCapabilities {
     }
 
     // Whether CAPA succeeded.
-    available() is bool {
-        available;
-    }
+    available() is bool { available; }
 
     // Every capability line.
-    names() is Sequencing<string> {
-        names;
-    }
+    names() is Sequencing<string> { names; }
 
     // The features std knows.
-    features() is Set<PopFeature> {
-        features;
-    }
+    features() is Set<PopFeature> { features; }
 }
 
 // Strict unsigned decimal parsing with separate digit and machine-number bounds.
@@ -218,9 +196,7 @@ hidden object PopDecimal {
         self.origin = origin;
     }
 
-    integer() is int {
-        Number(origin).int();
-    }
+    integer() is int { Number(origin).int(); }
 
     number() is int {
         Utf8Encoded(origin).bytes().reduce(0) -> value, octet {
@@ -248,15 +224,11 @@ hidden object PopDataLines {
             let lines = body.split("\r\n");
             confirm lines[lines.size() - 1] == "" && lines.size() - 1 == reply::Reply::lines
                 else throw InvalidPopData.because("inconsistent listing framing");
-            entries = (0..lines.size() - 1).map() -> index {
-                lines[index];
-            };
+            entries = (0..lines.size() - 1).map() -> index { lines[index]; };
         }
     }
 
-    entries() is @string {
-        entries;
-    }
+    entries() is @string { entries; }
 }
 
 // What STAT says: how many messages and how many bytes.
@@ -281,15 +253,11 @@ object PopMailboxState {
     }
 
     // Bytes in all.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // The number of messages.
-    cap Mailbox {
-        count is int {
-            count;
-        }
+    shows Mailbox {
+        count is int { count; }
     }
 }
 
@@ -355,9 +323,7 @@ object PopListing {
     }
 
     // The messages; InvalidPopData when the replies disagree.
-    messages() is Sequencing<PopMessage> {
-        entries;
-    }
+    messages() is Sequencing<PopMessage> { entries; }
 }
 
 // A POP3 value that is not valid; reason says why.
@@ -385,9 +351,7 @@ hidden object PopNumbers {
         origin = OrderedSet(empty);
     }
 
-    membership(number is int) is bool {
-        origin.membership(number);
-    }
+    membership(number is int) is bool { origin.membership(number); }
 
     following(number is int) is ^PopNumbers {
         let extended = origin + number;

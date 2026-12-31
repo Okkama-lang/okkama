@@ -67,9 +67,7 @@ object MemoryCookieJar does CookieStoring, Closing {
     }
 
     // The cookies that a GET of url sends: jar.cookies("https://example.com/").text("sid").
-    cookies(url is string) is Cookies {
-        self.cookies(CookieContext(url));
-    }
+    cookies(url is string) is Cookies { self.cookies(CookieContext(url)); }
 
     // The cookies to send with the request of context, the longest path first.
     cookies(context is CookieContext) is Cookies {
@@ -83,37 +81,25 @@ object MemoryCookieJar does CookieStoring, Closing {
         if fields.size() > 0 {
             let now = clock.instant();
             state.replace(
-                fields.reduce(shelves) -> known, field {
-                    known.received(field, context, now);
-                }
+                fields.reduce(shelves) -> known, field { known.received(field, context, now); }
             );
         }
     }
 
     // How many cookies it has that have not expired.
-    size() is int {
-        self.shelves().live(clock.instant()).size();
-    }
+    size() is int { self.shelves().live(clock.instant()).size(); }
 
     // The cookies that have a time to live, and the limits, as a text for MemoryCookieJar(saved:). It is as secret as they are.
-    saved() is string {
-        self.shelves().text(clock.instant());
-    }
+    saved() is string { self.shelves().text(clock.instant()); }
 
     // Forgets every cookie.
-    clear() is void {
-        state.replace(self.shelves().cleared());
-    }
+    clear() is void { state.replace(self.shelves().cleared()); }
 
     // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Forgets everything; the jar cannot be used after it.
-    close() is void {
-        state.close();
-    }
+    close() is void { state.close(); }
 
     hidden shelves() is CookieShelves {
         confirm !state.closed() else throw InvalidState.because("the cookie jar is closed");
@@ -164,10 +150,7 @@ object CookieExchanging does Exchanging {
         );
         defer cleanup.close();
         for result::Exchange::history -> hop {
-            jar.store(
-                hop::Exchange::response::Head::headers,
-                self.context(hop::Exchange::request)
-            );
+            jar.store(hop::Exchange::response::Head::headers, self.context(hop::Exchange::request));
         }
         let last_one = result::Exchange::request;
         let direct = result::Exchange::history.size() == 0

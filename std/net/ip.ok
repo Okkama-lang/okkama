@@ -114,19 +114,13 @@ object IpAddress does Comparing<IpAddress> {
     }
 
     // v4 or v6.
-    version() is IpVersion {
-        family;
-    }
+    version() is IpVersion { family; }
 
     // 4 or 16 bytes.
-    bytes() is @byte {
-        packed;
-    }
+    bytes() is @byte { packed; }
 
     // The canonical text; IPv6 compressed.
-    string() is string {
-        canonical;
-    }
+    string() is string { canonical; }
 
     // What the address is: loopback, private, global and so on.
     properties() is Set<IpProperty> {
@@ -141,12 +135,8 @@ object IpAddress does Comparing<IpAddress> {
             IpProperty.reserved,
             IpProperty.documentation
         ];
-        let positions = (0..8).filter() -> index {
-            (flags & (1 << index)) != 0;
-        };
-        let values is @IpProperty = positions.map() -> index {
-            categories[index];
-        };
+        let positions = (0..8).filter() -> index { (flags & (1 << index)) != 0; };
+        let values is @IpProperty = positions.map() -> index { categories[index]; };
         OrderedSet(values: values);
     }
 
@@ -194,9 +184,7 @@ object IpNetwork {
     }
 
     // Its first address.
-    network() is IpAddress {
-        base;
-    }
+    network() is IpAddress { base; }
 
     // Its last address.
     broadcast() is IpAddress {
@@ -218,15 +206,11 @@ object IpNetwork {
     }
 
     // How many addresses it has.
-    size() is int {
-        BoundedPower(base: 2).int(base.bytes().size() * 8 - length, 129);
-    }
+    size() is int { BoundedPower(base: 2).int(base.bytes().size() * 8 - length, 129); }
 
     // The prefix length in bits.
-    cap Mask {
-        prefix is int {
-            length;
-        }
+    shows Mask {
+        prefix is int { length; }
     }
 }
 
@@ -244,19 +228,13 @@ object IpInterface {
     }
 
     // The address.
-    address() is IpAddress {
-        host;
-    }
+    address() is IpAddress { host; }
 
     // Its network.
-    network() is IpNetwork {
-        subnet;
-    }
+    network() is IpNetwork { subnet; }
 
     // `10.0.0.5/24`.
-    string() is string {
-        host.string() + "/" + subnet::Mask::prefix.string();
-    }
+    string() is string { host.string() + "/" + subnet::Mask::prefix.string(); }
 }
 
 // A prefix longer than the family allows.
@@ -290,13 +268,9 @@ hidden object IpAddressCursor does Cursor<IpAddress> {
         self.limit = limit;
     }
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is IpAddress {
-        current;
-    }
+    item() is IpAddress { current; }
 
     successor() is Cursor<IpAddress> {
         if current == limit {
@@ -305,9 +279,8 @@ hidden object IpAddressCursor does Cursor<IpAddress> {
         else {
             let bytes = current.bytes();
             let following is @byte = (0..bytes.size()).map() -> index {
-                let carry = (index + 1..bytes.size()).reduce(true) -> carry, position {
-                    carry && bytes[position] == byte(255);
-                };
+                let carry = (index + 1..bytes.size())
+                    .reduce(true) -> carry, position { carry && bytes[position] == byte(255); };
                 if carry {
                     ((bytes[index].int() + 1) % 256).byte();
                 }
@@ -323,17 +296,11 @@ hidden object IpAddressCursor does Cursor<IpAddress> {
 hidden object ExhaustedIpAddressCursor does Cursor<IpAddress> {
     ExhaustedIpAddressCursor();
 
-    available() is bool {
-        false;
-    }
+    available() is bool { false; }
 
-    item() is IpAddress {
-        throw IterationEnded.ended;
-    }
+    item() is IpAddress { throw IterationEnded.ended; }
 
-    successor() is Cursor<IpAddress> {
-        throw IterationEnded.ended;
-    }
+    successor() is Cursor<IpAddress> { throw IterationEnded.ended; }
 }
 
 // Implementation representation of the lower/upper packed CIDR endpoint.

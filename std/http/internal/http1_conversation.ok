@@ -63,7 +63,7 @@ object Http1Conversation does HttpConversation, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool uses owner;
+    closed() is bool by owner;
 
     // Closes the connection.
     close() is void {
@@ -73,19 +73,13 @@ object Http1Conversation does HttpConversation, Closing {
     }
 
     // Whether it takes another request now.
-    accepting() is bool {
-        !owner.closed();
-    }
+    accepting() is bool { !owner.closed(); }
 
     // false.
-    multiplexed() is bool {
-        false;
-    }
+    multiplexed() is bool { false; }
 
     // Nothing runs beside an exchange.
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 
     // Sends request and gives the response with its body to come. HttpPeerGoneBeforeResponse when the connection was over
     // before a byte of an answer: a server may close one that rests at any time.
@@ -176,13 +170,9 @@ object Http1Conversation does HttpConversation, Closing {
                     request: request,
                     response: Response(
                         head: head,
-                        body: self.body(
-                            head,
-                            framing,
-                            message.framing().persistent()
-                                && framing.persistent()
-                                && !waiting.value()
-                        )
+                        body: self.body(head, framing, message.framing().persistent()
+                            && framing.persistent()
+                            && !waiting.value())
                     ),
                     information: information.value(),
                     lease: self
@@ -262,9 +252,7 @@ object Http1Conversation does HttpConversation, Closing {
     }
 
     // The same after which the connection ends.
-    hidden last_one(_whole is bool) is void {
-        self.close();
-    }
+    hidden last_one(_whole is bool) is void { self.close(); }
 }
 
 // A server that answers with texts, one after another; without any it is silent or, when told, gone.
@@ -291,9 +279,7 @@ hidden object ConversationServer does AsyncReading, AsyncWriting, Closing {
     }
 
     // What it was sent.
-    sent() is string {
-        all.value();
-    }
+    sent() is string { all.value(); }
 
     async bytes(limit is int) is @byte {
         if silent {
@@ -315,9 +301,7 @@ hidden object ConversationServer does AsyncReading, AsyncWriting, Closing {
         Latin1Encoded(next_one.slice(0, size)).bytes();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         confirm !stopped.ready() else throw NetworkClosed.closed;
@@ -325,13 +309,9 @@ hidden object ConversationServer does AsyncReading, AsyncWriting, Closing {
         self;
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object ConversationTesting {
@@ -362,7 +342,7 @@ hidden object ConversationTesting {
         response::Head::code.string() + " " + all.value();
     }
 
-    accepting() is bool uses conversation;
+    accepting() is bool by conversation;
 }
 
 async test "one request after another goes over a connection" {
@@ -420,10 +400,12 @@ async test "a request that was never sent leaves the connection as it was" {
         await pending;
     };
     test.throws(HttpError) {
-        await conversation.exchange(Request(
-            url: "http://a.test/",
-            headers: Headers(Header(name: "Content-Length", value: "1"))
-        ));
+        await conversation.exchange(
+            Request(
+                url: "http://a.test/",
+                headers: Headers(Header(name: "Content-Length", value: "1"))
+            )
+        );
     };
     test.ok(!server.closed());
     test.is(server.sent(), "");
@@ -456,14 +438,12 @@ async test "answers on the way are kept beside the last one" {
     test.is(exchange.informational().item(0)::Head::status, Status.early_hints);
     test.ok(conversation.accepting());
     test.throws(HttpError) {
-        await ConversationTesting(
-            ConversationServer("HTTP/1.1 102 Processing\r\n\r\n".repeat(17))
-        ).told();
+        await ConversationTesting(ConversationServer("HTTP/1.1 102 Processing\r\n\r\n".repeat(17)))
+            .told();
     };
     test.throws(HttpError) {
-        await ConversationTesting(
-            ConversationServer("HTTP/1.1 101 Switching Protocols\r\n\r\n")
-        ).told();
+        await ConversationTesting(ConversationServer("HTTP/1.1 101 Switching Protocols\r\n\r\n"))
+            .told();
     };
 }
 

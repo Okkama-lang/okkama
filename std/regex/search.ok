@@ -60,46 +60,30 @@ object FirstRegexMatch does RegexMatching {
     }
 
     // The matched text.
-    text() is string {
-        observation.match().text();
-    }
+    text() is string { observation.match().text(); }
 
     // Where the match is in the input.
-    range() is RegexRange {
-        observation.match().range();
-    }
+    range() is RegexRange { observation.match().range(); }
 
     // The capture group at index, 1 for the first; MissingRegexCapture past the
     // last.
-    capture(index is int) is RegexCapture {
-        observation.match().capture(index);
-    }
+    capture(index is int) is RegexCapture { observation.match().capture(index); }
 
     // The named group; MissingRegexGroup when the pattern has none.
-    group(name is string) is RegexCapture {
-        observation.match().group(name);
-    }
+    group(name is string) is RegexCapture { observation.match().group(name); }
 
     // Every capture group, in order.
-    captures() is @RegexCapture {
-        observation.match().captures();
-    }
+    captures() is @RegexCapture { observation.match().captures(); }
 
     // The named group's text; UnmatchedRegexCapture when it did not take part.
-    text(name is string) is string {
-        observation.match().text(name);
-    }
+    text(name is string) is string { observation.match().text(name); }
 
     // The named group's text as an int.
-    int(name is string) is int {
-        observation.match().int(name);
-    }
+    int(name is string) is int { observation.match().int(name); }
 
     // The named group, or none when it did not take part:
     // `found.maybe("port").int() else 80`.
-    maybe(name is string) is RegexMaybeValue {
-        observation.match().maybe(name);
-    }
+    maybe(name is string) is RegexMaybeValue { observation.match().maybe(name); }
 }
 
 // A match at the very start of a text.
@@ -128,46 +112,30 @@ object PrefixRegexMatch does RegexMatching {
     }
 
     // The matched text.
-    text() is string {
-        observation.match().text();
-    }
+    text() is string { observation.match().text(); }
 
     // Where the match is in the input.
-    range() is RegexRange {
-        observation.match().range();
-    }
+    range() is RegexRange { observation.match().range(); }
 
     // The capture group at index, 1 for the first; MissingRegexCapture past the
     // last.
-    capture(index is int) is RegexCapture {
-        observation.match().capture(index);
-    }
+    capture(index is int) is RegexCapture { observation.match().capture(index); }
 
     // The named group; MissingRegexGroup when the pattern has none.
-    group(name is string) is RegexCapture {
-        observation.match().group(name);
-    }
+    group(name is string) is RegexCapture { observation.match().group(name); }
 
     // Every capture group, in order.
-    captures() is @RegexCapture {
-        observation.match().captures();
-    }
+    captures() is @RegexCapture { observation.match().captures(); }
 
     // The named group's text; UnmatchedRegexCapture when it did not take part.
-    text(name is string) is string {
-        observation.match().text(name);
-    }
+    text(name is string) is string { observation.match().text(name); }
 
     // The named group's text as an int.
-    int(name is string) is int {
-        observation.match().int(name);
-    }
+    int(name is string) is int { observation.match().int(name); }
 
     // The named group, or none when it did not take part:
     // `found.maybe("port").int() else 80`.
-    maybe(name is string) is RegexMaybeValue {
-        observation.match().maybe(name);
-    }
+    maybe(name is string) is RegexMaybeValue { observation.match().maybe(name); }
 }
 
 // A match of the whole text.
@@ -196,46 +164,30 @@ object EntireRegexMatch does RegexMatching {
     }
 
     // The matched text.
-    text() is string {
-        observation.match().text();
-    }
+    text() is string { observation.match().text(); }
 
     // Where the match is in the input.
-    range() is RegexRange {
-        observation.match().range();
-    }
+    range() is RegexRange { observation.match().range(); }
 
     // The capture group at index, 1 for the first; MissingRegexCapture past the
     // last.
-    capture(index is int) is RegexCapture {
-        observation.match().capture(index);
-    }
+    capture(index is int) is RegexCapture { observation.match().capture(index); }
 
     // The named group; MissingRegexGroup when the pattern has none.
-    group(name is string) is RegexCapture {
-        observation.match().group(name);
-    }
+    group(name is string) is RegexCapture { observation.match().group(name); }
 
     // Every capture group, in order.
-    captures() is @RegexCapture {
-        observation.match().captures();
-    }
+    captures() is @RegexCapture { observation.match().captures(); }
 
     // The named group's text; UnmatchedRegexCapture when it did not take part.
-    text(name is string) is string {
-        observation.match().text(name);
-    }
+    text(name is string) is string { observation.match().text(name); }
 
     // The named group's text as an int.
-    int(name is string) is int {
-        observation.match().int(name);
-    }
+    int(name is string) is int { observation.match().int(name); }
 
     // The named group, or none when it did not take part:
     // `found.maybe("port").int() else 80`.
-    maybe(name is string) is RegexMaybeValue {
-        observation.match().maybe(name);
-    }
+    maybe(name is string) is RegexMaybeValue { observation.match().maybe(name); }
 }
 
 // Every match of a pattern in a text, left to right: `for RegexMatches(origin:
@@ -277,9 +229,7 @@ object RegexMatches does Iterating<RegexMatching> {
     }
 
     // Whether there is at least one.
-    found() is bool {
-        self.cursor().available();
-    }
+    found() is bool { self.cursor().available(); }
 }
 
 hidden object RegexMatchCursor does Cursor<RegexMatching> {
@@ -303,9 +253,7 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
         self.exhausted = exhausted;
     }
 
-    available() is bool {
-        !exhausted && self.present();
-    }
+    available() is bool { !exhausted && self.present(); }
 
     item() is RegexMatching {
         confirm self.available() else throw IterationEnded.ended;
@@ -338,9 +286,7 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
 
     // A walk asks a position several times: its answer and its match are
     // fetched from the runtime once (#943).
-    hidden present() is bool {
-        self.observed().found();
-    }
+    hidden present() is bool { self.observed().found(); }
 
     hidden current() is RegexMatching {
         once let matched is RegexMatching = self.observed().match();
@@ -384,9 +330,7 @@ test "first, prefix and entire searches" {
 test "a walk sees the text before its position, and no further than its range (#1560)" {
     let count = (expression is string, range is RegexRange) is int {
         RegexMatches(origin: "aa aa", regex: Regex(expression), range: range)
-            .reduce(0) -> sum, each {
-                sum + 1;
-            };
+            .reduce(0) -> sum, each { sum + 1; };
     };
     test.is(count("^a", RegexRange(0, 5)), 1);
     test.is(count("^a", RegexRange(1, 5)), 1);
@@ -425,23 +369,21 @@ test "captures and named groups" {
 
 test "matches walk every non-overlapping match" {
     test.is(
-        RegexMatches(origin: "a1 b22 c", regex: Regex("\\d+")).map() -> found {
-            found.text() + "@" + found.range()::Bounds::start.string();
-        }.join(","),
+        RegexMatches(origin: "a1 b22 c", regex: Regex("\\d+"))
+            .map() -> found { found.text() + "@" + found.range()::Bounds::start.string(); }
+            .join(","),
         "1@1,22@4"
     );
     // An empty match advances by one scalar.
     test.is(
-        RegexMatches(origin: "abc", regex: Regex("x*")).map() -> found {
-            found.range()::Bounds::start.string();
-        }.join(","),
+        RegexMatches(origin: "abc", regex: Regex("x*"))
+            .map() -> found { found.range()::Bounds::start.string(); }
+            .join(","),
         "0,1,2,3"
     );
     test.ok(RegexMatches(origin: "abc", regex: Regex("b")).found());
     test.is(
-        RegexMatches(origin: "abc", regex: Regex("\\d")).map() -> found {
-            found.text();
-        }.join(","),
+        RegexMatches(origin: "abc", regex: Regex("\\d")).map() -> found { found.text(); }.join(","),
         ""
     );
 }
@@ -463,21 +405,15 @@ test "a regex finds what the search objects find" {
         ["", ""],
     ] -> pair {
         let regex = Regex(pair[0]);
-        let all = regex.all(pair[1]).map() -> each {
-            span(each);
-        }.join(",");
-        let lazy = RegexMatches(origin: pair[1], regex: regex).map() -> each {
-            span(each);
-        }.join(",");
+        let all = regex.all(pair[1]).map() -> each { span(each); }.join(",");
+        let lazy = RegexMatches(origin: pair[1], regex: regex)
+            .map() -> each { span(each); }
+            .join(",");
         test.is(all, lazy);
         test.is(regex.found(pair[1]), RegexMatches(origin: pair[1], regex: regex).found());
         let first = match regex.first(pair[1]) {
-            case Maybe.some(each) {
-                span(each);
-            }
-            else {
-                "none";
-            }
+            case Maybe.some(each) { span(each); }
+            else { "none"; }
         };
         let mandatory = try {
             span(FirstRegexMatch(origin: pair[1], regex: regex));
@@ -500,9 +436,7 @@ test "search results read named groups too" {
     test.is(PrefixRegexMatch(origin: "7x", regex: Regex("(?<n>\\d)")).int("n"), 7);
     test.is(EntireRegexMatch(origin: "7", regex: Regex("(?<n>\\d)")).text("n"), "7");
     let walked = RegexMatches(origin: "a=1 b=2", regex: Regex("(?<key>\\w)=(?<value>\\d)"))
-        .map() -> each {
-            each.text("key") + (each.int("value") * 10).string();
-        }
+        .map() -> each { each.text("key") + (each.int("value") * 10).string(); }
         .join(" ");
     test.is(walked, "a10 b20");
     test.is(

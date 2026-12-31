@@ -55,21 +55,15 @@ object CsvDialect {
     }
 
     // The signs as given.
-    cap Dialect {
+    shows Dialect {
         // What stands between two fields.
-        delimiter is string {
-            separator;
-        }
+        delimiter is string { separator; }
 
         // What stands around a field that needs it.
-        quote is string {
-            mark;
-        }
+        quote is string { mark; }
 
         // What a written row ends with.
-        line_ending is string {
-            ending;
-        }
+        line_ending is string { ending; }
     }
 }
 
@@ -102,31 +96,21 @@ object CsvLimits {
     }
 
     // The limits as given.
-    cap Limits {
+    shows Limits {
         // Bytes in the text.
-        total_size is int {
-            most_total_size;
-        }
+        total_size is int { most_total_size; }
 
         // How many rows there may be.
-        rows is int {
-            most_rows;
-        }
+        rows is int { most_rows; }
 
         // Bytes in one of them.
-        row_size is int {
-            most_row_size;
-        }
+        row_size is int { most_row_size; }
 
         // Fields in one of them.
-        columns is int {
-            most_columns;
-        }
+        columns is int { most_columns; }
 
         // Bytes in one of those.
-        field_size is int {
-            most_field_size;
-        }
+        field_size is int { most_field_size; }
     }
 }
 
@@ -181,9 +165,7 @@ object CsvRecords does Iterating<CsvRecord> {
     }
 
     // The names of the columns; none in an empty text.
-    names() is @string {
-        self.header().names();
-    }
+    names() is @string { self.header().names(); }
 
     // All the records.
     items() is @CsvRecord {
@@ -253,9 +235,7 @@ object CsvRows does Iterating<@string> {
     // All the rows.
     items() is @@string {
         let table = text.table();
-        (0..csv_size(table)).map() -> row {
-            csv_row(table, row);
-        };
+        (0..csv_size(table)).map() -> row { csv_row(table, row); };
     }
 
     // The first row.
@@ -441,24 +421,16 @@ object CsvRecord {
     }
 
     // Which row of the text it is, as a spreadsheet numbers it: the row of names is 1.
-    row() is int {
-        passed + index + 1;
-    }
+    row() is int { passed + index + 1; }
 
     // The names of the columns.
-    names() is @string {
-        columns;
-    }
+    names() is @string { columns; }
 
     // The fields of the row in order, as many as it has.
-    values() is @string {
-        csv_row(table, index);
-    }
+    values() is @string { csv_row(table, index); }
 
     // Whether the table has the column.
-    has(column is string) is bool {
-        positions.has(column);
-    }
+    has(column is string) is bool { positions.has(column); }
 
     // The field as it is, "" when it is empty or the row is short; CsvError.missing_column when there is no such column.
     text(column is string) is string {
@@ -514,9 +486,7 @@ object CsvRecord {
     }
 
     // The field for its value or nothing: absent when it is empty, the row is short or there is no such column.
-    maybe(column is string) is CsvMaybeReader {
-        CsvMaybeReader(record: self, column: column);
-    }
+    maybe(column is string) is CsvMaybeReader { CsvMaybeReader(record: self, column: column); }
 
     hidden filled(column is string) is string {
         let value = self.text(column);
@@ -538,9 +508,7 @@ object CsvMaybeReader {
     }
 
     // Whether the field is there and not empty.
-    present() is bool {
-        record.has(column) && record.text(column) != "";
-    }
+    present() is bool { record.has(column) && record.text(column) != ""; }
 
     // The field, or none.
     text() is Maybe<string> {
@@ -635,14 +603,10 @@ object Csv does ByteSource {
     }
 
     // The text in UTF-8.
-    bytes() is @byte {
-        utf8_encode(self.string());
-    }
+    bytes() is @byte { utf8_encode(self.string()); }
 
     hidden written() is string {
-        let first is @@string = rows.map() -> row {
-            row;
-        };
+        let first is @@string = rows.map() -> row { row; };
         let all = first + added;
         for 0..all.size() -> index {
             confirm all[index].size() > 0 else throw CsvError.empty_row(index + 1);
@@ -748,9 +712,7 @@ hidden object CsvHeader {
         listed = names;
     }
 
-    names() is @string {
-        listed;
-    }
+    names() is @string { listed; }
 
     // The record in a row of a table with these columns, which passed rows went before.
     record(table is CsvTableState, index is int, passed is int) is CsvRecord {
@@ -813,12 +775,9 @@ hidden object CsvBatch {
 
     // Those from a row on, without the blank lines.
     records(first is int) is @CsvRecord {
-        let filled is @int = (first..csv_size(table)).filter() -> index {
-            csv_filled(table, index) == index;
-        };
-        filled.map() -> index {
-            header.record(table, index, passed);
-        };
+        let filled is @int = (first..csv_size(table))
+            .filter() -> index { csv_filled(table, index) == index; };
+        filled.map() -> index { header.record(table, index, passed); };
     }
 }
 
@@ -834,9 +793,7 @@ hidden object CsvRecordCursor does Cursor<CsvRecord> {
         self.size = size;
     }
 
-    available() is bool {
-        index < size;
-    }
+    available() is bool { index < size; }
 
     item() is CsvRecord {
         confirm index < size else throw IterationEnded.ended;
@@ -864,9 +821,7 @@ hidden object CsvRowCursor does Cursor<@string> {
         self.size = size;
     }
 
-    available() is bool {
-        index < size;
-    }
+    available() is bool { index < size; }
 
     item() is @string {
         confirm index < size else throw IterationEnded.ended;
@@ -899,9 +854,7 @@ test "records are read by the names of their columns" {
     test.is(all[2].text("age"), "");
     test.is(all[2].values(), ["Cy"]);
     test.ok(ada.has("age") && !ada.has("email"));
-    let names is @string = records.map() -> record {
-        record.text("name");
-    };
+    let names is @string = records.map() -> record { record.text("name"); };
     test.is(names, ["Ada", "Bob", "Cy"]);
 }
 
@@ -1019,9 +972,7 @@ test "rows and their fields" {
     test.is(read("\n"), [[""]]);
     test.is(read("a,\n,b"), [["a", ""], ["", "b"]]);
     test.is(read("\"a,\"\"b\"\"\r\nc\", d \r\n"), [["a,\"b\"\r\nc", " d "]]);
-    let walked is @string = CsvRows("a,b\nc\n").map() -> row {
-        row.join("+");
-    };
+    let walked is @string = CsvRows("a,b\nc\n").map() -> row { row.join("+"); };
     test.is(walked, ["a+b", "c"]);
 }
 
@@ -1103,16 +1054,11 @@ test "rows are written and read back" {
     );
     let rows = [["plain", "a,b", "say \"hi\""], ["two\nlines", "", " "], [""]];
     let text = Csv(rows).string();
-    test.is(
-        text,
-        "plain,\"a,b\",\"say \"\"hi\"\"\"\r\n\"two\nlines\",, \r\n\"\"\r\n"
-    );
+    test.is(text, "plain,\"a,b\",\"say \"\"hi\"\"\"\r\n\"two\nlines\",, \r\n\"\"\r\n");
     test.is(CsvRows(text).items(), rows);
     test.is(Csv(CsvRows(text)).row("more").string(), text + "more\r\n");
     test.is(Csv([["é"]]).bytes(), utf8_encode("é\r\n"));
-    let table = (0..3).reduce(Csv().row("n")) -> table, n {
-        table.row(n);
-    };
+    let table = (0..3).reduce(Csv().row("n")) -> table, n { table.row(n); };
     test.is(table.string(), "n\r\n0\r\n1\r\n2\r\n");
     test.is(
         try {
@@ -1161,26 +1107,22 @@ hidden object CsvTestUpload does AsyncReading {
         origin = CsvTestSource(text);
     }
 
-    async bytes(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { origin.bytes(limit); }
 }
 
 test "a reading is walked a batch at a time" {
     let text = "name,age\r\n\"Zoë, Q\",41\r\n\r\nAda,36\nBob,1";
-    let seen is @string = CsvReading(CsvTestSource(text)).map() -> record {
-        record.row().string() + " " + record.text("name") + " " + record.int("age").string();
-    };
+    let seen is @string = CsvReading(CsvTestSource(text))
+        .map() -> record {
+            record.row().string() + " " + record.text("name") + " " + record.int("age").string();
+        };
     test.is(seen, ["2 Zoë, Q 41", "4 Ada 36", "5 Bob 1"]);
     let sum = CsvReading(
         origin: CsvTestSource("1;2\n3;4\n"),
         names: ["a", "b"],
         dialect: CsvDialect(delimiter: ";")
-    ).reduce(
-        0
-    ) -> sum, record {
-        sum + record.int("b");
-    };
+    )
+        .reduce(0) -> sum, record { sum + record.int("b"); };
     test.is(sum, 6);
     test.is(CsvReading(CsvTestSource("")).batch().size(), 0);
     test.is(CsvReading(CsvTestSource("a,b\n")).batch().size(), 0);
@@ -1236,8 +1178,6 @@ async test "an upload is walked with for await" {
         case Maybe.some(record): record.int("a") == 1;
         case Maybe.none: false;
     });
-    let rest is @int = mixed.map() -> record {
-        record.int("a");
-    };
+    let rest is @int = mixed.map() -> record { record.int("a"); };
     test.is(rest, [2, 3]);
 }

@@ -75,9 +75,7 @@ object MailMessage does ByteSource {
         clock is Timing = SystemClock(),
         random is Randomizing = SecureRandom()
     ) {
-        let addresses is @string = (0..to.size()).map() -> index {
-            to.item(index);
-        };
+        let addresses is @string = (0..to.size()).map() -> index { to.item(index); };
         confirm addresses.size() > 0
             else throw InvalidArgument.because("a message needs a recipient");
         let parts = from.split("@");
@@ -87,9 +85,9 @@ object MailMessage does ByteSource {
         else {
             "localhost";
         };
-        let ascii = Utf8Encoded(subject).bytes().reduce(true) -> plain, octet {
-            plain && octet.int() < 128;
-        };
+        let ascii = Utf8Encoded(subject)
+            .bytes()
+            .reduce(true) -> plain, octet { plain && octet.int() < 128; };
         let title = if ascii {
             subject;
         }
@@ -110,9 +108,13 @@ object MailMessage does ByteSource {
             MessageHeader(name: "From", value: from),
             MessageHeader(name: "To", value: addresses.join(", ")),
             MessageHeader(name: "Subject", value: title),
-            MessageHeader(name: "Date", value: MailDate(
-                ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
-            ).string()),
+            MessageHeader(
+                name: "Date",
+                value: MailDate(
+                    ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
+                )
+                    .string()
+            ),
             MessageHeader(
                 name: "Message-ID",
                 value: MessageId("<" + HexEncoded(random.bytes(16)).string() + "@" + domain + ">")
@@ -124,25 +126,17 @@ object MailMessage does ByteSource {
     }
 
     // The message as a MIME part.
-    part() is MimePart {
-        content;
-    }
+    part() is MimePart { content; }
 
     // Its header fields.
-    headers() is MessageHeaders {
-        content.headers();
-    }
+    headers() is MessageHeaders { content.headers(); }
 
     // The message on the wire: RFC 5322 bytes with CRLF.
-    bytes() is @byte {
-        content.bytes();
-    }
+    bytes() is @byte { content.bytes(); }
 
     // The message to read: headers and body as text, each line ending in
     // "\n". bytes() is the wire form, with CRLF.
-    string() is string {
-        Utf8Decoded(content.bytes()).string().split("\r\n").join("\n");
-    }
+    string() is string { Utf8Decoded(content.bytes()).string().split("\r\n").join("\n"); }
 }
 
 // A message read from bytes.
@@ -177,9 +171,7 @@ object DeliveredMail does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        (content.part() - "Bcc" - "Resent-Bcc").bytes();
-    }
+    bytes() is @byte { (content.part() - "Bcc" - "Resent-Bcc").bytes(); }
 }
 
 // A Message-ID such as `<id@example.test>`, checked.
@@ -193,9 +185,7 @@ object MessageId {
     }
 
     // The id.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // A message that is not valid; offset and reason say where and why.
@@ -216,9 +206,7 @@ object MailDate {
     }
 
     // `Thu, 13 Nov 2026 10:00:00 +0100`.
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // A Date field read.
@@ -277,9 +265,8 @@ hidden object MailDatePrinting {
         confirm known || seconds == 0
             else throw InvalidMail.located(0, "unknown mail offset must have zero displacement");
         let local = try {
-            LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0)).plus(
-                elapsed.plus(offset)
-            );
+            LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0))
+                .plus(elapsed.plus(offset));
         }
         catch failure is InvalidDate {
             throw InvalidMail.located(0, "mail date outside supported calendar");
@@ -333,9 +320,7 @@ hidden object MailParsedDate {
         ZonedDateTime(instant: zone.instant(local, Fold.earlier), zone: zone);
     }
 
-    offset_known() is bool {
-        offset.known();
-    }
+    offset_known() is bool { offset.known(); }
 }
 
 hidden object MailDateOffset {
@@ -347,13 +332,9 @@ hidden object MailDateOffset {
         recognized = known;
     }
 
-    seconds() is int {
-        displacement;
-    }
+    seconds() is int { displacement; }
 
-    known() is bool {
-        recognized;
-    }
+    known() is bool { recognized; }
 }
 
 hidden object MailDateParsing {
@@ -447,36 +428,16 @@ hidden object MailDateParsing {
             );
         }
         let hours = match name {
-            case "ut", "gmt" {
-                0;
-            }
-            case "est" {
-                -5;
-            }
-            case "edt" {
-                -4;
-            }
-            case "cst" {
-                -6;
-            }
-            case "cdt" {
-                -5;
-            }
-            case "mst" {
-                -7;
-            }
-            case "mdt" {
-                -6;
-            }
-            case "pst" {
-                -8;
-            }
-            case "pdt" {
-                -7;
-            }
-            else {
-                100;
-            }
+            case "ut", "gmt" { 0; }
+            case "est" { -5; }
+            case "edt" { -4; }
+            case "cst" { -6; }
+            case "cdt" { -5; }
+            case "mst" { -7; }
+            case "mdt" { -6; }
+            case "pst" { -8; }
+            case "pdt" { -7; }
+            else { 100; }
         };
         if hours != 100 {
             return MailDateOffset(seconds: hours * 3600, known: true);
@@ -647,27 +608,13 @@ hidden object MailCalendar {
 
     weekday(day is Weekday) is string {
         match day {
-            case Weekday.monday {
-                "Mon";
-            }
-            case Weekday.tuesday {
-                "Tue";
-            }
-            case Weekday.wednesday {
-                "Wed";
-            }
-            case Weekday.thursday {
-                "Thu";
-            }
-            case Weekday.friday {
-                "Fri";
-            }
-            case Weekday.saturday {
-                "Sat";
-            }
-            case Weekday.sunday {
-                "Sun";
-            }
+            case Weekday.monday { "Mon"; }
+            case Weekday.tuesday { "Tue"; }
+            case Weekday.wednesday { "Wed"; }
+            case Weekday.thursday { "Thu"; }
+            case Weekday.friday { "Fri"; }
+            case Weekday.saturday { "Sat"; }
+            case Weekday.sunday { "Sun"; }
         }
     }
 }
@@ -818,14 +765,9 @@ test "a text beyond ASCII goes out in letters that every server takes and comes 
         clock: clock,
         random: PcgRandom(7)
     );
-    test.is(
-        message.headers().text("Content-Transfer-Encoding"),
-        "quoted-printable"
-    );
+    test.is(message.headers().text("Content-Transfer-Encoding"), "quoted-printable");
     let wire = message.bytes();
-    test.ok(wire.reduce(true) -> seven, octet {
-        seven && octet.int() < 128;
-    });
+    test.ok(wire.reduce(true) -> seven, octet { seven && octet.int() < 128; });
     test.ok(message.string().contains("\n\nCaf=C3=A9 =C3=A0 midi? =3D oui\n"));
     let back = ParsedMail(wire).message();
     test.is(Utf8Decoded(back.part().content()).string(), text);
@@ -862,10 +804,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         clock: clock,
         random: PcgRandom(2)
     );
-    test.is(
-        message.headers().text("Content-Transfer-Encoding"),
-        "quoted-printable"
-    );
+    test.is(message.headers().text("Content-Transfer-Encoding"), "quoted-printable");
     let wire = message.bytes();
     let widest = Utf8Decoded(wire).string().split("\r\n").reduce(0) -> most, line {
         if line.length() > most {
@@ -898,10 +837,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         clock: clock,
         random: PcgRandom(4)
     );
-    test.is(
-        bare.headers().text("Content-Transfer-Encoding"),
-        "quoted-printable"
-    );
+    test.is(bare.headers().text("Content-Transfer-Encoding"), "quoted-printable");
 }
 
 test "a message from its fields drops the fraction of the clock's second (#518)" {
@@ -947,7 +883,8 @@ test "mail date tokens and message identifiers are read by position" {
         MailDateTokens(
             origin: " Thu,(day (nested \\) x)) 12\tNov\r\n 2026(c)20:26:19 +0500 (UTC) ",
             maximum: 998
-        ).values(),
+        )
+            .values(),
         ["Thu,", "12", "Nov", "2026", "20:26:19", "+0500"]
     );
     test.is(MailDateTokens(origin: "a\\b  c\r\n\t", maximum: 99).values(), ["a\\b", "c"]);

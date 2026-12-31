@@ -25,20 +25,14 @@ object HpackField {
     }
 
     // Both.
-    cap Field {
-        name is string {
-            name;
-        }
+    shows Field {
+        name is string { name; }
 
-        value is string {
-            value;
-        }
+        value is string { value; }
     }
 
     // What it takes in a table and of the limit on a head: 32 bytes over its own (RFC 7541 §4.1).
-    size() is int {
-        name.length() + value.length() + 32;
-    }
+    size() is int { name.length() + value.length() + 32; }
 }
 
 // Fields on their way out. They go as references to the static table and as literals; the peer's dynamic table is not used, so
@@ -229,9 +223,7 @@ hidden object HpackInput {
         at = Atomic(0);
     }
 
-    over() is bool {
-        at.value() == block.size();
-    }
+    over() is bool { at.value() == block.size(); }
 
     // The byte that is next.
     first() is int {
@@ -311,9 +303,7 @@ hidden object HpackTesting {
     }
 
     hidden lines(fields is @HpackField) is string {
-        fields.map() -> field {
-            field::Field::name + ": " + field::Field::value;
-        }.join("\n");
+        fields.map() -> field { field::Field::name + ": " + field::Field::value; }.join("\n");
     }
 }
 
@@ -364,15 +354,16 @@ test "a full table lets its oldest fields go" {
 test "fields come out as they went in" {
     let long = "v".repeat(300);
     test.is(
-        HpackTesting().again(
-            HpackField(":method", "GET"),
-            HpackField(":path", "/a?b=c"),
-            HpackField(":status", "404"),
-            HpackField("accept-encoding", "br"),
-            HpackField("cookie", "a=1"),
-            HpackField("x-long", long),
-            HpackField("x-empty", "")
-        ),
+        HpackTesting()
+            .again(
+                HpackField(":method", "GET"),
+                HpackField(":path", "/a?b=c"),
+                HpackField(":status", "404"),
+                HpackField("accept-encoding", "br"),
+                HpackField("cookie", "a=1"),
+                HpackField("x-long", long),
+                HpackField("x-empty", "")
+            ),
         ":method: GET\n:path: /a?b=c\n:status: 404\naccept-encoding: br\ncookie: a=1\nx-long: " +
             long + "\nx-empty: "
     );
@@ -418,9 +409,7 @@ test "a head has a limit on its bytes and on its fields" {
         code;
     };
     test.is(fault, 11);
-    let many is @byte = (0..257).map() -> _index {
-        130.byte();
-    };
+    let many is @byte = (0..257).map() -> _index { 130.byte(); };
     test.throws(Http2Fault) {
         HpackDecoder().fields(many, 1048576);
     };

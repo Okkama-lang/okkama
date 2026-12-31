@@ -42,99 +42,55 @@ object XmlEvents {
     }
 
     // The events in document order.
-    items() is @XmlEvent {
-        events;
-    }
+    items() is @XmlEvent { events; }
 
     // Why the document is refused, or "".
-    error() is string {
-        reason;
-    }
+    error() is string { reason; }
 
     // The character offset of the refusal.
-    offset() is int {
-        place;
-    }
+    offset() is int { place; }
 
-    count() is int {
-        events.size();
-    }
+    count() is int { events.size(); }
 
     // 0 start, 1 end, 2 text, 3 comment, 4 processing instruction.
     kind(index is int) is int {
         match events[index] {
-            case XmlEvent.start(name, names, values, offset) {
-                0;
-            }
-            case XmlEvent.end(name, offset) {
-                1;
-            }
-            case XmlEvent.text(value, offset) {
-                2;
-            }
-            case XmlEvent.comment(value, offset) {
-                3;
-            }
-            case XmlEvent.instruction(target, data, offset) {
-                4;
-            }
+            case XmlEvent.start(name, names, values, offset) { 0; }
+            case XmlEvent.end(name, offset) { 1; }
+            case XmlEvent.text(value, offset) { 2; }
+            case XmlEvent.comment(value, offset) { 3; }
+            case XmlEvent.instruction(target, data, offset) { 4; }
         }
     }
 
     // The tag name or instruction target; "" for text and comments.
     name(index is int) is string {
         match events[index] {
-            case XmlEvent.start(name, names, values, offset) {
-                name;
-            }
-            case XmlEvent.end(name, offset) {
-                name;
-            }
-            case XmlEvent.instruction(target, data, offset) {
-                target;
-            }
-            else {
-                "";
-            }
+            case XmlEvent.start(name, names, values, offset) { name; }
+            case XmlEvent.end(name, offset) { name; }
+            case XmlEvent.instruction(target, data, offset) { target; }
+            else { ""; }
         }
     }
 
     // The text, comment or instruction data; "" for tags.
     text(index is int) is string {
         match events[index] {
-            case XmlEvent.text(value, offset) {
-                value;
-            }
-            case XmlEvent.comment(value, offset) {
-                value;
-            }
-            case XmlEvent.instruction(target, data, offset) {
-                data;
-            }
-            else {
-                "";
-            }
+            case XmlEvent.text(value, offset) { value; }
+            case XmlEvent.comment(value, offset) { value; }
+            case XmlEvent.instruction(target, data, offset) { data; }
+            else { ""; }
         }
     }
 
     // Where the event starts, in characters.
     event_offset(index is int) is int {
         match events[index] {
-            case XmlEvent.start(name, names, values, offset) {
-                offset;
-            }
-            case XmlEvent.end(name, offset) {
-                offset;
-            }
-            case XmlEvent.text(value, offset) {
-                offset;
-            }
-            case XmlEvent.comment(value, offset) {
-                offset;
-            }
-            case XmlEvent.instruction(target, data, offset) {
-                offset;
-            }
+            case XmlEvent.start(name, names, values, offset) { offset; }
+            case XmlEvent.end(name, offset) { offset; }
+            case XmlEvent.text(value, offset) { offset; }
+            case XmlEvent.comment(value, offset) { offset; }
+            case XmlEvent.instruction(target, data, offset) { offset; }
         }
     }
 }
@@ -156,9 +112,7 @@ object XmlTokens {
     }
 
     events() is XmlEvents {
-        let codes is @int = origin.characters().map() -> character {
-            character.code();
-        };
+        let codes is @int = origin.characters().map() -> character { character.code(); };
         let reader = XmlReader(origin, codes, maximum_depth, maximum_events);
         try {
             XmlEvents(reader.events(), "", 0);
@@ -299,9 +253,7 @@ hidden object XmlReader {
         -1;
     }
 
-    hidden space(code is int) is bool {
-        code == 32 || code == 9 || code == 10 || code == 13;
-    }
+    hidden space(code is int) is bool { code == 32 || code == 9 || code == 10 || code == 13; }
 
     hidden skip_space() is void {
         for position.value()..size -> at {
@@ -395,9 +347,7 @@ hidden object XmlReader {
         self.push(XmlEvent.text(value, begin.value()));
     }
 
-    hidden inside() is bool {
-        depth.value() > 0;
-    }
+    hidden inside() is bool { depth.value() > 0; }
 
     // ---- markup ----
 
@@ -763,30 +713,22 @@ hidden object XmlTestShape {
             origin: origin,
             maximum_depth: maximum_depth,
             maximum_events: maximum_events
-        ).events();
+        )
+            .events();
         if events.error() != "" {
             return events.offset().string() + ": " + events.error();
         }
         let parts is @string = events.items().map() -> event {
             match event {
                 case XmlEvent.start(name, names, values, offset) {
-                    let pairs is @string = (0..names.size()).map() -> at {
-                        " " + names[at] + "=" + values[at];
-                    };
+                    let pairs is @string = (0..names.size())
+                        .map() -> at { " " + names[at] + "=" + values[at]; };
                     "<" + name + pairs.join("") + ">";
                 }
-                case XmlEvent.end(name, offset) {
-                    "</" + name + ">";
-                }
-                case XmlEvent.text(value, offset) {
-                    "[" + value + "]";
-                }
-                case XmlEvent.comment(value, offset) {
-                    "!" + value;
-                }
-                case XmlEvent.instruction(target, data, offset) {
-                    "?" + target + " " + data;
-                }
+                case XmlEvent.end(name, offset) { "</" + name + ">"; }
+                case XmlEvent.text(value, offset) { "[" + value + "]"; }
+                case XmlEvent.comment(value, offset) { "!" + value; }
+                case XmlEvent.instruction(target, data, offset) { "?" + target + " " + data; }
             }
         };
         parts.join("");
@@ -797,10 +739,9 @@ hidden object XmlTestShape {
             origin: origin,
             maximum_depth: maximum_depth,
             maximum_events: maximum_events
-        ).events();
-        (0..events.count()).map() -> index {
-            events.event_offset(index);
-        };
+        )
+            .events();
+        (0..events.count()).map() -> index { events.event_offset(index); };
     }
 }
 

@@ -65,6 +65,13 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
 Re-read this section at the start of every session and after every context
 summary.
 
+- **Hosted macOS capacity** (owner, 2026-12-31). If GitHub cancels a CI or
+  nightly job before it acquires a macOS runner, check the run about once
+  an hour. Retry only the affected jobs with `gh run rerun RUN --job JOB`
+  after the run ends. Leave queued and running jobs alone. Inspect test
+  failures separately. Confirm the commit before retrying publication so
+  a stale nightly cannot replace a newer build. Stop after CI and Packages
+  succeed and the nightly is available.
 - **Goal.** Tweed, Sparrow's version since 0.6.0, is built on the 0.5 pipeline. It keeps
   every optimization of Sparrow 0.5 and replaces the ownership tracking (#903). The
   ownership overhead must be at least on par with CPython
@@ -582,7 +589,7 @@ early close, failures mid-stream, COPY refusal, transactions).
 ## 7. Architecture
 
 **Pipeline**: source → lexer/parser (`syntax`) → registry and checker
-(`analysis`: types, roles, caps, errors; THIR) → lowering (`lowering`) to OIR
+(`analysis`: types, roles, views, errors; THIR) → lowering (`lowering`) to OIR
 (`ir`, verified by `ir/verify.rs`) → SPB (`codegen/sparrow`) executed by Sparrow (`sparrow-core`). What each
 phase guarantees and what checks it: [phases.md](phases.md).
 
@@ -607,9 +614,9 @@ function values when no closure captures a non-plain value — and region ops
 on plain values are dropped, #292; then regions that own nothing are not
 opened; first, so that an empty `region.leave` does not hide a tail call,
 #285), `tail-calls` (self tail calls become loops; needs calls in tail
-position, empty trampolines allowed), `caps` (a read of a cap made in the same
+position, empty trampolines allowed), `caps` (a read of a view made in the same
 function is the direct call of its projection on the owner, before `inline`, so
-that a cap costs what accessors cost, #1514), `inline` and `scalars` (small
+that a view costs what accessors cost, #1514), `inline` and `scalars` (small
 leaf callees inlined, objects that never leave a function replaced by their
 fields, #1112), `fold` (exact constant arithmetic and
 comparisons; never what may fail), `hoist` (loop-invariant constants to the
@@ -690,7 +697,7 @@ from the SPB's declared types, so a false type would make it read an integer
 as a pointer. `okkama_sparrow::Program::verify` (run by `decode`, `encode` and
 the assembler) checks the operand and result types of every instruction,
 calls (arity, argument and result types), edge moves, handlers, `ret`, role
-slots, cap fields, `destroy`, the entry and tests, and natives against the ABI
+slots, view fields, `destroy`, the entry and tests, and natives against the ABI
 table (`typing.rs`); `sparrow-core/src/contracts.rs` checks intrinsics. A new
 instruction needs a rule in `typing.rs`, a new intrinsic a contract in
 `contracts.rs`, otherwise a crafted file can break memory safety. Generic
@@ -739,7 +746,7 @@ drivers `std/db/sqlite.ok` (worker thread in Rust) and `std/db/postgres.ok`
   the native beneath it and returns `@@byte` (not `Environment`).
 - `Stdout` is in `io/stdout`; there is no `io/stderr` module (`Stderr` is in
   `io/stdout`).
-- A cap value (`owner::Cap`) exposes computed fields via `::`, no actions.
+- A view value (`owner::View`) exposes computed fields via `::`, no actions.
 
 ## 9. Debugging recipes
 

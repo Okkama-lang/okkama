@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L03.calls.shorthand-expression-rejected",
   "title": "calls.shorthand-expression-rejected",
-  "purpose": "Bible 13.2: shorthand is one defined plain name, and obeys positional/named separation and unique argument names.",
+  "purpose": "Bible 13.2: shorthand is one defined plain name, and obeys the positional prefix rule and unique parameter bindings.",
   "level": "L03",
   "contracts": [
     {
@@ -42,7 +42,7 @@
   },
   "provenance": {
     "origin": "Authored for #1615 (pins #1567)",
-    "expected_basis": "Bible 13.2: shorthand is one defined plain name, and obeys positional/named separation and unique argument names."
+    "expected_basis": "Bible 13.2: shorthand is one defined plain name, and obeys the positional prefix rule and unique parameter bindings."
   },
   "status": "mandatory",
   "control_of": "L03.calls.shorthand-expression-rejected.control"

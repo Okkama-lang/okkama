@@ -72,6 +72,13 @@ Rewrites the files in the one canonical layout (4-space indentation, one stateme
 nothing and prints a unified diff of what `-w` would change (exit status 1 if anything would): the form for a review and
 for CI.
 
+The editor and `okkama fmt` use the same 100-column limit. The count includes
+indentation and the final semicolon. A short action, computed view field or collection
+block can fit on one line, as in `values.map() -> value { value * 2; }`. Longer
+chains break before a call's dot. A `match` keeps its arms on separate lines and
+preserves each arm's colon or braces. A short arm can read `else { throw InputError.duplicate; }`.
+Internal comments, multiline literals and nested control flow keep a body expanded.
+
 ## 3. `okkama lint FILE.ok…`
 
 The checks of `check` plus lint rules. Output is `file:line:column: severity[rule]: message` (severity `error`,
@@ -152,6 +159,42 @@ no test, so keep one there. After moving code or tests, compare the `=== RUN` na
 silently stopped running looks like a passing one.
 
 ## 8. Looking things up
+
+Before writing a custom helper, check the builtins and standard library available to this project, even for a small edit.
+
+1. Run `okkama --version` and `okkama env` to identify the installed compiler and std. Keep installed behavior, changes on
+   the repository's `develop` branch, and open proposals distinct. A proposal or a newer checkout is not an installed API.
+2. Find builtins via `okkama agents language --index`. Browse std via `okkama agents std --index`, search with
+   `okkama man -k QUERY`, then read the declaration with `okkama man MODULE [NAME]`.
+3. If the contract is unclear, inspect the matching source and check a minimal example and its edge cases. A review
+   request alone does not authorize running project code; follow section 0 and record what you could not verify.
+
+### Before proposing or reviewing an extension
+
+Before proposing an extension to Okkama or its standard library, show the simplest solution using the existing language
+and standard library. Explain precisely where it falls short. If it already solves the whole problem, show it and stop:
+do not propose an extension. If no complete solution is possible, show the nearest existing solution and name the exact
+obstacle. Reviewers apply the same criterion, even to a small proposed API.
+
+For example, before proposing `map_values` for a blog map, try the existing key/value form of `reduce`:
+
+```okkama
+module example;
+
+main() is int {
+    let source = ["k": 1];
+    let result is %string:int = source.reduce([:]) -> acc, key, value {
+        acc + [key: value + 1];
+    };
+    if result == ["k": 2] { 0; } else { 1; }
+}
+```
+
+For an array page, check `drop(offset).take(limit)` (see `okkama agents language 4`): a short final page keeps the
+remaining items, an offset past the end gives an empty array, and negative arguments fail. Validate external
+page parameters before calling these operations. For descending sort keys, check `okkama man collections/ordering SortedBy` and
+`okkama man compare Descending`. For replacement at a known array position, check `replaced(index, value)` and whether
+duplicate keys are possible.
 
 - `okkama man` — every std module with its one-line summary; `okkama agents std` is the public ones as Markdown.
 - `okkama man MODULE` — a module's page; `okkama man MODULE NAME` — one declaration; `NAME.ACTION` — one action.

@@ -46,37 +46,23 @@ object DigestChallenge {
     }
 
     // What the server sent.
-    cap Challenge {
-        realm is string {
-            realm;
-        }
+    shows Challenge {
+        realm is string { realm; }
 
-        nonce is string {
-            nonce;
-        }
+        nonce is string { nonce; }
 
-        algorithm is string {
-            algorithm;
-        }
+        algorithm is string { algorithm; }
 
-        opaque is Maybe<string> {
-            opaque;
-        }
+        opaque is Maybe<string> { opaque; }
 
         // Whether it wants the user name hashed.
-        userhash is bool {
-            userhash;
-        }
+        userhash is bool { userhash; }
 
         // Whether the credentials were right and only the nonce too old.
-        stale is bool {
-            stale;
-        }
+        stale is bool { stale; }
 
         // Whether it takes names and passwords in UTF-8.
-        utf8 is bool {
-            utf8;
-        }
+        utf8 is bool { utf8; }
     }
 }
 
@@ -92,9 +78,9 @@ object DigestOffer {
     // The first Digest challenge that is supported; none without one, or when the field cannot be read.
     challenge() is Maybe<DigestChallenge> {
         try {
-            match AuthenticationChallenges(headers).items().find() -> item {
-                self.supported(item);
-            } {
+            match AuthenticationChallenges(headers)
+                .items()
+                .find() -> item { self.supported(item); } {
                 case Maybe.some(found): Maybe.some(DigestChallenge(found));
                 case _: Maybe<DigestChallenge>.none;
             }
@@ -135,10 +121,8 @@ object DigestAnswer {
         let name = DigestName(username, challenge::Challenge::utf8);
         // The text of a field holds its octets, one character for each.
         let realm = Latin1Encoded(":" + challenge::Challenge::realm).bytes();
-        let account = hash.hex(
-            name.bytes() + realm + Utf8Encoded(":").bytes() +
-                DigestName(password.text(), challenge::Challenge::utf8).bytes()
-        );
+        let account = hash.hex(name.bytes() + realm + Utf8Encoded(":").bytes() +
+            DigestName(password.text(), challenge::Challenge::utf8).bytes());
         let nonce = challenge::Challenge::nonce;
         let secret = if challenge::Challenge::algorithm.lower().ends_with("-sess") {
             hash.hex(Latin1Encoded(account + ":" + nonce + ":" + cnonce).bytes());
@@ -153,7 +137,8 @@ object DigestAnswer {
                 ((count >> 8) & 255).byte(),
                 (count & 255).byte()
             ]
-        ).string();
+        )
+            .string();
         let start = secret + ":" + nonce + ":" + digits + ":" + cnonce + ":auth:";
         self.challenge = challenge;
         self.uri = uri;
@@ -267,9 +252,7 @@ hidden object DigestName {
         };
     }
 
-    bytes() is @byte {
-        Utf8Encoded(text).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(text).bytes(); }
 
     // `username="ann"`, or `username*=UTF-8''J%C3%A4s` for a name beyond ASCII.
     parameter() is string {
@@ -290,9 +273,7 @@ hidden object DigestQuoted {
         self.text = text;
     }
 
-    string() is string {
-        "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-    }
+    string() is string { "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""; }
 }
 
 // A body whose trailers may carry the proof. It is checked when the last byte was read.
@@ -307,24 +288,16 @@ object DigestProvenBody does BodyOpening {
     }
 
     // Its length, when it is known.
-    length() is Maybe<int> {
-        origin.length();
-    }
+    length() is Maybe<int> { origin.length(); }
 
     // Whether it can be read again.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // The whole body when it is in memory, where no trailers can follow.
-    contained() is Maybe<@byte> {
-        origin.contained();
-    }
+    contained() is Maybe<@byte> { origin.contained(); }
 
     // Opens it.
-    reading() is BodyReading {
-        DigestProvenReading(origin.reading(), answer);
-    }
+    reading() is BodyReading { DigestProvenReading(origin.reading(), answer); }
 }
 
 hidden object DigestProvenReading does BodyReading {
@@ -336,17 +309,11 @@ hidden object DigestProvenReading does BodyReading {
         self.answer = answer;
     }
 
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(limit is int) is @byte {
         let bytes = await origin.bytes(limit);
@@ -389,9 +356,7 @@ hidden object DigestTesting {
         );
     }
 
-    nonce() is string {
-        challenge::Challenge::nonce;
-    }
+    nonce() is string { challenge::Challenge::nonce; }
 }
 
 test "the answer with SHA-256 is the example of RFC 7616 3.9.1" {

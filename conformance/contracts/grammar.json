@@ -396,7 +396,7 @@
     },
     {
       "id": "GRAM.CALL-ARGS",
-      "title": "Call arguments: positional or named, trailing comma allowed",
+      "title": "Call arguments may be positional followed by named, with an optional trailing comma",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#9",

@@ -49,24 +49,16 @@ object Uuid3 does Uuid, Comparing<Uuid> {
     }
 
     // The canonical lowercase text: `6ba7b810-9dad-11d1-80b4-00c04fd430c8`.
-    string() is string {
-        UuidBytes(origin: self.bytes()).string();
-    }
+    string() is string { UuidBytes(origin: self.bytes()).string(); }
 
     // Its version number.
-    version() is int {
-        3;
-    }
+    version() is int { 3; }
 
     // Its variant.
-    variant() is UuidVariant {
-        UuidVariant.rfc;
-    }
+    variant() is UuidVariant { UuidVariant.rfc; }
 
     // Orders by the bytes.
-    order(other is Uuid) is Order {
-        self.string().order(other.string());
-    }
+    order(other is Uuid) is Order { self.string().order(other.string()); }
 }
 
 // Version 5: the SHA-1 of a namespace and a name, always the same for both.
@@ -87,24 +79,16 @@ object Uuid5 does Uuid, Comparing<Uuid> {
     }
 
     // The canonical lowercase text: `6ba7b810-9dad-11d1-80b4-00c04fd430c8`.
-    string() is string {
-        UuidBytes(origin: self.bytes()).string();
-    }
+    string() is string { UuidBytes(origin: self.bytes()).string(); }
 
     // Its version number.
-    version() is int {
-        5;
-    }
+    version() is int { 5; }
 
     // Its variant.
-    variant() is UuidVariant {
-        UuidVariant.rfc;
-    }
+    variant() is UuidVariant { UuidVariant.rfc; }
 
     // Orders by the bytes.
-    order(other is Uuid) is Order {
-        self.string().order(other.string());
-    }
+    order(other is Uuid) is Order { self.string().order(other.string()); }
 }
 
 // Version 8: 122 bits of your own.
@@ -148,24 +132,16 @@ object Uuid8 does Uuid, Comparing<Uuid> {
     }
 
     // The canonical lowercase text: `6ba7b810-9dad-11d1-80b4-00c04fd430c8`.
-    string() is string {
-        UuidBytes(origin: self.bytes()).string();
-    }
+    string() is string { UuidBytes(origin: self.bytes()).string(); }
 
     // Its version number.
-    version() is int {
-        8;
-    }
+    version() is int { 8; }
 
     // Its variant.
-    variant() is UuidVariant {
-        UuidVariant.rfc;
-    }
+    variant() is UuidVariant { UuidVariant.rfc; }
 
     // Orders by the bytes.
-    order(other is Uuid) is Order {
-        self.string().order(other.string());
-    }
+    order(other is Uuid) is Order { self.string().order(other.string()); }
 }
 
 // Random version 4 UUIDs.
@@ -214,7 +190,8 @@ test "custom UUIDs place their bits and refuse what does not fit" {
     test.is(
         UuidText(
             origin: Uuid8(high: 281474976710655, middle: 4095, low: 4611686018427387903).string()
-        ).version(),
+        )
+            .version(),
         8
     );
     test.is(

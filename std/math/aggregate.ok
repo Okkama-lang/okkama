@@ -88,14 +88,10 @@ object ExtremesBy<T, K: Comparing<K>> {
     }
 
     // The first item with the least key; EmptySequence when there are none.
-    minimum() is T {
-        self.extreme(Order.less);
-    }
+    minimum() is T { self.extreme(Order.less); }
 
     // The first item with the greatest key; EmptySequence when there are none.
-    maximum() is T {
-        self.extreme(Order.greater);
-    }
+    maximum() is T { self.extreme(Order.greater); }
 
     // One walk: an item replaces the best so far only when its key orders
     // `wanted` against the best key, so the first of equal keys stays; every
@@ -136,30 +132,20 @@ object Numbers {
     }
 
     // The plain sum, from the first to the last.
-    sum() is float {
-        aggregate_sum(self.floats());
-    }
+    sum() is float { aggregate_sum(self.floats()); }
 
     // The sum with compensated rounding: of 1e16, 1 and -1e16 it is 1.
-    accurate_sum() is float {
-        aggregate_exact_sum(self.floats());
-    }
+    accurate_sum() is float { aggregate_exact_sum(self.floats()); }
 
     // The product.
-    product() is float {
-        aggregate_product(self.floats());
-    }
+    product() is float { aggregate_product(self.floats()); }
 
     // The square root of the sum of squares, without overflow along the way.
-    hypotenuse() is float {
-        aggregate_norm(self.floats());
-    }
+    hypotenuse() is float { aggregate_norm(self.floats()); }
 
     hidden floats() is @float {
         once let floats is @float = match more {
-            case Maybe.some(source): source.map() -> value {
-                value;
-            };
+            case Maybe.some(source): source.map() -> value { value; };
             case Maybe.none: given;
         };
         floats;

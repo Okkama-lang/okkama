@@ -1,0 +1,37 @@
+module app v1.0.0;
+
+enum InputError is Error = (missing, duplicate);
+
+object Orders {
+    has values is @int;
+
+    Orders(:values);
+
+    cap Summary {
+        doubled is @int { values.map() -> value { value * 2; }; }
+    }
+
+    total() is int { values.reduce(0) -> sum, value { sum + value; }; }
+
+    pairTotal() is int {
+        match values {
+            case [value]: value;
+            case []: throw InputError.missing;
+            case [first, second] {
+                let pair = first + second;
+                pair;
+            }
+            else { throw InputError.duplicate; }
+        };
+    }
+
+    times(factor is int) is Orders { Orders(values: values.map($ * factor)); }
+}
+
+main() is int {
+    let values = [1, 2, 3];
+    let positive is @int = values.filter() -> value { value > 0; };
+    let orders = Orders(values: positive);
+    // Keep this note with the chain.
+    orders.times(factor: 2).total();
+}

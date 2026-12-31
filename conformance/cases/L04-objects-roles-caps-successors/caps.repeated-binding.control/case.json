@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.repeated-binding.control",
+  "title": "Positive control for L04.caps.repeated-binding",
+  "purpose": "Distinct fields with distinct aliases are valid.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.ACQUIRE-READ",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Okkama #1803",
+    "expected_basis": "Replacing the second id with code removes the repeated selection."
+  },
+  "status": "mandatory"
+}

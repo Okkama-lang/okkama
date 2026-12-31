@@ -130,7 +130,7 @@ impl Checker<'_, '_> {
                     self.type_name(&ty), if actual.is_empty() { "no action with this name" } else { &actual },
                 )
             };
-            self.error(decl.body.span, message);
+            self.error(if decl.delegation_group.is_some() { decl.name.span } else { decl.body.span }, message);
             return empty();
         }
         // #1586: explicit self prevents a parameter from shadowing the field.

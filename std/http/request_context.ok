@@ -76,29 +76,19 @@ object HttpRequestContext {
     }
 
     // The local and remote addresses.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        details.endpoints();
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { details.endpoints(); }
 
     // Whether the request came over TLS.
-    secure() is bool {
-        details.secure();
-    }
+    secure() is bool { details.secure(); }
 
     // The TLS details; none without TLS.
-    tls() is Maybe<TlsDetails> {
-        details.tls();
-    }
+    tls() is Maybe<TlsDetails> { details.tls(); }
 
     // Cancelled when the client goes away or the server drains.
-    cancelling() is Cancelling {
-        cancellation;
-    }
+    cancelling() is Cancelling { cancellation; }
 
     // The route parameters.
-    parameters() is %string:string {
-        parameters;
-    }
+    parameters() is %string:string { parameters; }
 
     // This context with origin as its parameters; it shares the original's
     // watchers.
@@ -146,17 +136,11 @@ hidden object ExchangeWatch {
         self.ends = ends;
     }
 
-    over() is bool {
-        ends.size() > 0;
-    }
+    over() is bool { ends.size() > 0; }
 
-    end() is ExchangeEnd {
-        ends[0];
-    }
+    end() is ExchangeEnd { ends[0]; }
 
-    watchers() is @ExchangeWatching {
-        watchers;
-    }
+    watchers() is @ExchangeWatching { watchers; }
 
     joined(watcher is ExchangeWatching) is ExchangeWatch {
         ExchangeWatch(watchers: watchers + [watcher], ends: ends);
@@ -194,9 +178,7 @@ hidden object HttpContextParameters {
         self.origin = origin;
     }
 
-    parameters() is %string:string {
-        origin;
-    }
+    parameters() is %string:string { origin; }
 }
 
 // A context over plain TCP for the tests of this module.
@@ -231,9 +213,7 @@ hidden object EndRecorder does ExchangeWatching {
         confirm !failing else throw InvalidArgument.because("watcher");
     }
 
-    count() is int {
-        seen.value().size();
-    }
+    count() is int { seen.value().size(); }
 }
 
 test "a context gives the transport facts, the route parameters and replaces them whole" {

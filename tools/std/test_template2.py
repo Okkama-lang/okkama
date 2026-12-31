@@ -300,7 +300,7 @@ object Slug does TemplateFilter {
     def test_cap_field_typo(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            (folder / 'blog.ok').write_text('module blog; object Post { Post(); cap Card { title is string { "Title"; } } }')
+            (folder / 'blog.ok').write_text('module blog; object Post { Post(); shows Card { title is string { "Title"; } } }')
             result = self.generate(folder, '% import "blog" take Post;\n% params (post is Post::Card);\n<%= post::titel %>')
             self.assertEqual(result.returncode, 0, result.stderr)
             result = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
@@ -394,7 +394,7 @@ object Slug does TemplateFilter {
         for imports, params, args in cases:
             with self.subTest(params=params), tempfile.TemporaryDirectory() as temp:
                 folder = Path(temp)
-                (folder / 'blog.ok').write_text('module blog; object Post { Post(); cap Card {} } object Template2Defaults { Template2Defaults(); name() is string { "ok"; } }')
+                (folder / 'blog.ok').write_text('module blog; object Post { Post(); shows Card {} } object Template2Defaults { Template2Defaults(); name() is string { "ok"; } }')
                 result = self.generate(folder, imports.replace('; %', ';\n%') + '\n% params (' + params + ');\nOK')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "template2/html" take Html; import "blog" take Post; main() is int { Template2().render(=> "page"' + (', ' + args if args else '') + ').html(); 0; }')

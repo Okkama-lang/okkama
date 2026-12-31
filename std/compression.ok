@@ -163,19 +163,13 @@ object CodedWriting does Writing, Closing {
     }
 
     // Writes the bytes of source through the codec.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Sends on what sink holds; what the codec keeps goes out with close().
-    flush() is void {
-        sink.flush();
-    }
+    flush() is void { sink.flush(); }
 
     // Whether the end is written.
-    closed() is bool {
-        shut.value();
-    }
+    closed() is bool { shut.value(); }
 
     // Writes the end of the stream. Sink stays open; closing again does
     // nothing.

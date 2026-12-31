@@ -109,9 +109,12 @@ object MediaTypes does MediaIdentifying, Adding<MediaTypes, MediaTypes>,
     // what is not an extension or not a type.
     MediaTypes(names is %string:string) {
         let empty is %string:string = [:];
-        self.names = names.keys().reduce(empty) -> kept, extension {
-            kept + [MediaExtension(extension).string(): MediaType(names[extension])::Type::name];
-        };
+        self.names = names.keys()
+            .reduce(empty) -> kept, extension {
+                kept + [
+                    MediaExtension(extension).string(): MediaType(names[extension])::Type::name
+                ];
+            };
     }
 
     // Those of a text in the form of /etc/mime.types: on each line a type and its extensions, and comments after `#`.
@@ -142,30 +145,22 @@ object MediaTypes does MediaIdentifying, Adding<MediaTypes, MediaTypes>,
 
     // The extensions of type, in the order of the alphabet. Its parameters do not matter.
     extensions(type is MediaType) is @string {
-        names.keys().filter() -> extension {
-            names[extension] == type::Type::name;
-        };
+        names.keys().filter() -> extension { names[extension] == type::Type::name; };
     }
 
     // types + more: where both know an extension, more counts.
-    plus(more is MediaTypes) is MediaTypes {
-        self.joined(more::Table::names);
-    }
+    plus(more is MediaTypes) is MediaTypes { self.joined(more::Table::names); }
 
     // types + ["okk": "text/x-okkama"].
-    plus(more is %string:string) is MediaTypes {
-        self.plus(MediaTypes(more));
-    }
+    plus(more is %string:string) is MediaTypes { self.plus(MediaTypes(more)); }
 
     hidden joined(more is %string:string) is ^MediaTypes {
         ^names = names + more;
     }
 
     // The name of a type by its extension.
-    cap Table {
-        names is %string:string {
-            names;
-        }
+    shows Table {
+        names is %string:string { names; }
     }
 }
 
@@ -182,9 +177,7 @@ hidden object MediaExtension {
         self.text = text.lower();
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 hidden object MediaTypeTable {
@@ -205,9 +198,10 @@ hidden object MediaTypeTable {
         let empty is %string:string = [:];
         text.split("\n").reduce(empty) -> names, line {
             let words = ((line =~ s/(?:^|[ \t])#.*$//) =~ s/[ \t\r]+/ /g).trim().split(" ");
-            (1..words.size()).reduce(names) -> known, index {
-                known + [MediaExtension(words[index]).string(): words[0].lower()];
-            };
+            (1..words.size())
+                .reduce(names) -> known, index {
+                    known + [MediaExtension(words[index]).string(): words[0].lower()];
+                };
         };
     }
 }

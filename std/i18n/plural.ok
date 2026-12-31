@@ -64,26 +64,18 @@ object PluralNumber {
     }
 
     // The number in the words of the rules of CLDR.
-    cap Operands {
+    shows Operands {
         // The digits before the point, as an int.
-        whole is int {
-            whole;
-        }
+        whole is int { whole; }
 
         // How many digits are after the point.
-        visible is int {
-            visible;
-        }
+        visible is int { visible; }
 
         // Those digits as an int.
-        fraction is int {
-            fraction;
-        }
+        fraction is int { fraction; }
 
         // The same without the zeros at the end.
-        significant is int {
-            significant;
-        }
+        significant is int { significant; }
     }
 }
 
@@ -95,9 +87,7 @@ hidden object PluralDigits {
         self.text = text;
     }
 
-    valid() is bool {
-        text =~ m/^[0-9]+$/;
-    }
+    valid() is bool { text =~ m/^[0-9]+$/; }
 
     // Without the zeros at the end; at least one digit.
     significant() is string {
@@ -126,9 +116,7 @@ object PluralRules {
     }
 
     // The same of a count that may have a fraction.
-    category(count is PluralNumber) is PluralCategory {
-        self.chosen(self.cardinals(), count);
-    }
+    category(count is PluralNumber) is PluralCategory { self.chosen(self.cardinals(), count); }
 
     // The category of a place: 1st, 2nd.
     ordinal(place is int) is PluralCategory {
@@ -136,9 +124,7 @@ object PluralRules {
     }
 
     // The same of a place that may have a fraction.
-    ordinal(place is PluralNumber) is PluralCategory {
-        self.chosen(self.ordinals(), place);
-    }
+    ordinal(place is PluralNumber) is PluralCategory { self.chosen(self.ordinals(), place); }
 
     hidden cardinals() is int {
         once let rule = CldrPlurals().rule(locale.string(), false);
@@ -152,14 +138,17 @@ object PluralRules {
 
     hidden chosen(rule is int, number is PluralNumber) is PluralCategory {
         let significant = number::Operands::significant;
-        self.named(CldrPlurals().category(
-            rule,
-            number::Operands::whole,
-            number::Operands::visible,
-            number::Operands::fraction,
-            significant,
-            significant == 0
-        ));
+        self.named(
+            CldrPlurals()
+                .category(
+                    rule,
+                    number::Operands::whole,
+                    number::Operands::visible,
+                    number::Operands::fraction,
+                    significant,
+                    significant == 0
+                )
+        );
     }
 
     hidden named(index is int) is PluralCategory {
@@ -176,9 +165,8 @@ object PluralRules {
 
 test "a count takes the form of its language" {
     let russian = PluralRules("ru");
-    let forms is @PluralCategory = [0, 1, 2, 5, 11, 12, 21, 22, 101, -1].map() -> count {
-        russian.category(count);
-    };
+    let forms is @PluralCategory = [0, 1, 2, 5, 11, 12, 21, 22, 101, -1]
+        .map() -> count { russian.category(count); };
     test.is(
         forms,
         [
@@ -216,9 +204,7 @@ test "the digits after the point count" {
 
 test "places have forms of their own" {
     let english = PluralRules("en");
-    let forms is @PluralCategory = [1, 2, 3, 4, 11, 22].map() -> place {
-        english.ordinal(place);
-    };
+    let forms is @PluralCategory = [1, 2, 3, 4, 11, 22].map() -> place { english.ordinal(place); };
     test.is(
         forms,
         [

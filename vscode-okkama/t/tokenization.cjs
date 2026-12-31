@@ -42,11 +42,13 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
-  // #1586: contextual uses, including an action whose ordinary name is uses.
-  check('closed() is bool uses origin;', 0, 'uses', 'keyword.declaration.uses.okkama');
-  check('async f(x is int) is Box<int> uses lease;', 0, 'uses', 'keyword.declaration.uses.okkama');
-  check('async f(x is int) is Box<int>\n    uses lease;', 1, 'uses', 'keyword.declaration.uses.okkama');
-  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.uses.okkama', true);
+  check('by store { count() is int; }', 0, 'by', 'keyword.declaration.by.okkama');
+  // #1586: contextual by, including an action whose ordinary name is uses.
+  check('closed() is bool by origin;', 0, 'by', 'keyword.declaration.by.okkama');
+  check('async f(x is int) is Box<int> by lease;', 0, 'by', 'keyword.declaration.by.okkama');
+  check('async f(x is int) is Box<int>\n    by lease;', 1, 'by', 'keyword.declaration.by.okkama');
+  check('by() is int { let by = 1; by; }', 0, 'by', 'keyword.declaration.by.okkama', true);
+  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.by.okkama', true);
   // #1568: membership is contextual.
   for (const source of ['let found = value in items;', 'value in (items)', 'value in[1, 2]', 'value in -1..5']) {
     check(source, 0, 'in', 'keyword.operator.membership.okkama');
@@ -98,7 +100,7 @@ let checks = 0;
   check('let n = 0x7FFF_FFFF;', 0, '0x7FFF_FFFF', 'constant.numeric.integer.okkama');
   check('of Max(1,2)', 0, 'of', 'support.function.projection.okkama', true);
   check('view()', 0, 'view', 'keyword.declaration.okkama', true);
-  check('cap()', 0, 'cap', 'keyword.declaration.cap.okkama', true);
+  check('shows()', 0, 'shows', 'keyword.declaration.cap.okkama', true);
   check('test.skip("later")', 0, 'skip', 'support.function.assertion.okkama');
   check('test.close(a, b, 0.001)', 0, 'close', 'support.function.assertion.okkama');
   check('test.text(a, b)', 0, 'text', 'support.function.assertion.okkama');
@@ -111,13 +113,20 @@ let checks = 0;
   // A case guard (#1242): `if` after the patterns is the conditional keyword, the patterns keep their scopes.
   check('match o { case Order.paid(amount) if amount > 1000: review(o); }', 0, 'if', 'keyword.control.conditional.okkama');
   check('match o { case Order.paid(amount) if amount > 1000 { review(o); } }', 0, 'paid', 'constant.other.enum.okkama');
-  for (const declaration of ['cap Card {', 'cap Customer::Card {', 'cap Box::lowercase {', 'cap\nCustomer::Card\n{']) {
+  // #1807: a line break after a local must not start a capability header.
+  const continued = 'let shows = 7;\nlet x = shows\n    + 1;\nlet next_value = x;';
+  check(continued, 1, 'shows', 'keyword.declaration.cap.okkama', true);
+  check(continued, 3, 'let', 'keyword.declaration.okkama');
+  check(continued, 3, 'next_value', 'entity.name.type.cap.okkama', true);
+  check('shows\n    + 1;\nlet next_value = 2;', 2, 'let', 'keyword.declaration.okkama');
+  check('object C { shows\n  Card {\n    n is int { 1; }\n  }\n}', 2, 'n', 'variable.other.property.cap.okkama');
+  for (const declaration of ['shows Card {', 'shows Customer::Card {', 'shows Box::lowercase {', 'shows\nCustomer::Card\n{']) {
     const source = declaration + '\n label is string { "}"; }\n}';
-    check(source, 0, 'cap', 'keyword.declaration.cap.okkama');
+    check(source, 0, 'shows', 'keyword.declaration.cap.okkama');
     const fieldLine = declaration.split('\n').length;
     check(source, fieldLine, 'label', 'variable.other.property.cap.okkama');
   }
-  const nested = 'cap Customer::Card {\n name is string {\n  if true { "}"; } else { "{ }"; }\n }\n callback is () is string { () is string { Customer::name; }; }\n}\nlet after is int = 1;';
+  const nested = 'shows Customer::Card {\n name is string {\n  if true { "}"; } else { "{ }"; }\n }\n callback is () is string { () is string { Customer::name; }; }\n}\nlet after is int = 1;';
   check(nested, 4, 'callback', 'variable.other.property.cap.okkama');
   check(nested, 6, 'after', 'meta.declaration.cap.okkama', true);
   check(nested, 4, 'name', 'variable.other.member.cap.okkama');
@@ -126,16 +135,35 @@ let checks = 0;
   check('let state is %string:Box<@int>::Card;', 0, 'Card', 'entity.name.type.cap.okkama');
   check('let card is\n Box<int>::lowercase;', 1, 'lowercase', 'entity.name.type.cap.okkama');
   check('accept(operation is async (Customer::Card, @Box<int>::Named) is string) is void {}', 0, 'Named', 'entity.name.type.cap.okkama');
-  check('cap Card {\n values is %string:Box<@int>::Named { source; }\n}', 1, 'Named', 'entity.name.type.cap.okkama');
-  check('object C { C(:name); cap Card { label is string {name;} } nextMethod() is int {1;} }', 0, 'nextMethod', 'entity.name.function.okkama');
-  check('cap Customer::Card { x is int {1;} }', 0, 'Customer', 'entity.name.type.okkama');
-  check('cap Customer::Card { x is int {1;} }', 0, 'Card', 'entity.name.type.cap.okkama');
+  check('shows Card {\n values is %string:Box<@int>::Named { source; }\n}', 1, 'Named', 'entity.name.type.cap.okkama');
+  check('object C { C(:name); shows Card { label is string {name;} } nextMethod() is int {1;} }', 0, 'nextMethod', 'entity.name.function.okkama');
+  check('shows Customer::Card { x is int {1;} }', 0, 'Customer', 'entity.name.type.okkama');
+  check('shows Customer::Card { x is int {1;} }', 0, 'Card', 'entity.name.type.cap.okkama');
   check('repo.save(customer::Persistence);', 0, 'Persistence', 'variable.other.member.cap.okkama');
   check('customer::Public::email', 0, 'email', 'variable.other.member.cap.okkama');
-  check('// cap Card {', 0, 'cap', 'keyword.declaration.cap.okkama', true);
-  check('"cap Card {"', 0, 'cap', 'keyword.declaration.cap.okkama', true);
-  check('```\ncap Card {\n```\nlet after is int = 1;', 1, 'cap', 'string.quoted.other.raw.fenced.okkama');
-  check('cap Card {\n text is string { ```\n } cap Fake {\n ```; }\n nextValue is int { 1; }\n}', 4, 'nextValue', 'variable.other.property.cap.okkama');
+  check('// shows Card {', 0, 'shows', 'keyword.declaration.cap.okkama', true);
+  check('"shows Card {"', 0, 'shows', 'keyword.declaration.cap.okkama', true);
+  check('```\nshows Card {\n```\nlet after is int = 1;', 1, 'shows', 'string.quoted.other.raw.fenced.okkama');
+  check('shows Card {\n text is string { ```\n } shows Fake {\n ```; }\n nextValue is int { 1; }\n}', 4, 'nextValue', 'variable.other.property.cap.okkama');
+  // #1811: nested blocks, quotes and interpolation all own their closing delimiter.
+  const template = 'let row = `plain {{quoted}} \\``;';
+  check(template, 0, 'plain', 'string.quoted.other.interpolated.okkama');
+  check(template, 0, '{{', 'constant.character.escape.okkama');
+  check(template, 0, '}}', 'constant.character.escape.okkama');
+  check(template, 0, '\\`', 'constant.character.escape.okkama');
+  check('`` + `{1 + 2}`', 0, '2', 'constant.numeric.integer.okkama');
+  check('```{1 + 2}```', 0, '+', 'string.quoted.other.raw.fenced.okkama');
+  check('"{1 + 2}"', 0, '+', 'string.quoted.double.okkama');
+  const multiline = '`start\n{if ready { "}"; } else { `{customer::Public::name}`; }:^20}\nend`; return 0;';
+  check(multiline, 1, 'if', 'keyword.control.conditional.okkama');
+  check(multiline, 1, '}', 'string.quoted.double.okkama');
+  check(multiline, 1, 'name', 'variable.other.member.cap.okkama');
+  check(multiline, 1, ':^20', 'constant.other.format-specifier.okkama');
+  check(multiline, 2, 'end', 'string.quoted.other.interpolated.okkama');
+  check(multiline, 2, 'return', 'keyword.control.exception.okkama');
+  for (const spec of ['<10', '>8.2f', '06', '.2f', '.2%', 'x', '08x']) {
+    check('`{price(amount: 2):' + spec + '}`', 0, ':' + spec, 'constant.other.format-specifier.okkama');
+  }
   // hidden declarations: contextual modifier only
   check('hidden object Payment does Created {', 0, 'hidden', 'storage.modifier.hidden.okkama');
   check('hidden enum Stage = (created, done);', 0, 'hidden', 'storage.modifier.hidden.okkama');

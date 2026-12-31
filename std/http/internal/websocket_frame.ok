@@ -25,18 +25,12 @@ object WebSocketFrame {
     }
 
     // Its parts; the payload is unmasked.
-    cap Frame {
-        opcode is int {
-            opcode;
-        }
+    shows Frame {
+        opcode is int { opcode; }
 
-        final is bool {
-            final;
-        }
+        final is bool { final; }
 
-        payload is @byte {
-            payload;
-        }
+        payload is @byte { payload; }
     }
 
     // Its bytes on the wire; masked with mask, four bytes, unless that is empty.
@@ -60,7 +54,8 @@ object WebSocketFrame {
             mask,
             0,
             size
-        ).bytes();
+        )
+            .bytes();
     }
 }
 
@@ -125,14 +120,10 @@ object WebSocketFrameHead {
     }
 
     // Its parts.
-    cap Head {
-        opcode is int {
-            opcode;
-        }
+    shows Head {
+        opcode is int { opcode; }
 
-        final is bool {
-            final;
-        }
+        final is bool { final; }
 
         // How many bytes it takes, the two, the long length and the mask.
         size is int {
@@ -140,9 +131,7 @@ object WebSocketFrameHead {
         }
 
         // Where the mask begins.
-        mask is int {
-            2 + width;
-        }
+        mask is int { 2 + width; }
     }
 
     // The length of the payload, for the head that begins at start in bytes. WebSocketError.violation for one written longer
@@ -179,9 +168,7 @@ test "a frame is written with the shortest length, masked by a client" {
         [1.byte(), 130.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 1.byte(), 253.byte()]
     );
     let payload = (size is int) is @byte {
-        (0..size).map() -> index {
-            (index % 256).byte();
-        };
+        (0..size).map() -> index { (index % 256).byte(); };
     };
     let middle = WebSocketFrame(opcode: 2, final: true, payload: payload(300)).bytes([]);
     test.is(middle.slice(0, 4), [130.byte(), 126.byte(), 1.byte(), 44.byte()]);
@@ -216,11 +203,8 @@ test "the head of a frame breaks a rule at once" {
     test.is(refused(137, 126, false), 1002);
     let length = (bytes is @byte, maximum is int) is int {
         try {
-            WebSocketFrameHead(first: bytes[0].int(), second: bytes[1].int(), masked: false).length(
-                bytes,
-                0,
-                maximum
-            );
+            WebSocketFrameHead(first: bytes[0].int(), second: bytes[1].int(), masked: false)
+                .length(bytes, 0, maximum);
         }
         catch WebSocketError.violation(code, _) {
             code;

@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let date = "2026-12-31";
+    let cents = 123;
+    let rate = Decimal("0.125");
+    let income = Decimal("123456.785");
+    let tax = Decimal("25.995");
+    Stdout().writeln(`{date:<10} | {cents:>12.0f} | {rate:>8.2f} | {income:>16.2f} | {tax:>14.2f}`);
+    Stdout().writeln(`{Decimal("9007199254740993.135"):.2f} {rate:.2%} {rate:.3f}`);
+    0;
+}

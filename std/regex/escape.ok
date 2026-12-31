@@ -20,9 +20,7 @@ object EscapedRegex {
     }
 
     // The escaped pattern.
-    string() is string {
-        regex_escape(source);
-    }
+    string() is string { regex_escape(source); }
 }
 
 test "every metacharacter is escaped, letters are not" {

@@ -29,14 +29,10 @@ object WebSocketMessageAssembly does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        bytes.closed();
-    }
+    closed() is bool { bytes.closed(); }
 
     // Frees what it holds.
-    close() is void {
-        bytes.close();
-    }
+    close() is void { bytes.close(); }
 
     // Takes a frame of text or bytes, or one that continues them; gives the message it completes. WebSocketError.violation for a
     // frame out of turn, a message that is too long, and text that is not UTF-8.
@@ -110,14 +106,10 @@ object WebSocketClose {
     }
 
     // As those who still read or send learn it.
-    error() is WebSocketError {
-        WebSocketError.closed(code, reason);
-    }
+    error() is WebSocketError { WebSocketError.closed(code, reason); }
 
     // The payload of its frame.
-    bytes() is @byte {
-        [(code >> 8).byte(), (code & 255).byte()] + Utf8Encoded(reason).bytes();
-    }
+    bytes() is @byte { [(code >> 8).byte(), (code & 255).byte()] + Utf8Encoded(reason).bytes(); }
 }
 
 // The payload of a closing frame that came.
@@ -218,8 +210,6 @@ test "a closing frame carries a code and a reason" {
         WebSocketClose(code: 1006, reason: "");
     };
     test.throws(InvalidArgument) {
-        WebSocketClose(code: 1000, reason: (0..62).map() -> _n {
-            "é";
-        }.join(""));
+        WebSocketClose(code: 1000, reason: (0..62).map() -> _n { "é"; }.join(""));
     };
 }

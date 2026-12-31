@@ -34,9 +34,7 @@ object RedactedLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record with the named fields replaced.
     write(record is LogRecord) is void {
@@ -54,9 +52,7 @@ object RedactedLogs does LogWriting {
     }
 
     // Whether origin would write it.
-    enabled(name is string, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is string, level is LogLevel) is bool { origin.enabled(name, level); }
 
     // The object with its named members replaced, and those of the objects in it.
     hidden members(fields is Json) is Json {
@@ -79,12 +75,10 @@ object RedactedLogs does LogWriting {
     hidden within(value is Json) is Json {
         match value.kind() {
             case JsonKind.object_value: self.members(value);
-            case JsonKind.array_value: Json(items: value.items().map() -> item {
-                self.within(item);
-            });
-            else {
-                value;
-            }
+            case JsonKind.array_value: Json(
+                items: value.items().map() -> item { self.within(item); }
+            );
+            else { value; }
         }
     }
 }
@@ -101,9 +95,7 @@ object RedactedCauseLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record with its cause replaced.
     write(record is LogRecord) is void {
@@ -121,16 +113,12 @@ object RedactedCauseLogs does LogWriting {
                     )
                 );
             }
-            case Maybe.none {
-                origin.write(record);
-            }
+            case Maybe.none { origin.write(record); }
         }
     }
 
     // Whether origin would write it.
-    enabled(name is string, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is string, level is LogLevel) is bool { origin.enabled(name, level); }
 }
 
 // A cause whose text was replaced.
@@ -160,20 +148,21 @@ test "redaction replaces the named fields at any depth and keeps the rest in ord
             );
         }
     }
-    let texts is @string = kept.records().map() -> record {
-        record::Entry::fields.string();
-    };
+    let texts is @string = kept.records().map() -> record { record::Entry::fields.string(); };
     let hidden_token = "{\"token\":\"[redacted]\",\"id\":1}";
-    test.is(texts, [
-        "{\"user\":\"ann\",\"pass\":\"[redacted]\",\"id\":7}",
-        "{\"user\":\"ann\",\"pass\":\"***\",\"id\":7}",
-        "{}",
-        "{}",
-        "{\"user\":" + hidden_token + ",\"pass\":\"[redacted]\",\"n\":1}",
-        "{\"user\":" + secret.string() + ",\"pass\":\"***\",\"n\":1}",
-        "{\"users\":[" + hidden_token + ",1,[" + hidden_token + "]]}",
-        "{\"users\":[" + secret.string() + ",1,[" + secret.string() + "]]}"
-    ]);
+    test.is(
+        texts,
+        [
+            "{\"user\":\"ann\",\"pass\":\"[redacted]\",\"id\":7}",
+            "{\"user\":\"ann\",\"pass\":\"***\",\"id\":7}",
+            "{}",
+            "{}",
+            "{\"user\":" + hidden_token + ",\"pass\":\"[redacted]\",\"n\":1}",
+            "{\"user\":" + secret.string() + ",\"pass\":\"***\",\"n\":1}",
+            "{\"users\":[" + hidden_token + ",1,[" + hidden_token + "]]}",
+            "{\"users\":[" + secret.string() + ",1,[" + secret.string() + "]]}"
+        ]
+    );
     test.ok(logs.enabled("app", LogLevel.debug));
 }
 

@@ -51,18 +51,12 @@ object SmtpDataLimits {
     }
 
     // Message bytes, wire bytes and line bytes.
-    cap Limits {
-        message_bytes is int {
-            message_bytes;
-        }
+    shows Limits {
+        message_bytes is int { message_bytes; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
     }
 }
 
@@ -86,19 +80,13 @@ object PreparedSmtpData does ByteSource {
     }
 
     // The DATA bytes, dot-stuffed and terminated.
-    bytes() is @byte {
-        value.bytes();
-    }
+    bytes() is @byte { value.bytes(); }
 
     // The message size for SIZE, without the stuffing and terminator.
-    message_size() is int {
-        value.message_size();
-    }
+    message_size() is int { value.message_size(); }
 
     // Whether the message needs 8BITMIME.
-    body_mode() is SmtpBodyMode {
-        value.body_mode();
-    }
+    body_mode() is SmtpBodyMode { value.body_mode(); }
 }
 
 // A message that cannot be sent as DATA; offset and reason say where and why.
@@ -130,9 +118,7 @@ hidden object SmtpDataValue {
         };
         confirm content.size() <= limits::Limits::message_bytes
             else throw SmtpLimitExceeded.kind("message_bytes");
-        let high = content.reduce(false) -> found, octet {
-            found || octet.int() > 127;
-        };
+        let high = content.reduce(false) -> found, octet { found || octet.int() > 127; };
         let eight = declared || high;
         confirm !eight || capabilities.features().membership(SmtpFeature.eight_bit_mime)
             else throw MissingSmtpExtension.name("8BITMIME");
@@ -152,7 +138,8 @@ hidden object SmtpDataValue {
                 origin: content,
                 start: start.index(),
                 maximum: limits::Limits::line_bytes
-            ).end();
+            )
+                .end();
             if content[start.index()].int() == 46 {
                 output.write([46.byte()]);
             }
@@ -170,17 +157,11 @@ hidden object SmtpDataValue {
         };
     }
 
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 
-    message_size() is int {
-        size;
-    }
+    message_size() is int { size; }
 
-    body_mode() is SmtpBodyMode {
-        mode;
-    }
+    body_mode() is SmtpBodyMode { mode; }
 }
 
 // What the parts of a message need of the server.
@@ -288,12 +269,8 @@ test "SMTP DATA ends the last line of a text and says what an 8-bit part needs" 
     let message = MailMessage(MessageHeaders(MessageHeader("Subject", "x")), MimePart("Hello"));
     let sent = Utf8Decoded(PreparedSmtpData(message, plain).bytes()).string();
     test.ok(sent.ends_with("\r\n\r\nHello\r\n.\r\n"));
-    let inside = ParsedMail(
-        Utf8Encoded(
-            "Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
-                "--b\r\nContent-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n"
-        ).bytes()
-    ).message();
+    let inside = ParsedMail(Utf8Encoded("Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
+        "--b\r\nContent-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n").bytes()).message();
     test.throws(MissingSmtpExtension) {
         PreparedSmtpData(inside, plain);
     };

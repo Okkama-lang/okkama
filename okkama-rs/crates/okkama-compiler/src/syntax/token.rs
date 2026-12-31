@@ -27,6 +27,10 @@ pub enum TokenKind {
     Int,
     Float,
     String,
+    /// Single backticks surround literal text and ordinary braced expressions.
+    InterpolationStart,
+    InterpolationText,
+    InterpolationEnd,
     Char,
     /// `m/…/`, `s/…/…/` (after `=~` or `!~` only) and `qr/…/` (#1546).
     Regex,
@@ -156,7 +160,7 @@ impl TokenKind {
     /// The kind for an exact keyword spelling, if the word is a keyword.
     ///
     /// Keyword-ness depends on the exact text only. Contextual words such as
-    /// `cap`, `view`, `void`, `projected`, `main` or `any` are identifiers;
+    /// `shows`, `cap`, `view`, `void`, `projected`, `main` or `any` are identifiers;
     /// the parser gives them meaning by position.
     pub fn keyword(text: &str) -> Option<TokenKind> {
         use TokenKind::*;
@@ -239,6 +243,9 @@ impl TokenKind {
             Int => "INT",
             Float => "FLOAT",
             String => "STRING",
+            InterpolationStart => "INTERPOLATION_START",
+            InterpolationText => "INTERPOLATION_TEXT",
+            InterpolationEnd => "INTERPOLATION_END",
             Char => "CHAR",
             Regex => "REGEX",
             WordList => "WORD_LIST",
@@ -505,6 +512,7 @@ mod tests {
         assert_eq!(TokenKind::keyword("native"), Some(TokenKind::Native));
         assert_eq!(TokenKind::keyword("native_clock"), Option::None);
         assert_eq!(TokenKind::keyword("Native"), Option::None);
+        assert_eq!(TokenKind::keyword("shows"), Option::None);
         assert_eq!(TokenKind::keyword("cap"), Option::None);
         assert_eq!(TokenKind::keyword("void"), Option::None);
         assert_eq!(TokenKind::keyword("destroy"), Some(TokenKind::Destroy));

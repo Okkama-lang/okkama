@@ -119,6 +119,50 @@
     "strings": {
       "patterns": [
         {
+          "comment": "#1811. Fenced raw strings take precedence. Only the text between substitutions is a string.",
+          "name": "meta.string.interpolated.okkama",
+          "begin": "`",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.okkama" }
+          },
+          "end": "`",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.okkama" }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\([nrt`\"\\\\]|u\\{[0-9A-Fa-f]{1,6}\\})|\\{\\{|\\}\\}"
+            },
+            {
+              "name": "invalid.illegal.escape.okkama",
+              "match": "\\\\.|\\}"
+            },
+            {
+              "name": "meta.embedded.expression.okkama",
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": { "name": "punctuation.section.interpolation.begin.okkama" }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": { "name": "punctuation.section.interpolation.end.okkama" }
+              },
+              "patterns": [
+                {
+                  "name": "constant.other.format-specifier.okkama",
+                  "match": "(?<!:):(?:[<>^][1-9][0-9]*(?:\\.[0-9]+[f%]|x)?|0[1-9][0-9]*x?|\\.[0-9]+[f%]|x)(?=\\})"
+                },
+                { "include": "$self" }
+              ]
+            },
+            {
+              "name": "string.quoted.other.interpolated.okkama",
+              "match": "[^`{}\\\\]+"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.okkama",
           "begin": "\"",
           "beginCaptures": {
@@ -541,6 +585,13 @@
           }
         },
         {
+          "match": "\\b(by)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
+          "captures": {
+            "1": { "name": "keyword.declaration.by.okkama" },
+            "2": { "name": "variable.other.member.okkama" }
+          }
+        },
+        {
           "comment": "#1586: delegation is contextual inside an action result header, including multiline signatures.",
           "begin": "(\\))\\s+(is)\\b",
           "beginCaptures": {
@@ -554,10 +605,10 @@
           "end": "(?=[;{}])",
           "patterns": [
             {
-              "match": "\\b(uses)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*(?:;|$))",
+              "match": "\\b(by)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*(?:;|$))",
               "captures": {
                 "1": {
-                  "name": "keyword.declaration.uses.okkama"
+                  "name": "keyword.declaration.by.okkama"
                 },
                 "2": {
                   "name": "variable.other.member.okkama"
@@ -579,13 +630,17 @@
         },
         {
           "name": "meta.declaration.cap.okkama",
-          "begin": "\\b(cap)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$)|[ \\t]*$)",
+          "comment": "A bare shows at end of line can start a split declaration only at a declaration boundary.",
+          "begin": "\\b(shows)(?=[ \\t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*::[ \\t]*)?[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\{|$))|(?:^|(?<=[;{}]))[ \\t]*(shows)[ \\t]*$",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.cap.okkama"
+            },
+            "2": {
+              "name": "keyword.declaration.cap.okkama"
             }
           },
-          "end": "(?<=\\})",
+          "end": "(?<=\\})|^(?=[ \\t]*(?:[^\\sA-Za-z_{/]|let\\b))",
           "patterns": [
             {
               "include": "#comments"
@@ -705,7 +760,7 @@
         },
         {
           "name": "keyword.declaration.cap.okkama",
-          "match": "\\bcap\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*\\{)"
+          "match": "\\bshows\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*\\{)"
         },
         {
           "name": "keyword.control.conditional.okkama",
@@ -847,7 +902,7 @@
         },
         {
           "name": "invalid.illegal.unknown-character.okkama",
-          "match": "[`#]|\\$(?=[A-Za-z0-9_&{])"
+          "match": "#|\\$(?=[A-Za-z0-9_&{])"
         }
       ]
     },

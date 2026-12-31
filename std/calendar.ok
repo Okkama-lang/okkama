@@ -53,30 +53,22 @@ object Year does Comparing<Year>, Sequencing<Month>, Iterating<Month>, Sizing {
     }
 
     // The number of the year.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
     }
 
     // Whether February has 29 days.
-    leap() is bool {
-        year_value % 4 == 0 && (year_value % 100 != 0 || year_value % 400 == 0);
-    }
+    leap() is bool { year_value % 4 == 0 && (year_value % 100 != 0 || year_value % 400 == 0); }
 
     // Walks the months.
     cursor() is Cursor<Month> {
-        let months is Sequencing<Month> = (1..=12).map() -> month {
-            Month(year_value, month);
-        };
+        let months is Sequencing<Month> = (1..=12).map() -> month { Month(year_value, month); };
         months.cursor();
     }
 
     // Always 12.
-    size() is int {
-        12;
-    }
+    size() is int { 12; }
 
     // The month at index, from 0: January.
     item(index is int) is Month {
@@ -86,24 +78,16 @@ object Year does Comparing<Year>, Sequencing<Month>, Iterating<Month>, Sizing {
     }
 
     // January.
-    first() is Month {
-        Month(year_value, 1);
-    }
+    first() is Month { Month(year_value, 1); }
 
     // December.
-    last() is Month {
-        Month(year_value, 12);
-    }
+    last() is Month { Month(year_value, 12); }
 
     // Earlier years come first.
-    order(other is Year) is Order {
-        year_value.order(other::Calendar::year);
-    }
+    order(other is Year) is Order { year_value.order(other::Calendar::year); }
 
     // Four digits: "2026".
-    string() is string {
-        Digits(year_value, 4).string();
-    }
+    string() is string { Digits(year_value, 4).string(); }
 }
 
 // A month of a year: its dates in order.
@@ -128,16 +112,12 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The numbers of the year and of the month in it.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
 
         // 1 to 12.
-        month is int {
-            month_value;
-        }
+        month is int { month_value; }
     }
 
     // The rows of a wall calendar: the 4 to 6 weeks, each beginning on first,
@@ -146,9 +126,7 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
         let start = self.first();
         let lead is int = WeekdayPlace(first).before(GregorianDay(start).number());
         let top = Week(start, first);
-        (0..((lead + self.size() + 6) / 7).int()).map() -> row {
-            top.shifted(row);
-        };
+        (0..((lead + self.size() + 6) / 7).int()).map() -> row { top.shifted(row); };
     }
 
     // The month `months` later; negative: earlier.
@@ -167,9 +145,8 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
 
     // Walks the dates.
     cursor() is Cursor<Date> {
-        let dates is Sequencing<Date> = (1..=self.size()).map() -> day {
-            Date(year: year_value, month: month_value, day: day);
-        };
+        let dates is Sequencing<Date> = (1..=self.size())
+            .map() -> day { Date(year: year_value, month: month_value, day: day); };
         dates.cursor();
     }
 
@@ -184,12 +161,8 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
                     28;
                 }
             }
-            case 4, 6, 9, 11 {
-                30;
-            }
-            else {
-                31;
-            }
+            case 4, 6, 9, 11 { 30; }
+            else { 31; }
         }
     }
 
@@ -201,14 +174,10 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The first of the month.
-    first() is Date {
-        Date(year: year_value, month: month_value, day: 1);
-    }
+    first() is Date { Date(year: year_value, month: month_value, day: 1); }
 
     // The last day of the month.
-    last() is Date {
-        Date(year: year_value, month: month_value, day: self.size());
-    }
+    last() is Date { Date(year: year_value, month: month_value, day: self.size()); }
 
     // Earlier months come first.
     order(other is Month) is Order {
@@ -222,9 +191,7 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // ISO 8601: "2026-08".
-    string() is string {
-        Digits(year_value, 4).string() + "-" + Digits(month_value, 2).string();
-    }
+    string() is string { Digits(year_value, 4).string() + "-" + Digits(month_value, 2).string(); }
 }
 
 // Seven days in a row, from Monday unless another first day is asked for.
@@ -242,11 +209,9 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // Its place in time.
-    cap Calendar {
+    shows Calendar {
         // The day number of the first day, as Date.day_number() answers it.
-        day_number is int {
-            start;
-        }
+        day_number is int { start; }
     }
 
     // The week `weeks` later; negative: earlier.
@@ -264,14 +229,10 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // Walks the seven dates.
-    cursor() is Cursor<Date> {
-        SevenDates(start).cursor();
-    }
+    cursor() is Cursor<Date> { SevenDates(start).cursor(); }
 
     // Always 7.
-    size() is int {
-        7;
-    }
+    size() is int { 7; }
 
     // The date at index, 0 to 6.
     item(index is int) is Date {
@@ -281,24 +242,16 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The first day.
-    first() is Date {
-        GregorianDay(start).date();
-    }
+    first() is Date { GregorianDay(start).date(); }
 
     // The seventh day.
-    last() is Date {
-        GregorianDay(start + 6).date();
-    }
+    last() is Date { GregorianDay(start + 6).date(); }
 
     // Earlier weeks come first.
-    order(other is Week) is Order {
-        start.order(other::Calendar::day_number);
-    }
+    order(other is Week) is Order { start.order(other::Calendar::day_number); }
 
     // The first and the last day: "2026-08-10/2026-08-16".
-    string() is string {
-        self.first().string() + "/" + self.last().string();
-    }
+    string() is string { self.first().string() + "/" + self.last().string(); }
 }
 
 // An ISO 8601 week: Monday to Sunday, numbered within its own year, which is
@@ -335,22 +288,16 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // The numbers of the week's year and of the week in it.
-    cap Calendar {
+    shows Calendar {
         // 1 to 9999.
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
 
         // 1 to 52 or 53.
-        week is int {
-            week_value;
-        }
+        week is int { week_value; }
     }
 
     // The week `weeks` later; negative: earlier.
-    shifted(weeks is int) is IsoWeek {
-        IsoWeek(GregorianDay(start + weeks * 7).date());
-    }
+    shifted(weeks is int) is IsoWeek { IsoWeek(GregorianDay(start + weeks * 7).date()); }
 
     // Whether date is in the week.
     contains(date is Date) is bool {
@@ -359,14 +306,10 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // Walks the seven dates.
-    cursor() is Cursor<Date> {
-        SevenDates(start).cursor();
-    }
+    cursor() is Cursor<Date> { SevenDates(start).cursor(); }
 
     // Always 7.
-    size() is int {
-        7;
-    }
+    size() is int { 7; }
 
     // The date at index, 0 to 6.
     item(index is int) is Date {
@@ -376,14 +319,10 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // Its Monday.
-    first() is Date {
-        GregorianDay(start).date();
-    }
+    first() is Date { GregorianDay(start).date(); }
 
     // Its Sunday.
-    last() is Date {
-        GregorianDay(start + 6).date();
-    }
+    last() is Date { GregorianDay(start + 6).date(); }
 
     // Earlier weeks come first.
     order(other is IsoWeek) is Order {
@@ -397,9 +336,7 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // ISO 8601: "2026-W33".
-    string() is string {
-        Digits(year_value, 4).string() + "-W" + Digits(week_value, 2).string();
-    }
+    string() is string { Digits(year_value, 4).string() + "-W" + Digits(week_value, 2).string(); }
 }
 
 // The weeks of an ISO year. Day numbers count from 0001-01-01, a Monday.
@@ -416,9 +353,7 @@ hidden object IsoYear {
     }
 
     // The day number of the Monday of week 1, the week of January 4.
-    start() is int {
-        before + 4 - (before + 3) % 7;
-    }
+    start() is int { before + 4 - (before + 3) % 7; }
 
     // 53 when January 1 is a Thursday, or a Wednesday of a leap year.
     size() is int {
@@ -456,9 +391,10 @@ hidden object SevenDates {
 
     // count dates of month from day.
     hidden run(month is Month, day is int, count is int) is @Date {
-        (day..day + count).map() -> number {
-            Date(year: month::Calendar::year, month: month::Calendar::month, day: number);
-        };
+        (day..day + count)
+            .map() -> number {
+                Date(year: month::Calendar::year, month: month::Calendar::month, day: number);
+            };
     }
 }
 
@@ -471,9 +407,7 @@ hidden object WeekdayPlace {
     }
 
     // How many days before the day number the week began.
-    before(number is int) is int {
-        ((number - 1) % 7 - self.index() + 7) % 7;
-    }
+    before(number is int) is int { ((number - 1) % 7 - self.index() + 7) % 7; }
 
     hidden index() is int {
         match weekday {
@@ -517,9 +451,7 @@ test "a year knows whether it is leap and walks its months" {
     test.is(year.first().string(), "2026-01");
     test.is(year.last().string(), "2026-12");
     test.is(year.item(7).string(), "2026-08");
-    let names is @string = year.map() -> month {
-        month.string();
-    };
+    let names is @string = year.map() -> month { month.string(); };
     test.is(names.size(), 12);
     test.is(names.join(" ").slice(0, 15), "2026-01 2026-02");
     test.ok(year.order(Year(2027)) == Order.less);
@@ -537,9 +469,7 @@ test "a year knows whether it is leap and walks its months" {
 test "the days of a year's months add up" {
     for [1900, 2000, 2026, 2028] -> number {
         let year = Year(number);
-        let sizes is @int = year.map() -> month {
-            month.size();
-        };
+        let sizes is @int = year.map() -> month { month.size(); };
         let days = year.last().last().day_number() - year.first().first().day_number() + 1;
         test.is([+] sizes else 0, days);
         test.is(days == 366, year.leap());
@@ -555,9 +485,7 @@ test "a month walks its own dates" {
     test.is(august.first().string(), "2026-08-01");
     test.is(august.last().string(), "2026-08-31");
     test.is(august.item(9).string(), "2026-08-10");
-    let days is @string = august.map() -> date {
-        date.string();
-    };
+    let days is @string = august.map() -> date { date.string(); };
     test.is(days.size(), 31);
     test.is(days.item(0), "2026-08-01");
     test.is(days.item(30), "2026-08-31");
@@ -615,9 +543,10 @@ test "the weeks of a month are whole rows from the chosen first day" {
     test.is(sundays.first().first().string(), "2026-07-26");
     test.is(Month(2026, 2).weeks(Weekday.sunday).size(), 4);
     test.is(Month(2026, 2).weeks().size(), 5);
-    let days is @string = Month(2026, 2).weeks().item(4).map() -> date {
-        date::Calendar::day.string();
-    };
+    let days is @string = Month(2026, 2)
+        .weeks()
+        .item(4)
+        .map() -> date { date::Calendar::day.string(); };
     test.is(days.join(" "), "23 24 25 26 27 28 1");
     test.is(Month(1, 1).weeks().first().first().string(), "0001-01-01");
     test.throws(InvalidDate) {
@@ -645,9 +574,7 @@ test "a week holds the seven days around a date" {
     test.is(week.shifted(-32).string(), "2025-12-29/2026-01-04");
     test.is(week.item(6).string(), "2026-08-16");
     test.ok(week.shifted(1).order(week) == Order.greater);
-    let across is @string = week.shifted(-32).map() -> date {
-        date::Calendar::day.string();
-    };
+    let across is @string = week.shifted(-32).map() -> date { date::Calendar::day.string(); };
     test.is(across.join(" "), "29 30 31 1 2 3 4");
     test.throws(OutOfRange) {
         week.item(7);
@@ -693,9 +620,8 @@ test "an ISO week is found by date, in its own year" {
         Date(year: 2025, month: 12, day: 29),
         Date(year: 2021, month: 1, day: 3),
         Date(year: 2024, month: 12, day: 31)
-    ].map() -> date {
-        IsoWeek(date).string();
-    };
+    ]
+        .map() -> date { IsoWeek(date).string(); };
     test.is(named.join(" "), "2026-W33 2026-W53 2026-W01 2020-W53 2025-W01");
     let closing = IsoWeek(2026, 53);
     test.is(closing.shifted(1).string(), "2027-W01");
@@ -704,9 +630,7 @@ test "an ISO week is found by date, in its own year" {
     test.ok(!closing.contains(Date(year: 2027, month: 1, day: 4)));
     test.is(closing.size(), 7);
     test.is(closing.item(4).string(), "2027-01-01");
-    let days is @string = closing.map() -> date {
-        date::Calendar::day.string();
-    };
+    let days is @string = closing.map() -> date { date::Calendar::day.string(); };
     test.is(days.join(" "), "28 29 30 31 1 2 3");
     test.throws(OutOfRange) {
         closing.item(7);

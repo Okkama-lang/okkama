@@ -64,13 +64,9 @@ object ClientPool does Closing {
         shared = Atomic(empty);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    capacity() is Semaphore {
-        capacity;
-    }
+    capacity() is Semaphore { capacity; }
 
     operation() is PoolOperation {
         confirm !self.closed() else throw InvalidState.because("the client is closed");
@@ -86,9 +82,9 @@ object ClientPool does Closing {
     }
 
     remove(position is int) is void {
-        operations.replace(operations.value().filter() -> operation {
-            operation.position() != position;
-        });
+        operations.replace(
+            operations.value().filter() -> operation { operation.position() != position; }
+        );
     }
 
     take(key is string, url is UrlParts) is PoolChoice {
@@ -99,9 +95,7 @@ object ClientPool does Closing {
                 entry.transport().close();
             }
         }
-        let live is @PoolEntry = old.filter() -> entry {
-            !entry.transport().closed();
-        };
+        let live is @PoolEntry = old.filter() -> entry { !entry.transport().closed(); };
         shared.replace(live);
         for live -> entry {
             if entry.key() == key
@@ -112,9 +106,7 @@ object ClientPool does Closing {
             }
         }
         // Evict only idle conversations, never another request's shared owner.
-        let disposable = live.filter() -> entry {
-            entry.transport().users() == 0;
-        };
+        let disposable = live.filter() -> entry { entry.transport().users() == 0; };
         if live.size() >= connections && disposable.size() == 0 {
             // No new connection fits: wait for the least used one of this origin.
             let queued = live.filter() -> entry {
@@ -134,9 +126,7 @@ object ClientPool does Closing {
         if disposable.size() > 0 {
             disposable[0].transport().close();
         }
-        let retained is @PoolEntry = live.filter() -> entry {
-            !entry.transport().closed();
-        };
+        let retained is @PoolEntry = live.filter() -> entry { !entry.transport().closed(); };
         let empty is @PoolTransport = [];
         let made = Atomic(empty);
         transports.start(PoolTransport(made).run(capacity.permit()));
@@ -213,26 +203,16 @@ object PoolOperation does Closing {
         exchanges = FutureGroup();
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    exchanges() is FutureGroup<HttpConversationExchange> {
-        exchanges;
-    }
+    exchanges() is FutureGroup<HttpConversationExchange> { exchanges; }
 
     // The reservation its request awaits.
-    reserved(pending is Future<PoolLease>) is void {
-        reserving.replace([pending]);
-    }
+    reserved(pending is Future<PoolLease>) is void { reserving.replace([pending]); }
 
-    published(exchange is HttpConversationExchange) is void {
-        held.replace([exchange]);
-    }
+    published(exchange is HttpConversationExchange) is void { held.replace([exchange]); }
 
     async acquisition(
         key is string,
@@ -354,13 +334,9 @@ object PoolLease {
         self.reused = reused;
     }
 
-    acquired() is HttpConversationAcquisition {
-        acquired;
-    }
+    acquired() is HttpConversationAcquisition { acquired; }
 
-    reused() is bool {
-        reused;
-    }
+    reused() is bool { reused; }
 }
 
 object PooledBody does BodyOpening {
@@ -386,18 +362,12 @@ object PooledBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is Maybe<int> {
-        origin.length();
-    }
+    length() is Maybe<int> { origin.length(); }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm !operation.closed() else throw InvalidState.because("the body is closed");
@@ -533,13 +503,9 @@ hidden object PoolEntry {
         self.transport = transport;
     }
 
-    key() is string {
-        key;
-    }
+    key() is string { key; }
 
-    transport() is PoolTransport {
-        transport;
-    }
+    transport() is PoolTransport { transport; }
 }
 
 object PoolChoice {
@@ -551,13 +517,9 @@ object PoolChoice {
         self.reused = reused;
     }
 
-    transport() is PoolTransport {
-        transport;
-    }
+    transport() is PoolTransport { transport; }
 
-    reused() is bool {
-        reused;
-    }
+    reused() is bool { reused; }
 }
 
 // A conversation of the shared pool, owned by its task in the client's
@@ -621,9 +583,7 @@ object PoolTransport {
         }
     }
 
-    retain() is void {
-        refs.replace(refs.value() + 1);
-    }
+    retain() is void { refs.replace(refs.value() + 1); }
 
     // Whether a request already holds it and it cannot take another at once:
     // HTTP/1.1, or still connecting unless the pool only multiplexes.
@@ -638,9 +598,7 @@ object PoolTransport {
         !values[0].session().multiplexed();
     }
 
-    users() is int {
-        refs.value();
-    }
+    users() is int { refs.value(); }
 
     release() is void {
         confirm refs.value() > 0;
@@ -763,9 +721,7 @@ object PoolTransport {
     }
 
     // Names its opening's task.
-    hold(opening is Future<bool>) is void {
-        openings.replace([opening]);
-    }
+    hold(opening is Future<bool>) is void { openings.replace([opening]); }
 
     // Why the task ended without a permit or a conversation.
     async ending() is void {
@@ -879,17 +835,13 @@ hidden object Signalled {
         self.ready = ready;
     }
 
-    close() is void {
-        ready.set();
-    }
+    close() is void { ready.set(); }
 }
 
 hidden object PermitRelease {
     PermitRelease();
 
-    release(permit is Permit) is void {
-        permit.close();
-    }
+    release(permit is Permit) is void { permit.close(); }
 }
 
 hidden object PoolSettlement {
@@ -944,9 +896,7 @@ hidden object PooledReading does BodyReading {
         complete = Event();
     }
 
-    closed() is bool {
-        operation.closed() || origin.closed();
-    }
+    closed() is bool { operation.closed() || origin.closed(); }
 
     close() is void {
         if !complete.ready() {
@@ -955,9 +905,7 @@ hidden object PooledReading does BodyReading {
         }
     }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(amount is int) is @byte {
         confirm amount > 0 else throw InvalidArgument.because("a read asks for a byte or more");
@@ -1019,21 +967,13 @@ hidden object ProbeConversation does HttpConversation {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 
-    accepting() is bool {
-        !stopped.ready();
-    }
+    accepting() is bool { !stopped.ready(); }
 
-    multiplexed() is bool {
-        false;
-    }
+    multiplexed() is bool { false; }
 
     async settled() is bool {
         await stopped.wait();
@@ -1059,9 +999,7 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
         self;
     }
 
-    allowed(url is UrlParts, details is ExchangeDetails) is bool {
-        true;
-    }
+    allowed(url is UrlParts, details is ExchangeDetails) is bool { true; }
 
     async acquisition() is HttpConversationAcquisition {
         opened.replace(opened.value() + 1);
@@ -1073,9 +1011,7 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
         );
     }
 
-    opened() is int {
-        opened.value();
-    }
+    opened() is int { opened.value(); }
 }
 
 hidden object PoolTesting {
@@ -1092,13 +1028,9 @@ hidden object PoolTesting {
         );
     }
 
-    pool() is ClientPool {
-        pool;
-    }
+    pool() is ClientPool { pool; }
 
-    opened() is int {
-        routing.opened();
-    }
+    opened() is int { routing.opened(); }
 
     async lease(operation is PoolOperation, host is string) is PoolLease {
         await operation.acquisition(

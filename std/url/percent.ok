@@ -31,9 +31,10 @@ object PercentEncoded {
     // The encoded text.
     string() is string {
         // Text with nothing to escape stays as it is (#503).
-        let plain = origin.characters().reduce(true) -> clean, character {
-            clean && character.code() < 128 && self.safe(character.code());
-        };
+        let plain = origin.characters()
+            .reduce(true) -> clean, character {
+                clean && character.code() < 128 && self.safe(character.code());
+            };
         if plain {
             return origin;
         }

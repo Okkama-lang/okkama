@@ -1,0 +1,16 @@
+module bible/interpolation v1.0.0;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let out = Stdout();
+    let id = 31;
+    let item = "Tea";
+    let price = Decimal("2.665");
+    let rate = 1 / 8;
+    out.writeln(`{{order {id:06}}} 0x{id:x}`);
+    out.writeln(`{item:<6} | {price:>6.2f} | {rate:.2%}`);
+    out.writeln(`Next order: {id + 1}`);
+    0;
+}

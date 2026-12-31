@@ -140,14 +140,8 @@ test "equal texts have no diff" {
 
 test "one comparison answers in every form" {
     let changes = Diff(["a", "b", "c", "d"], ["a", "x", "c", "d", "e"]);
-    test.is(
-        changes.unified(),
-        "--- before\n+++ after\n@@ -1,4 +1,5 @@\n a\n-b\n+x\n c\n d\n+e\n"
-    );
-    test.is(
-        changes.unified(0),
-        "--- before\n+++ after\n@@ -2 +2 @@\n-b\n+x\n@@ -4,0 +5 @@\n+e\n"
-    );
+    test.is(changes.unified(), "--- before\n+++ after\n@@ -1,4 +1,5 @@\n a\n-b\n+x\n c\n d\n+e\n");
+    test.is(changes.unified(0), "--- before\n+++ after\n@@ -2 +2 @@\n-b\n+x\n@@ -4,0 +5 @@\n+e\n");
     test.is(
         changes.contextual(),
         "*** before\n--- after\n***************\n*** 1,4 ****\n  a\n! b\n  c\n  d\n--- 1,5 ----\n  a\n! x\n  c\n  d\n+ e\n"
@@ -191,12 +185,8 @@ test "a new block among like ones is shown whole" {
     let two = "two {\n  x\n}\n";
     let added = Diff(one + two, one + "new {\n  x\n}\n\n" + two).lines().filter() -> line {
         match line {
-            case DiffLine.added(_text, _after) {
-                true;
-            }
-            else {
-                false;
-            }
+            case DiffLine.added(_text, _after) { true; }
+            else { false; }
         }
     };
     test.is(
@@ -211,9 +201,7 @@ test "a new block among like ones is shown whole" {
 }
 
 test "texts of any size are compared" {
-    let lines is @string = (0..20000).map() -> index {
-        index.string();
-    };
+    let lines is @string = (0..20000).map() -> index { index.string(); };
     let more = lines + ["🙂".repeat(5000)];
     test.is(
         Diff(lines, more).unified(0),

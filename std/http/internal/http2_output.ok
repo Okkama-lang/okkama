@@ -113,9 +113,7 @@ hidden object SlowWriting does AsyncWriting {
         gate = Atomic(Event());
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         writes.replace(writes.value() + [Latin1Decoded(bytes).string()]);
@@ -123,9 +121,7 @@ hidden object SlowWriting does AsyncWriting {
         self;
     }
 
-    writes() is @string {
-        writes.value();
-    }
+    writes() is @string { writes.value(); }
 
     // Lets the write go on.
     pass() is void {
@@ -157,9 +153,7 @@ hidden object OutputTesting {
         true;
     }
 
-    log() is @string {
-        log.value();
-    }
+    log() is @string { log.value(); }
 }
 
 async test "what is added during a write goes out in the next one, in order (#1305)" {

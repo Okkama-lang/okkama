@@ -1,7 +1,7 @@
 module bible/cap_outside v1.0.0;
 
-// A cap declared beside its object, in the object's module: the body names
-// the owner's fields through the owner type. A generic owner's cap takes the
+// A view declared beside its object, in the object's module: the body names
+// the owner's fields through the owner type. A generic owner's view takes the
 // owner's type arguments.
 import "io/stdout" take Stdout;
 
@@ -11,7 +11,7 @@ object Box<T> {
     Box(:item, :label);
 }
 
-cap Box::Tag {
+shows Box::Tag {
     text is string { "[" + Box::label + "]"; }
 }
 

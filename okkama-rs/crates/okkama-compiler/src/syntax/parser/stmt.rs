@@ -3,7 +3,7 @@
 use super::{PResult, Parser};
 use crate::source::Span;
 use crate::syntax::ast::{
-    Block, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
+    Block, CapBinding, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
     MatchBody, MatchCase, Name, Stmt, StmtKind, TryBody,
 };
 use crate::syntax::token::{TokenKind, TokenValue};
@@ -195,10 +195,23 @@ impl Parser<'_> {
         if self.eat(TokenKind::If) { self.expression().map(Some) } else { Ok(None) }
     }
 
-    /// `^ name = expr (if cond)? ;`
+    /// `^ name (= | += | -= | *=) expr (if cond)? ;`
     fn successor_assignment(&mut self) -> PResult<StmtKind> {
         self.advance();
         let name = self.consume_member_identifier("Expect successor field name after \"^\".")?;
+        use crate::syntax::ast::BinaryOp;
+        let compound = match self.peek_kind() {
+            TokenKind::Plus => Some(BinaryOp::Add),
+            TokenKind::Minus => Some(BinaryOp::Subtract),
+            TokenKind::Star => Some(BinaryOp::Multiply),
+            _ => None,
+        };
+        if compound.is_some() {
+            let op = self.advance();
+            if !self.check(TokenKind::Equal) || op.span.end != self.peek().span.start {
+                return Err(self.error_here("Write +=, -= or *= as one operator after a successor field."));
+            }
+        }
         self.consume(TokenKind::Equal, "Expect \"=\" after successor field name.")?;
         let value = self.expression()?;
         let condition = self.postfix_condition()?;
@@ -206,7 +219,7 @@ impl Parser<'_> {
             TokenKind::Semicolon,
             "Expect \";\" after successor assignment.",
         )?;
-        Ok(StmtKind::SuccessorAssign { name, value, condition })
+        Ok(StmtKind::SuccessorAssign { name, compound, value, condition })
     }
 
     /// A nested `{ ... }` block statement; the nesting guard bounds depth.
@@ -299,9 +312,35 @@ impl Parser<'_> {
             && self.tokens[self.pos + 3].kind == TokenKind::Equal
     }
 
+    /// A nonempty list of computed fields. Selection and local names can differ (#1803).
+    fn cap_bindings(&mut self) -> PResult<StmtKind> {
+        let mut fields = Vec::new();
+        loop {
+            let colon = self.consume(TokenKind::Colon, "Expect ':field' in a view binding.")?;
+            let field = self.consume_binding_name("Expect a computed field name after ':'.")?;
+            let alias = if self.eat(TokenKind::As) {
+                Some(self.consume_binding_name("Expect a local name after 'as'.")?)
+            } else {
+                None
+            };
+            fields.push(CapBinding { field, alias, span: colon.span.to(self.previous().span) });
+            if !self.eat(TokenKind::Comma) || self.check(TokenKind::RightParen) {
+                break;
+            }
+        }
+        self.consume(TokenKind::RightParen, "Expect ')' after view bindings.")?;
+        self.consume(TokenKind::Equal, "Expect '=' after view bindings.")?;
+        let value = self.expression()?;
+        self.consume(TokenKind::Semicolon, "Expect ';' after view bindings.")?;
+        Ok(StmtKind::CapBindings { fields, value })
+    }
+
     /// `once? let name ("is" type)? "=" expr ";"`; the `once` is already read.
     fn let_statement(&mut self, once: bool) -> PResult<StmtKind> {
         self.advance();
+        if !once && self.eat(TokenKind::LeftParen) {
+            return self.cap_bindings();
+        }
         let name = self.consume_binding_name("Expect variable name after \"let\".")?;
         let ty = if self.eat(TokenKind::Is) {
             Some(self.type_expr()?)

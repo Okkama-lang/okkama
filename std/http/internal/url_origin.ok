@@ -18,9 +18,7 @@ object UrlOrigin {
     }
 
     // `scheme://host:port`.
-    string() is string {
-        key;
-    }
+    string() is string { key; }
 }
 
 test "an origin has the port of its scheme" {

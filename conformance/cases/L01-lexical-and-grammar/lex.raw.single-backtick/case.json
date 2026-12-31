@@ -1,18 +1,12 @@
 {
   "schema": "ocs-case/2",
   "id": "L01.lex.raw.single-backtick",
-  "title": "an isolated backtick is invalid",
-  "purpose": "Malformed source is rejected by the lexer/parser.",
+  "title": "an interpolated string needs a closing backtick",
+  "purpose": "The opening backtick requires a closing backtick.",
   "level": "L01",
   "contracts": [
     {
-      "contract": "LEX.RAW-STRINGS",
-      "aspects": [
-        "invalid"
-      ]
-    },
-    {
-      "contract": "LEX.INVALID-CHARACTERS",
+      "contract": "LEX.INTERPOLATION",
       "aspects": [
         "invalid"
       ]
@@ -34,22 +28,23 @@
       ],
       "line": {
         "file": "main.ok",
-        "line": 4
+        "line": 3
       }
     }
   },
   "spec_refs": [
     "docs/agents/language.md#1",
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
-    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 4.2: one or two isolated backticks remain invalid characters."
+    "origin": "authored for #1811",
+    "expected_basis": "The opening backtick requires a closing backtick."
   },
   "status": "mandatory",
-  "control_of": "L01.lex.raw.double-backtick.control"
+  "control_of": "L01.lex.raw.single-backtick.control"
 }

@@ -45,9 +45,7 @@ object ZstdCompressed {
     }
 
     // The compressed bytes.
-    bytes() is @byte {
-        NativeCompressed(origin, "zstd", level).bytes();
-    }
+    bytes() is @byte { NativeCompressed(origin, "zstd", level).bytes(); }
 }
 
 // Compressed bytes decompressed whole.
@@ -64,14 +62,10 @@ object ZstdDecompressed {
     // The decompressed bytes. CompressionError.over_limit when there are more
     // than the limit, CompressionError.damaged when origin is not zstd, is
     // damaged or cut short, or has something else after its end.
-    bytes() is @byte {
-        NativeDecompressed(origin, "zstd", limit).bytes();
-    }
+    bytes() is @byte { NativeDecompressed(origin, "zstd", limit).bytes(); }
 
     // The same as text; CompressionError.not_text when it is not UTF-8.
-    text() is string {
-        NativeDecompressed(origin, "zstd", limit).text();
-    }
+    text() is string { NativeDecompressed(origin, "zstd", limit).text(); }
 }
 
 // Compresses a stream piece by piece.
@@ -84,14 +78,10 @@ object ZstdCompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input and gives the last of the output.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 }
 
 // Decompresses a stream piece by piece.
@@ -104,19 +94,13 @@ object ZstdDecompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input; CompressionError.damaged when the stream is cut short.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 
     // The bytes that came after the end of the compressed stream.
-    remainder() is @byte {
-        codec.remainder();
-    }
+    remainder() is @byte { codec.remainder(); }
 }
 
 // Whether this runtime has a zstd codec, for the tests below.
@@ -268,9 +252,8 @@ test "zstd reads what the reference tool wrote" {
             18,
             27,
             109
-        ].map() -> value {
-            value.byte();
-        };
+        ]
+            .map() -> value { value.byte(); };
         test.is(ZstdDecompressed(packed, 64).text(), "hello, world");
     }
 }
@@ -279,12 +262,11 @@ test "a zstd file of several streams is read as one" {
     if ZstdTestRuntime().codec() {
         let file = ZstdCompressed("one, ").bytes() + ZstdCompressed("").bytes() + ZstdCompressed(
             "two"
-        ).bytes();
+        )
+            .bytes();
         test.is(ZstdDecompressed(file).text(), "one, two");
         let codec = ZstdDecompressor();
-        let output = file.reduce(@byte()) -> output, one {
-            output + codec.write([one]);
-        };
+        let output = file.reduce(@byte()) -> output, one { output + codec.write([one]); };
         test.is(output + codec.finish(), utf8_encode("one, two"));
         test.throws(CompressionError) {
             ZstdDecompressed(file + [byte(40)]).bytes();

@@ -83,15 +83,15 @@ Five rules follow from it.
   language takes from Elegant Objects [@bugayenko2016].
 - **An object knows what it gives, and in what form.** A caller never wraps
   an answer in a decoder or a formatter to use it. A captured process
-  answers its output as text through a cap, `done::Captured::output`, and
+  answers its output as text through a view, `done::Captured::output`, and
   as exact bytes through another, `done::Bytes::output`; an instant answers
   `instant.string()`; a date answers `date.days_until(other)`. Decoders and
   formatters still exist for the rare explicit case, and the object uses
   them inside its own actions.
-- **An object reveals itself through a cap** (Section 12.8). What callers
-  may see of an object is a cap of computed fields, named for the part it shows:
+- **An object reveals itself through a view** (Section 12.8). What callers
+  may see of an object is a view of computed fields, named for the part it shows:
   `page::Head::status`, `date::Calendar::year`, `range::Bounds::start`. A
-  cap holds only what is already computed or trivially computable; work —
+  view holds only what is already computed or trivially computable; work —
   opening a stream, parsing a body — stays an action: `file.text()`,
   `response.body()`.
 - **Constructors bind; actions compute.** A constructor checks its
@@ -176,6 +176,13 @@ all.
 
 Two shorter principles keep the library honest about what it costs to read
 and what it costs to run.
+
+The editor and `okkama fmt` use the same 100-column limit. The count includes
+indentation and the final semicolon. A short action, computed view field or collection
+block can fit on one line, as in `values.map() -> value { value * 2; }`. Longer
+chains break before a call's dot. A `match` keeps its arms on separate lines and
+preserves each arm's colon or braces. A short arm can read `else { throw InputError.duplicate; }`.
+Internal comments, multiline literals and nested control flow keep a body expanded.
 
 **Readable.** Every module is formatted by `okkama fmt`, so a reader never
 meets a module written as one long line. Each public object carries a
@@ -476,7 +483,7 @@ they should be named.
   them to name and to find, and `okkama man` is part of the answer to the
   finding.
 - **Less familiar shapes.** A programmer arriving from Java looks for
-  `getStatus()` and finds a cap, `page::Head::status`, or an action named
+  `getStatus()` and finds a view, `page::Head::status`, or an action named
   for its answer. The shape is learnt once, but it is learnt.
 - **Renames have a price.** Making one name mean one thing renamed 406
   actions across std in one review. Programs written before 0.5.4 had to
@@ -599,7 +606,7 @@ it has already given the earlier records when it meets a mistake.
 {{example:22-url}}
 
 `ParsedUrl(text).parts()` takes a URL apart without changing it, and the
-parts are read through a cap (Section 12.8): `page::Parts::host` is a
+parts are read through a view (Section 12.8): `page::Parts::host` is a
 `Maybe<string>`, because a URL may have no host. The query is a separate
 object, read by name. `resolved` follows RFC 3986: `../api/ref` from
 `/docs/guide/intro` climbs out of `guide`, and the authority stays.

@@ -1,5 +1,30 @@
 # State (update at the end of every task)
 
+## #1812 — expression layout (2026-12-31)
+
+Started `feature/1812` from `release/013-layout` at main 465d9f5b1.
+The CLI and LSP agree on the checked fixture in tools/vscode/fixtures.
+All 72 formatter tests passed on the develop integration. A second format of std is clean, including
+constructors with a collection argument followed by another call.
+
+## #1811 — interpolated strings (2026-12-31)
+
+`feature/1811` started on `release/013-interpolation` from main 465d9f5b1.
+The report, exact decimals, boundaries and failure order in `t/lang/interpolation.ok`
+passed on both Sparrow paths. Analysis tests pin the offending byte ranges.
+The develop merge uses SPB 24. All 12 TAP cases passed in JIT and interpreter, including a keyed call with a named argument and a view.
+
+## View declarations (#1807, 2026-12-29)
+
+The parser, source tools, library and examples use `shows` for both declarations.
+No identifier collisions in the checked-in Okkama sources on the release or develop line.
+
+## [0.13 language work](language-013.md) (2026-12-29)
+
+All seven changes passed the release and integration checks. The release branch started at main
+465d9f5b1. The develop integration includes the newer std and keyed actions. See the linked record
+for checks, performance measurements and the known locale test on the older branch.
+
 ## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
 
 `docs/agents/{design,layout,evaluate}.md` have the SHA-256 the ticket gives; no code of the command changed. Tests in

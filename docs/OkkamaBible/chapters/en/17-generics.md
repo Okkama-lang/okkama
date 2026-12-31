@@ -379,7 +379,7 @@ in. The common case still works because inference reads the target first:
 
 ### A parameter that a body compares
 
-Equality is a static rule (Section 4.7): values of a role type, `any`, caps
+Equality is a static rule (Section 4.7): values of a role type, `any`, views
 and opaque handles do not compare, at any depth. A generic body does not know
 its `T`, so the rule is checked where `T` is known, at the specialization.
 When a declaration compares values whose type contains a parameter (with
@@ -425,7 +425,7 @@ Every generic error comes from one of a few checks, and its message says which:
 | `Cannot infer generic parameter "T" for object "X"` | no argument gives evidence (empty collections, no arguments) and no target is declared | declare the type of the binding, field or parameter |
 | `… has type A, which does not satisfy R<A>` | the inferred type does not implement the bound | implement the role, or wrap the value in an object that does |
 | `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, a string, an enum, a value object or a variant of key types |
-| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a cap, or something holding one) | compare what the role declares, or use a concrete type |
+| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a view, or something holding one) | compare what the role declares, or use a concrete type |
 | `Ambiguous construction of "X": constructors infer different generic arguments` | two constructors fit with different specializations | declare the target type |
 | `Generic type "X" expects N type argument(s), got M` | a written type has the wrong arity | write every argument |
 | `A type is not a value` | an attempt to specialize at the call, `Box<int>(…)` | move the type to the binding |

@@ -15,9 +15,7 @@ object MimeItems<T> {
     }
 
     // How many.
-    size() is int {
-        reversed.size();
-    }
+    size() is int { reversed.size(); }
 
     // These items and one more.
     following(item is T) is ^MimeItems<T> {
@@ -26,12 +24,9 @@ object MimeItems<T> {
 
     // The items.
     entries() is @T {
-        let reverse is @T = reversed.map() -> item {
-            item;
-        };
-        let ordered is @T = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @T = reversed.map() -> item { item; };
+        let ordered is @T = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         ordered;
     }
 }
@@ -46,9 +41,7 @@ object MimePosition {
     }
 
     // The index.
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     // At index.
     following(index is int) is ^MimePosition {

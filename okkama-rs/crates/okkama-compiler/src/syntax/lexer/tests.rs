@@ -617,22 +617,37 @@ fn fenced_raw_string_errors() {
         errors("```unfinished\nvalue"),
         vec!["Unterminated fenced raw string."]
     );
-    let output = lex("` value");
-    assert_eq!(output.diagnostics.len(), 1);
-    assert!(
-        output.diagnostics[0]
-            .message
-            .contains("Unexpected character")
-    );
-    assert_eq!(
-        output
-            .tokens
-            .iter()
-            .map(|t| t.kind.name())
-            .collect::<Vec<_>>(),
-        vec!["IDENTIFIER", "EOF"]
-    );
-    assert_eq!(errors("``x").len(), 2);
+}
+
+/// #1811. Triple fences still take priority. An adjacent pair of backticks
+/// now opens and closes an empty interpolated string.
+#[test]
+fn interpolation_boundaries() {
+    assert_eq!(kinds("``x"), ["INTERPOLATION_START", "INTERPOLATION_END", "IDENTIFIER", "EOF"]);
+    assert_eq!(kinds("````````"), ["STRING", "INTERPOLATION_START", "INTERPOLATION_END", "EOF"]);
+    assert_eq!(errors("` value"), ["Unterminated interpolated string. Expect a closing backtick."]);
+    assert!(errors("`{n}")[0].contains("Unterminated interpolated string"));
+    for unfinished in ["`{n", "`{n`", "`{n`; }"] {
+        let output = lex(unfinished);
+        assert!(output.diagnostics[0].message.contains("Unclosed interpolation"));
+        assert_eq!(output.diagnostics[0].span, Span::new(1, 2));
+    }
+    assert!(errors("`}`")[0].contains("Unmatched"));
+    assert!(errors(r#"`\q`"#)[0].contains("Unknown escape"));
+    assert!(errors(r#""\`""#)[0].contains("Unknown escape"));
+}
+
+#[test]
+fn interpolation_tokens_preserve_spans_and_decode_text() {
+    let source = "`α\r\n{{\\`\\t\\u{1F642}{year + 1:06}}}`";
+    let output = lex(source);
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    let pieces: Vec<_> = output.tokens.iter().map(|t| &source[t.span.range()]).collect();
+    assert_eq!(pieces, ["`", "α\r\n{{\\`\\t\\u{1F642}", "{", "year", "+", "1", ":", "06", "}", "}}", "`", ""]);
+    assert_eq!(string_value(&output.tokens[1]).0, "α\r\n{`\t🙂");
+    assert_eq!(string_value(&output.tokens[9]).0, "}");
+    assert_eq!(string_value(&single(r#""{year}""#)).0, "{year}");
+    assert_eq!(string_value(&single(r#"```{year}\n```"#)).0, r#"{year}\n"#);
 }
 
 #[test]
@@ -672,7 +687,7 @@ fn comments_are_skipped_and_do_not_nest() {
 
 #[test]
 fn unexpected_characters_are_reported_and_skipped() {
-    let output = lex("a ` b é c \u{feff}");
+    let output = lex("a \u{7f} b é c \u{feff}");
     assert_eq!(output.diagnostics.len(), 3);
     let kinds: Vec<_> = output.tokens.iter().map(|t| t.kind.name()).collect();
     assert_eq!(kinds, vec!["IDENTIFIER", "IDENTIFIER", "IDENTIFIER", "EOF"]);

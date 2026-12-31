@@ -64,24 +64,16 @@ object SecretBytes does Closing {
     }
 
     // How many bytes.
-    size() is int {
-        native_secret.size(self.open());
-    }
+    size() is int { native_secret.size(self.open()); }
 
     // The bytes, out of their protection: the caller holds a copy that close() does not reach.
-    bytes() is @byte {
-        native_secret.export(self.open());
-    }
+    bytes() is @byte { native_secret.export(self.open()); }
 
     // The bytes as UTF-8 text, a copy too.
-    text() is string {
-        Utf8Decoded(self.bytes()).string();
-    }
+    text() is string { Utf8Decoded(self.bytes()).string(); }
 
     // Whether these are the same bytes. The time it takes does not tell where they differ.
-    matches(other is @byte) is bool {
-        ConstantTimeEqual(self.bytes(), other).matches();
-    }
+    matches(other is @byte) is bool { ConstantTimeEqual(self.bytes(), other).matches(); }
 
     // The same with text, such as a token from a request.
     matches(other is string) is bool {
@@ -94,14 +86,10 @@ object SecretBytes does Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        native_secret.closed(state);
-    }
+    closed() is bool { native_secret.closed(state); }
 
     // Overwrites the bytes.
-    close() is void {
-        native_secret.close(state);
-    }
+    close() is void { native_secret.close(state); }
 
     destroy {
         native_secret.close(state);
@@ -124,9 +112,7 @@ role Entropy {
         has origin is int = 0;
 
         bytes(size is int) is @byte {
-            (0..size).map() -> index {
-                ((index * 167 + 13) % 256).byte();
-            };
+            (0..size).map() -> index { ((index * 167 + 13) % 256).byte(); };
         }
     }
 }
@@ -162,9 +148,7 @@ object ConstantTimeEqual {
     }
 
     // Whether they are equal.
-    matches() is bool {
-        host.crypto("ct-equal", [left, right])[0].int() == 1;
-    }
+    matches() is bool { host.crypto("ct-equal", [left, right])[0].int() == 1; }
 }
 
 test "a secret compares itself in constant time" {

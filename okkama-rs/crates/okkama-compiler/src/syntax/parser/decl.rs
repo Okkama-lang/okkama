@@ -1,6 +1,7 @@
 //! Module items and object/role members.
 
 use super::{PResult, Parser};
+use crate::diagnostics::Fix;
 use crate::source::Span;
 use crate::syntax::ParseMode;
 use crate::syntax::ast::{
@@ -40,7 +41,7 @@ impl Parser<'_> {
             return Ok(Item::Cap(self.cap_declaration(true)?));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         if self.check(TokenKind::Async) && self.check_next(TokenKind::Native) {
             return Err(self.error_here("Native declarations cannot be async."));
@@ -138,11 +139,11 @@ impl Parser<'_> {
             && !self.check_async_modifier()
     }
 
-    /// `cap` is contextual: it starts a cap declaration only when followed
-    /// by another identifier (`cap Card {`, `cap Owner::Card {`).
+    /// `shows` is contextual: it starts a cap declaration only when followed
+    /// by another identifier (`shows Card {`, `shows Owner::Card {`).
     fn check_cap_declaration(&self) -> bool {
         self.check(TokenKind::Identifier)
-            && self.lexeme(self.peek()) == "cap"
+            && matches!(self.lexeme(self.peek()), "shows" | "cap")
             && self.nth(1).kind == TokenKind::Identifier
     }
 
@@ -272,10 +273,55 @@ impl Parser<'_> {
         self.consume(TokenKind::LeftBrace, "Expect \"{\" before object body.")?;
         let mut members = Vec::new();
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
-            members.push(self.object_member(owner)?);
+            if self.check_name() && self.lexeme(self.peek()) == "by" && !self.check_next(TokenKind::LeftParen) {
+                self.delegation_group(&mut members)?;
+            } else {
+                members.push(self.object_member(owner)?);
+            }
         }
         let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after object body.")?;
         Ok((members, close.span))
+    }
+
+    // Expand the listed signatures only. The ordinary delegation checker handles each one.
+    fn delegation_group(&mut self, members: &mut Vec<ObjectMember>) -> PResult<()> {
+        let start = self.advance().span;
+        let field = self.consume_member_identifier("Expect a direct field name after by.")?;
+        self.consume(TokenKind::LeftBrace, "Expect a block of delegated action signatures.")?;
+        let first = members.len();
+        if self.check(TokenKind::RightBrace) {
+            return Err(self.error_here("List at least one action signature in a delegation group."));
+        }
+        while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
+            let at = self.peek().span;
+            let visibility = if self.check_hidden_action() {
+                self.advance();
+                Visibility::Hidden
+            } else {
+                Visibility::Public
+            };
+            let signature = self.action_signature(ParamContext::Action)?;
+            let span = at.to(signature.span);
+            members.push(ObjectMember::Action(ActionDecl {
+                keyed: None,
+                is_async: signature.is_async,
+                name: signature.name,
+                params: signature.params,
+                result: signature.result,
+                visibility,
+                delegate: Some(field.clone()),
+                delegation_group: None,
+                body: Block { stmts: Vec::new(), span: self.previous().span },
+                span,
+            }));
+        }
+        let end = self.consume(TokenKind::RightBrace, "Expect a closing brace after delegated actions.")?;
+        for member in &mut members[first..] {
+            if let ObjectMember::Action(action) = member {
+                action.delegation_group = Some(start.to(end.span));
+            }
+        }
+        Ok(())
     }
 
     /// `hidden` before an action (#365) is contextual: `hidden(` is an action
@@ -320,12 +366,12 @@ impl Parser<'_> {
         }
         if self.check_cap_declaration() {
             if owner.is_none() {
-                return Err(self.error_here("Caps are only allowed inside objects."));
+                return Err(self.error_here("Declare a view inside an object or at module scope."));
             }
             return Ok(ObjectMember::Cap(self.cap_declaration(false)?));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         self.reject_native_outside_module()?;
         let token = self.peek().clone();
@@ -508,7 +554,7 @@ impl Parser<'_> {
 
     // #1586: share the diagnostic for constructors and destruction.
     fn reject_lifecycle_delegation(&self) -> PResult<()> {
-        if self.check_name() && self.lexeme(self.peek()) == "uses" {
+        if self.check_name() && matches!(self.lexeme(self.peek()), "by" | "uses") {
             return Err(self.error_here("Constructors and destruction cannot delegate. Write an explicit body."));
         }
         Ok(())
@@ -547,7 +593,7 @@ impl Parser<'_> {
             let result = self.result_spec()?;
             let body = self.block()?;
             return Ok(ActionDecl {
-                keyed: Some(Box::new((binding, key))), delegate: None, is_async, visibility,
+                keyed: Some(Box::new((binding, key))), delegation_group: None, delegate: None, is_async, visibility,
                 name, params, result, span: start.to(body.span), body,
             });
         }
@@ -557,20 +603,27 @@ impl Parser<'_> {
             "Action requires an explicit result: \"is <type>\" or \"is void\".",
         )?;
         let result = self.result_spec()?;
-        // #1586: `uses` remains an identifier everywhere except this body position.
-        let (delegate, body) = if self.check_name() && self.lexeme(self.peek()) == "uses" {
+        // #1794: `by` remains an identifier everywhere except this body position.
+        let (delegate, body) = if self.check_name() && matches!(self.lexeme(self.peek()), "by" | "uses") {
+            let legacy = self.lexeme(self.peek()) == "uses";
             let keyword = self.advance().span;
             if !in_object {
                 return Err(self.error_at_span(keyword, "Delegation is allowed only on ordinary object actions. Write an explicit body."));
             }
-            let field = self.consume_member_identifier("Expect a direct field name after \"uses\". Write an explicit body for another receiver.")?;
+            let field = self.consume_member_identifier("Expect a direct field name after \"by\". Write an explicit body for another receiver.")?;
             let end = self.consume(TokenKind::Semicolon, "Expect \";\" after the delegation field. Write an explicit body for additional logic.")?;
+            if legacy {
+                let name = &field.text;
+                return Err(self.error_at_span(keyword, &format!("Replace 'uses {name};' with 'by {name};'"))
+                    .fixed_by(Some(Fix { span: keyword, text: "by".into() })));
+            }
             (Some(field), Block { stmts: Vec::new(), span: keyword.to(end.span) })
         } else {
             (None, self.block()?)
         };
         Ok(ActionDecl {
             keyed: None,
+            delegation_group: None,
             delegate,
             is_async,
             visibility,
@@ -583,7 +636,7 @@ impl Parser<'_> {
     }
 
     /// A role signature: `async? name(params) is Result;`
-    fn action_signature(&mut self) -> PResult<ActionSignature> {
+    fn action_signature(&mut self, context: ParamContext) -> PResult<ActionSignature> {
         let start = self.peek().span;
         let is_async = if self.check_async_modifier() {
             self.advance();
@@ -592,7 +645,7 @@ impl Parser<'_> {
             false
         };
         let name = self.consume_action_name("Expect action name.")?;
-        let params = self.parameter_list(ParamContext::Signature)?;
+        let params = self.parameter_list(context)?;
         self.consume(
             TokenKind::Is,
             "Action requires an explicit result: \"is <type>\" or \"is void\".",
@@ -771,26 +824,30 @@ impl Parser<'_> {
 
     // ===== caps ==============================================================
 
-    /// `cap Name { fields }` (in an object) or `cap Owner::Name { fields }`
+    /// `shows Name { fields }` (in an object) or `shows Owner::Name { fields }`
     /// (at module scope, `external`).
     fn cap_declaration(&mut self, external: bool) -> PResult<CapDecl> {
+        if self.lexeme(self.peek()) == "cap" {
+            return Err(self.error_here("Replace 'cap' with 'shows' to declare a view.")
+                .fixed_by(Some(Fix { span: self.peek().span, text: "shows".into() })));
+        }
         let keyword = self.advance().span;
         let owner = if external {
-            // `check_cap_declaration` saw an identifier after `cap`.
+            // `check_cap_declaration` saw an identifier after `shows`.
             let token = self.advance();
             let owner = self.name_of(&token);
             self.consume(
                 TokenKind::DoubleColon,
-                "A module-level cap requires Owner::Name.",
+                "A module-level view requires Owner::Name.",
             )?;
             Some(owner)
         } else {
             None
         };
-        let name = self.consume_name("Expect cap name.")?;
+        let name = self.consume_name("Expect view name.")?;
         self.consume(
             TokenKind::LeftBrace,
-            "A cap contains only synchronous computed fields; expect \"{\".",
+            "A view contains only synchronous computed fields; expect \"{\".",
         )?;
         let previous_owner = std::mem::replace(
             &mut self.external_cap_owner,
@@ -811,10 +868,10 @@ impl Parser<'_> {
         let mut fields = Vec::new();
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
             let name =
-                self.consume_binding_name("A cap contains only synchronous computed fields.")?;
+                self.consume_binding_name("A view contains only synchronous computed fields.")?;
             self.consume(
                 TokenKind::Is,
-                "A cap field uses \"name is Type { body }\"; methods and declarations are not allowed.",
+                "A view field uses \"name is Type { body }\"; methods and declarations are not allowed.",
             )?;
             if self.check(TokenKind::Caret) {
                 return Err(self.error_here("A computed field cannot declare a successor result."));
@@ -828,7 +885,7 @@ impl Parser<'_> {
                 body,
             });
         }
-        let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after cap.")?;
+        let close = self.consume(TokenKind::RightBrace, "Expect \"}\" after view.")?;
         Ok((fields, close.span))
     }
 
@@ -862,10 +919,10 @@ impl Parser<'_> {
 
     fn role_member(&mut self) -> PResult<RoleMember> {
         if self.check_cap_declaration() {
-            return Err(self.error_here("Caps are only allowed inside objects."));
+            return Err(self.error_here("Declare a view inside an object or at module scope."));
         }
         if self.check_view_declaration() {
-            return Err(self.error_here("Object views have been removed."));
+            return Err(self.error_here("The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'."));
         }
         self.reject_native_outside_module()?;
         let token = self.peek().clone();
@@ -880,7 +937,7 @@ impl Parser<'_> {
             return Ok(RoleMember::Test(self.async_test_block()?));
         }
         if self.check_async_modifier() || self.check_name() {
-            return Ok(RoleMember::Signature(self.action_signature()?));
+            return Ok(RoleMember::Signature(self.action_signature(ParamContext::Signature)?));
         }
         let token = self.peek().clone();
         self.reject_reserved(&token)?;

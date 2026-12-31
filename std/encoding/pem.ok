@@ -76,15 +76,12 @@ object PemBlock does ByteSource {
 
     hidden malformed() is EncodingError {
         let offset = pem_invalid_offset(origin);
-        EncodingError.malformed(
-            "PEM",
-            if offset == -1 {
-                origin.length();
-            }
-            else {
-                offset;
-            }
-        );
+        EncodingError.malformed("PEM", if offset == -1 {
+            origin.length();
+        }
+        else {
+            offset;
+        });
     }
 }
 
@@ -114,9 +111,7 @@ hidden object PemCursor does Cursor<PemBlock> {
 
     PemCursor(:sources, :position);
 
-    available() is bool {
-        position < sources.size();
-    }
+    available() is bool { position < sources.size(); }
 
     item() is PemBlock {
         confirm self.available() else throw IterationEnded.ended;
@@ -134,27 +129,15 @@ test "a block gives back its label and bytes" {
     test.is(text, "-----BEGIN TEST DATA-----\nAQI=\n-----END TEST DATA-----\n");
     test.is(PemBlock(text).kind(), "TEST DATA");
     test.is(PemBlock(text).bytes(), @byte(1, 2));
-    let long is @byte = (0..100).map() -> index {
-        index.byte();
-    };
+    let long is @byte = (0..100).map() -> index { index.byte(); };
     let lines = PemEncoded("A", long).string();
-    test.is(
-        lines.split("\n").map() -> line {
-            line.length();
-        },
-        [17, 64, 64, 8, 15, 0]
-    );
+    test.is(lines.split("\n").map() -> line { line.length(); }, [17, 64, 64, 8, 15, 0]);
     test.is(PemBlock(lines.replace("\n", "\r\n")).bytes(), long);
 }
 
 test "blocks come in order, and cursors do not disturb each other" {
     let text = PemEncoded("ONE", @byte(65)).string() + "\n" + PemEncoded("TWO", @byte(66)).string();
-    test.is(
-        PemBlocks(text).map() -> block {
-            block.kind();
-        },
-        ["ONE", "TWO"]
-    );
+    test.is(PemBlocks(text).map() -> block { block.kind(); }, ["ONE", "TWO"]);
     let first = PemBlocks(text).cursor();
     let second = first.successor();
     test.is(first.item().kind(), "ONE");

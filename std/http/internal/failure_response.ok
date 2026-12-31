@@ -121,26 +121,14 @@ hidden enum FailureProbe is Error = (broken);
 test "the table answers each failure by its phase (#1270)" {
     for [0, 1, 2] -> phase {
         test.is(FailureStatus(TimedOut.elapsed, phase).code(), if phase == 0: 408 else: 503);
-        test.is(
-            FailureStatus(HttpError.message("x"), phase).code(),
-            if phase < 2: 400 else: 500
-        );
-        test.is(
-            FailureStatus(HttpError.body_limit(9), phase).code(),
-            if phase < 2: 413 else: 500
-        );
-        test.is(
-            FailureStatus(HttpError.too_many("fields"), phase).code(),
-            match phase {
-                case 0: 431;
-                case 1: 413;
-                case _: 500;
-            }
-        );
-        test.is(
-            FailureStatus(FailureProbe.broken, phase).code(),
-            if phase == 0: 400 else: 500
-        );
+        test.is(FailureStatus(HttpError.message("x"), phase).code(), if phase < 2: 400 else: 500);
+        test.is(FailureStatus(HttpError.body_limit(9), phase).code(), if phase < 2: 413 else: 500);
+        test.is(FailureStatus(HttpError.too_many("fields"), phase).code(), match phase {
+            case 0: 431;
+            case 1: 413;
+            case _: 500;
+        });
+        test.is(FailureStatus(FailureProbe.broken, phase).code(), if phase == 0: 400 else: 500);
     }
     test.is(FailureStatus(HttpServerBodyTimedOut.elapsed, 1).code(), 408);
 }

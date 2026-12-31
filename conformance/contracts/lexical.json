@@ -255,12 +255,32 @@
     },
     {
       "id": "LEX.RAW-STRINGS",
-      "title": "Triple-backtick fenced strings keep every character literally; unterminated fences and isolated backticks are errors",
+      "title": "Triple-backtick fenced strings keep every character literally and must be closed by another triple backtick",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#1",
         "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
-        "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+        "#1811"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Lexical structure"
+    },
+    {
+      "id": "LEX.INTERPOLATION",
+      "title": "Single backticks interpolate expressions once in source order with checked format specifications, escaped delimiters and ordinary string conversion",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+        "#1811"
       ],
       "status": "mandatory",
       "aspects": {

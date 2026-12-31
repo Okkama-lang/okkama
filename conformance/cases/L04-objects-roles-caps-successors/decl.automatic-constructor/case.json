@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.decl.automatic-constructor",
+  "title": "Zero and generic fields in automatic construction",
+  "purpose": "Construct a marker and infer T with and without an override of a defaulted field.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.DECL",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "OBJ.SHORTHAND",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "a\nb,b\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.1",
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Updated for automatic field constructors (#1795)",
+    "expected_basis": "The implicit all-fields list accepts no arguments for a marker and binds supplied fields by name for Box<T>."
+  },
+  "status": "mandatory"
+}

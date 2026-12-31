@@ -22,7 +22,5 @@ object CldrZoneMeta {
     }
 
     // Start, end and metazone per interval; empty for an unknown zone.
-    intervals(name is string) is @string {
-        cldr_fields("zones.intervals", name);
-    }
+    intervals(name is string) is @string { cldr_fields("zones.intervals", name); }
 }

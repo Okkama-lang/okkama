@@ -24,14 +24,10 @@ object ShortestFloat {
     }
 
     // Whether the float is negative, -0.0 included.
-    negative() is bool {
-        self.binary()[0].int() >= 128;
-    }
+    negative() is bool { self.binary()[0].int() >= 128; }
 
     // The IEEE 754 binary64 bytes, most significant first.
-    hidden binary() is @byte {
-        FloatBytes(origin).bytes();
-    }
+    hidden binary() is @byte { FloatBytes(origin).bytes(); }
 
     // The magnitude's bits: the binary64 pattern without its sign.
     hidden bits() is int {
@@ -104,9 +100,7 @@ hidden object Binary64RoundingInterval {
         }
     }
 
-    upper() is BigRational {
-        self.ratio(2 * coefficient + 1, shift - 1);
-    }
+    upper() is BigRational { self.ratio(2 * coefficient + 1, shift - 1); }
 
     // numerator · 2^power, exactly.
     hidden ratio(numerator is int, power is int) is BigRational {

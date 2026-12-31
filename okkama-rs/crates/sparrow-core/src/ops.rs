@@ -2938,6 +2938,10 @@ pub(crate) fn str_fn(runtime: &mut Runtime, op: StrFn, args: Vec<Word>) -> Outco
             let found = if op == StrFn::Find { strings::find(text, part) } else { strings::find_last(text, part) };
             Ok(runtime.heap.int(found.map_or(-1, |index| index as i64)))
         }
+        StrFn::Format => {
+            let formatted = okkama_runtime_core::interpolation::format(text, runtime.heap.text(args[1]))?;
+            Ok(runtime.text_new(&formatted))
+        }
         StrFn::StartsWith => Ok(bool_word(text.starts_with(runtime.heap.text(args[1])))),
         StrFn::EndsWith => Ok(bool_word(text.ends_with(runtime.heap.text(args[1])))),
         StrFn::TrimStart | StrFn::TrimEnd | StrFn::Lower | StrFn::Upper => {

@@ -58,10 +58,8 @@ object WebSocketMessage {
     }
 
     // Which of the two it is.
-    cap Message {
-        kind is WebSocketMessageKind {
-            kind;
-        }
+    shows Message {
+        kind is WebSocketMessageKind { kind; }
     }
 
     // The text; WebSocketError.binary for a binary message.
@@ -76,9 +74,7 @@ object WebSocketMessage {
     }
 
     // The text read as JSON; WebSocketError.binary for a binary message.
-    json() is Json {
-        ParsedJson(self.text()).root();
-    }
+    json() is Json { ParsedJson(self.text()).root(); }
 }
 
 // How large messages and frames may be, and how many wait.
@@ -108,18 +104,12 @@ object WebSocketLimits {
     }
 
     // The limits.
-    cap Limits {
-        message_bytes is int {
-            message_bytes;
-        }
+    shows Limits {
+        message_bytes is int { message_bytes; }
 
-        frame_bytes is int {
-            frame_bytes;
-        }
+        frame_bytes is int { frame_bytes; }
 
-        queue is int {
-            queue;
-        }
+        queue is int { queue; }
     }
 }
 
@@ -142,19 +132,13 @@ object WebSocketProtocols {
     }
 
     // The names, in order.
-    items() is @string {
-        names;
-    }
+    items() is @string { names; }
 
     // Whether name is one of them.
-    has(name is string) is bool {
-        names.contains(name);
-    }
+    has(name is string) is bool { names.contains(name); }
 
     // As a header field lists them: "chat.v2, chat.v1".
-    string() is string {
-        names.join(", ");
-    }
+    string() is string { names.join(", "); }
 }
 
 // An open WebSocket connection:

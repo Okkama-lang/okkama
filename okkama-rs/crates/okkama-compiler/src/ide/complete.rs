@@ -264,7 +264,7 @@ impl Context {
                 }
                 None => Context::Plain,
             },
-            b'"' => Context::Member {
+            b'"' | b'`' => Context::Member {
                 anchor: ((end - 1) as u32, end as u32),
                 literal: true,
             },
@@ -477,7 +477,7 @@ impl Inspection {
         }
         let scope = scope_offset(analyzed, text, end as u32);
         match bytes[end - 1] {
-            b'"' => Some("string".to_string()),
+            b'"' | b'`' => Some("string".to_string()),
             b']' => {
                 let open = matching_open(bytes, end - 1, b'[', b']')?;
                 let collection = self.infer(analyzed, text, open, depth + 1)?;
@@ -830,10 +830,17 @@ impl Inspection {
         let mut depth = 0usize;
         let mut commas = Vec::new();
         use crate::syntax::{lexer, token::TokenKind};
-        let tokens = lexer::lex(&text[..offset]).tokens;
+        let tokens = lexer::lex(text.get(..offset)?).tokens;
         let mut open = None;
+        // #1811: a completed backtick literal is one argument. Inside a substitution
+        // the closing backtick is still ahead, so a nested call is visible normally.
+        let mut literals = 0usize;
         for token in tokens.iter().rev() {
             match token.kind {
+                TokenKind::InterpolationEnd => literals += 1,
+                TokenKind::InterpolationStart if literals > 0 => literals -= 1,
+                _ if literals > 0 => continue,
+                TokenKind::InterpolationStart => return None,
                 TokenKind::RightParen | TokenKind::RightBracket => depth += 1,
                 TokenKind::LeftParen | TokenKind::LeftBracket if depth > 0 => depth -= 1,
                 TokenKind::LeftParen => { open = Some(token.span.start as usize); break; }
@@ -924,13 +931,13 @@ impl Inspection {
         } else { candidates.retain(|candidate| !candidate.contains("(=> ")); }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();
         wanted.extend(arg_name(&current));
+        let prefix = before.iter().take_while(|arg| arg.is_none()).count();
         let label = candidates
             .iter()
             .find(|label| {
                 let params = parameters(label);
-                wanted
-                    .iter()
-                    .all(|name| params.iter().any(|param| param_name(param) == Some(*name)))
+                (prefix == 0 || (prefix < params.len() && !params[0].starts_with(':')))
+                    && wanted.iter().all(|name| params.iter().skip(prefix).any(|param| param_name(param) == Some(*name)))
             })
             .or_else(|| candidates.first())?
             .clone();
@@ -1039,32 +1046,37 @@ impl CallSite {
                 .position(|param| *param == name)
                 .unwrap_or(position);
         }
-        if before.is_empty() || before.iter().any(Option::is_none) {
+        if before.is_empty() {
             return position;
         }
+        let prefix = before.iter().take_while(|arg| arg.is_none()).count();
         let typed = self.current.trim();
         let free = |param: &&str| !before.iter().flatten().any(|name| name == param);
-        names
-            .iter()
-            .position(|param| free(param) && param.starts_with(typed))
-            .or_else(|| names.iter().position(free))
-            .unwrap_or(position)
+        let remaining = names.iter().skip(prefix);
+        remaining.clone().position(|param| free(param) && param.starts_with(typed))
+            .or_else(|| remaining.clone().position(free))
+            .map_or(position, |index| prefix + index)
     }
 
-    /// `name:` для параметров, ещё не названных в вызове; в позиционном
-    /// вызове (уже есть позиционный аргумент) — ничего: смешивать нельзя.
+    /// Offer only parameters left unbound by both forms of argument.
     fn argument_names(&self) -> Vec<Completion> {
         let Some(names) = self.names() else {
             return Vec::new();
         };
         let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
-        if self.before[key.min(self.before.len())..].iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
+        let before = &self.before[key.min(self.before.len())..];
+        let prefix = before.iter().take_while(|arg| arg.is_none()).count();
+        if !self.current.trim().bytes().all(is_ident)
+            || before[prefix..].iter().any(Option::is_none)
+            || (prefix > 0 && self.params.first().is_some_and(|p| p.starts_with(':')))
+        {
             return Vec::new();
         }
         names
             .iter()
             .zip(self.params.iter().filter(|param| !param.starts_with("=>")))
-            .filter(|(name, _)| !self.before.iter().flatten().any(|used| used == *name))
+            .skip(prefix)
+            .filter(|(name, _)| !before.iter().flatten().any(|used| used == *name))
             .map(|(name, param)| Completion {
                 label: format!("{name}:"),
                 kind: CompletionKind::Argument,
@@ -1089,6 +1101,10 @@ fn param_name(param: &str) -> Option<&str> {
 /// Имя именованного аргумента `zip: 12345` (без значения — тоже).
 fn arg_name(arg: &str) -> Option<&str> {
     let arg = arg.trim_start();
+    if let Some(short) = arg.strip_prefix(':') {
+        let name = short.trim();
+        return (!name.is_empty() && name.bytes().all(is_ident)).then_some(name);
+    }
     let end = arg.bytes().take_while(|byte| is_ident(*byte)).count();
     let (name, rest) = arg.split_at(end);
     let first = name.bytes().next()?;
@@ -1122,7 +1138,7 @@ pub fn keywords() -> Vec<Completion> {
         "let", "if", "else", "match", "case", "for", "loop", "return", "confirm", "throw", "try",
         "catch", "defer", "await", "async", "spawn", "panic", "next", "last", "true", "false",
         "is", "object", "role", "enum", "has", "does", "import", "take", "module", "test",
-        "native", "hidden", "destroy", "cap", "void", "as", "fake", "const", "self", "once",
+        "native", "hidden", "destroy", "shows", "void", "as", "fake", "const", "self", "once",
     ]
     .iter()
     .map(|word| keyword(word))

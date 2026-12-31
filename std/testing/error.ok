@@ -26,14 +26,10 @@ object AnyErrorMatching does ErrorMatching {
     AnyErrorMatching();
 
     // true.
-    match(origin is Error) is bool {
-        true;
-    }
+    match(origin is Error) is bool { true; }
 
     // `any error`.
-    description() is string {
-        "any typed Error";
-    }
+    description() is string { "any typed Error"; }
 }
 
 // An error whose text is exactly a string.
@@ -46,14 +42,10 @@ object ErrorTextMatching does ErrorMatching {
     }
 
     // Whether origin's text is it.
-    match(origin is Error) is bool {
-        origin.text() == expected;
-    }
+    match(origin is Error) is bool { origin.text() == expected; }
 
     // What it expects.
-    description() is string {
-        "error text " + expected;
-    }
+    description() is string { "error text " + expected; }
 }
 
 // An error whose text has a match of a pattern.
@@ -66,14 +58,10 @@ object ErrorRegexMatching does ErrorMatching {
     }
 
     // Whether pattern is found in origin's text.
-    match(origin is Error) is bool {
-        RegexMatches(origin: origin.text(), regex: pattern).found();
-    }
+    match(origin is Error) is bool { RegexMatches(origin: origin.text(), regex: pattern).found(); }
 
     // What it expects.
-    description() is string {
-        "error matching " + pattern::Source::expression;
-    }
+    description() is string { "error matching " + pattern::Source::expression; }
 }
 
 // Code that should throw.

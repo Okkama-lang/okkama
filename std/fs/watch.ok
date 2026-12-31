@@ -48,22 +48,16 @@ object FileEvent {
     }
 
     // The path that changed.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // What happened to the path.
-    cap Change {
+    shows Change {
         // The kind of the change.
-        kind is FileEventKind {
-            change;
-        }
+        kind is FileEventKind { change; }
     }
 
     // Where a renamed file was before; none for the other changes.
-    previous() is Maybe<Path> {
-        previous;
-    }
+    previous() is Maybe<Path> { previous; }
 }
 
 // Watches a file, or a directory and its immediate children, for changes.
@@ -107,18 +101,10 @@ object FileWatch does Closing {
         };
         let name is string = details["kind"];
         let kind is FileEventKind = match name {
-            case "created" {
-                FileEventKind.created;
-            }
-            case "modified" {
-                FileEventKind.modified;
-            }
-            case "removed" {
-                FileEventKind.removed;
-            }
-            case "renamed" {
-                FileEventKind.renamed;
-            }
+            case "created" { FileEventKind.created; }
+            case "modified" { FileEventKind.modified; }
+            case "removed" { FileEventKind.removed; }
+            case "renamed" { FileEventKind.renamed; }
             else {
                 throw FileError.failed(
                     location,
@@ -140,9 +126,7 @@ object FileWatch does Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        file_watch_closed(state);
-    }
+    closed() is bool { file_watch_closed(state); }
 
     // Stops watching.
     close() is void {

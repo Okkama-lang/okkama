@@ -5,7 +5,7 @@ object Post {
 
     Post(:title, :url);
 
-    cap Card {
+    shows Card {
         title is string {
             title;
         }

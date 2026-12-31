@@ -31,77 +31,39 @@ object Charset {
     // The charset name means; one that is not known is EncodingError.unknown.
     Charset(name is string) {
         label = match name.lower().replace("-", "").replace("_", "") {
-            case "utf8" {
-                "UTF-8";
-            }
-            case "usascii", "ascii" {
-                "US-ASCII";
-            }
-            case "iso88591", "latin1", "l1" {
-                "ISO-8859-1";
-            }
-            case "utf16be" {
-                "UTF-16BE";
-            }
-            case "utf16le" {
-                "UTF-16LE";
-            }
-            case "utf32be" {
-                "UTF-32BE";
-            }
-            case "utf32le" {
-                "UTF-32LE";
-            }
-            else {
-                throw EncodingError.unknown(name);
-            }
+            case "utf8" { "UTF-8"; }
+            case "usascii", "ascii" { "US-ASCII"; }
+            case "iso88591", "latin1", "l1" { "ISO-8859-1"; }
+            case "utf16be" { "UTF-16BE"; }
+            case "utf16le" { "UTF-16LE"; }
+            case "utf32be" { "UTF-32BE"; }
+            case "utf32le" { "UTF-32LE"; }
+            else { throw EncodingError.unknown(name); }
         };
     }
 
     // The name as IANA registers it, such as "UTF-8".
-    name() is string {
-        label;
-    }
+    name() is string { label; }
 
     // text in the charset.
     encoded(text is string) is @byte {
         match label {
-            case "UTF-8" {
-                Utf8Encoded(text).bytes();
-            }
-            case "US-ASCII" {
-                AsciiEncoded(text).bytes();
-            }
-            case "ISO-8859-1" {
-                Latin1Encoded(text).bytes();
-            }
-            case "UTF-16BE", "UTF-16LE" {
-                Utf16Encoded(text, self.order()).bytes();
-            }
-            else {
-                Utf32Encoded(text, self.order()).bytes();
-            }
+            case "UTF-8" { Utf8Encoded(text).bytes(); }
+            case "US-ASCII" { AsciiEncoded(text).bytes(); }
+            case "ISO-8859-1" { Latin1Encoded(text).bytes(); }
+            case "UTF-16BE", "UTF-16LE" { Utf16Encoded(text, self.order()).bytes(); }
+            else { Utf32Encoded(text, self.order()).bytes(); }
         }
     }
 
     // The text of bytes in the charset.
     decoded(bytes is @byte) is string {
         match label {
-            case "UTF-8" {
-                Utf8Decoded(bytes).string();
-            }
-            case "US-ASCII" {
-                AsciiDecoded(bytes).string();
-            }
-            case "ISO-8859-1" {
-                Latin1Decoded(bytes).string();
-            }
-            case "UTF-16BE", "UTF-16LE" {
-                Utf16Decoded(bytes, self.order()).string();
-            }
-            else {
-                Utf32Decoded(bytes, self.order()).string();
-            }
+            case "UTF-8" { Utf8Decoded(bytes).string(); }
+            case "US-ASCII" { AsciiDecoded(bytes).string(); }
+            case "ISO-8859-1" { Latin1Decoded(bytes).string(); }
+            case "UTF-16BE", "UTF-16LE" { Utf16Decoded(bytes, self.order()).string(); }
+            else { Utf32Decoded(bytes, self.order()).string(); }
         }
     }
 
@@ -185,9 +147,7 @@ object Latin1Decoded {
     }
 
     // The text.
-    string() is string {
-        latin1_decode(origin);
-    }
+    string() is string { latin1_decode(origin); }
 }
 
 test "ascii round-trips and refuses everything above 127" {

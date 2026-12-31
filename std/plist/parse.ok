@@ -53,9 +53,7 @@ object ParsedPlist {
     // The root as a dictionary, read like json (#141):
     // ParsedPlist(bytes).dictionary().text("CFBundleIdentifier"). A root of
     // another kind is PlistKindMismatch.
-    dictionary() is PlistDictionary {
-        PlistDictionary(PlistMember("", self.root())).get("");
-    }
+    dictionary() is PlistDictionary { PlistDictionary(PlistMember("", self.root())).get(""); }
 
     // The root value; InvalidPlist says where the bytes are wrong.
     root() is PlistValue {
@@ -74,7 +72,8 @@ object ParsedPlist {
                 origin: origin,
                 maximum_nodes: maximum_nodes,
                 maximum_depth: maximum_depth
-            ).root();
+            )
+                .root();
         }
         let bom = origin.size() >= 3 && origin.slice(0, 3) == [byte(239), byte(187), byte(191)];
         let base = if bom {
@@ -94,7 +93,8 @@ object ParsedPlist {
             base: base,
             maximum_nodes: maximum_nodes,
             maximum_depth: maximum_depth
-        ).root();
+        )
+            .root();
     }
 }
 
@@ -121,9 +121,7 @@ hidden object PlistParsedItems<T> {
     }
 
     reversed() is @T {
-        let values is @T = origin.map() -> value {
-            value;
-        };
+        let values is @T = origin.map() -> value { value; };
         values;
     }
 }
@@ -138,17 +136,11 @@ hidden object PlistParsedNode {
         self.nodes = nodes;
     }
 
-    plist() is PlistValue {
-        origin;
-    }
+    plist() is PlistValue { origin; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
-    nodes() is int {
-        nodes;
-    }
+    nodes() is int { nodes; }
 }
 
 hidden object PlistParsePosition {
@@ -159,13 +151,9 @@ hidden object PlistParsePosition {
         used = 0;
     }
 
-    at() is int {
-        at;
-    }
+    at() is int { at; }
 
-    used() is int {
-        used;
-    }
+    used() is int { used; }
 
     following(end is int, nodes is int) is ^PlistParsePosition {
         ^at = end;
@@ -186,9 +174,7 @@ object PlistXmlSource {
     }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // An InvalidPlist at an offset.
     failure(at is int, reason is string) is InvalidPlist {
@@ -381,21 +367,11 @@ object PlistXmlSource {
                 let end = index + 1 + semicolon;
                 let entity = text.slice(index + 1, end);
                 let value = match entity {
-                    case "amp" {
-                        "&";
-                    }
-                    case "lt" {
-                        "<";
-                    }
-                    case "gt" {
-                        ">";
-                    }
-                    case "quot" {
-                        "\"";
-                    }
-                    case "apos" {
-                        "'";
-                    }
+                    case "amp" { "&"; }
+                    case "lt" { "<"; }
+                    case "gt" { ">"; }
+                    case "quot" { "\""; }
+                    case "apos" { "'"; }
                     else {
                         confirm entity.length() > 1 && entity.starts_with("#")
                             else throw self.failure(at + index, "unknown entity");
@@ -417,17 +393,11 @@ object PlistXmlSource {
                         let scalar = (start..entity.length()).reduce(0) -> value, position {
                             let digit = entity.slice(position, position + 1)
                                 .replace("A", "a")
-                                .replace(
-                                    "B",
-                                    "b"
-                                )
+                                .replace("B", "b")
                                 .replace("C", "c")
                                 .replace("D", "d")
                                 .replace("E", "e")
-                                .replace(
-                                    "F",
-                                    "f"
-                                );
+                                .replace("F", "f");
                             let split = alphabet.split(digit);
                             confirm split.size() == 2 && value <= 1114111
                                 else throw self.failure(at + index, "invalid character reference");
@@ -435,8 +405,7 @@ object PlistXmlSource {
                         };
                         confirm PlistXmlCharacter(scalar).valid()
                             else throw self.failure(at + index, "invalid character reference");
-                        Utf32Decoded(IntegerBytes(scalar, 4)
-                            .bytes()).string();
+                        Utf32Decoded(IntegerBytes(scalar, 4).bytes()).string();
                     }
                 };
                 pieces = pieces.following(value);
@@ -444,9 +413,8 @@ object PlistXmlSource {
             }
         }
         let reversed is @string = pieces.reversed();
-        let ordered is @string = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - index - 1];
-        };
+        let ordered is @string = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - index - 1]; };
         ordered.join("");
     }
 }
@@ -485,9 +453,7 @@ object PlistXmlText {
 
     // The text's character codes, once (#171).
     hidden codes() is @int {
-        once let found is @int = origin.characters().map() -> character {
-            character.code();
-        };
+        once let found is @int = origin.characters().map() -> character { character.code(); };
         found;
     }
 
@@ -518,9 +484,7 @@ object PlistXmlText {
             .replace("\n", " ")
             .replace("\t", " ")
             .split(" ")
-            .filter() -> word {
-                word != "";
-            };
+            .filter() -> word { word != ""; };
         words.join(" ");
     }
 }
@@ -539,24 +503,16 @@ object PlistXmlToken {
     }
 
     // Its kind.
-    kind() is string {
-        category;
-    }
+    kind() is string { category; }
 
     // Its text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Where it starts.
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
     // Where it ends.
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 // Internal XML grammar. Every element consumes one bounded subtree; dictionaries
@@ -580,7 +536,8 @@ hidden object PlistXmlEvents {
             origin: source,
             maximum_depth: maximum_depth + 2,
             maximum_events: (maximum_nodes + 2) * 8 + 16
-        ).events();
+        )
+            .events();
         state = events;
         count = events.count();
     }
@@ -651,9 +608,8 @@ hidden object PlistXmlEvents {
             }
             if name == "dict" {
                 let reversed is @PlistMember = members.reversed();
-                let ordered is @PlistMember = (0..reversed.size()).map() -> index {
-                    reversed[reversed.size() - index - 1];
-                };
+                let ordered is @PlistMember = (0..reversed.size())
+                    .map() -> index { reversed[reversed.size() - index - 1]; };
                 return PlistParsedNode(
                     value: PlistDictionary(ordered, maximum_nodes),
                     end: cursor.at(),
@@ -684,9 +640,7 @@ hidden object PlistXmlEvents {
         let scalar = PlistXmlText(text).stripped();
         let value is PlistValue = try {
             match name {
-                case "string" {
-                    PlistString(text);
-                }
+                case "string" { PlistString(text); }
                 case "true", "false" {
                     confirm text == "" else throw self.failure(token, "boolean must be empty");
                     PlistBoolean(name == "true");
@@ -703,17 +657,16 @@ hidden object PlistXmlEvents {
                         scalar;
                     })).int());
                 }
-                case "real" {
-                    PlistReal(PlistDecimalReal(scalar).float());
-                }
+                case "real" { PlistReal(PlistDecimalReal(scalar).float()); }
                 case "data" {
                     PlistData(
                         Base64Decoded(
-                            text.replace(" ", "").replace("\t", "").replace("\n", "").replace(
-                                "\r",
-                                ""
-                            )
-                        ).bytes()
+                            text.replace(" ", "")
+                                .replace("\t", "")
+                                .replace("\n", "")
+                                .replace("\r", "")
+                        )
+                            .bytes()
                     );
                 }
                 case "date" {
@@ -722,9 +675,7 @@ hidden object PlistXmlEvents {
                         else throw self.failure(token, "UTC date required");
                     PlistDate(Rfc3339(scalar).instant());
                 }
-                else {
-                    throw self.failure(token, "unknown plist scalar");
-                }
+                else { throw self.failure(token, "unknown plist scalar"); }
             }
         }
         catch InvalidPlist.located(_offset, reason) {
@@ -746,9 +697,8 @@ hidden object PlistXmlEvents {
             let kind = state.kind(at);
             if kind == 1 {
                 let reversed is @string = pieces.reversed();
-                let ordered is @string = (0..reversed.size()).map() -> index {
-                    reversed[reversed.size() - index - 1];
-                };
+                let ordered is @string = (0..reversed.size())
+                    .map() -> index { reversed[reversed.size() - index - 1]; };
                 return PlistXmlContent(text: ordered.join(""), end: at + 1);
             }
             confirm kind != 0 else throw self.failure(at, "invalid scalar content");
@@ -802,13 +752,9 @@ hidden object PlistXmlContent {
         self.end = end;
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 // Exact decimal-to-rational preparation avoids intermediate float overflow.
@@ -907,13 +853,9 @@ hidden object PlistBinaryExtent {
         self.position = position;
     }
 
-    count() is int {
-        count;
-    }
+    count() is int { count; }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 }
 
 hidden object PlistBinaryDocument {
@@ -992,9 +934,7 @@ hidden object PlistBinaryDocument {
         let marker = bytes.uint(start + 1, 1, end, 255);
         confirm marker >= 16 && marker <= 19
             else throw InvalidPlist.located(start + 1, "invalid extended length marker");
-        let width = (0..(marker - 16)).reduce(1) -> size, index {
-            size * 2;
-        };
+        let width = (0..(marker - 16)).reduce(1) -> size, index { size * 2; };
         let count = bytes.uint(start + 2, width, end, origin.size());
         PlistBinaryExtent(count: count, position: start + 2 + width);
     }
@@ -1042,9 +982,7 @@ hidden object PlistBinaryDocument {
     }
 
     hidden integer(payload is @byte, signed is bool) is int {
-        let value = payload.reduce((0)) -> number, part {
-            ((number * 256) + (part.int()));
-        };
+        let value = payload.reduce((0)) -> number, part { ((number * 256) + (part.int())); };
         if signed && payload[0].int() >= 128 {
             (value - BoundedPower(base: 256).int(payload.size(), 129));
         }
@@ -1120,9 +1058,8 @@ hidden object PlistBinaryDocument {
             }
             if category == 13 {
                 let reversed is @PlistMember = members.reversed();
-                let ordered is @PlistMember = (0..reversed.size()).map() -> item {
-                    reversed[reversed.size() - item - 1];
-                };
+                let ordered is @PlistMember = (0..reversed.size())
+                    .map() -> item { reversed[reversed.size() - item - 1]; };
                 return PlistParsedNode(
                     value: PlistDictionary(ordered, maximum_nodes),
                     end: end,
@@ -1148,9 +1085,7 @@ hidden object PlistBinaryDocument {
                 if category == 1 {
                     confirm marker <= 20
                         else throw InvalidPlist.located(start, "unsupported integer width");
-                    let width = (0..(marker - 16)).reduce(1) -> size, item {
-                        size * 2;
-                    };
+                    let width = (0..(marker - 16)).reduce(1) -> size, item { size * 2; };
                     PlistInteger(self.integer(bytes.span(start + 1, width, end), width >= 8));
                 }
                 else {
@@ -1241,7 +1176,8 @@ test "plist parser rejects empty and truncated inputs with byte diagnostics" {
                     byte(48),
                     byte(48)
                 ]
-            ).root();
+            )
+                .root();
             -1;
         }
         catch InvalidPlist.located(offset, _) {
@@ -1297,7 +1233,9 @@ test "plist parser recognizes both wire formats" {
                 byte(116),
                 byte(62)
             ]
-        ).root().kind(),
+        )
+            .root()
+            .kind(),
         ParsedPlist(
             [
                 byte(98),
@@ -1343,7 +1281,9 @@ test "plist parser recognizes both wire formats" {
                 byte(0),
                 byte(9)
             ]
-        ).root().kind()
+        )
+            .root()
+            .kind()
     );
 }
 
@@ -1376,15 +1316,13 @@ test "XML plist text decodes references and line breaks and scans for delimiters
     }
     test.is(source.text_end(3), 6);
     test.is(source.checked("ok чай", 0), "ok чай");
-    test.ok(
-        try {
-            source.checked("bad" + 1.char().string(), 0);
-            false;
-        }
-        catch e is InvalidPlist {
-            true;
-        }
-    );
+    test.ok(try {
+        source.checked("bad" + 1.char().string(), 0);
+        false;
+    }
+    catch e is InvalidPlist {
+        true;
+    });
     test.is(PlistXmlText(" \t x y \r\n").stripped(), "x y");
 }
 
@@ -1409,9 +1347,8 @@ test "a plist dictionary reads like json (#141)" {
     test.is(info.date("Built").unix_duration().nanoseconds(), 1794564000000000000);
     test.is(info.texts("Tags"), ["a", "b"]);
     test.is(info.get("Window").int("Width"), 800);
-    let names is @string = info.dictionaries("Documents").map() -> document {
-        document.text("Name");
-    };
+    let names is @string = info.dictionaries("Documents")
+        .map() -> document { document.text("Name"); };
     test.is(names, ["Text"]);
     test.is(info.maybe("Hidden").boolean() else false, false);
     test.is(info.maybe("LSUIElement").boolean() else false, true);

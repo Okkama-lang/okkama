@@ -122,9 +122,7 @@ hidden object Http2Section {
     // before all fields.
     only(names is @string) is void {
         confirm origin.size() <= 128 + names.size() else throw HttpError.too_many("fields");
-        let size is int = origin.reduce(0) -> sum, field {
-            sum + field.size();
-        };
+        let size is int = origin.reduce(0) -> sum, field { sum + field.size(); };
         confirm size <= limits::Limits::header_bytes
             else throw HttpError.too_many("bytes of a head");
         let empty is @string = [];
@@ -170,22 +168,13 @@ hidden object Http2Section {
                 else throw HttpError.too_many("bytes of a line");
             !field::Field::name.starts_with(":");
         };
-        let crumbs is @HpackField = fields.filter() -> field {
-            field::Field::name == "cookie";
-        };
+        let crumbs is @HpackField = fields.filter() -> field { field::Field::name == "cookie"; };
         if crumbs.size() < 2 {
-            return Headers(fields.map() -> field {
-                self.header(field, request);
-            });
+            return Headers(fields.map() -> field { self.header(field, request); });
         }
-        let rest is @Header = (fields.filter() -> field {
-            field::Field::name != "cookie";
-        }).map() -> field {
-            self.header(field, request);
-        };
-        let pieces is @string = crumbs.map() -> field {
-            field::Field::value;
-        };
+        let rest is @Header = (fields.filter() -> field { field::Field::name != "cookie"; })
+            .map() -> field { self.header(field, request); };
+        let pieces is @string = crumbs.map() -> field { field::Field::value; };
         let cookie = pieces.join("; ");
         confirm cookie.length() + 8 <= most else throw HttpError.too_many("bytes of a line");
         Headers(rest + [Header(name: "cookie", value: cookie)]);
@@ -250,9 +239,7 @@ object Http2HeadFields {
     // Its fields, without those about the connection. HttpError.too_many beyond limit bytes, counted as RFC 9113 §6.5.2 does.
     fields(limit is int = 65536) is @HpackField {
         let nominated is @string = if headers.has("Connection") {
-            headers.list("Connection").map() -> name {
-                name.lower();
-            };
+            headers.list("Connection").map() -> name { name.lower(); };
         }
         else {
             [];
@@ -266,9 +253,7 @@ object Http2HeadFields {
         let fields is @HpackField = start + carried.map() -> field {
             HpackField(field.lowercase(), field.value());
         };
-        let size is int = fields.reduce(0) -> sum, field {
-            sum + field.size();
-        };
+        let size is int = fields.reduce(0) -> sum, field { sum + field.size(); };
         confirm size <= limit else throw HttpError.too_many("bytes of a head");
         fields;
     }
@@ -288,9 +273,7 @@ hidden object HeadTesting {
 
     // fields as text.
     text(fields is @HpackField) is @string {
-        fields.map() -> field {
-            field::Field::name + ": " + field::Field::value;
-        };
+        fields.map() -> field { field::Field::name + ": " + field::Field::value; };
     }
 }
 
@@ -303,7 +286,8 @@ test "a request is its pseudo-fields and its fields, with the host in Host" {
         ":path: /a?b=1",
         "accept: */*",
         "te: trailers"
-    ).request();
+    )
+        .request();
     test.is(head::Head::method, Method.get);
     test.is(head::Head::target.path(), "/a");
     test.is(head::Head::target.query(), Maybe.some("b=1"));
@@ -320,22 +304,25 @@ test "a request is its pseudo-fields and its fields, with the host in Host" {
         ":authority: A",
         ":path: /",
         "host: a:80"
-    ).request();
+    )
+        .request();
     test.is(both::Head::headers.values("Host"), ["a:80"]);
     let tunnel = testing.head(":method: CONNECT", ":authority: example.com:443").request();
     test.is(tunnel::Head::target.string(), "example.com:443");
 }
 
 test "the pieces of a cookie are one field" {
-    let head = HeadTesting().head(
-        ":method: GET",
-        ":scheme: https",
-        ":authority: a",
-        ":path: /",
-        "cookie: a=1",
-        "accept: */*",
-        "cookie: b=2"
-    ).request();
+    let head = HeadTesting()
+        .head(
+            ":method: GET",
+            ":scheme: https",
+            ":authority: a",
+            ":path: /",
+            "cookie: a=1",
+            "accept: */*",
+            "cookie: b=2"
+        )
+        .request();
     test.is(head::Head::headers.values("Cookie"), ["a=1; b=2"]);
 }
 
@@ -397,9 +384,7 @@ test "a line that is too long is told from a malformed one" {
             .request();
     };
     test.throws(HttpError) {
-        Http2Head(fields + (0..129).map() -> _each {
-            HpackField("a", "1");
-        }).request();
+        Http2Head(fields + (0..129).map() -> _each { HpackField("a", "1"); }).request();
     };
     test.is(
         try {
@@ -473,15 +458,18 @@ test "a head goes out in lowercase and without the fields of a connection" {
         Http2HeadFields(head, "https").fields(100);
     };
     test.is(
-        testing.text(Http2HeadFields(
-            ResponseHead(
-                status: StatusCode(200).status(),
-                headers: Headers(
-                    Header(name: "Content-Type", value: "a/b"),
-                    Header(name: "TE", value: "trailers")
+        testing.text(
+            Http2HeadFields(
+                ResponseHead(
+                    status: StatusCode(200).status(),
+                    headers: Headers(
+                        Header(name: "Content-Type", value: "a/b"),
+                        Header(name: "TE", value: "trailers")
+                    )
                 )
             )
-        ).fields()),
+                .fields()
+        ),
         [":status: 200", "content-type: a/b"]
     );
     test.throws(HttpError) {

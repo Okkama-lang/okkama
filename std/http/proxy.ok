@@ -46,9 +46,7 @@ object NoProxy does Proxying {
     NoProxy();
 
     // none.
-    proxy(url is UrlParts) is Maybe<Proxy> {
-        Maybe<Proxy>.none;
-    }
+    proxy(url is UrlParts) is Maybe<Proxy> { Maybe<Proxy>.none; }
 }
 
 // An HTTP proxy, for every URL.
@@ -76,20 +74,14 @@ object Proxy does Proxying {
     }
 
     // This one.
-    proxy(url is UrlParts) is Maybe<Proxy> {
-        Maybe.some(self);
-    }
+    proxy(url is UrlParts) is Maybe<Proxy> { Maybe.some(self); }
 
     // The fields that the proxy gets with a request: Proxy-Authorization, or none.
-    fields() is Headers {
-        fields;
-    }
+    fields() is Headers { fields; }
 
     // Where it is, without a user name and a password.
-    cap Proxy {
-        url is UrlParts {
-            url;
-        }
+    shows Proxy {
+        url is UrlParts { url; }
     }
 }
 
@@ -135,9 +127,7 @@ hidden object ProxyUrl {
                 let password = self.decoded(parts.slice(1, parts.size()).join(":"));
                 Headers(BasicAuthorization(username, password).proxy_header());
             }
-            else {
-                Headers();
-            }
+            else { Headers(); }
         }
     }
 
@@ -186,9 +176,7 @@ object EnvironmentProxy does Proxying {
     }
 
     hidden direct(url is UrlParts) is bool {
-        match direct.find() -> rule {
-            rule.includes(url);
-        } {
+        match direct.find() -> rule { rule.includes(url); } {
             case Maybe.some(_): true;
             case _: false;
         }
@@ -205,9 +193,7 @@ hidden object ProxyVariables {
     // The value of the first of names that is set.
     text(names is ...string) is Maybe<string> {
         let every is @string = names...;
-        match every.find() -> name {
-            environment.membership(name);
-        } {
+        match every.find() -> name { environment.membership(name); } {
             case Maybe.some(name): Maybe.some(environment.text(name).trim());
             case _: Maybe<string>.none;
         }
@@ -241,9 +227,9 @@ hidden object ProxyVariables {
 
     direct() is @DirectRule {
         let text = self.text("no_proxy", "NO_PROXY") else "";
-        let entries is @string = (text =~ s/[ \t]+/,/g).split(",").filter() -> entry {
-            entry != "";
-        };
+        let entries is @string = (text =~ s/[ \t]+/,/g)
+            .split(",")
+            .filter() -> entry { entry != ""; };
         entries.map() -> entry {
             try {
                 DirectRule(entry);
@@ -285,9 +271,7 @@ hidden object DirectRule {
         };
         let kind = url.host_kind();
         match rule {
-            case Direct.everything {
-                true;
-            }
+            case Direct.everything { true; }
             case Direct.network(range) {
                 kind == UrlHostKind.address && range.membership(url.host_address());
             }

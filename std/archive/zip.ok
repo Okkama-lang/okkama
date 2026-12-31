@@ -110,31 +110,19 @@ object ParsedZip {
     }
 
     // Everything in it, in the order of its list.
-    entries() is @ArchiveEntry {
-        self.members().map() -> member {
-            member;
-        };
-    }
+    entries() is @ArchiveEntry { self.members().map() -> member { member; }; }
 
     // Whether it has an entry at path.
-    has(path is string) is bool {
-        self.places().has(path);
-    }
+    has(path is string) is bool { self.places().has(path); }
 
     // The entry at path; ArchiveError.missing when there is none.
-    get(path is string) is ArchiveEntry {
-        self.member(path);
-    }
+    get(path is string) is ArchiveEntry { self.member(path); }
 
     // How the entry at path is compressed.
-    method(path is string) is ZipMethod {
-        self.member(path).method();
-    }
+    method(path is string) is ZipMethod { self.member(path).method(); }
 
     // How many bytes the content of the entry at path takes in the archive.
-    compressed_size(path is string) is int {
-        self.member(path).compressed_size();
-    }
+    compressed_size(path is string) is int { self.member(path).compressed_size(); }
 
     hidden member(path is string) is ZipMember {
         let places = self.places();
@@ -155,9 +143,8 @@ object ParsedZip {
     hidden placed() is %string:int {
         let members = self.members();
         let empty is %string:int = [:];
-        (0..members.size()).reduce(empty) -> places, index {
-            places + [members[index].path(): index];
-        };
+        (0..members.size())
+            .reduce(empty) -> places, index { places + [members[index].path(): index]; };
     }
 }
 
@@ -188,13 +175,9 @@ hidden object ZipMember does ArchiveEntry {
         expanded = size;
     }
 
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
-    kind() is ArchiveKind {
-        form;
-    }
+    kind() is ArchiveKind { form; }
 
     metadata() is ArchiveMetadata {
         let modified = ZipTime(origin: origin, record: record).instant();
@@ -229,9 +212,7 @@ hidden object ZipMember does ArchiveEntry {
         self.content();
     }
 
-    text() is string {
-        ArchiveText(path: place, bytes: self.bytes()).string();
-    }
+    text() is string { ArchiveText(path: place, bytes: self.bytes()).string(); }
 
     target() is string {
         confirm form == ArchiveKind.symbolic_link
@@ -246,31 +227,19 @@ hidden object ZipMember does ArchiveEntry {
     method() is ZipMethod {
         let code = origin.number(record + 10, 2);
         match code {
-            case 0 {
-                ZipMethod.stored;
-            }
-            case 8 {
-                ZipMethod.deflated;
-            }
-            else {
-                ZipMethod.other(code);
-            }
+            case 0 { ZipMethod.stored; }
+            case 8 { ZipMethod.deflated; }
+            else { ZipMethod.other(code); }
         }
     }
 
-    compressed_size() is int {
-        packed;
-    }
+    compressed_size() is int { packed; }
 
     // Where its header begins.
-    local() is int {
-        local;
-    }
+    local() is int { local; }
 
     // Where its content ends.
-    end() is int {
-        start + packed;
-    }
+    end() is int { start + packed; }
 
     // The content, held to its declared size and its CRC-32.
     hidden content() is @byte {
@@ -278,9 +247,7 @@ hidden object ZipMember does ArchiveEntry {
             else throw ArchiveError.unsupported("an encrypted entry: " + place);
         let stored = origin.range(start, packed);
         let content = match self.method() {
-            case ZipMethod.stored {
-                stored;
-            }
+            case ZipMethod.stored { stored; }
             case ZipMethod.deflated {
                 try {
                     DeflateDecompressed(stored, if expanded > 0 {
@@ -334,9 +301,7 @@ hidden object ZipBytes {
         self.origin = origin;
     }
 
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     number(at is int, width is int) is int {
         confirm at >= 0 && at + width <= origin.size()
@@ -348,9 +313,7 @@ hidden object ZipBytes {
             return origin[at].int() + origin[at + 1].int() * 256 + origin[at + 2].int() * 65536 +
                 origin[at + 3].int() * 16777216;
         }
-        (0..width).reduce(0) -> value, index {
-            value + (origin[at + index].int() << 8 * index);
-        };
+        (0..width).reduce(0) -> value, index { value + (origin[at + index].int() << 8 * index); };
     }
 
     range(at is int, width is int) is @byte {
@@ -462,9 +425,7 @@ hidden object ZipWalk {
         ordered = true;
     }
 
-    members() is @ZipMember {
-        members;
-    }
+    members() is @ZipMember { members; }
 
     // After one more entry of the list.
     following() is ^ZipWalk {
@@ -608,12 +569,8 @@ hidden object ZipField {
         if origin.number(from, 2) == id {
             return from + 4;
         }
-        ZipField(
-            origin: origin,
-            id: id,
-            from: from + 4 + origin.number(from + 2, 2),
-            end: end
-        ).at();
+        ZipField(origin: origin, id: id, from: from + 4 + origin.number(from + 2, 2), end: end)
+            .at();
     }
 }
 
@@ -632,7 +589,8 @@ hidden object ZipTime {
             id: 21589,
             from: extra,
             end: extra + origin.number(record + 30, 2)
-        ).at();
+        )
+            .at();
         let seconds = if field >= 0
             && origin.number(field - 2, 2) >= 5
             && origin.number(field, 1) % 2 == 1 {
@@ -689,9 +647,7 @@ object ZipWriting does ArchiveWriting, Closing {
 
     // Writes one entry; ArchiveError.duplicate_path when its path is taken and ArchiveError.unrepresentable when ZIP
     // cannot hold it.
-    add(entry is ArchiveEntry) is void {
-        self.add(entry, ZipCompression.smallest);
-    }
+    add(entry is ArchiveEntry) is void { self.add(entry, ZipCompression.smallest); }
 
     // Writes one entry with this compression.
     add(entry is ArchiveEntry, compression is ZipCompression) is void {
@@ -741,9 +697,7 @@ object ZipWriting does ArchiveWriting, Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        stage.value() == ZipStage.closed;
-    }
+    closed() is bool { stage.value() == ZipStage.closed; }
 }
 
 // Where a ZipWriting is.
@@ -760,15 +714,9 @@ hidden object ZipRecord {
     // What is stored for the entry: the bytes of a file, the target of a link.
     content() is @byte {
         match entry.kind() {
-            case ArchiveKind.file {
-                entry.bytes();
-            }
-            case ArchiveKind.directory {
-                [];
-            }
-            case ArchiveKind.symbolic_link {
-                Utf8Encoded(entry.target()).bytes();
-            }
+            case ArchiveKind.file { entry.bytes(); }
+            case ArchiveKind.directory { []; }
+            case ArchiveKind.symbolic_link { Utf8Encoded(entry.target()).bytes(); }
             else {
                 throw ArchiveError.unrepresentable(
                     entry.path(),
@@ -784,9 +732,7 @@ hidden object ZipRecord {
             return content;
         }
         match compression {
-            case ZipCompression.stored {
-                content;
-            }
+            case ZipCompression.stored { content; }
             case ZipCompression.deflated(level) {
                 confirm level >= 0 && level <= 9
                     else throw InvalidArgument.because("a deflate level is from 0 to 9");
@@ -852,9 +798,7 @@ hidden object ZipRecord {
         let mode = (match kind {
             case ArchiveKind.directory: 16384;
             case ArchiveKind.symbolic_link: 40960;
-            else {
-                32768;
-            }
+            else { 32768; }
         }) + (match entry.metadata().mode() {
             case Maybe.some(mode): mode.bits();
             case Maybe.none {
@@ -1048,9 +992,7 @@ hidden object ZipRecord {
         [];
     }
 
-    hidden wide(number is int) is @byte {
-        ZipWide(number).bytes();
-    }
+    hidden wide(number is int) is @byte { ZipWide(number).bytes(); }
 }
 
 // A number as eight little-endian bytes.
@@ -1061,11 +1003,7 @@ hidden object ZipWide {
         self.number = number;
     }
 
-    bytes() is @byte {
-        (0..8).map() -> index {
-            byte((number >> 8 * index) & 255);
-        };
-    }
+    bytes() is @byte { (0..8).map() -> index { byte((number >> 8 * index) & 255); }; }
 }
 
 // What comes after the list of entries, which has size bytes from start on; with the ZIP64 records before it when there
@@ -1150,9 +1088,7 @@ hidden const ZIP_PYTHON = "UEsDBBQAAAAAAKqxblcAAAAAAAAAAAAAAAAFAAAAZG9jcy9QSwMEF
 test "a ZIP archive is read through its list" {
     for [ZIP_MIXED, ZIP_ZIP64] -> fixture {
         let zip = ParsedZip(Base64Decoded(origin: fixture).bytes());
-        let paths = zip.entries().map() -> entry {
-            entry.path();
-        };
+        let paths = zip.entries().map() -> entry { entry.path(); };
         test.is(paths, ["a.txt", "docs", "docs/b.txt", "иконка.txt"]);
         test.is(zip.get("docs").kind(), ArchiveKind.directory);
         test.is(zip.get("docs").size(), 0);
@@ -1293,7 +1229,8 @@ test "a written ZIP archive reads back with everything ZIP holds" {
         ArchiveFile(path: "old", text: "o", metadata: ArchiveMetadata(modified: old)),
         ArchiveFile(path: "far", text: "f", metadata: ArchiveMetadata(modified: far)),
         ArchiveLink("link", "docs/a.txt")
-    ).bytes();
+    )
+        .bytes();
     let zip = ParsedZip(bytes);
     let shown = zip.entries().map() -> entry {
         let bits = (entry.metadata().mode() else PermissionMode(0)).bits();
@@ -1374,9 +1311,7 @@ test "an entry a ZIP archive refuses leaves it whole" {
 }
 
 test "more entries than ZIP counts go into a ZIP64 archive" {
-    let entries is @ArchiveEntry = (0..65536).map() -> index {
-        ArchiveDirectory(index.string());
-    };
+    let entries is @ArchiveEntry = (0..65536).map() -> index { ArchiveDirectory(index.string()); };
     let zip = ParsedZip(ZipArchive(entries).bytes());
     test.is(zip.entries().size(), 65536);
     test.ok(zip.has("65535"));

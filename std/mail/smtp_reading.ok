@@ -24,7 +24,8 @@ object SmtpReplyReading {
             prefix: [],
             limits: SmtpReplyLimits(),
             chunk_bytes: 4096
-        ).read();
+        )
+            .read();
     }
 
     // Reads prefix first, then origin.
@@ -34,7 +35,8 @@ object SmtpReplyReading {
             prefix: prefix,
             limits: SmtpReplyLimits(),
             chunk_bytes: 4096
-        ).read();
+        )
+            .read();
     }
 
     // The same within limits, chunk_bytes at a time.
@@ -49,13 +51,12 @@ object SmtpReplyReading {
             prefix: prefix,
             limits: limits,
             chunk_bytes: chunk_bytes
-        ).read();
+        )
+            .read();
     }
 
     // The reply and what came after it; the same future on every call.
-    read() is Future<SmtpReplyRead> {
-        pending;
-    }
+    read() is Future<SmtpReplyRead> { pending; }
 }
 
 // A reply read from a stream, and the bytes after it.
@@ -72,19 +73,13 @@ object SmtpReplyRead {
     }
 
     // The reply.
-    reply() is SmtpReply {
-        value;
-    }
+    reply() is SmtpReply { value; }
 
     // The bytes read past it.
-    remainder() is @byte {
-        tail;
-    }
+    remainder() is @byte { tail; }
 
     // How many bytes the reply took.
-    consumed() is int {
-        count;
-    }
+    consumed() is int { count; }
 }
 
 hidden object SmtpReplyInput {

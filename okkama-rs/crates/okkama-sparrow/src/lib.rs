@@ -119,6 +119,7 @@ op_enum! {
         Upper = 7, "upper",
         Repeat = 8, "repeat",
         Characters = 9, "characters",
+        Format = 10, "format",
     }
 }
 

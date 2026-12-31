@@ -21,25 +21,19 @@ object CacheControl does HeaderField {
     // The directives of the value of a field; HttpError.field when it cannot be read.
     CacheControl(text is string) {
         members = Headers(Header("Cache-Control", text)).list("Cache-Control");
-        directives = self.members.map() -> member {
-            CacheDirective(member);
-        };
+        directives = self.members.map() -> member { CacheDirective(member); };
     }
 
     // The directives of headers, none when there is no such field; HttpError.field when it cannot be read.
     CacheControl(headers is Headers) {
         members = headers.list("Cache-Control");
-        directives = self.members.map() -> member {
-            CacheDirective(member);
-        };
+        directives = self.members.map() -> member { CacheDirective(member); };
     }
 
     // Whether there is a directive with the name.
     has(name is string) is bool {
         let key = name.lower();
-        directives.any() -> directive {
-            directive.named(key);
-        };
+        directives.any() -> directive { directive.named(key); };
     }
 
     // The value of a directive, without quotes; HttpError.missing_field when there is none, or none with a value.
@@ -48,17 +42,13 @@ object CacheControl does HeaderField {
     }
 
     // The value as a decimal integer, such as the seconds of `max-age`; HttpError.field for another form.
-    int(name is string) is int {
-        self.maybe(name).int() else throw HttpError.missing_field(name);
-    }
+    int(name is string) is int { self.maybe(name).int() else throw HttpError.missing_field(name); }
 
     // A value that may be absent: control.maybe("max-age").int() else 0. HttpError.field when the directive is there twice, for
     // then nobody can say which one is meant.
     maybe(name is string) is HeaderMaybeReader {
         let key = name.lower();
-        let found is @CacheDirective = directives.filter() -> directive {
-            directive.named(key);
-        };
+        let found is @CacheDirective = directives.filter() -> directive { directive.named(key); };
         confirm found.size() < 2
             else throw HttpError.field("Cache-Control", "more than one " + key);
         HeaderMaybeReader(
@@ -68,19 +58,13 @@ object CacheControl does HeaderField {
     }
 
     // The directives as they are written, in their order.
-    items() is @string {
-        members;
-    }
+    items() is @string { members; }
 
     // The field Cache-Control.
-    header() is Header {
-        Header("Cache-Control", self.string());
-    }
+    header() is Header { Header("Cache-Control", self.string()); }
 
     // The directives with commas between them.
-    string() is string {
-        members.join(", ");
-    }
+    string() is string { members.join(", "); }
 }
 
 // One directive: `no-store`, `max-age=60` or `private="Set-Cookie"`.
@@ -93,22 +77,14 @@ hidden object CacheDirective {
             else throw HttpError.field("Cache-Control", "not a directive: " + text);
         key = name.lower();
         value = match quoted {
-            case Maybe.some(escaped) {
-                Maybe.some(escaped =~ s/\\(.)/$1/g);
-            }
-            else {
-                word;
-            }
+            case Maybe.some(escaped) { Maybe.some(escaped =~ s/\\(.)/$1/g); }
+            else { word; }
         };
     }
 
-    named(key is string) is bool {
-        self.key == key;
-    }
+    named(key is string) is bool { self.key == key; }
 
-    value() is Maybe<string> {
-        value;
-    }
+    value() is Maybe<string> { value; }
 }
 
 test "directives are read by name, over all lines of the field" {

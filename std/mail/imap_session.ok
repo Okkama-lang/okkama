@@ -82,24 +82,16 @@ object ImapSession does Closing {
     }
 
     // The server's capabilities.
-    capabilities() is ImapCapabilities {
-        capabilities;
-    }
+    capabilities() is ImapCapabilities { capabilities; }
 
     // The account.
-    account() is string {
-        account;
-    }
+    account() is string { account; }
 
     // How many IDLE events may wait.
-    event_capacity() is int {
-        origin.limits()::Limits::responses;
-    }
+    event_capacity() is int { origin.limits()::Limits::responses; }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Closes the connection.
     close() is void {
@@ -143,14 +135,10 @@ object ImapSession does Closing {
     }
 
     // SELECT: the mailbox, writable.
-    async mailbox(name is ImapMailboxName) is SelectedMailbox {
-        await self.select(name, false);
-    }
+    async mailbox(name is ImapMailboxName) is SelectedMailbox { await self.select(name, false); }
 
     // EXAMINE: the mailbox, read-only.
-    async examine(name is ImapMailboxName) is SelectedMailbox {
-        await self.select(name, true);
-    }
+    async examine(name is ImapMailboxName) is SelectedMailbox { await self.select(name, true); }
 
     // SELECT, or EXAMINE when read_only.
     async select(name is ImapMailboxName, read_only is bool) is SelectedMailbox {
@@ -441,34 +429,22 @@ object SelectedMailbox does Closing {
     }
 
     // Its name.
-    name() is ImapMailboxName {
-        token.name();
-    }
+    name() is ImapMailboxName { token.name(); }
 
     // Whether another selection replaced it, or the session closed.
-    closed() is bool {
-        origin.closed() || token.closed();
-    }
+    closed() is bool { origin.closed() || token.closed(); }
 
     // Synchronous close aborts transport; it never sends expunging CLOSE.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     // Its state now.
-    async state() is ImapMailboxState {
-        await origin.observation(token);
-    }
+    async state() is ImapMailboxState { await origin.observation(token); }
 
     // The session.
-    session() is ImapSession {
-        origin;
-    }
+    session() is ImapSession { origin; }
 
     // Its selection token.
-    context() is ImapSelectionToken {
-        token;
-    }
+    context() is ImapSelectionToken { token; }
 
     // Mailbox changes as actions: await box.copied(uids: uids, to: archive).
     async copied(uids is MailboxUids, to is ImapMailboxName) is ImapCopiedUids {
@@ -500,24 +476,16 @@ object ImapSelectionToken {
     }
 
     // The mailbox.
-    name() is ImapMailboxName {
-        name;
-    }
+    name() is ImapMailboxName { name; }
 
     // Its number.
-    generation() is int {
-        generation;
-    }
+    generation() is int { generation; }
 
     // Whether it expired.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Expires it.
-    expire() is void {
-        stopped.set();
-    }
+    expire() is void { stopped.set(); }
 }
 
 // A selection and its state.
@@ -532,14 +500,10 @@ object ImapSelectedState {
     }
 
     // The selection.
-    token() is ImapSelectionToken {
-        token;
-    }
+    token() is ImapSelectionToken { token; }
 
     // The state.
-    state() is ImapMailboxState {
-        value;
-    }
+    state() is ImapMailboxState { value; }
 
     // This after response.
     observed(response is ImapResponse) is ^ImapSelectedState {
@@ -557,9 +521,7 @@ hidden object ImapSessionState {
         selection = [];
     }
 
-    selections() is @ImapSelectedState {
-        selection;
-    }
+    selections() is @ImapSelectedState { selection; }
 
     selection() is ImapSelectedState {
         confirm selection.size() == 1 else throw InvalidState.because("no IMAP mailbox selected");
@@ -607,9 +569,7 @@ object ImapSessionReply {
     }
 
     // The responses.
-    read() is ImapCommandRead {
-        result;
-    }
+    read() is ImapCommandRead { result; }
 
     // The state after them; InvalidState without a selection.
     state() is ImapMailboxState {
@@ -644,9 +604,7 @@ object SearchedMail {
     }
 
     // The UIDs found.
-    uids() is Future<MailboxUids> {
-        pending;
-    }
+    uids() is Future<MailboxUids> { pending; }
 }
 
 hidden object ImapSearching {
@@ -678,7 +636,8 @@ hidden object ImapSearching {
                         origin: response,
                         tag: ImapTag(result.completion().tag()),
                         limits: ImapUidSetLimits()
-                    ).uids()
+                    )
+                        .uids()
                 );
             }
         }
@@ -710,13 +669,12 @@ object FetchedMail {
             uids: uids,
             command: ImapCommand(uids: ids, data: data),
             writable: false
-        ).read();
+        )
+            .read();
     }
 
     // The messages; StaleImapUids for UIDs of another selection.
-    messages() is Future<Sequencing<ImapMessage>> {
-        pending;
-    }
+    messages() is Future<Sequencing<ImapMessage>> { pending; }
 }
 
 // A UID STORE in a mailbox.
@@ -736,13 +694,12 @@ object ChangedMailFlags {
             uids: uids,
             command: ImapCommand(uids: ids, flags: flags, change: change),
             writable: true
-        ).read();
+        )
+            .read();
     }
 
     // The messages with their new flags.
-    messages() is Future<Sequencing<ImapMessage>> {
-        pending;
-    }
+    messages() is Future<Sequencing<ImapMessage>> { pending; }
 }
 
 hidden object ImapFetching {
@@ -764,12 +721,8 @@ hidden object ImapFetching {
     }
 
     async read() is Sequencing<ImapMessage> {
-        let reply = await origin.session().run(
-            command,
-            [origin.context()],
-            [uids.validity()],
-            writable
-        );
+        let reply = await origin.session()
+            .run(command, [origin.context()], [uids.validity()], writable);
         let result = reply.read();
         result.require_success();
         uids.checked(origin.name(), reply.state().uid_validity(), origin.session().account());
@@ -781,9 +734,10 @@ hidden object ImapFetching {
             if response.name() == "FETCH" {
                 let fetch = ImapFetch(response);
                 if fetch.has_uid() {
-                    let present = (0..wanted.size()).reduce(false) -> found, position {
-                        found || wanted.item(position).order(fetch.uid()) == Order.equal;
-                    };
+                    let present = (0..wanted.size())
+                        .reduce(false) -> found, position {
+                            found || wanted.item(position).order(fetch.uid()) == Order.equal;
+                        };
                     if present {
                         messages = messages.following(ImapMessage(response));
                     }
@@ -809,14 +763,10 @@ object MailboxEvent {
     }
 
     // The response.
-    response() is ImapResponse {
-        response;
-    }
+    response() is ImapResponse { response; }
 
     // The mailbox state after it.
-    state() is ImapMailboxState {
-        state;
-    }
+    state() is ImapMailboxState { state; }
 
     // The message number it is about.
     sequence() is ImapSequence {
@@ -845,27 +795,13 @@ object MailboxEvent {
     // Which kind.
     kind() is MailboxEventKind {
         match response.name() {
-            case "EXISTS" {
-                MailboxEventKind.exists;
-            }
-            case "RECENT" {
-                MailboxEventKind.recent;
-            }
-            case "EXPUNGE" {
-                MailboxEventKind.expunge;
-            }
-            case "FLAGS" {
-                MailboxEventKind.flags;
-            }
-            case "FETCH" {
-                MailboxEventKind.fetch;
-            }
-            case "OK", "NO", "BAD" {
-                MailboxEventKind.status;
-            }
-            else {
-                MailboxEventKind.other;
-            }
+            case "EXISTS" { MailboxEventKind.exists; }
+            case "RECENT" { MailboxEventKind.recent; }
+            case "EXPUNGE" { MailboxEventKind.expunge; }
+            case "FLAGS" { MailboxEventKind.flags; }
+            case "FETCH" { MailboxEventKind.fetch; }
+            case "OK", "NO", "BAD" { MailboxEventKind.status; }
+            else { MailboxEventKind.other; }
         }
     }
 }
@@ -887,18 +823,12 @@ object MailboxEvents {
         begun = Event();
         let channel is Channel<MailboxEvent> = Channel(origin.session().event_capacity());
         events = channel;
-        activation = origin.session().activate_idle(
-            origin.context(),
-            channel.sending(),
-            stopped,
-            done
-        );
+        activation = origin.session()
+            .activate_idle(origin.context(), channel.sending(), stopped, done);
     }
 
     // Whether it was closed.
-    closed() is bool {
-        finished.ready() || origin.closed();
-    }
+    closed() is bool { finished.ready() || origin.closed(); }
 
     // The next change; MailboxEventsClosed once closed.
     async event() is MailboxEvent {
@@ -928,9 +858,7 @@ object MailboxEvents {
     }
 
     // The same as event().
-    async next() is MailboxEvent {
-        await self.event();
-    }
+    async next() is MailboxEvent { await self.event(); }
 
     // Ends IDLE.
     async close() is MailboxEvents {
@@ -988,14 +916,10 @@ object ImapIdleTask {
     }
 
     // Asks it to stop.
-    stop() is void {
-        stop.set();
-    }
+    stop() is void { stop.set(); }
 
     // How many events it sent.
-    outcome() is Future<int> {
-        pending;
-    }
+    outcome() is Future<int> { pending; }
 }
 
 hidden object ImapIdleSlot {
@@ -1009,9 +933,7 @@ hidden object ImapIdleSlot {
         values = [task];
     }
 
-    active() is bool {
-        values.size() > 0;
-    }
+    active() is bool { values.size() > 0; }
 
     task() is ImapIdleTask {
         confirm self.active() else throw InvalidState.because("no active IDLE operation");
@@ -1077,9 +999,7 @@ object ImapAssignedUids {
     }
 
     // Whether they are known.
-    known() is bool {
-        values.size() > 0;
-    }
+    known() is bool { values.size() > 0; }
 
     // The UIDs; MissingAssignedImapUids when not known.
     uids() is MailboxUids {
@@ -1134,9 +1054,10 @@ object ImapCopiedUids {
             let wanted = requested.entries();
             let actual = from.entries();
             for (0..actual.size()) -> index {
-                let exists = (0..wanted.size()).reduce(false) -> found, position {
-                    found || wanted.item(position).order(actual.item(index)) == Order.equal;
-                };
+                let exists = (0..wanted.size())
+                    .reduce(false) -> found, position {
+                        found || wanted.item(position).order(actual.item(index)) == Order.equal;
+                    };
                 confirm exists
                     else throw InvalidImapData.because("COPYUID source was not requested");
             }
@@ -1152,14 +1073,10 @@ object ImapCopiedUids {
     }
 
     // The source UIDs.
-    sources() is ImapUidSet {
-        sources;
-    }
+    sources() is ImapUidSet { sources; }
 
     // The UIDs in the destination, when known.
-    assigned() is ImapAssignedUids {
-        assigned;
-    }
+    assigned() is ImapAssignedUids { assigned; }
 }
 
 hidden object ImapUidPlus {
@@ -1188,9 +1105,7 @@ object CopiedMail {
     }
 
     // The result.
-    uids() is Future<ImapCopiedUids> {
-        pending;
-    }
+    uids() is Future<ImapCopiedUids> { pending; }
 }
 
 // A UID MOVE.
@@ -1204,9 +1119,7 @@ object MovedMail {
     }
 
     // The result.
-    uids() is Future<ImapCopiedUids> {
-        pending;
-    }
+    uids() is Future<ImapCopiedUids> { pending; }
 }
 
 hidden object ImapCopying {
@@ -1229,12 +1142,13 @@ hidden object ImapCopying {
     }
 
     async uids() is ImapCopiedUids {
-        let reply = await origin.session().run(
-            ImapCommand(uids: uids.uids(), destination: destination, move: move),
-            [origin.context()],
-            [uids.validity()],
-            move
-        );
+        let reply = await origin.session()
+            .run(
+                ImapCommand(uids: uids.uids(), destination: destination, move: move),
+                [origin.context()],
+                [uids.validity()],
+                move
+            );
         reply.read().require_success();
         uids.checked(origin.name(), reply.state().uid_validity(), origin.session().account());
         ImapCopiedUids(
@@ -1257,9 +1171,7 @@ object ExpungedMail {
     }
 
     // The message numbers removed.
-    identifiers() is Future<Sequencing<ImapSequence>> {
-        pending;
-    }
+    identifiers() is Future<Sequencing<ImapSequence>> { pending; }
 }
 
 hidden object ImapExpunging {
@@ -1273,12 +1185,8 @@ hidden object ImapExpunging {
     }
 
     async sequences() is Sequencing<ImapSequence> {
-        let reply = await origin.session().run(
-            ImapCommand(expunged: uids.uids()),
-            [origin.context()],
-            [uids.validity()],
-            true
-        );
+        let reply = await origin.session()
+            .run(ImapCommand(expunged: uids.uids()), [origin.context()], [uids.validity()], true);
         let result = reply.read();
         result.require_success();
         uids.checked(origin.name(), reply.state().uid_validity(), origin.session().account());
@@ -1312,13 +1220,12 @@ object AppendedMail {
             origin: origin,
             mailbox: mailbox,
             command: ImapCommand(mailbox: mailbox, message: message, flags: flags)
-        ).uids();
+        )
+            .uids();
     }
 
     // The UID it got, when the server says.
-    uids() is Future<ImapAssignedUids> {
-        pending;
-    }
+    uids() is Future<ImapAssignedUids> { pending; }
 }
 
 hidden object ImapAppending {
@@ -1375,13 +1282,12 @@ object CreatedImapMailbox {
             origin: origin,
             name: name,
             command: ImapCommand(operation: ImapMailboxCommand.create, mailbox: name)
-        ).mailbox();
+        )
+            .mailbox();
     }
 
     // The name.
-    mailbox() is Future<ImapMailboxName> {
-        pending;
-    }
+    mailbox() is Future<ImapMailboxName> { pending; }
 }
 
 // A DELETE.
@@ -1394,13 +1300,12 @@ object ImapMailboxDeletion {
             origin: origin,
             name: name,
             command: ImapCommand(operation: ImapMailboxCommand.delete, mailbox: name)
-        ).mailbox();
+        )
+            .mailbox();
     }
 
     // The name.
-    delete() is Future<ImapMailboxName> {
-        pending;
-    }
+    delete() is Future<ImapMailboxName> { pending; }
 }
 
 // A RENAME.
@@ -1417,13 +1322,12 @@ object RenamedImapMailbox {
             origin: origin,
             name: destination,
             command: ImapCommand(source: source, destination: destination)
-        ).mailbox();
+        )
+            .mailbox();
     }
 
     // The new name.
-    mailbox() is Future<ImapMailboxName> {
-        pending;
-    }
+    mailbox() is Future<ImapMailboxName> { pending; }
 }
 
 // A SUBSCRIBE or UNSUBSCRIBE.
@@ -1442,13 +1346,12 @@ object ImapSubscription {
             origin: origin,
             name: name,
             command: ImapCommand(operation: action, mailbox: name)
-        ).mailbox();
+        )
+            .mailbox();
     }
 
     // The name.
-    apply() is Future<ImapMailboxName> {
-        pending;
-    }
+    apply() is Future<ImapMailboxName> { pending; }
 }
 
 hidden object ImapMailboxChanging {

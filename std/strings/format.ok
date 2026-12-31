@@ -29,9 +29,8 @@ object Formatted {
     string() is string {
         let parts is @string = pattern.split("{}");
         confirm parts.size() == values.size() + 1 else throw InvalidFormat.invalid;
-        (0..values.size()).reduce(parts[0]) -> result, index {
-            result + values[index] + parts[index + 1];
-        };
+        (0..values.size())
+            .reduce(parts[0]) -> result, index { result + values[index] + parts[index + 1]; };
     }
 }
 
@@ -62,9 +61,7 @@ object FormatProbe {
     FormatProbe();
 
     // "probe".
-    string() is string {
-        "probe";
-    }
+    string() is string { "probe"; }
 }
 
 test "values after the pattern turn into text" {

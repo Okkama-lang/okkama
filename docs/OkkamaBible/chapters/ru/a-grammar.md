@@ -28,7 +28,7 @@ block_comment = "/*" { any character } "*/" ;      (* does not nest: the first "
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, view and view-field names: any case *)
 ```
 
 Одиночный `_` не может именовать переменную или параметр; `_name` и образцы wildcard/остатка допустимы.
@@ -58,7 +58,7 @@ next object panic return role self spawn take test throw true try
 | Слово | Значение |
 |---|---|
 | `hidden` | перед `object`, `role`, `enum` или `const` на уровне модуля; перед действием в объекте |
-| `cap` | начинает cap, если за ним идёт ещё один идентификатор |
+| `shows` | начинает объявление представления, если за ним идёт ещё один идентификатор |
 | `once` | только непосредственно перед `let` |
 | `void` | маркер результата после `is` |
 | `main` | единственное действие, допустимое на уровне модуля |
@@ -148,7 +148,7 @@ must appear before module declarations.»). Путь стандартной би
 
 ```text
 module_item = [ "hidden" ] ( object_decl | role_decl | enum_decl | const_decl )
-            | external_cap
+            | external_view
             | test_decl
             | native_decl
             | main_decl ;
@@ -168,15 +168,17 @@ module entry point must be declared `main() is int`.»). Модуль без `ma
 ```text
 object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type } ] object_body ;
 object_body   = "{" { object_member } "}" ;
-object_member = has_decl | constructor | action_decl | "hidden" action_decl
-              | cap_decl | destroy_decl | test_decl ;
+delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
+delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
+object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
+              | view_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
 - Заголовок объекта не принимает параметров: «Object headers do not accept
   parameters in v1.0.»
-- `hidden` допустим только перед действием; перед конструктором, полем, cap,
+- `hidden` допустим только перед действием; перед конструктором, полем, представлением,
   `destroy` или тестом это синтаксическая ошибка. `hidden(` — действие с
   именем `hidden`, `has(` — действие с именем `has`.
 - Поле без типа получает его от инициализатора во время компиляции:
@@ -204,7 +206,7 @@ object.» Сокращённая форма не смешивает записи
 
 ```text
 action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
-                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
+                 ( block | "by" LOWER_NAME ";" ) ;   (* by: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -224,15 +226,15 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
   вариантов перечислений и в действиях с вариативным параметром; в натив-
   объявлениях это синтаксическая ошибка.
 
-### Cap
+### Представления (view)
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
-cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
+view_decl     = "shows" BINDING "{" { view_field } "}" ;               (* inside an object *)
+external_view = "shows" name "::" BINDING "{" { view_field } "}" ;     (* at module scope *)
+view_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 
-Внутри внешнего cap `Owner::field` читает приватное поле владельца.
+Внутри внешнего представления `Owner::field` читает приватное поле владельца.
 
 ### Роли, фейки и перечисления
 
@@ -244,7 +246,7 @@ fake_decl   = "fake" object_body ;
 ```
 
 У параметров типа роли не бывает ограничений: «Generic bounds are currently
-supported only on object declarations.» Cap в роли или фейке — ошибка. Тело
+supported only on object declarations.» Представление в роли или фейке — ошибка. Тело
 фейка использует грамматику членов объекта без проверки имени конструктора.
 
 ```text
@@ -289,7 +291,7 @@ type_param     = TYPE_NAME [ ":" type ] ;                          (* bound: obj
 
 ```text
 block     = "{" { statement } "}" ;
-statement = let_stmt | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | view_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
@@ -301,11 +303,13 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+view_bindings   = "let" "(" view_binding { "," view_binding } [ "," ] ")" "=" expression ";" ;
+view_binding    = ":" BINDING [ "as" BINDING ] ;
 let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
+successor_bind = "^" LOWER_NAME ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` — синтаксическая ошибка: «Only "self.field" may be
@@ -469,7 +473,7 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
+primary = literal | interpolated | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -477,6 +481,16 @@ primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array 
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
 literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
+
+interpolated = "`" { text_char | ESCAPE | "\`" | "{{" | "}}" | substitution } "`" ;
+substitution = "{" expression [ ":" format_spec ] "}" ;
+format_spec = alignment width [ numeric ] | "0" width [ "x" ] | numeric ;
+alignment   = "<" | ">" | "^" ;
+numeric     = "x" | "." precision ( "f" | "%" ) ;
+width       = nonzero { digit } ;                           (* 1..10000 *)
+precision   = "0" | nonzero { digit } ;                     (* 0..100 *)
+nonzero     = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+text_char   = (* скалярное значение Unicode, кроме обратной кавычки, обратной косой черты и фигурных скобок *) ;
 ```
 
 ```text
@@ -564,8 +578,8 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 - `void` — только маркер результата: «void is only allowed as an action result
   marker.»
 - В аргументах типа нет завершающей запятой.
-- `ns.Name` называет тип через пространство имён импорта; `Owner::Cap` и
-  `Box<int>::Tag` — типы cap.
+- `ns.Name` называет тип через пространство имён импорта; `Owner::View` и
+  `Box<int>::Tag` — типы представлений.
 - Встроенные имена — обычные идентификаторы, которые разрешает проверка:
   `int`, `float`, `rat`, `byte`, `bool`, `string`, `char`, `any` и обобщённые
   `Future<T>`, `Maybe<T>`, `Presence<T>`.
@@ -578,4 +592,4 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `(int, int) is int` | тип синхронного действия |
 | `async (int) is string` | тип async-действия (связанного async-действия) |
 | `Box<Maybe<int>>` | вложенные аргументы (`>>` разделяется) |
-| `Customer::BusinessCard` | тип cap |
+| `Customer::BusinessCard` | тип представления |

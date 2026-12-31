@@ -44,9 +44,7 @@ object TransferEncodingName {
     }
 
     // The encoding.
-    encoding() is TransferEncoding {
-        encoding;
-    }
+    encoding() is TransferEncoding { encoding; }
 
     // Its name: "7bit", "8bit", "binary", "base64" or "quoted-printable".
     string() is string {
@@ -115,9 +113,7 @@ hidden object PlainLines {
         let letters = lines.join("");
         let wrong = if ascii: letters =~ m/[^\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{7f}]/ else: letters =~ m/[\x{0}\r\n]/;
         !wrong
-            && lines.reduce(true) -> short, line {
-                short && line.length() <= 998;
-            };
+            && lines.reduce(true) -> short, line { short && line.length() <= 998; };
     }
 
     // Where the first thing is that is not good.
@@ -202,9 +198,7 @@ object TransferDecoded does ByteSource {
 }
 
 test "bytes come back as they were" {
-    let every is @byte = (0..256).map() -> code {
-        code.byte();
-    };
+    let every is @byte = (0..256).map() -> code { code.byte(); };
     for [
         TransferEncoding.base64,
         TransferEncoding.quoted_printable,
@@ -218,12 +212,7 @@ test "bytes come back as they were" {
     let lines = Latin1Decoded(TransferEncoded(every, TransferEncoding.base64).bytes())
         .string()
         .split("\r\n");
-    test.is(
-        lines.map() -> line {
-            line.length();
-        },
-        [76, 76, 76, 76, 40]
-    );
+    test.is(lines.map() -> line { line.length(); }, [76, 76, 76, 76, 40]);
 }
 
 test "a text that needs no encoding is checked when it is written" {
@@ -273,7 +262,8 @@ test "what mail programs send is read" {
         let read = TransferDecoded(
             Latin1Encoded(given[0]).bytes(),
             TransferEncoding.quoted_printable
-        ).bytes();
+        )
+            .bytes();
         test.is(Latin1Decoded(read).string(), given[1]);
     }
     test.throws(MimeError) {

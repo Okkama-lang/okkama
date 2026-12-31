@@ -428,7 +428,7 @@ fn constructor_and_member_errors() {
             "Inside an object only an action can be hidden",
         ),
         (
-            "object Box { Box(); hidden cap C { x is int { 1; } } }",
+            "object Box { Box(); hidden shows C { x is int { 1; } } }",
             "Inside an object only an action can be hidden",
         ),
         (
@@ -643,12 +643,12 @@ fn roles_fakes_and_tests() {
             "Expect role member declaration.",
         ),
         (
-            "role Named { cap Card {} }",
-            "Caps are only allowed inside objects.",
+            "role Named { shows Card {} }",
+            "Declare a view inside an object or at module scope.",
         ),
         (
-            "role Named { fake { cap Card {} } }",
-            "Caps are only allowed inside objects.",
+            "role Named { fake { shows Card {} } }",
+            "Declare a view inside an object or at module scope.",
         ),
         (
             "role Named { value() is int { 1; } }",
@@ -833,11 +833,21 @@ fn native_declarations() {
 }
 
 #[test]
+fn old_capability_declarations_point_to_shows() {
+    for declaration in ["object C { cap Card {} }", "cap C::Card {}"] {
+        assert_rejects(
+            &format!("module app v1.0.0; {declaration}"),
+            "Replace 'cap' with 'shows' to declare a view.",
+        );
+    }
+}
+
+#[test]
 fn caps_and_owner_field_reads() {
     let source = "module app v1.0.0;\n\
         object Customer { has email is string; Customer(:email);\n\
-          cap Public { email is string { email; } } }\n\
-        cap Customer::Card { fullName is string { Customer::name; } }\n\
+          shows Public { email is string { email; } } }\n\
+        shows Customer::Card { fullName is string { Customer::name; } }\n\
         main() is int { let card is Customer::Public = Customer(email: \"m\")::Public; card::email; 0; }\n";
     let sexpr = program_sexpr(source);
     assert!(sexpr.contains("(CapDecl owner=_ name=Public"), "{sexpr}");
@@ -860,25 +870,25 @@ fn caps_and_owner_field_reads() {
         "{ Card() {} }",
         "{ change() is ^Owner { ^n=2; } }",
         "{ destroy {} }",
-        "{ cap Nested {} }",
+        "{ shows Nested {} }",
         "{ test \"field\" {} }",
         "{ value is ^int { 1; } }",
     ] {
         let message = common::parse_err(&format!(
-            "module app v1.0.0; object Owner {{ Owner(); cap Card {member} }}"
+            "module app v1.0.0; object Owner {{ Owner(); shows Card {member} }}"
         ));
         assert!(
-            message.contains("cap") || message.contains("computed field"),
+            message.contains("view") || message.contains("computed field"),
             "{member}: {message}"
         );
     }
     assert_rejects(
-        "module app v1.0.0; cap Card {}",
-        "A module-level cap requires Owner::Name.",
+        "module app v1.0.0; shows Card {}",
+        "A module-level view requires Owner::Name.",
     );
-    // `cap` and `view` stay ordinary identifiers elsewhere.
+    // `shows`, `cap` and `view` stay ordinary identifiers elsewhere.
     parse_ok(
-        "module app v1.0.0; object Values { has mask is int; Values(:mask); cap() is int { mask; } }",
+        "module app v1.0.0; object Values { has mask is int; Values(:mask); cap() is int { mask; } shows() is int { mask; } }",
     );
     parse_ok(
         "module app v1.0.0; object C { has view is int; C(:view); view() is int { view; } } main() is int { let view = C(1); view.view(); 0; }",
@@ -892,16 +902,16 @@ fn removed_object_views() {
             &format!(
                 "module app v1.0.0; object Customer {{ has email is string; Customer(:email); {declaration} }}"
             ),
-            "Object views have been removed.",
+            "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
         );
     }
     assert_rejects(
         "module app v1.0.0; view Public(email);",
-        "Object views have been removed.",
+        "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
     );
     assert_rejects(
         "module app v1.0.0; role R { view Public(email); }",
-        "Object views have been removed.",
+        "The old 'view Name(...)' syntax was removed. Declare a view with 'shows Name { ... }'.",
     );
 }
 
@@ -991,10 +1001,10 @@ fn native_parameters_cannot_be_variadic() {
     common::parse_ok("module app v1.0.0;\nnative collect(values is @int) is int;\nmain() is int { 0; }");
 }
 
-// #1586: uses is contextual and retains the written receiver.
+// #1586: by is contextual and retains the written receiver.
 #[test]
-fn uses_delegation_preserves_source() {
-    let program = parse_ok("module app v1.0.0; object W { closed() is bool uses origin; uses() is int { let uses = 1; uses; } }");
+fn by_delegation_preserves_source() {
+    let program = parse_ok("module app v1.0.0; object W { closed() is bool by origin; uses() is int { let uses = 1; uses; } }");
     let Item::Object(object) = &program.items[0] else { panic!("object") };
     let ObjectMember::Action(action) = &object.members[0] else { panic!("action") };
     assert_eq!(action.delegate.as_ref().unwrap().text, "origin");
@@ -1003,22 +1013,31 @@ fn uses_delegation_preserves_source() {
 
 // #1586: no receivers other than a single direct field, and no second body.
 #[test]
-fn uses_delegation_rejects_unsupported_forms() {
+fn by_delegation_rejects_unsupported_forms() {
     for suffix in ["origin.other;", "origin[0];", "origin();", "origin(1);", "origin as renamed;", "origin, lease;", "origin {}", "origin; {}"] {
         let expected = if suffix == "origin; {}" { "Expect object member declaration." } else { "Expect \";\" after the delegation field. Write an explicit body for additional logic." };
-        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int uses {suffix} }}"), ParseMode::Full), expected);
+        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int by {suffix} }}"), ParseMode::Full), expected);
     }
     for receiver in ["(origin)", "self.origin", "42", "*"] {
-        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int uses {receiver}; }}"), ParseMode::Full), "Expect a direct field name after \"uses\". Write an explicit body for another receiver.");
+        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int by {receiver}; }}"), ParseMode::Full), "Expect a direct field name after \"by\". Write an explicit body for another receiver.");
     }
-    for member in ["W() uses origin;", "destroy uses origin;", "async destroy uses origin;"] {
+    for member in ["W() by origin;", "destroy by origin;", "async destroy by origin;"] {
         assert_eq!(parse_err_in(&format!("module app; object W {{ {member} }}"), ParseMode::Full), "Constructors and destruction cannot delegate. Write an explicit body.");
     }
-    assert_eq!(parse_err_in("module app; main() is int uses origin;", ParseMode::Full), "Delegation is allowed only on ordinary object actions. Write an explicit body.");
+    assert_eq!(parse_err_in("module app; main() is int by origin;", ParseMode::Full), "Delegation is allowed only on ordinary object actions. Write an explicit body.");
 }
 
 // #1586: syntax-check the runtime fixture without executing an Okkama binary.
 #[test]
-fn uses_delegation_tap_fixture_parses() {
+fn by_delegation_tap_fixture_parses() {
     parse_ok(include_str!("../../../../t/lang/uses-delegation.ok"));
+}
+
+#[test]
+fn delegation_migration_is_contextual() {
+    assert_eq!(
+        parse_err_in("module app; object W { f() is int uses store; }", ParseMode::Full),
+        "Replace 'uses store;' with 'by store;'"
+    );
+    parse_ok("module app; object W { by() is int by uses; uses() is int { let by = 1; let uses = by; uses; } }");
 }

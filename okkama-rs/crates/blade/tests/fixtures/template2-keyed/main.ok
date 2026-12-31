@@ -23,7 +23,7 @@ async test "HtmlReply reads the generated page through the response body API" {
     let email = "a<&";
     let password = "example";
     let t = Template2();
-    let response = HtmlReply(t.render(=> "auth/login", :email, :password)).response();
+    let response = HtmlReply(t.render(=> "auth/login", email, :password)).response();
     let input = response.body().reading();
     defer input.close();
     test.is(Utf8Decoded(await input.bytes(1024)).string(), "<p>a&lt;&amp;</p>\n");

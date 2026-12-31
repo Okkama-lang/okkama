@@ -49,14 +49,10 @@ object Event {
     }
 
     // Sets it; every waiter goes on.
-    set() is void {
-        panic "Event.set is a VM intrinsic";
-    }
+    set() is void { panic "Event.set is a VM intrinsic"; }
 
     // Whether it is set.
-    ready() is bool {
-        panic "Event.ready is a VM intrinsic";
-    }
+    ready() is bool { panic "Event.ready is a VM intrinsic"; }
 }
 
 async test "an event releases its waiters once set" {

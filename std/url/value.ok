@@ -47,13 +47,9 @@ hidden object UrlQuery {
         text = UrlComponentText(origin: origin, component: UrlComponent.query).string();
     }
 
-    present() is bool {
-        supplied;
-    }
+    present() is bool { supplied; }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 hidden object UrlFragment {
@@ -70,13 +66,9 @@ hidden object UrlFragment {
         text = UrlComponentText(origin: origin, component: UrlComponent.fragment).string();
     }
 
-    present() is bool {
-        supplied;
-    }
+    present() is bool { supplied; }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // Text that is not a URL; offset and reason say where and why.
@@ -294,18 +286,10 @@ hidden object UrlHostOfForm {
 
     host() is UrlHost {
         match origin {
-            case UrlHostForm.empty {
-                EmptyUrlHost();
-            }
-            case UrlHostForm.name(name) {
-                NamedUrlHost(name);
-            }
-            case UrlHostForm.address(address) {
-                AddressUrlHost(address);
-            }
-            case UrlHostForm.future(text) {
-                FutureUrlHost(text);
-            }
+            case UrlHostForm.empty { EmptyUrlHost(); }
+            case UrlHostForm.name(name) { NamedUrlHost(name); }
+            case UrlHostForm.address(address) { AddressUrlHost(address); }
+            case UrlHostForm.future(text) { FutureUrlHost(text); }
         }
     }
 }
@@ -317,25 +301,15 @@ hidden object NamedUrlHost does UrlHost {
         self.origin = origin;
     }
 
-    kind() is UrlHostKind {
-        UrlHostKind.name;
-    }
+    kind() is UrlHostKind { UrlHostKind.name; }
 
-    form() is UrlHostForm {
-        UrlHostForm.name(origin);
-    }
+    form() is UrlHostForm { UrlHostForm.name(origin); }
 
-    name() is HostName {
-        origin;
-    }
+    name() is HostName { origin; }
 
-    address() is IpAddress {
-        throw UrlHostIsNotAddress.not_address;
-    }
+    address() is IpAddress { throw UrlHostIsNotAddress.not_address; }
 
-    string() is string {
-        origin.ascii();
-    }
+    string() is string { origin.ascii(); }
 }
 
 hidden object AddressUrlHost does UrlHost {
@@ -345,21 +319,13 @@ hidden object AddressUrlHost does UrlHost {
         self.origin = origin;
     }
 
-    kind() is UrlHostKind {
-        UrlHostKind.address;
-    }
+    kind() is UrlHostKind { UrlHostKind.address; }
 
-    form() is UrlHostForm {
-        UrlHostForm.address(origin);
-    }
+    form() is UrlHostForm { UrlHostForm.address(origin); }
 
-    address() is IpAddress {
-        origin;
-    }
+    address() is IpAddress { origin; }
 
-    name() is HostName {
-        throw UrlHostIsNotName.not_name;
-    }
+    name() is HostName { throw UrlHostIsNotName.not_name; }
 
     string() is string {
         if origin.version() == IpVersion.v6 {
@@ -374,25 +340,15 @@ hidden object AddressUrlHost does UrlHost {
 hidden object EmptyUrlHost does UrlHost {
     EmptyUrlHost();
 
-    kind() is UrlHostKind {
-        UrlHostKind.empty;
-    }
+    kind() is UrlHostKind { UrlHostKind.empty; }
 
-    form() is UrlHostForm {
-        UrlHostForm.empty;
-    }
+    form() is UrlHostForm { UrlHostForm.empty; }
 
-    name() is HostName {
-        throw UrlHostIsNotName.not_name;
-    }
+    name() is HostName { throw UrlHostIsNotName.not_name; }
 
-    address() is IpAddress {
-        throw UrlHostIsNotAddress.not_address;
-    }
+    address() is IpAddress { throw UrlHostIsNotAddress.not_address; }
 
-    string() is string {
-        "";
-    }
+    string() is string { ""; }
 }
 
 hidden object FutureUrlHost does UrlHost {
@@ -409,36 +365,25 @@ hidden object FutureUrlHost does UrlHost {
         let version = parts[0].slice(1, parts[0].length());
         confirm UrlAsciiText(version).characters("0123456789abcdefABCDEF")
             else throw InvalidUrl.located(1, "IPvFuture hexadecimal version required");
-        let text is @string = (1..parts.size()).map() -> index {
-            parts[index];
-        };
+        let text is @string = (1..parts.size()).map() -> index { parts[index]; };
         let address = text.join(".");
-        confirm UrlAsciiText(address).characters(
-            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:"
-        )
+        confirm UrlAsciiText(address)
+            .characters(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:"
+            )
             else throw InvalidUrl.located(parts[0].length() + 1, "IPvFuture address required");
         self.origin = UrlAsciiText(origin).lower();
     }
 
-    kind() is UrlHostKind {
-        UrlHostKind.future;
-    }
+    kind() is UrlHostKind { UrlHostKind.future; }
 
-    form() is UrlHostForm {
-        UrlHostForm.future(origin);
-    }
+    form() is UrlHostForm { UrlHostForm.future(origin); }
 
-    name() is HostName {
-        throw UrlHostIsNotName.not_name;
-    }
+    name() is HostName { throw UrlHostIsNotName.not_name; }
 
-    address() is IpAddress {
-        throw UrlHostIsNotAddress.not_address;
-    }
+    address() is IpAddress { throw UrlHostIsNotAddress.not_address; }
 
-    string() is string {
-        "[" + origin + "]";
-    }
+    string() is string { "[" + origin + "]"; }
 }
 
 hidden object UrlUserInfo {
@@ -455,13 +400,9 @@ hidden object UrlUserInfo {
         self.origin = UrlComponentText(origin: origin, component: UrlComponent.userinfo).string();
     }
 
-    present() is bool {
-        supplied;
-    }
+    present() is bool { supplied; }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // Delimiter presence is distinct from an assigned numeric value: host: is
@@ -495,9 +436,7 @@ hidden object UrlPort {
         }
     }
 
-    present() is bool {
-        supplied;
-    }
+    present() is bool { supplied; }
 
     number() is int {
         confirm values.size() == 1 else throw MissingUrlPort.missing;
@@ -547,9 +486,7 @@ hidden object UrlAuthority {
         self.port = port;
     }
 
-    present() is bool {
-        hosts.size() == 1;
-    }
+    present() is bool { hosts.size() == 1; }
 
     host() is UrlHost {
         confirm self.present() else throw MissingUrlAuthority.missing;
@@ -696,9 +633,8 @@ hidden object UrlAsciiText {
         if origin == "" {
             return false;
         }
-        origin.characters().reduce(true) -> valid, character {
-            valid && alphabet.contains(character.string());
-        };
+        origin.characters()
+            .reduce(true) -> valid, character { valid && alphabet.contains(character.string()); };
     }
 
     // Callers check the text is ASCII first, where the builtin lower() is
@@ -798,25 +734,15 @@ hidden object UrlPieces {
             else throw InvalidUrl.located(8192, "canonical URL output limit exceeded");
     }
 
-    scheme() is string {
-        scheme;
-    }
+    scheme() is string { scheme; }
 
-    authority() is UrlAuthority {
-        authority;
-    }
+    authority() is UrlAuthority { authority; }
 
-    path() is string {
-        path;
-    }
+    path() is string { path; }
 
-    query() is UrlQuery {
-        query;
-    }
+    query() is UrlQuery { query; }
 
-    fragment() is UrlFragment {
-        fragment;
-    }
+    fragment() is UrlFragment { fragment; }
 
     string() is string {
         (if scheme == "" {
@@ -966,12 +892,10 @@ hidden object UrlSchemeText {
             return "";
         }
         confirm origin.length() <= 8192
-            && UrlAsciiText(origin.slice(0, 1)).characters(
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            )
-            && UrlAsciiText(origin).characters(
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-"
-            )
+            && UrlAsciiText(origin.slice(0, 1))
+            .characters("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            && UrlAsciiText(origin)
+            .characters("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")
             else throw InvalidUrl.located(0, "invalid URL scheme");
         UrlAsciiText(origin).lower();
     }
@@ -1026,16 +950,12 @@ hidden object UrlDotSegments {
                 started.replace(true);
             }
         }
-        let backwards is @string = kept.value().map() -> segment {
-            segment;
-        };
+        let backwards is @string = kept.value().map() -> segment { segment; };
         let count = backwards.size();
         if count == 0 {
             return "";
         }
-        let joined = (0..count).map() -> index {
-            backwards[count - 1 - index];
-        }.join("/");
+        let joined = (0..count).map() -> index { backwards[count - 1 - index]; }.join("/");
         if relative.value() {
             joined;
         }
@@ -1099,9 +1019,8 @@ hidden object UrlResolution {
             }
             else {
                 let segments = original.path().split("/");
-                let prefix is @string = (0..segments.size() - 1).map() -> index {
-                    segments[index];
-                };
+                let prefix is @string = (0..segments.size() - 1)
+                    .map() -> index { segments[index]; };
                 (if segments.size() > 1 {
                     prefix.join("/") + "/";
                 }
@@ -1171,9 +1090,7 @@ object UrlParts {
             query: query,
             fragment: fragment,
         ).pieces());
-        hosts = canonical.hosts().map() -> host {
-            host.form();
-        };
+        hosts = canonical.hosts().map() -> host { host.form(); };
         scheme_text = canonical.scheme();
         userinfo_text = canonical.userinfo();
         host_text = canonical.host();
@@ -1184,64 +1101,38 @@ object UrlParts {
     }
 
     // The parts as parsed: ready, canonical scalars.
-    cap Parts {
-        scheme is string {
-            scheme_text;
-        }
+    shows Parts {
+        scheme is string { scheme_text; }
 
-        userinfo is Maybe<string> {
-            userinfo_text;
-        }
+        userinfo is Maybe<string> { userinfo_text; }
 
-        host is Maybe<string> {
-            host_text;
-        }
+        host is Maybe<string> { host_text; }
 
-        port is Maybe<int> {
-            port_number;
-        }
+        port is Maybe<int> { port_number; }
 
-        path is string {
-            path_text;
-        }
+        path is string { path_text; }
 
-        query is Maybe<string> {
-            query_text;
-        }
+        query is Maybe<string> { query_text; }
 
-        fragment is Maybe<string> {
-            fragment_text;
-        }
+        fragment is Maybe<string> { fragment_text; }
     }
 
     // A URL has a scheme; a relative reference does not.
-    absolute() is bool {
-        scheme_text != "";
-    }
+    absolute() is bool { scheme_text != ""; }
 
     // userinfo@host:port, or "" without a host.
     authority() is string {
         match host_text {
             case Maybe.some(host) {
                 (match userinfo_text {
-                    case Maybe.some(userinfo) {
-                        userinfo + "@";
-                    }
-                    else {
-                        "";
-                    }
+                    case Maybe.some(userinfo) { userinfo + "@"; }
+                    else { ""; }
                 }) + host + match port_number {
-                    case Maybe.some(port) {
-                        ":" + port.string();
-                    }
-                    else {
-                        "";
-                    }
+                    case Maybe.some(port) { ":" + port.string(); }
+                    else { ""; }
                 };
             }
-            else {
-                "";
-            }
+            else { ""; }
         }
     }
 
@@ -1258,19 +1149,11 @@ object UrlParts {
         else {
             "";
         }) + path_text + (match query_text {
-            case Maybe.some(query) {
-                "?" + query;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(query) { "?" + query; }
+            else { ""; }
         }) + match fragment_text {
-            case Maybe.some(fragment) {
-                "#" + fragment;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(fragment) { "#" + fragment; }
+            else { ""; }
         };
         text;
     }
@@ -1448,19 +1331,13 @@ object UrlParts {
     }
 
     // What its host is.
-    host_kind() is UrlHostKind {
-        self.host_value().kind();
-    }
+    host_kind() is UrlHostKind { self.host_value().kind(); }
 
     // The host as a registered name; an address host throws UrlHostIsNotName.
-    host_name() is HostName {
-        self.host_value().name();
-    }
+    host_name() is HostName { self.host_value().name(); }
 
     // The host as an IP address; a named host throws UrlHostIsNotAddress.
-    host_address() is IpAddress {
-        self.host_value().address();
-    }
+    host_address() is IpAddress { self.host_value().address(); }
 
     hidden host_value() is UrlHost {
         confirm hosts.size() == 1 else throw MissingUrlAuthority.missing;
@@ -1479,9 +1356,7 @@ object ParsedUrl {
     }
 
     // Its parts; InvalidUrl says where the text is wrong.
-    parts() is UrlParts {
-        UrlCanonical(pieces: UrlReading(origin).pieces()).parts();
-    }
+    parts() is UrlParts { UrlCanonical(pieces: UrlReading(origin).pieces()).parts(); }
 }
 
 // The structured pieces of parsed parts.
@@ -1522,12 +1397,8 @@ hidden object UrlPiecesFrom {
                 confirm !parsed.userinfo().present() && !parsed.port_marker().present()
                     else throw InvalidUrl.located(0, "a host carries neither userinfo nor port");
                 let info = match userinfo {
-                    case Maybe.some(given) {
-                        UrlUserInfo(given);
-                    }
-                    else {
-                        UrlUserInfo();
-                    }
+                    case Maybe.some(given) { UrlUserInfo(given); }
+                    else { UrlUserInfo(); }
                 };
                 let marker = match port {
                     case Maybe.some(number) {
@@ -1535,9 +1406,7 @@ hidden object UrlPiecesFrom {
                             else throw InvalidUrl.located(0, "port outside 0..65535");
                         UrlPort(number.string());
                     }
-                    else {
-                        UrlPort();
-                    }
+                    else { UrlPort(); }
                 };
                 UrlAuthority(host: parsed.host(), userinfo: info, port: marker);
             }
@@ -1552,20 +1421,12 @@ hidden object UrlPiecesFrom {
             authority: authority,
             path: path,
             query: match query {
-                case Maybe.some(text) {
-                    UrlQuery(text);
-                }
-                else {
-                    UrlQuery();
-                }
+                case Maybe.some(text) { UrlQuery(text); }
+                else { UrlQuery(); }
             },
             fragment: match fragment {
-                case Maybe.some(text) {
-                    UrlFragment(text);
-                }
-                else {
-                    UrlFragment();
-                }
+                case Maybe.some(text) { UrlFragment(text); }
+                else { UrlFragment(); }
             },
         );
     }
@@ -1603,9 +1464,7 @@ hidden object UrlCanonical {
         }
     }
 
-    scheme() is string {
-        pieces.scheme();
-    }
+    scheme() is string { pieces.scheme(); }
 
     userinfo() is Maybe<string> {
         let authority = pieces.authority();
@@ -1637,9 +1496,7 @@ hidden object UrlCanonical {
         }
     }
 
-    path() is string {
-        pieces.path();
-    }
+    path() is string { pieces.path(); }
 
     query() is Maybe<string> {
         if pieces.query().present() {
@@ -1864,7 +1721,8 @@ test "ports can be added replaced and removed preserving authority" {
 
 test "transformations chain without modifying their source" {
     let url = ParsedUrl("https://user@[::1]:443/a?old#f").parts();
-    let changed = url.path_replaced(path: "/api").joined("items/one")
+    let changed = url.path_replaced(path: "/api")
+        .joined("items/one")
         .query_replaced(parameters: QueryParameters(QueryParameter(name: "q", value: "a+b")))
         .port_replaced(port: Maybe.some(8443));
     test.is(changed.string(), "https://user@[::1]:8443/api/items%2Fone?q=a%2Bb#f");
@@ -1916,9 +1774,7 @@ test "generated transformations preserve unrelated components and round trip" {
 }
 
 test "transformations enforce URL path and segment boundaries" {
-    let units is @string = (0..8192).map() -> index {
-        "x";
-    };
+    let units is @string = (0..8192).map() -> index { "x"; };
     let full = units.join("");
     test.is(UrlParts().path_replaced(path: full)::Parts::path.length(), 8192);
     test.throws(InvalidUrl) {
@@ -1942,9 +1798,7 @@ test "transformations enforce URL path and segment boundaries" {
     test.throws(InvalidUrl) {
         near.port_replaced(port: Maybe.some(0));
     };
-    let segments is @string = (0..1024).map() -> index {
-        "a";
-    };
+    let segments is @string = (0..1024).map() -> index { "a"; };
     let boundary = UrlParts(path: segments.join("/"));
     test.is(boundary.joined(), boundary);
     test.throws(InvalidUrl) {
@@ -1953,9 +1807,7 @@ test "transformations enforce URL path and segment boundaries" {
     test.throws(InvalidUrl) {
         boundary.path_replaced(path: segments.join("/") + "/");
     };
-    let unicode is @string = (0..1366).map() -> index {
-        "é";
-    };
+    let unicode is @string = (0..1366).map() -> index { "é"; };
     test.throws(InvalidUrl) {
         UrlParts().joined(unicode.join(""));
     };

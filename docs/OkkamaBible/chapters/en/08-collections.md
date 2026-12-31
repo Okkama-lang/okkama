@@ -270,7 +270,7 @@ recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
 and a variant with an array in any case's payload cannot key one, not even
 through a case without a payload (issue #289, since 0.7.9). Value objects
 are objects whose fields are all scalars (`byte` included), enums, such
-variants or such objects, with no `destroy` and no caps. Because objects are
+variants or such objects, with no `destroy` and no views. Because objects are
 immutable, an object key is its fields: two equal cards are one key, exactly
 as `==` says. The map keeps its keys **in sorted order** — objects field by
 field in declaration order, variants by case in declaration order and then by

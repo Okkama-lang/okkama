@@ -332,7 +332,7 @@ impl Ctx<'_, '_> {
         span: Span,
     ) -> Result<(ir::FuncId, Type)> {
         let missing = || {
-            site.refuse(format_args!("reads {cap_name}::{field_name}: its receiver must be an object with that cap field"))
+            site.refuse(format_args!("reads {cap_name}::{field_name}: its receiver must be an object with that view field"))
         };
         let Type::Object(target) = receiver else {
             return Err(missing());
@@ -497,7 +497,7 @@ mod tests {
     fn an_intrinsic_helper_needs_its_fields_cap_and_action() {
         let program = |fields: &str| {
             format!("module async/timeout v1.0.0;\n\
-                object Span5 {{ Span5(); cap Span {{ seconds is int {{ 5; }} }} }}\n\
+                object Span5 {{ Span5(); shows Span {{ seconds is int {{ 5; }} }} }}\n\
                 object Clock {{ Clock(); async wait(seconds is int) is void {{}} }}\n\
                 object Still {{ Still(); }}\n\
                 object Within<T> {{ has origin is Future<T>; {fields} Within(origin is Future<T>) {{ self.origin = origin; }}\n\
@@ -509,7 +509,7 @@ mod tests {
         accepted(&program("has limit is Span5 = Span5(); has clock is Clock = Clock();"), "okkama.timeout.Within.outcome");
         refused(&program("has clock is Clock = Clock();"), "async outcome()", "\"Within.outcome\" reads field limit: object Within must declare it");
         refused(&program("has limit is int = 5; has clock is Clock = Clock();"), "async outcome()",
-            "\"Within.outcome\" reads Span::seconds: its receiver must be an object with that cap field");
+            "\"Within.outcome\" reads Span::seconds: its receiver must be an object with that view field");
         refused(&program("has limit is Span5 = Span5(); has clock is Still = Still();"), "async outcome()",
             "\"Within.outcome\" calls wait with 1 argument(s) on clock: its type must have that action");
     }

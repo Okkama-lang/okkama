@@ -67,14 +67,10 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
 
     // What it is made of. The coefficient does not end with a zero: 19.90 is 199
     // and -1, 1000 is 1 and 3.
-    cap Parts {
-        coefficient is int {
-            whole;
-        }
+    shows Parts {
+        coefficient is int { whole; }
 
-        exponent is int {
-            power;
-        }
+        exponent is int { power; }
     }
 
     // Compares the values.
@@ -89,15 +85,11 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
     }
 
     // Compares it with an integer.
-    order(other is int) is Order {
-        self.order(Decimal(other));
-    }
+    order(other is int) is Order { self.order(Decimal(other)); }
 
     // The number as JSON writes it: `19.99`, `1000`, and `1e-7` or `1e21` for
     // what is farther from one than that.
-    string() is string {
-        decimal_text(whole, power);
-    }
+    string() is string { decimal_text(whole, power); }
 
     // The number in full, with at least places digits after the point:
     // Decimal("19.9").string(2) is "19.90". It never rounds; round first.
@@ -124,15 +116,14 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
                 other::Parts::coefficient,
                 other::Parts::exponent,
                 exponent
-            ).coefficient(),
+            )
+                .coefficient(),
             exponent: exponent
         );
     }
 
     // The exact sum with an integer.
-    plus(other is int) is Decimal {
-        self.plus(Decimal(other));
-    }
+    plus(other is int) is Decimal { self.plus(Decimal(other)); }
 
     // The exact difference.
     minus(other is Decimal) is Decimal {
@@ -142,15 +133,14 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
                 other::Parts::coefficient,
                 other::Parts::exponent,
                 exponent
-            ).coefficient(),
+            )
+                .coefficient(),
             exponent: exponent
         );
     }
 
     // The exact difference with an integer.
-    minus(other is int) is Decimal {
-        self.minus(Decimal(other));
-    }
+    minus(other is int) is Decimal { self.minus(Decimal(other)); }
 
     // The exact product.
     times(other is Decimal) is Decimal {
@@ -161,14 +151,10 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
     }
 
     // The exact product with an integer.
-    times(other is int) is Decimal {
-        Decimal(coefficient: whole * other, exponent: power);
-    }
+    times(other is int) is Decimal { Decimal(coefficient: whole * other, exponent: power); }
 
     // The number with the other sign.
-    negated() is Decimal {
-        Decimal(coefficient: -whole, exponent: power);
-    }
+    negated() is Decimal { Decimal(coefficient: -whole, exponent: power); }
 
     // The number without its sign.
     abs() is Decimal {
@@ -224,9 +210,7 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
 
     // The nearest float: Decimal("0.1").float() is 0.1. Past the range of float
     // it is the largest one, or zero.
-    float() is float {
-        decimal_float(whole, power);
-    }
+    float() is float { decimal_float(whole, power); }
 }
 
 // A number's coefficient for an exponent at or below its own.
@@ -253,9 +237,7 @@ hidden object DecimalShift {
         self.shift = shift;
     }
 
-    power() is int {
-        10.pow(shift.abs());
-    }
+    power() is int { 10.pow(shift.abs()); }
 }
 
 // An integer quotient rounded the way it is asked to be.
@@ -410,12 +392,7 @@ test "operators take decimals and integers" {
     test.is((-price).string(), "-19.99");
     test.is((-price).abs(), price);
     test.ok(price < 20 && price >= Decimal("19.990") && !(price > 20));
-    test.is(
-        [price, Decimal("0.01")].reduce(Decimal(0)) -> sum, each {
-            sum + each;
-        },
-        Decimal(20)
-    );
+    test.is([price, Decimal("0.01")].reduce(Decimal(0)) -> sum, each { sum + each; }, Decimal(20));
     test.is(Decimal(coefficient: -19900, exponent: -3), Decimal("-19.9"));
     test.is(Decimal(coefficient: 0, exponent: 9), Decimal("0.00"));
     test.is(Decimal(10.pow(40)), Decimal("1e40"));

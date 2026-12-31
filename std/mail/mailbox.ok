@@ -64,14 +64,10 @@ object SystemFlag does MailFlag, Comparing<MailFlag> {
     }
 
     // MailFlagKind.system.
-    kind() is MailFlagKind {
-        MailFlagKind.system;
-    }
+    kind() is MailFlagKind { MailFlagKind.system; }
 
     // The flag.
-    system() is SystemMailFlag {
-        origin;
-    }
+    system() is SystemMailFlag { origin; }
 
     // WrongMailFlagKind.
     keyword() is string {
@@ -81,24 +77,12 @@ object SystemFlag does MailFlag, Comparing<MailFlag> {
     // `\Seen` and the like.
     string() is string {
         match origin {
-            case SystemMailFlag.answered {
-                "\\Answered";
-            }
-            case SystemMailFlag.flagged {
-                "\\Flagged";
-            }
-            case SystemMailFlag.deleted {
-                "\\Deleted";
-            }
-            case SystemMailFlag.seen {
-                "\\Seen";
-            }
-            case SystemMailFlag.draft {
-                "\\Draft";
-            }
-            case SystemMailFlag.recent {
-                "\\Recent";
-            }
+            case SystemMailFlag.answered { "\\Answered"; }
+            case SystemMailFlag.flagged { "\\Flagged"; }
+            case SystemMailFlag.deleted { "\\Deleted"; }
+            case SystemMailFlag.seen { "\\Seen"; }
+            case SystemMailFlag.draft { "\\Draft"; }
+            case SystemMailFlag.recent { "\\Recent"; }
         }
     }
 
@@ -136,9 +120,7 @@ object KeywordFlag does MailFlag, Comparing<MailFlag> {
     }
 
     // MailFlagKind.keyword.
-    kind() is MailFlagKind {
-        MailFlagKind.keyword;
-    }
+    kind() is MailFlagKind { MailFlagKind.keyword; }
 
     // WrongMailFlagKind.
     system() is SystemMailFlag {
@@ -146,14 +128,10 @@ object KeywordFlag does MailFlag, Comparing<MailFlag> {
     }
 
     // The keyword.
-    keyword() is string {
-        origin;
-    }
+    keyword() is string { origin; }
 
     // The keyword.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // Orders by name, ignoring ASCII case.
     order(other is MailFlag) is Order {
@@ -213,29 +191,19 @@ object MailFlags does Set<MailFlag>, Sequencing<MailFlag>, Iterating<MailFlag> {
     }
 
     // How many.
-    size() is int {
-        entries.size();
-    }
+    size() is int { entries.size(); }
 
     // The flag at index.
-    item(index is int) is MailFlag {
-        entries[index];
-    }
+    item(index is int) is MailFlag { entries[index]; }
 
     // The first flag.
-    first() is MailFlag {
-        entries.first();
-    }
+    first() is MailFlag { entries.first(); }
 
     // The last flag.
-    last() is MailFlag {
-        entries.last();
-    }
+    last() is MailFlag { entries.last(); }
 
     // Walks the flags.
-    cursor() is Cursor<MailFlag> {
-        entries.cursor();
-    }
+    cursor() is Cursor<MailFlag> { entries.cursor(); }
 
     // Whether value is one of them.
     membership(value is MailFlag) is bool {
@@ -303,9 +271,10 @@ hidden object MailFlagEntries {
         for (0..size) -> index {
             let flag = MailFlagSnapshot(origin.item(index)).flag();
             let key = MailFlagName(flag.string()).key();
-            let present = result.entries().reduce(false) -> found, entry {
-                found || MailFlagName(entry.string()).key() == key;
-            };
+            let present = result.entries()
+                .reduce(false) -> found, entry {
+                    found || MailFlagName(entry.string()).key() == key;
+                };
             if !present {
                 result = result.following(flag);
             }
@@ -346,13 +315,9 @@ hidden object MailFlagCursor {
         self.origin = origin;
     }
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
-    item() is MailFlag {
-        origin.item();
-    }
+    item() is MailFlag { origin.item(); }
 
     following() is ^MailFlagCursor {
         ^origin = origin.successor();
@@ -374,20 +339,14 @@ object StoredMail {
     }
 
     // The message.
-    message() is MailMessage {
-        content;
-    }
+    message() is MailMessage { content; }
 
     // Its flags.
-    flags() is Set<MailFlag> {
-        marks;
-    }
+    flags() is Set<MailFlag> { marks; }
 
     // Its id in the mailbox.
-    cap Mail {
-        identifier is string {
-            identifier;
-        }
+    shows Mail {
+        identifier is string { identifier; }
     }
 }
 
@@ -438,19 +397,13 @@ object MaildirLimits {
     }
 
     // The MIME limits of a message.
-    mime() is MimeLimits {
-        mime;
-    }
+    mime() is MimeLimits { mime; }
 
     // Messages and bytes in all.
-    cap Limits {
-        messages is int {
-            messages;
-        }
+    shows Limits {
+        messages is int { messages; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -485,30 +438,19 @@ hidden object MaildirName {
             let letters = suffix.characters();
             for (2..letters.size()) -> index {
                 let code = letters[index].code();
-                let repeated = (2..index).reduce(false) -> found, prior {
-                    found || letters[prior].code() == code;
-                };
+                let repeated = (2..index)
+                    .reduce(false) -> found, prior { found || letters[prior].code() == code; };
                 confirm !repeated
                     else throw InvalidMailbox.located(
                         parts[0].length() + 1 + index,
                         "duplicate maildir flag"
                     );
                 let kind = match code {
-                    case 68 {
-                        SystemMailFlag.draft;
-                    }
-                    case 70 {
-                        SystemMailFlag.flagged;
-                    }
-                    case 82 {
-                        SystemMailFlag.answered;
-                    }
-                    case 83 {
-                        SystemMailFlag.seen;
-                    }
-                    case 84 {
-                        SystemMailFlag.deleted;
-                    }
+                    case 68 { SystemMailFlag.draft; }
+                    case 70 { SystemMailFlag.flagged; }
+                    case 82 { SystemMailFlag.answered; }
+                    case 83 { SystemMailFlag.seen; }
+                    case 84 { SystemMailFlag.deleted; }
                     else {
                         throw InvalidMailbox.located(
                             parts[0].length() + 1 + index,
@@ -525,21 +467,13 @@ hidden object MaildirName {
         marks = MailFlags(flags.entries());
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
-    identifier() is string {
-        identifier;
-    }
+    identifier() is string { identifier; }
 
-    current() is bool {
-        current;
-    }
+    current() is bool { current; }
 
-    flags() is Set<MailFlag> {
-        marks;
-    }
+    flags() is Set<MailFlag> { marks; }
 }
 
 // A Maildir folder.
@@ -560,14 +494,10 @@ object Maildir {
     }
 
     // Its path.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Its limits.
-    limits() is MaildirLimits {
-        bounds;
-    }
+    limits() is MaildirLimits { bounds; }
 
     // Every message in new/ and cur/, with its flags.
     messages() is Sequencing<StoredMail> {
@@ -581,7 +511,8 @@ object Maildir {
                 path: entry.path(),
                 maximum: bounds.mime()::Limits::bytes,
                 aggregate: bounds::Limits::wire_bytes - total.index()
-            ).bytes();
+            )
+                .bytes();
             total = total.following(total.index() + bytes.size());
             messages = messages.following(
                 StoredMail(
@@ -672,7 +603,8 @@ hidden object MaildirDelivery {
                 temporary: temporary,
                 entries: entries,
                 random: random
-            ).identifier();
+            )
+                .identifier();
         }
         catch failure is Error {
             try {
@@ -714,9 +646,7 @@ hidden object MaildirAccess {
         guard = lock;
     }
 
-    closed() is bool {
-        guard.closed();
-    }
+    closed() is bool { guard.closed(); }
 
     close() is void {
         try {
@@ -789,7 +719,8 @@ object ChangedMaildirFlags {
                     path: entry.path(),
                     maximum: limits.mime()::Limits::bytes,
                     aggregate: limits::Limits::wire_bytes
-                ).bytes();
+                )
+                    .bytes();
                 let result = StoredMail(
                     identifier: identifier,
                     message: ParsedMail(bytes, limits.mime()).message(),
@@ -908,13 +839,9 @@ hidden object MaildirEntry {
         self.name = name;
     }
 
-    path() is Path {
-        path;
-    }
+    path() is Path { path; }
 
-    name() is MaildirName {
-        name;
-    }
+    name() is MaildirName { name; }
 }
 
 hidden object MaildirEntries {
@@ -957,9 +884,10 @@ hidden object MaildirEntries {
                             0,
                             "maildir message is not a regular file"
                         );
-                    let duplicate = entries.entries().reduce(false) -> found, previous {
-                        found || previous.name().identifier() == name.identifier();
-                    };
+                    let duplicate = entries.entries()
+                        .reduce(false) -> found, previous {
+                            found || previous.name().identifier() == name.identifier();
+                        };
                     confirm !duplicate
                         else throw InvalidMailbox.located(0, "duplicate maildir base identifier");
                     entries = entries.following(MaildirEntry(path: path, name: name));

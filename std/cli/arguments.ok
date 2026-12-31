@@ -34,23 +34,17 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
     ProcessArguments(arguments is @@byte, maximum_arguments is int, maximum_bytes is int) {
         confirm maximum_arguments >= 0 && maximum_bytes >= 0
             else throw InvalidArgument.because("a limit of arguments is not negative");
-        let bytes = arguments.reduce(0) -> sum, argument {
-            sum + argument.size();
-        };
+        let bytes = arguments.reduce(0) -> sum, argument { sum + argument.size(); };
         confirm arguments.size() <= maximum_arguments && bytes <= maximum_bytes
             else throw ArgumentFailure.limit;
         origin = arguments;
     }
 
     // Walks the arguments.
-    cursor() is Cursor<@byte> {
-        origin.cursor();
-    }
+    cursor() is Cursor<@byte> { origin.cursor(); }
 
     // How many.
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     // The argument at index.
     item(index is int) is @byte {

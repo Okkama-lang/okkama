@@ -1533,6 +1533,7 @@ pub enum StrOp {
     Upper,
     /// `repeat(count)`: отрицательное число — ошибка.
     Repeat,
+    Format,
     /// `characters()`: `array<char>` (#231).
     Characters,
 }
@@ -1557,6 +1558,7 @@ impl StrOp {
             StrOp::Lower => "str.lower",
             StrOp::Upper => "str.upper",
             StrOp::Repeat => "str.repeat",
+            StrOp::Format => "str.format",
             StrOp::Characters => "str.characters",
         }
     }
@@ -1578,7 +1580,8 @@ impl StrOp {
             | StrOp::FindLast
             | StrOp::StartsWith
             | StrOp::EndsWith
-            | StrOp::Repeat => 2,
+            | StrOp::Repeat
+            | StrOp::Format => 2,
             StrOp::Slice | StrOp::Replace | StrOp::ReplaceFirst => 3,
         }
     }

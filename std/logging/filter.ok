@@ -92,9 +92,7 @@ object AllowedLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record when it passes.
     write(record is LogRecord) is void {
@@ -151,9 +149,10 @@ test "allowed logs drop the rest, and say so before a record exists" {
             );
         }
     }
-    let names is @string = kept.records().map() -> record {
-        record::Entry::name + " " + LogLevelName(record::Entry::level).string();
-    };
+    let names is @string = kept.records()
+        .map() -> record {
+            record::Entry::name + " " + LogLevelName(record::Entry::level).string();
+        };
     test.is(names, ["shop ERROR", "shop.db DEBUG", "shop.db ERROR"]);
     test.ok(!logs.enabled("shop", LogLevel.debug));
     test.ok(logs.enabled("shop.db", LogLevel.debug));

@@ -157,9 +157,7 @@ object RouteChain {
     }
 
     // True when nothing stands around the endpoints.
-    empty() is bool {
-        links.size() == 0;
-    }
+    empty() is bool { links.size() == 0; }
 
     // origin with the whole chain around it.
     endpoint(origin is async (WebRequest) is Responding) is async (WebRequest) is Responding {
@@ -218,19 +216,13 @@ object Get does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route for POST requests: `Post(path: "/notes/:id", endpoint: notes.show)`.
@@ -264,19 +256,13 @@ object Post does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route for PUT requests: `Put(path: "/notes/:id", endpoint: notes.show)`.
@@ -310,19 +296,13 @@ object Put does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route for PATCH requests: `Patch(path: "/notes/:id", endpoint:
@@ -357,19 +337,13 @@ object Patch does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route for DELETE requests: `Delete(path: "/notes/:id", endpoint:
@@ -404,19 +378,13 @@ object Delete does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route of any one method (#78), for those without a shortcut:
@@ -450,19 +418,13 @@ object Route does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // A route for every method (#78), such as a proxy's:
@@ -493,19 +455,13 @@ object Any does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // Several methods on one path, written once (#78):
@@ -555,19 +511,13 @@ object Resource does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // Code around every route of the table, Scope or Resource it stands in (#77):
@@ -597,19 +547,13 @@ object Around does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe.some(origin);
-    }
+    around() is Maybe<Surrounding> { Maybe.some(origin); }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // What WebRoutes does with a path that differs from a route only by its final
@@ -631,19 +575,13 @@ object Slashes does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe.some(policy);
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe.some(policy); }
 }
 
 // Files below root at path (#107), with validators, ranges and the Content-Type
@@ -701,19 +639,13 @@ object Files does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 hidden object FilesEndpoint {
@@ -782,29 +714,19 @@ object Scope does WebRouting {
         }
         // This level's exception scopes stand inside its Arounds (#1503).
         let arounds = WebArounds(routings).around(chain);
-        let inner = own.reduce(arounds) -> kept, exceptions {
-            kept.scope(exceptions);
-        };
+        let inner = own.reduce(arounds) -> kept, exceptions { kept.scope(exceptions); };
         let empty is @http_routing.Route = [];
-        routings.reduce(empty) -> all, routing {
-            all + routing.routes(outer + prefix, inner);
-        };
+        routings.reduce(empty) -> all, routing { all + routing.routes(outer + prefix, inner); };
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // The answer for requests no route matches: WebRoutes(Get(…), Fallback(app.missing)).
@@ -824,24 +746,16 @@ object Fallback does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe.some(self);
-    }
+    fallback() is Maybe<Fallback> { Maybe.some(self); }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 
     // The endpoint it answers with.
-    answering() is async (WebRequest) is Responding {
-        endpoint;
-    }
+    answering() is async (WebRequest) is Responding { endpoint; }
 }
 
 // The application's route table. It is the Handling given to HttpServer.
@@ -857,7 +771,8 @@ object WebRoutes does Handling {
             routings: listed,
             scopes: bare,
             fallback: WebFallbackOf(listed).endpoint()
-        ).routes();
+        )
+            .routes();
     }
 
     // WebRoutes(AppExceptions(), Get(…), Fallback(…)).
@@ -868,7 +783,8 @@ object WebRoutes does Handling {
             routings: listed,
             scopes: single,
             fallback: WebFallbackOf(listed).endpoint()
-        ).routes();
+        )
+            .routes();
     }
 
     // A table of routings; fallback answers the rest.
@@ -890,9 +806,7 @@ object WebRoutes does Handling {
 
     // The compiled std table. WebApplication serves it directly, which saves one
     // await level per request compared with going through handling().
-    table() is http_routing.Routes {
-        origin;
-    }
+    table() is http_routing.Routes { origin; }
 
     // Answers request; the server calls this.
     async handling(request is Request, context is HttpRequestContext) is Answering {
@@ -911,12 +825,8 @@ hidden object WebFallbackOf {
     endpoint() is async (WebRequest) is Responding {
         let found is @Fallback = routings.reduce([]) -> kept, routing {
             match routing.fallback() {
-                case Maybe.some(fallback) {
-                    kept + [fallback];
-                }
-                else {
-                    kept;
-                }
+                case Maybe.some(fallback) { kept + [fallback]; }
+                else { kept; }
             }
         };
         confirm found.size() <= 1
@@ -958,9 +868,7 @@ hidden object WebRouteTable {
     routes() is http_routing.Routes {
         let plain = self.level(RouteChain());
         let first = self.compiled(plain);
-        let named = first.filter() -> route {
-            route::Entry::name != "";
-        };
+        let named = first.filter() -> route { route::Entry::name != ""; };
         let chain = if named.size() == 0 {
             plain;
         }
@@ -991,24 +899,18 @@ hidden object WebRouteTable {
 
     hidden compiled(chain is RouteChain) is @http_routing.Route {
         let empty is @http_routing.Route = [];
-        routings.reduce(empty) -> collected, routing {
-            collected + routing.routes("", chain);
-        };
+        routings.reduce(empty) -> collected, routing { collected + routing.routes("", chain); };
     }
 
     // The patterns of the named routes by name; a name used twice is refused.
     hidden patterns(named is @http_routing.Route) is %string:string {
-        let names is @string = named.map() -> route {
-            route::Entry::name;
-        };
+        let names is @string = named.map() -> route { route::Entry::name; };
         let ordered = names.ordering();
         for (0..ordered.size()) -> index {
             confirm (index == 0 || ordered[index] != ordered[index - 1])
                 else throw InvalidWebRoute.because("two routes are named " + ordered[index]);
         }
-        named.reduce([:]) -> kept, route {
-            kept + [route::Entry::name: route::Entry::pattern];
-        };
+        named.reduce([:]) -> kept, route { kept + [route::Entry::name: route::Entry::pattern]; };
     }
 }
 
@@ -1025,12 +927,8 @@ hidden object WebSlashesOf {
         let start is @http_routing.SlashPolicy = [];
         let found is @http_routing.SlashPolicy = routings.reduce(start) -> kept, routing {
             match routing.slashes() {
-                case Maybe.some(policy) {
-                    kept + [policy];
-                }
-                else {
-                    kept;
-                }
+                case Maybe.some(policy) { kept + [policy]; }
+                else { kept; }
             };
         };
         confirm found.size() <= 1
@@ -1074,12 +972,8 @@ hidden object WebArounds {
     around(chain is RouteChain) is RouteChain {
         routings.reduce(chain) -> kept, routing {
             match routing.around() {
-                case Maybe.some(origin) {
-                    kept.around(origin);
-                }
-                else {
-                    kept;
-                }
+                case Maybe.some(origin) { kept.around(origin); }
+                else { kept; }
             };
         };
     }
@@ -1126,12 +1020,8 @@ hidden object ExceptionReplies {
         }
         catch failure is Error {
             match await self.reply(request, failure) {
-                case Maybe.some(reply) {
-                    reply;
-                }
-                else {
-                    throw;
-                }
+                case Maybe.some(reply) { reply; }
+                else { throw; }
             }
         };
         answer;
@@ -1146,7 +1036,8 @@ hidden object ExceptionReplies {
                     endpoint: FailedEndpoint(failure).answer,
                     scopes: outer,
                     index: 0
-                ).call(request)
+                )
+                    .call(request)
             );
         }
         catch Exception.status(code, detail) {
@@ -1174,9 +1065,7 @@ hidden object FailedEndpoint {
         self.failure = failure;
     }
 
-    async answer(request is WebRequest) is Responding {
-        throw failure;
-    }
+    async answer(request is WebRequest) is Responding { throw failure; }
 }
 
 // Requests rejected by std Routes before any endpoint runs get problem bodies too.
@@ -1232,9 +1121,7 @@ hidden object MethodRoute {
             case Maybe.some(one) {
                 http_routing.Route(method: one, pattern: pattern, handling: handling, name: name);
             }
-            else {
-                http_routing.Route(pattern: pattern, handling: handling, name: name);
-            }
+            else { http_routing.Route(pattern: pattern, handling: handling, name: name); }
         };
         [route];
     }
@@ -1302,19 +1189,13 @@ object WebSocket does WebRouting {
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The code it puts around endpoints, if any; WebRoutes reads it.
-    around() is Maybe<Surrounding> {
-        Maybe<Surrounding>.none;
-    }
+    around() is Maybe<Surrounding> { Maybe<Surrounding>.none; }
 
     // The trailing-slash policy it sets, if any; WebRoutes reads it.
-    slashes() is Maybe<http_routing.SlashPolicy> {
-        Maybe<http_routing.SlashPolicy>.none;
-    }
+    slashes() is Maybe<http_routing.SlashPolicy> { Maybe<http_routing.SlashPolicy>.none; }
 }
 
 // Before the upgrade the request passes the chain of its scopes. The end of the chain answers 101; the connection is
@@ -1367,9 +1248,7 @@ hidden object WebPrefix {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // Adapts one endpoint, its chain around it, to std Handling. route is fixed when
@@ -1417,10 +1296,11 @@ hidden object ScopedEndpoint {
             await endpoint(request);
         }
         else {
-            await scopes[index].scoped(
-                request,
-                ScopedEndpoint(endpoint: endpoint, scopes: scopes, index: index + 1).call
-            );
+            await scopes[index]
+                .scoped(
+                    request,
+                    ScopedEndpoint(endpoint: endpoint, scopes: scopes, index: index + 1).call
+                );
         }
     }
 }
@@ -1453,9 +1333,7 @@ hidden object RoutingProbe {
         Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: name)));
     }
 
-    async refusal(request is WebRequest) is Responding {
-        throw Exception.status(409, name);
-    }
+    async refusal(request is WebRequest) is Responding { throw Exception.status(409, name); }
 
     async linked(request is WebRequest) is Responding {
         let link = request.link("note", RouteParameter(name: "id", value: name));
@@ -1479,12 +1357,8 @@ hidden object RouteLabel {
 
     string() is string {
         match route {
-            case WebRoute.template(pattern) {
-                pattern;
-            }
-            case WebRoute.fallback {
-                "(fallback)";
-            }
+            case WebRoute.template(pattern) { pattern; }
+            case WebRoute.fallback { "(fallback)"; }
         }
     }
 }
@@ -1709,17 +1583,11 @@ async test "an around refuses a WebSocket upgrade or lets it go on" {
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
         cancellation: Cancellation().cancelling()
     );
-    let open = await routes.handling(
-        Request(target: RequestTarget("/open")),
-        context
-    );
+    let open = await routes.handling(Request(target: RequestTarget("/open")), context);
     test.is(open.response()::Head::status, Status.switching_protocols);
     test.is(trace.value().join(" "), "log> <log 101");
     trace.replace(empty);
-    let live = await routes.handling(
-        Request(target: RequestTarget("/admin/live")),
-        context
-    );
+    let live = await routes.handling(Request(target: RequestTarget("/admin/live")), context);
     test.is(live.response()::Head::status, Status.unauthorized);
     test.is(trace.value().join(" "), "log> auth> <log 401");
 }
@@ -1865,10 +1733,7 @@ async test "a table with named routes keeps the route through its links" {
     test.is(await table.answer(Method.get, "/notes/3"), "/notes/:id");
     test.is(await table.answer(Method.post, "/api/notes/3/tags"), "/api/notes/:id/tags");
     test.is(await table.answer(Method.get, "/elsewhere"), "(fallback)");
-    test.is(
-        trace.value().join(", "),
-        "top /notes/:id, top /api/notes/:id/tags, top (fallback)"
-    );
+    test.is(trace.value().join(", "), "top /notes/:id, top /api/notes/:id/tags, top (fallback)");
 }
 
 async test "a WebSocket route gives its template to the arounds before the upgrade" {
@@ -1887,10 +1752,7 @@ async test "a WebSocket route gives its template to the arounds before the upgra
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
         cancellation: Cancellation().cancelling()
     );
-    let open = await routes.handling(
-        Request(target: RequestTarget("/live/kitchen")),
-        context
-    );
+    let open = await routes.handling(Request(target: RequestTarget("/live/kitchen")), context);
     test.is(open.response()::Head::status, Status.switching_protocols);
     test.is(trace.value().join(", "), "top /live/:room");
 }
@@ -1924,10 +1786,8 @@ async test "files are served below a path, passing the arounds" {
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
         cancellation: Cancellation().cancelling()
     );
-    let served = (await table.handling(
-        Request(target: RequestTarget("/assets/note.txt")),
-        context
-    )).response();
+    let served = (await table.handling(Request(target: RequestTarget("/assets/note.txt")), context))
+        .response();
     test.is(served::Head::status, Status.ok);
     test.is(served::Head::headers.text("Cache-Control"), "no-cache");
     test.is(served::Head::headers.text("Content-Type"), "text/plain");
@@ -1985,9 +1845,7 @@ hidden object ThrowingProbe {
         throw Exception.status(code, "thrown " + code.string());
     }
 
-    async broken(request is WebRequest) is Responding {
-        throw InvalidWebRoute.because("broken");
-    }
+    async broken(request is WebRequest) is Responding { throw InvalidWebRoute.because("broken"); }
 }
 
 // Writes what it saw into the trace and turns the Exception with status from
@@ -2228,10 +2086,7 @@ async test "an inner Around sees the reply an outer scope makes of an error of t
         )
     );
     test.is(await table.answer(Method.get, "/api/notes"), "404");
-    test.is(
-        trace.value().join(" "),
-        "log> auth> notes> table own <notes 404 <auth 404 <log 404"
-    );
+    test.is(trace.value().join(" "), "log> auth> notes> table own <notes 404 <auth 404 <log 404");
     trace.replace(empty);
     // Each scope is asked, innermost first; then the Exception is its problem
     // reply, and no scope meets the error again.

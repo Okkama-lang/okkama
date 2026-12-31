@@ -13,7 +13,7 @@ import "async/atomic" take Atomic;
 //
 //     Record(Field("name", "Ada"), Field("active", true)).describe(receiver);
 //
-// A domain object can offer a Representation from an action or a cap, without
+// A domain object can offer a Representation from an action or a view, without
 // exposing its other roles.
 // Repeated describe/fields/items calls may repeat work; no implicit snapshot,
 // memoization, transaction, or authorization is supplied by this protocol.
@@ -97,9 +97,7 @@ object Null does Representation {
     Null();
 
     // Delivers this value through exactly one synchronous callback.
-    describe(output is Receiver) is void {
-        output.null_value();
-    }
+    describe(output is Receiver) is void { output.null_value(); }
 }
 
 // A typed scalar supplied to any representation consumer.
@@ -149,9 +147,7 @@ object Scalar does Representation {
     }
 
     // Delivers this value through exactly one synchronous callback.
-    describe(output is Receiver) is void {
-        delivery(output);
-    }
+    describe(output is Receiver) is void { delivery(output); }
 }
 
 // A named child is a record member, not a value variant in its own right.
@@ -202,9 +198,7 @@ object Field {
     }
 
     // Delivers this value through exactly one synchronous callback.
-    describe(output is FieldReceiver) is void {
-        output.field(name, value);
-    }
+    describe(output is FieldReceiver) is void { output.field(name, value); }
 }
 
 // Immediate or deferred composition of one record level.
@@ -232,9 +226,7 @@ object Record does Representation, Fields {
     }
 
     // Delivers this value through exactly one synchronous callback.
-    describe(output is Receiver) is void {
-        output.record(self);
-    }
+    describe(output is Receiver) is void { output.record(self); }
 
     // Delivers each named child in order; a repeated name throws
     // InvalidRepresentation.duplicate_field before that child is delivered.
@@ -279,9 +271,7 @@ object Sequence does Representation, Items {
     }
 
     // Delivers this value through exactly one synchronous callback.
-    describe(output is Receiver) is void {
-        output.sequence(self);
-    }
+    describe(output is Receiver) is void { output.sequence(self); }
 
     // Delivers each child in order.
     items(output is ItemReceiver) is void {
@@ -303,9 +293,7 @@ object Rows<T> does Representation, Items {
     }
 
     // Offers the sequence without walking it.
-    describe(output is Receiver) is void {
-        output.sequence(self);
-    }
+    describe(output is Receiver) is void { output.sequence(self); }
 
     // Each row stays deferred until its fields are requested; a row's names
     // are unique as in Record.
@@ -326,33 +314,21 @@ hidden object TraceReceiver does Receiver, FieldReceiver, ItemReceiver {
         self.output = output;
     }
 
-    null_value() is void {
-        output.write("null;");
-    }
+    null_value() is void { output.write("null;"); }
 
     boolean(value is bool) is void {
         output.write(if value: "true;" else: "false;");
     }
 
-    integer(value is int) is void {
-        output.write(value.string(), ";");
-    }
+    integer(value is int) is void { output.write(value.string(), ";"); }
 
-    floating(value is float) is void {
-        output.write(value.string(), ";");
-    }
+    floating(value is float) is void { output.write(value.string(), ";"); }
 
-    decimal(value is Decimal) is void {
-        output.write(value.string(), ";");
-    }
+    decimal(value is Decimal) is void { output.write(value.string(), ";"); }
 
-    text(value is string) is void {
-        output.write(value, ";");
-    }
+    text(value is string) is void { output.write(value, ";"); }
 
-    bytes(value is @byte) is void {
-        output.write("bytes:", value.size().string(), ";");
-    }
+    bytes(value is @byte) is void { output.write("bytes:", value.size().string(), ";"); }
 
     record(fields is Fields) is void {
         output.write("{");
@@ -371,9 +347,7 @@ hidden object TraceReceiver does Receiver, FieldReceiver, ItemReceiver {
         value.describe(self);
     }
 
-    item(value is Representation) is void {
-        value.describe(self);
-    }
+    item(value is Representation) is void { value.describe(self); }
 }
 
 test "scalars retain their types and nested fields preserve order" {
@@ -514,11 +488,7 @@ hidden object KeptItems does ItemReceiver {
         kept = Atomic(empty);
     }
 
-    values() is @Representation {
-        kept.value();
-    }
+    values() is @Representation { kept.value(); }
 
-    item(value is Representation) is void {
-        kept.replace(kept.value() + [value]);
-    }
+    item(value is Representation) is void { kept.replace(kept.value() + [value]); }
 }

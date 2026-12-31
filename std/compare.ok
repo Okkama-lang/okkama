@@ -45,14 +45,10 @@ object Descending<K: Comparing<K>> does Comparing<Descending<K>> {
     }
 
     // The key.
-    key() is K {
-        key;
-    }
+    key() is K { key; }
 
     // Less when the other key is the lesser one.
-    order(other is Descending<K>) is Order {
-        other.key().order(key);
-    }
+    order(other is Descending<K>) is Order { other.key().order(key); }
 }
 
 // Two keys, of which the second decides when the first ones are equal. For
@@ -68,14 +64,10 @@ object Keys<A: Comparing<A>, B: Comparing<B>> does Comparing<Keys<A, B>> {
     }
 
     // The key compared first.
-    first() is A {
-        first;
-    }
+    first() is A { first; }
 
     // The key that decides between equal first ones.
-    second() is B {
-        second;
-    }
+    second() is B { second; }
 
     // The order of the first keys, or of the second when those are equal.
     order(other is Keys<A, B>) is Order {

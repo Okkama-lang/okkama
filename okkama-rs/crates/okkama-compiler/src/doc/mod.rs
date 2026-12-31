@@ -80,7 +80,7 @@ pub enum ItemKind {
     Const,
     Native,
     NativeObject,
-    /// `cap Owner::Name { … }` at module scope.
+    /// `shows Owner::Name { … }` at module scope.
     Cap,
 }
 
@@ -93,7 +93,7 @@ impl ItemKind {
             ItemKind::Const => "const",
             ItemKind::Native => "native",
             ItemKind::NativeObject => "native object",
-            ItemKind::Cap => "cap",
+            ItemKind::Cap => "view",
         }
     }
 }
@@ -552,7 +552,7 @@ fn cap_text(cap: &ast::CapDecl) -> String {
     let owner = cap.owner.as_ref().map(|owner| format!("{}::", owner.text)).unwrap_or_default();
     let fields: Vec<String> =
         cap.fields.iter().map(|field| format!("{} is {}", field.name.text, type_text(&field.ty))).collect();
-    format!("cap {owner}{} {{ {} }}", cap.name.text, fields.join("; "))
+    format!("shows {owner}{} {{ {} }}", cap.name.text, fields.join("; "))
 }
 
 fn one_line(text: &str) -> String {

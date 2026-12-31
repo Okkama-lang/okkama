@@ -1,6 +1,6 @@
 # Okkama for agents: the language
 
-**This guide is 91 KB, more than many tools show of one command.** Read it in
+**This guide is 95 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
 `okkama agents language 0-2`, each step ends with the command of the next one.
 `okkama agents language --index` lists the steps and every section with its size;
@@ -93,7 +93,7 @@ use a name such as `ignored`. Wildcard/remainder patterns and `_name` remain val
 name): `as async await case catch confirm const defer destroy does else enum
 false fake for has if import is last let loop match module native next object
 panic return role self spawn take test throw true try`. Contextual: `hidden`,
-`cap`, `once`, `void`, `main`, `_`. The parser rejects, with a message:
+`shows`, `once`, `void`, `main`, `_`. The parser rejects, with a message:
 `null`, `nil`, `none` as a value, `super`, `abstract`, `protected`, `with`,
 `finally`, `?`, `??`, `?.`, `**`, `class`, `interface`, `while`, `do`,
 `x += 1`, `x++`. An action may not be named `with` or `with_…`.
@@ -109,6 +109,46 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 | `bool` | `true`, `false` | |
 | `Regex` | `qr/^\d+$/i`, `qr{^/usr/}` | checked at compile time; `m/…/` and `s/…/…/` stand only after `=~` (4.1) |
 | `@string` | `qw/GET POST/`, `qw{/a /b}`, `qw//` | words split on whitespace at compile time (#1566); punctuation is part of a word; escapes only `\/`, `\{ \}`, `\\`; `qw/` and `qw{` always start one |
+
+**Interpolation (#1811).** Single backticks yield a string. Use `{{` and
+`}}` for literal braces and a backslash before a literal backtick. Standard
+escapes work and line breaks and spaces are preserved. Each expression runs
+once in scope, from left to right. A failure stops the remaining substitutions.
+A view access such as `customer::Public::name` or a named argument can appear
+before the format colon.
+
+```typescript okkama,run
+module receipt;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let id = 31;
+    let price = Decimal("2.665");
+    Stdout().writeln(`{{order {id:06}}} {price:.2f} {1 / 8:.2%}`);
+    0;
+}
+```
+```output
+{order 000031} 2.66 12.50%
+```
+
+Use plain substitutions for strings and values accepted by a variadic
+`string` parameter. Use `strings/format.Formatted` for a runtime pattern.
+The compiler checks each literal spec against the static type.
+
+- `<N`, `>N`, `^N` align left, right or centre with spaces. Width is a
+  minimum of 1 to 10000 Unicode scalar values. Extra space goes on the right
+  when centring. Longer text stays whole.
+- `x` is lowercase hexadecimal for `int`. `0N` or `0Nx` pads an integer
+  with zeroes after its sign.
+- `.Pf` and `.P%` print fixed point and percentage for `int`, `rat`, `float`
+  and `math/decimal.Decimal`. Precision is 0 to 100. Round ties to even
+  after scaling, keeping the minus sign for negative values rounded to zero.
+  Decimal stays exact. Expansion by more than 10000 whole digits fails.
+  Prefix a numeric spec with alignment, e.g. `>12.2f`. Write width and
+  precision without leading zeroes.
 
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 
@@ -206,8 +246,8 @@ not check on its own.
 
 ### 3.1 Objects and fields
 
-An object holds fields (`has`), at least one constructor, actions, at most
-one `destroy`, caps and tests. The header takes no parameters and there is
+An object holds fields (`has`), optional constructors, actions, at most
+one `destroy`, views and tests. The header takes no parameters and there is
 no `extends`: behaviour is shared by holding another object, contracts by
 roles (3.5).
 
@@ -221,15 +261,22 @@ roles (3.5).
 
 ### 3.2 Constructors
 
-A constructor has the object's name; none is generated.
+A constructor has the object's name. With no constructor declaration an
+ordinary object takes all its fields by name, just like an all-fields
+shorthand. Supply each field without a default exactly once. Others may be
+omitted or overridden. A stateless `object Marker {}` accepts `Marker()`.
+This exposes field names and types to callers, without generating accessors.
+To keep a default private, write a shorthand listing only the public inputs.
+Any explicit constructor disables the automatic one, even on an overload miss.
 
 - **Full:** `Name(params) { … }` binds every field without a default, as
   `self.field = value;` or `field = value;`, and may validate with
   `confirm … else throw …`. It cannot call the object's own actions.
 - **Shorthand:** `Name(:a, :b);` takes one *named* argument per listed field
   and may have a body. `Name();` is the constructor of a stateless object.
-- Constructors overload by parameter count and types. A call is positional
-  or named, never mixed.
+- Constructors overload by parameter count and types. A full constructor
+  accepts positional arguments followed by named ones, as in
+  `Cash(3, cents: 25)`. Field constructors take names only.
 - `confirm` in a constructor states an invariant of the object: a refused
   construction produces no object. It holds for constructors only; a successor
   (3.4) does not run one.
@@ -307,9 +354,11 @@ for an action called for its effect. The value is the last expression.
 
 - `a, b is int` shares a type. Trailing parameters may have defaults,
   evaluated at each call in the declaring module.
-- Calls are positional or named (any order), never mixed. Arguments run as
-  written, named ones too; the defaults a call leaves out run after them, in
-  declaration order.
+- Positional arguments fill consecutive parameters from the first. After
+  the first name, including `:name`, use only names, in any order. For
+  example, `hello.greet("Ada", mark: "?")` binds each parameter once.
+  Supplied arguments run once as written, followed by omitted defaults in
+  declaration order. Each overload must accept the bindings independently.
 - `:name` is the named argument `name: name` (#1567), legal wherever that is:
   `Article(:id, :title, published: true)`, `mailer.send(:to, body: text)`. It
   is one plain name (`:a.b`, `:42` and `: a` are syntax errors) and resolves as
@@ -323,14 +372,15 @@ for an action called for its effect. The value is the last expression.
 - Recursion is an ordinary `self.` call; a self tail call runs in constant
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.
-- `name(params) is T uses field;` (#1586) replaces a body that only forwards
+- `by store { count() is int; close() is void; }` delegates only the listed actions. Each signature follows the single-action rules.
+- `name(params) is T by field;` (#1586) replaces a body that only forwards
   to a direct field: it means `{ field.name(params); }`. The target is the
   same-named public action of the field's declared type (a role too); names,
   order and types of the parameters, the result and `async` must match
   exactly (`Delegation signature mismatch on Counter: expected …; actual …`).
   The wrapper's defaults apply and every argument is passed on. Ordinary and
   hidden actions, sync and async, may delegate; constructors, `destroy` and
-  successors may not. Only one field name follows `uses`; elsewhere `uses` is
+  successors may not. Only one field name follows `by`; elsewhere `by` is
   an ordinary name.
 
 ```typescript okkama,run
@@ -383,6 +433,7 @@ object Messages {
     Messages();
     text(=> "hello", name is string) is string { "Hello, " + name; }
     text(=> "debug" as key, message is string) is string { key + ": " + message; }
+    text(=> "pair", left is string, right is string) is string { left + right; }
     text(=> "empty") is string { ""; }
     status(=> NOT_FOUND as code) is int { code; }
     status(=> 200) is int { 200; }
@@ -392,11 +443,13 @@ main() is int {
     let messages = Messages();
     let name = "Ada";
     Stdout().writeln(messages.text(=> "hello", :name), " ", messages.status(=> 0x194));
+    Stdout().writeln(messages.text(=> "pair", "Hi ", right: name));
     0;
 }
 ```
 ```output
 Hello, Ada 404
+Hi Ada
 ```
 
 The static receiver, name and canonical key select one action before ordinary
@@ -418,7 +471,8 @@ local constant of the exact key type, cannot clash with a parameter and is
 substituted in the body. Without `as` there is no implicit name. The binding
 adds no argument, arity or public API parameter.
 
-Arguments after the key remain all positional or all named. Shorthand `:name`,
+The key consumes no parameter. After it, positional arguments may precede
+named ones. Once a name appears, all later arguments need names. Shorthand `:name`,
 reordered names, trailing defaults and the ordinary evaluation order remain:
 receiver and explicit expressions once in source order, then omitted defaults
 in declaration order. An ordinary same-name action may coexist; the arrow
@@ -435,10 +489,17 @@ fix and an editable separate action stub. Documentation shows flat signatures.
 
 ### 3.4 Successors and rebinding
 
-A successor is an action declared `is ^Self`. It stages new field values
+An object successor can declare `is ^Self` or name its own type explicitly.
+In `Box<T>`, `^Self` means `^Box<T>`. A role signature still names the role. It stages new field values
 with `^field = value;`; the result is a new object with those fields
 replaced and the rest copied. The receiver is untouched, and reads in the
-body see its old values. The body's last expression is discarded.
+body see its old values.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid. The body's last expression is discarded.
 
 - The result **must be used**: returned, passed, stored, called on or
   rebound.
@@ -1065,34 +1126,41 @@ main() is int { 0; }
 PASS
 ```
 
-### 3.13 Caps
+### 3.13 Views
 
-A cap is a named, read-only view of computed fields that an object grants:
-`cap Card { name is string { … } }`. `object::Card` acquires it (type
-`Object::Card`) and `card::name` reads a field. A cap body reads the owner's
-fields but has no `self` and calls no owner action. A cap has no equality. It
+An object shows a **view**, a named set of read-only computed fields.
+The declaration starts with `shows`, for example
+`shows Card { name is string { … } }`. `object::Card` acquires it (type
+`Object::Card`) and `card::name` reads a field. A view body reads the owner's
+fields but has no `self` and calls no owner action. A view has no equality. It
 is taken from a reference of the object's own type, not of a role. It may call
 actions of composed objects, and the compiler does not stop one with effects:
-keep a cap free of them. A cap may also be declared outside its object, in the
-same module, as `cap Customer::Label { … }`; its body then writes a field as
+keep a view free of them. A view may also be declared outside its object, in the
+same module, as `shows Customer::Label { … }`; its body then writes a field as
 `Customer::given`.
 
+`let (:id as key, :name) = customer::Card;` binds `key` and `name` with their
+field types. The source must be a view, possibly stored in a local. It runs once.
+Only the selected computed fields run, once each from left to right until
+a read fails. Each field and each local name may appear only once.
+
 ```typescript okkama,run
-module caps;
+module views;
 
 import "io/stdout" take Stdout;
 
 object Customer {
     has given, family, card_number is string;
     Customer(:given, :family, :card_number);
-    cap Card {
+    shows Card {
         full_name is string { given + " " + family; }
     }
 }
 
 main() is int {
     let card is Customer::Card = Customer(given: "Ada", family: "Lovelace", card_number: "4111")::Card;
-    Stdout().writeln(card::full_name);
+    let (:full_name as label) = card;
+    Stdout().writeln(label);
     0;
 }
 ```
@@ -1210,7 +1278,7 @@ bound types, a missing inclusive end and a mismatched fallback are errors.
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
 by key. Keys are expressions: `[name: 1]` uses the variable `name`. A key is
 a scalar (not `byte` or `any`), a payload-free enum, a value object (only
-scalar, enum, value-object or key-variant fields, no `destroy`, no caps) or a
+scalar, enum, value-object or key-variant fields, no `destroy`, no views) or a
 variant whose every payload of every case is a key type, recursively (#289):
 `[Reading.value(1): "one"]`. Variant keys order by case declaration, then by
 payloads. A repeated key in a literal is an error.
@@ -2119,7 +2187,7 @@ The rules follow objects, not names:
 - **A returned object moves** to the caller with everything it reaches; so
   does a value produced by `last value`, a branch or `map`/`reduce`.
 - **Containers carry what they hold:** whoever owns an array, map, field,
-  closure, `Maybe` or cap owns its contents. Removing a map entry builds a
+  closure, `Maybe` or view owns its contents. Removing a map entry builds a
   new map; the old one, still owned, keeps the resource.
 - **An owner is destroyed before its fields**, and fields newest first.
 - **A rebind does not destroy the old value early**; it lives until its scope
@@ -2240,18 +2308,20 @@ rules of the sections above.
 program     = "module" path [ "v" INT "." INT "." INT ] ";" { import } { item } ;
 import      = "import" STRING [ "as" name ] [ "take" NAME { "," NAME } ] ";" ;
 item        = [ "hidden" ] ( object | role | enum | const ) | test | main | native
-            | "cap" Name "::" NAME "{" { NAME "is" type block } "}" ;
+            | "shows" Name "::" NAME "{" { NAME "is" type block } "}" ;
 native      = "native" "object" Name ";" | "native" [ "async" ] name params "is" result ";" ;
 main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
 
 object      = "object" Name [ generics ] [ "does" type { "," type } ] "{" { member } "}" ;
-member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
+delegated   = [ "hidden" ] [ "async" ] name params "is" result ";" ;
+member      = "by" name "{" delegated { delegated } "}"
+            | "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
             | constructor | [ "hidden" ] action | [ "async" ] "destroy" block
-            | "cap" NAME "{" { NAME "is" type block } "}" | test ;
+            | "shows" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
-action      = keyed_action | [ "async" ] name params "is" result ( block | "uses" name ";" ) ;
+action      = keyed_action | [ "async" ] name params "is" result ( block | "by" name ";" ) ;
 keyed_action = [ "async" ] name "(" "=>" key [ "as" name ] [ "," group { "," group } ] ")" "is" result block ;
 key         = STRING | [ "-" ] INT | CHAR | "true" | "false" | NAME { "." NAME } ;
 result      = "void" | "^" type | type ;
@@ -2266,10 +2336,12 @@ generics    = "<" Name [ ":" type ] { "," Name [ ":" type ] } ">" ;
 test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
-statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
+cap_binding = ":" NAME [ "as" NAME ] ;
+statement   = "let" "(" cap_binding { "," cap_binding } [ "," ] ")" "=" expression ";"
+            | [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
-            | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
+            | "^" name ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME [ "if" expression ] block
             | "loop" block | if | "if" "let" NAME "=" expression block [ "else" ( if | block ) ]
             | match | try | block

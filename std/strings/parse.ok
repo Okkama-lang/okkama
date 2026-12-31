@@ -224,15 +224,9 @@ object Truth {
     // otherwise.
     bool() is bool {
         match source {
-            case "true" {
-                true;
-            }
-            case "false" {
-                false;
-            }
-            else {
-                throw InvalidBoolean.source(source);
-            }
+            case "true" { true; }
+            case "false" { false; }
+            else { throw InvalidBoolean.source(source); }
         }
     }
 

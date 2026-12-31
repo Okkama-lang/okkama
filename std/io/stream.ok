@@ -122,21 +122,13 @@ hidden object StreamProbe does ByteSource, Writing, Reading, Closing, WritingTex
         text = text_buffer_create();
     }
 
-    bytes() is @byte {
-        buffer_state_bytes(held);
-    }
+    bytes() is @byte { buffer_state_bytes(held); }
 
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
-    write(bytes is @byte) is void {
-        buffer_state_append(held, bytes);
-    }
+    write(bytes is @byte) is void { buffer_state_append(held, bytes); }
 
-    flush() is void {
-        buffer_state_append(held, [byte(255)]);
-    }
+    flush() is void { buffer_state_append(held, [byte(255)]); }
 
     bytes(limit is int) is @byte {
         confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
@@ -156,21 +148,13 @@ hidden object StreamProbe does ByteSource, Writing, Reading, Closing, WritingTex
         text_buffer_append(text, "\n");
     }
 
-    line() is Maybe<string> {
-        Maybe.some(text_buffer_text(text));
-    }
+    line() is Maybe<string> { Maybe.some(text_buffer_text(text)); }
 
-    text() is string {
-        text_buffer_text(text);
-    }
+    text() is string { text_buffer_text(text); }
 
-    closed() is bool {
-        buffer_state_closed(held);
-    }
+    closed() is bool { buffer_state_closed(held); }
 
-    close() is void {
-        buffer_state_close(held);
-    }
+    close() is void { buffer_state_close(held); }
 }
 
 // A store that plays the asynchronous roles.
@@ -181,13 +165,9 @@ hidden object AsyncProbe does AsyncReading, AsyncWriting {
         held = buffer_state_create([]);
     }
 
-    async bytes(limit is int) is @byte {
-        buffer_state_read(held, limit);
-    }
+    async bytes(limit is int) is @byte { buffer_state_read(held, limit); }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer_state_append(held, bytes);

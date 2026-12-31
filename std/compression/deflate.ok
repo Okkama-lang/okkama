@@ -41,9 +41,7 @@ object DeflateCompressed {
     }
 
     // The compressed bytes.
-    bytes() is @byte {
-        NativeCompressed(origin, "deflate", level).bytes();
-    }
+    bytes() is @byte { NativeCompressed(origin, "deflate", level).bytes(); }
 }
 
 // Compressed bytes decompressed whole.
@@ -60,14 +58,10 @@ object DeflateDecompressed {
     // The decompressed bytes. CompressionError.over_limit when there are more
     // than the limit, CompressionError.damaged when origin is not raw DEFLATE, is
     // damaged or cut short, or has something else after its end.
-    bytes() is @byte {
-        NativeDecompressed(origin, "deflate", limit).bytes();
-    }
+    bytes() is @byte { NativeDecompressed(origin, "deflate", limit).bytes(); }
 
     // The same as text; CompressionError.not_text when it is not UTF-8.
-    text() is string {
-        NativeDecompressed(origin, "deflate", limit).text();
-    }
+    text() is string { NativeDecompressed(origin, "deflate", limit).text(); }
 }
 
 // Compresses a stream piece by piece.
@@ -80,14 +74,10 @@ object DeflateCompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input and gives the last of the output.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 }
 
 // Decompresses a stream piece by piece.
@@ -100,19 +90,13 @@ object DeflateDecompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input; CompressionError.damaged when the stream is cut short.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 
     // The bytes that came after the end of the compressed stream.
-    remainder() is @byte {
-        codec.remainder();
-    }
+    remainder() is @byte { codec.remainder(); }
 }
 
 test "deflate packs text and bytes whole and gives them back" {
@@ -207,23 +191,7 @@ test "deflate refuses damage, output past its limit and wrong arguments" {
 
 test "deflate reads what another implementation wrote" {
     // Python's deflate module, "hello, world".
-    let packed = [
-        203,
-        72,
-        205,
-        201,
-        201,
-        215,
-        81,
-        40,
-        207,
-        47,
-        202,
-        73,
-        1,
-        0
-    ].map() -> value {
-        value.byte();
-    };
+    let packed = [203, 72, 205, 201, 201, 215, 81, 40, 207, 47, 202, 73, 1, 0]
+        .map() -> value { value.byte(); };
     test.is(DeflateDecompressed(packed, 64).text(), "hello, world");
 }

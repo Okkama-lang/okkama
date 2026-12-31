@@ -68,9 +68,7 @@ object ParsedToml {
     root() is TomlTable {
         let reading = self.reading();
         match reading {
-            case TomlReading.read(table) {
-                table;
-            }
+            case TomlReading.read(table) { table; }
             case TomlReading.failed(offset, message) {
                 throw TomlPlace(origin: origin, offset: offset).failure(message);
             }
@@ -82,9 +80,7 @@ object ParsedToml {
         if size > maximum_input {
             return TomlReading.failed(maximum_input, "maximum TOML input exceeded");
         }
-        let codes is @int = origin.characters().map() -> character {
-            character.code();
-        };
+        let codes is @int = origin.characters().map() -> character { character.code(); };
         try {
             TomlReading.read(TomlReader(origin, codes, maximum_depth, maximum_nodes).document());
         }
@@ -371,9 +367,7 @@ hidden object TomlReader {
                     self.extended(slots[at], dotted);
                 }
             }
-            case TomlDraft.stack(depth, elements) {
-                table;
-            }
+            case TomlDraft.stack(depth, elements) { table; }
         }
     }
 
@@ -424,9 +418,8 @@ hidden object TomlReader {
             table;
         }
         else {
-            (0..(path.size() - 1)).reduce(table) -> parent, index {
-                self.descend(parent, path[index], true);
-            };
+            (0..(path.size() - 1))
+                .reduce(table) -> parent, index { self.descend(parent, path[index], true); };
         };
         let name = path[path.size() - 1];
         if target != open.value() {
@@ -464,9 +457,8 @@ hidden object TomlReader {
         else {
             self.expect(93, "]");
         }
-        let parent = (0..(path.size() - 1)).reduce(root) -> above, index {
-            self.descend(above, path[index], false);
-        };
+        let parent = (0..(path.size() - 1))
+            .reduce(root) -> above, index { self.descend(above, path[index], false); };
         let name = path[path.size() - 1];
         match self.draft(parent) {
             case TomlDraft.table(definition, depth, names, slots) {
@@ -491,23 +483,17 @@ hidden object TomlReader {
                     self.reopened(slots[at]);
                 }
             }
-            case TomlDraft.stack(depth, elements) {
-                root;
-            }
+            case TomlDraft.stack(depth, elements) { root; }
         }
     }
 
     hidden stack_of(slot is TomlSlot) is int {
         let conflict = "array-of-tables conflicts with existing value";
         match slot {
-            case TomlSlot.done(value, array) {
-                throw TomlStop.at(position.value(), conflict);
-            }
+            case TomlSlot.done(value, array) { throw TomlStop.at(position.value(), conflict); }
             case TomlSlot.open(draft) {
                 match self.draft(draft) {
-                    case TomlDraft.stack(depth, elements) {
-                        draft;
-                    }
+                    case TomlDraft.stack(depth, elements) { draft; }
                     case TomlDraft.table(definition, depth, names, slots) {
                         throw TomlStop.at(position.value(), conflict);
                     }
@@ -525,18 +511,14 @@ hidden object TomlReader {
                 self.update(stack, TomlDraft.stack(depth, elements + [made]));
                 made;
             }
-            case TomlDraft.table(definition, depth, names, slots) {
-                stack;
-            }
+            case TomlDraft.table(definition, depth, names, slots) { stack; }
         }
     }
 
     hidden reopened(slot is TomlSlot) is int {
         let conflict = "table redefinition or conflict";
         match slot {
-            case TomlSlot.done(value, array) {
-                throw TomlStop.at(position.value(), conflict);
-            }
+            case TomlSlot.done(value, array) { throw TomlStop.at(position.value(), conflict); }
             case TomlSlot.open(draft) {
                 match self.draft(draft) {
                     case TomlDraft.table(definition, depth, names, slots) {
@@ -670,9 +652,7 @@ hidden object TomlReader {
                 position.replace(at + count.value());
                 if count.value() >= 3 {
                     return (parts.value() + [origin.slice(run.value(), at + count.value() - 3)])
-                        .join(
-                            ""
-                        );
+                        .join("");
                 }
             }
             else if code == 10 || code == 13 {
@@ -943,9 +923,7 @@ hidden object TomlReader {
     }
 
     hidden number(at is int, count is int) is int {
-        (at..(at + count)).reduce(0) -> total, index {
-            total * 10 + codes[index] - 48;
-        };
+        (at..(at + count)).reduce(0) -> total, index { total * 10 + codes[index] - 48; };
     }
 
     // The first position from `from` holding one of two codes (or a third
@@ -1216,9 +1194,7 @@ hidden object TomlReader {
         value;
     }
 
-    hidden exponent_at(start is int, end is int) is int {
-        self.find(start, end, 101, 69, 101, 69);
-    }
+    hidden exponent_at(start is int, end is int) is int { self.find(start, end, 101, 69, 101, 69); }
 
     // Whether the token is a TOML float: a decimal integer with a fraction,
     // an exponent or both.
@@ -1381,9 +1357,7 @@ hidden object TomlReader {
                 start;
             },
             exponent
-        )
-            .replace("_", "")
-            .replace(".", "");
+        ).replace("_", "").replace(".", "");
         let digits = mantissa.slice(mantissa.length() - significant, mantissa.length());
         if order == 309 {
             // The least magnitude that rounds to infinity: 2^1024 - 2^970.
@@ -1419,9 +1393,10 @@ hidden object TomlReader {
     hidden table(draft is int) is TomlTable {
         match self.draft(draft) {
             case TomlDraft.table(definition, depth, names, slots) {
-                let members is @TomlMember = (0..names.size()).map() -> index {
-                    TomlMember(name: names[index], value: self.member(slots[index]));
-                };
+                let members is @TomlMember = (0..names.size())
+                    .map() -> index {
+                        TomlMember(name: names[index], value: self.member(slots[index]));
+                    };
                 TomlTable(members);
             }
             case TomlDraft.stack(depth, elements) {
@@ -1433,9 +1408,7 @@ hidden object TomlReader {
 
     hidden member(slot is TomlSlot) is TomlValue {
         match slot {
-            case TomlSlot.done(value, array) {
-                value;
-            }
+            case TomlSlot.done(value, array) { value; }
             case TomlSlot.open(draft) {
                 match self.draft(draft) {
                     case TomlDraft.stack(depth, elements) {
@@ -1475,7 +1448,8 @@ test "empty and ordered root are repeatable" {
 test "nominal scalar and temporal projection" {
     let table = ParsedToml(
         "text=\"é\\n\"\ninteger=9007199254740993\nreal=1.25\nflag=true\ndate=0000-02-29\ntime=23:59:60.123400000999"
-    ).root();
+    )
+        .root();
     for ["text", "integer", "real", "flag", "date", "time"] -> name {
         table.value(name).accept(TomlVisitor.fake());
     }
@@ -1520,7 +1494,8 @@ test "duplicate and resource limits are typed failures" {
 test "all value categories project through nominal callbacks" {
     let table = ParsedToml(
         "array=[\"é\\n\",true]\ninfinity=-inf\nnan=+nan\nlocal=0000-02-29T23:59:60.1234\nfixed=0000-02-29T23:59:60.1234-00:00"
-    ).root();
+    )
+        .root();
     for ["array", "infinity", "nan", "local", "fixed"] -> name {
         table.value(name).accept(TomlVisitor.fake());
     }
@@ -1561,9 +1536,7 @@ test "a parsed table reads like json (#140)" {
     test.is(config.maybe("debug").boolean() else false, false);
     test.is(config.get("server").maybe("debug").boolean() else false, true);
     test.is(config.maybe("server").get() == Maybe<TomlTable>.none, false);
-    let hosts is @string = config.tables("replica").map() -> replica {
-        replica.text("host");
-    };
+    let hosts is @string = config.tables("replica").map() -> replica { replica.text("host"); };
     test.is(hosts, ["a", "b"]);
     test.is(config.date_time("updated").string(), "1979-05-27T07:32:00Z");
     test.is(config.local_date("birthday").string(), "1979-05-27");
@@ -1620,17 +1593,15 @@ hidden object TomlTestFailure {
 }
 
 test "strings: escapes, multiline trimming and folding, literal forms" {
-    let table = ParsedToml(
-        "basic = \"a\\tb\\u00E9\\U0001F600\\b\\f\\r\\n\\\"\\\\\"\n" +
-            "lines = \"\"\"\nline1\r\nline2\"\"\"\n" +
-            "folded = \"\"\"a\\\n   \n  b \\\r\n c\"\"\"\n" +
-            "quotes = \"\"\"x\"\"\"\"\"\n" +
-            "inner = \"\"\"say \"\"hi\"\"\"\"\"\n" +
-            "literal = 'C:\\path\\x'\n" +
-            "raw = '''\nraw\\n ''two'' '''\n" +
-            "'quoted key' = 1\n" +
-            "\"\\u0041\" = 2"
-    ).root();
+    let table = ParsedToml("basic = \"a\\tb\\u00E9\\U0001F600\\b\\f\\r\\n\\\"\\\\\"\n" +
+        "lines = \"\"\"\nline1\r\nline2\"\"\"\n" +
+        "folded = \"\"\"a\\\n   \n  b \\\r\n c\"\"\"\n" +
+        "quotes = \"\"\"x\"\"\"\"\"\n" +
+        "inner = \"\"\"say \"\"hi\"\"\"\"\"\n" +
+        "literal = 'C:\\path\\x'\n" +
+        "raw = '''\nraw\\n ''two'' '''\n" +
+        "'quoted key' = 1\n" +
+        "\"\\u0041\" = 2").root();
     test.is(table.text("basic"), "a\tbé😀" + 8.char().string() + 12.char().string() + "\r\n\"\\");
     test.is(table.text("lines"), "line1\nline2");
     test.is(table.text("folded"), "ab c");
@@ -1784,17 +1755,13 @@ test "limits: depth, nodes, input, members and items" {
         },
         "5 maximum TOML input exceeded"
     );
-    let members is @string = (0..1025).map() -> index {
-        "k" + index.string() + " = 1\n";
-    };
+    let members is @string = (0..1025).map() -> index { "k" + index.string() + " = 1\n"; };
     test.is(TomlTestFailure(members.take(1024).join("")).text(), "parsed");
     test.is(
         TomlTestFailure(members.join("")).text(),
         "9130 1025 1 maximum TOML table members exceeded"
     );
-    let items is @string = (0..10001).map() -> index {
-        "1";
-    };
+    let items is @string = (0..10001).map() -> index { "1"; };
     test.is(
         TomlTestFailure("x = [" + items.take(10000).join(",") + "]", 64, 20000).text(),
         "parsed"

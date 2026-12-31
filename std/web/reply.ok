@@ -60,7 +60,8 @@ object TextReply does Responding {
             media: "text/plain; charset=utf-8",
             content: Utf8Encoded(text).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -107,7 +108,8 @@ object HtmlReply does Responding {
             media: "text/html; charset=utf-8",
             content: Utf8Encoded(html).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -143,7 +145,8 @@ object JsonReply does Responding {
             media: "application/json",
             content: Utf8Encoded(text).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -170,7 +173,8 @@ object CreatedReply does Responding {
             media: "application/json",
             content: Utf8Encoded(value.string()).bytes(),
             headers: fields
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -198,10 +202,8 @@ object RedirectReply does Responding {
 
     // The response it makes.
     response() is Response {
-        EmptyReplyResponse(
-            status: code,
-            headers: given + Header(name: "Location", value: location)
-        ).response();
+        EmptyReplyResponse(status: code, headers: given + Header(name: "Location", value: location))
+            .response();
     }
 }
 
@@ -276,7 +278,8 @@ object StreamReply does Responding {
             fixed: OpenedReplyFields(media: media, body: body).fields(),
             body: body,
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -301,9 +304,7 @@ object EventsReply does Responding {
     }
 
     // The response it makes.
-    response() is Response {
-        origin.response();
-    }
+    response() is Response { origin.response(); }
 }
 
 // One file from an endpoint, with validators, ranges and the Content-Type of
@@ -351,9 +352,7 @@ object FileReply does Responding {
             confirm lowered != "content-type"
                 && lowered != "content-length"
                 && lowered != "transfer-encoding"
-                else throw InvalidReply.because(
-                    field.name() + " is owned by the reply itself"
-                );
+                else throw InvalidReply.because(field.name() + " is owned by the reply itself");
             kept + field;
         };
         Response(
@@ -399,9 +398,7 @@ test "redirects and created replies carry their location" {
     test.is(created::Head::status, Status.created);
     test.is(created::Head::headers.text("Location"), "/notes/7");
     test.is(
-        JsonReply(Json(JsonField("a", 1))).response()::Head::headers.text(
-            "Content-Type"
-        ),
+        JsonReply(Json(JsonField("a", 1))).response()::Head::headers.text("Content-Type"),
         "application/json"
     );
     test.is(
@@ -413,13 +410,9 @@ test "redirects and created replies carry their location" {
 hidden object SamplePage does HtmlRendering {
     SamplePage();
 
-    write(destination is WritingText) is void {
-        destination.write("<p>Привет</p>");
-    }
+    write(destination is WritingText) is void { destination.write("<p>Привет</p>"); }
 
-    html() is Html {
-        Html.trusted("<p>Привет</p>");
-    }
+    html() is Html { Html.trusted("<p>Привет</p>"); }
 }
 
 test "HtmlReply takes a template2 page and Html" {
@@ -496,7 +489,8 @@ test "a file reply answers with the file and keeps the given fields" {
         root: root,
         path: "q3.txt",
         headers: Headers(Header(name: "Content-Disposition", value: "attachment"))
-    ).response();
+    )
+        .response();
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Content-Disposition"), "attachment");
     test.is(answer::Head::headers.int("Content-Length"), 6);
@@ -511,7 +505,8 @@ test "a file reply answers with the file and keeps the given fields" {
             root: root,
             path: "q3.txt",
             headers: Headers(Header(name: "Content-Type", value: "text/html"))
-        ).response();
+        )
+            .response();
     };
     root.close();
     scratch.close();
@@ -539,7 +534,8 @@ test "a file reply dates its answer on the clock it is given" {
         root: root,
         path: "q4.txt",
         clock: ManualClock(Instant(Duration(seconds: 1000000000.rat())))
-    ).response();
+    )
+        .response();
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();

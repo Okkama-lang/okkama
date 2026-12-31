@@ -195,30 +195,18 @@ object SqliteOptions {
     }
 
     // What was asked for.
-    cap Settings {
-        read_only is bool {
-            read_only;
-        }
+    shows Settings {
+        read_only is bool { read_only; }
 
-        create is bool {
-            create;
-        }
+        create is bool { create; }
 
-        foreign_keys is bool {
-            foreign_keys;
-        }
+        foreign_keys is bool { foreign_keys; }
 
-        busy_milliseconds is int {
-            (busy_timeout::Span::seconds * 1000.rat()).int();
-        }
+        busy_milliseconds is int { (busy_timeout::Span::seconds * 1000.rat()).int(); }
 
-        journal is SqliteJournal {
-            journal;
-        }
+        journal is SqliteJournal { journal; }
 
-        transactions is SqliteTransactionMode {
-            transactions;
-        }
+        transactions is SqliteTransactionMode { transactions; }
     }
 }
 
@@ -235,17 +223,12 @@ object SqliteDatabase does DbConnecting {
 
     // A new connection.
     async connection() is SqliteConnection {
-        await SqliteOpening(
-            path: path_encode(path.string()),
-            memory: false,
-            options: options
-        ).connection();
+        await SqliteOpening(path: path_encode(path.string()), memory: false, options: options)
+            .connection();
     }
 
     // The same for portable code and pools.
-    async opened() is DbConnection {
-        await self.connection();
-    }
+    async opened() is DbConnection { await self.connection(); }
 }
 
 // A private in-memory database; each connection opens a new empty one, which is
@@ -266,9 +249,7 @@ object SqliteMemory does DbConnecting {
     }
 
     // The same for portable code and pools.
-    async opened() is DbConnection {
-        await self.connection();
-    }
+    async opened() is DbConnection { await self.connection(); }
 }
 
 hidden object SqliteOpening {
@@ -326,15 +307,9 @@ hidden object SqliteOpening {
                     "default";
                 }
             }
-            case SqliteJournal.delete_mode {
-                "delete";
-            }
-            case SqliteJournal.wal {
-                "wal";
-            }
-            case SqliteJournal.memory {
-                "memory";
-            }
+            case SqliteJournal.delete_mode { "delete"; }
+            case SqliteJournal.wal { "wal"; }
+            case SqliteJournal.memory { "memory"; }
         }
     }
 }
@@ -391,9 +366,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // The same with a Statement.
-    async execution(statement is Statement) is Execution {
-        await session.execution(statement, 0);
-    }
+    async execution(statement is Statement) is Execution { await session.execution(statement, 0); }
 
     // A query, to be asked for one(), maybe(), all(limit) or rows().
     query(sql is string, values is ...DbValue) is Query {
@@ -402,14 +375,10 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // The same with a Statement.
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     // Runs a statement for its rows; what a Query asks for.
-    async reading(statement is Statement) is RowReading {
-        await session.reading(statement, 0);
-    }
+    async reading(statement is Statement) is RowReading { await session.reading(statement, 0); }
 
     // Prepares sql, to run many times with new values.
     async prepared(sql is string) is PreparedStatement {
@@ -417,9 +386,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // Begins a transaction in the mode of the database's options.
-    async transaction() is Transaction {
-        await self.transaction(TransactionOptions(), mode);
-    }
+    async transaction() is Transaction { await self.transaction(TransactionOptions(), mode); }
 
     // The same with options.
     async transaction(options is TransactionOptions) is Transaction {
@@ -454,13 +421,8 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
         writable is bool = false,
         database is string = "main"
     ) is SqliteBlob {
-        await SqliteBlobOpening(session: session, token: 0).blob(
-            database,
-            table,
-            column,
-            row,
-            writable
-        );
+        await SqliteBlobOpening(session: session, token: 0)
+            .blob(database, table, column, row, writable);
     }
 
     // Copies the database to the file target and gives how many pages it has.
@@ -480,19 +442,13 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        session.closed();
-    }
+    closed() is bool { session.closed(); }
 
     // Closes it: an open transaction is rolled back.
-    close() is void {
-        session.close();
-    }
+    close() is void { session.close(); }
 
     // Waits until its worker has finished.
-    async settled() is bool {
-        await session.settled();
-    }
+    async settled() is bool { await session.settled(); }
 
     destroy {
         session.close();
@@ -533,9 +489,7 @@ object SqliteTransaction does Transaction, DbExecuting, DbRowSource {
     }
 
     // The same with a Statement.
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     // Runs a statement for its rows; what a Query asks for.
     async reading(statement is Statement) is RowReading {
@@ -569,13 +523,8 @@ object SqliteTransaction does Transaction, DbExecuting, DbRowSource {
         database is string = "main"
     ) is SqliteBlob {
         self.check();
-        await SqliteBlobOpening(session: session, token: token).blob(
-            database,
-            table,
-            column,
-            row,
-            writable
-        );
+        await SqliteBlobOpening(session: session, token: token)
+            .blob(database, table, column, row, writable);
     }
 
     // Commits; DbError.indeterminate when the connection broke meanwhile. A
@@ -599,9 +548,7 @@ object SqliteTransaction does Transaction, DbExecuting, DbRowSource {
     }
 
     // Whether it is still open.
-    active() is bool {
-        outcome.value() == 0 && session.active(token);
-    }
+    active() is bool { outcome.value() == 0 && session.active(token); }
 
     destroy {
         if outcome.value() == 0 {
@@ -644,9 +591,7 @@ hidden object SqlitePrepared does PreparedStatement, DbRowSource, Closing {
         await session.prepared_reading(id, statement, stopped, token);
     }
 
-    closed() is bool {
-        stopped.ready() || session.prepared_closed(token);
-    }
+    closed() is bool { stopped.ready() || session.prepared_closed(token); }
 
     close() is void {
         if !stopped.ready() {
@@ -717,14 +662,10 @@ object SqliteBlob does Closing {
     }
 
     // Its size in bytes.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.value() || !session.blob_active(id, token);
-    }
+    closed() is bool { stopped.value() || !session.blob_active(id, token); }
 
     // Closes it; the connection is free again.
     close() is void {
@@ -777,11 +718,9 @@ hidden object SqliteBlobOpening {
 
 test "SQLite options have defaults and refuse impossible busy timeouts" {
     let options = SqliteOptions();
-    test.ok(
-        !options::Settings::read_only
-            && options::Settings::create
-            && options::Settings::foreign_keys
-    );
+    test.ok(!options::Settings::read_only
+        && options::Settings::create
+        && options::Settings::foreign_keys);
     test.is(options::Settings::busy_milliseconds, 0);
     test.is(options::Settings::transactions, SqliteTransactionMode.deferred);
     test.ok(!SqliteOptions(read_only: true)::Settings::create);
@@ -810,9 +749,7 @@ async test "queries read one row, a row or none, a bounded list and a stream" {
     );
     test.is(inserted.affected(), Maybe.some(3));
     let all = await db.query("SELECT name FROM t ORDER BY id").all(3);
-    let names is @string = all.map() -> row {
-        row.text("name");
-    };
+    let names is @string = all.map() -> row { row.text("name"); };
     test.is(names, ["a", "b", "c"]);
     test.throws(DbError) {
         await db.query("SELECT name FROM t").all(2);
@@ -867,7 +804,8 @@ async test "a long result comes page by page" {
     test.throws(DbError) {
         await db.query(
             "SELECT abs(x - 9223372036854775807) AS y FROM (SELECT 0 AS x UNION ALL SELECT -1)"
-        ).all(9);
+        )
+            .all(9);
     };
     test.is((await db.query("SELECT 1 AS one").one()).int("one"), 1);
 }
@@ -885,7 +823,8 @@ async test "every kind of value comes back as it was bound" {
         DbDecimal(Decimal("12.50")),
         DbText("héllo"),
         DbBytes([0.byte(), 255.byte()])
-    ).one();
+    )
+        .one();
     test.is(row.maybe("n").int(), Maybe<int>.none);
     test.is(row.boolean("b"), true);
     test.is(row.int("i"), -9223372036854775807);
@@ -935,10 +874,8 @@ async test "a transaction keeps its work or drops it" {
         await undone.execution("DELETE FROM t");
     };
     let id = await Committed(db, async (change is Transaction) is int {
-        let row = await change.query(
-            "INSERT INTO t(name) VALUES (?) RETURNING id",
-            DbText("kept")
-        ).one();
+        let row = await change.query("INSERT INTO t(name) VALUES (?) RETURNING id", DbText("kept"))
+            .one();
         row.int("id");
     }).outcome();
     test.is(id, 1);
@@ -1127,9 +1064,7 @@ hidden object SqliteLockScratch {
         );
     }
 
-    plain() is SqliteDatabase {
-        SqliteDatabase(directory.path().child("locks.db"));
-    }
+    plain() is SqliteDatabase { SqliteDatabase(directory.path().child("locks.db")); }
 
     async created(journal is SqliteJournal) is void {
         let setup = await self.database(journal, 0).connection();
@@ -1172,9 +1107,7 @@ hidden object SqliteLockScratch {
         }
     }
 
-    close() is void {
-        directory.close();
-    }
+    close() is void { directory.close(); }
 }
 
 // One INSERT on a new connection and the moment it was written.
@@ -1434,7 +1367,8 @@ async test "a cancelled wait for BEGIN IMMEDIATE leaves the pool usable (#1510)"
             origin: SqlitePoolUser(pool).begun(),
             limit: Duration(seconds: rat(50, 1000)),
             clock: clock
-        ).outcome();
+        )
+            .outcome();
     }
     catch e is TimedOut {
         "timed out";
@@ -1546,8 +1480,7 @@ async test "a schema version lives in a table of the application's own" {
     defer db.close();
     await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
     let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version")
-        .one())
-        .int("v");
+        .one()).int("v");
     test.is(version, 0);
     let change = await db.transaction(TransactionOptions(), SqliteTransactionMode.immediate);
     await change.execution("CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT)");

@@ -100,12 +100,53 @@ Everything between the fences is kept exactly: no escapes, no interpolation,
 no trimming of indentation. The first closing fence ends the literal, so a
 raw literal cannot contain three backticks itself.
 
-There is no string interpolation. Text is assembled with `+`, which accepts
-only strings, so every number must be converted explicitly with `.string()`.
-The rule is the same as for numbers (Chapter 5): `"n = " + 1` is an error, not
-an implicit conversion. It costs some typing in output code and removes a
-whole class of formatting surprises; the standard library's `strings/format`
-offers positional formatting for longer templates.
+The operator `+` still takes two strings. For example, `"n = " + 1`
+fails the type check. To put an expression directly in a message, use
+interpolation.
+
+### 6.3.1 Interpolated strings
+
+In Okkama 0.13 a single backtick opens a string and another closes it.
+Two backticks alone make an empty string. Newlines, spaces and indentation
+stay in the result. The escapes of double-quoted strings work here too.
+A backslash escapes a backtick. Write `{{` and `}}` for literal braces.
+In double quotes, `"{id}"` still contains exactly four characters.
+
+{{example:06-interpolation}}
+
+The result is an ordinary `string`. The compiler reads a full expression
+between braces in the surrounding scope. It recognises the format separator
+only after that expression. In `{customer::Public::name:>12}`, the two
+occurrences of `::` select a view and a field. Named arguments, map entries,
+nested blocks and quoted braces work as they do outside the string.
+Each expression and its conversion run once, left to right. If either fails,
+evaluation stops before the next expression.
+
+| Specification after the colon | Static type | Meaning |
+|---|---|---|
+| Omit the colon and specification | `string` or a value accepted by the `...string` tail of `Formatted` | Its text, using the value's own `string()` when needed |
+| `<8`, `>8`, `^8` | Same as above | Pad with spaces on the right, on the left or on both sides |
+| `06`, `x`, `06x` | `int` | Zero padding, lowercase hexadecimal, or both |
+| `.2f`, `.2%` | `int`, `rat`, `float`, `Decimal` from `math/decimal` | Fixed point or a percentage, here with two fractional digits |
+
+An alignment and width can precede `x`, `.2f` or `.2%`. The width is a
+minimum of 1 to 10000 Unicode scalar values, including the sign and suffix.
+Longer values stay whole. Centring puts the spare space on the right.
+The minus sign comes before any zero padding. Precision is 0 to 100
+fractional digits. Use decimal digits without leading zeroes in both
+fields. In `06`, the first zero selects padding and the width is six.
+The compiler rejects an empty substitution, an empty or unknown spec,
+an out-of-range field or a type mismatch such as `{item:.2f}`.
+
+The percentage form scales by 100 before rounding and adds `%`. Both
+numeric forms round once to the nearest value, ties to even, and retain
+trailing zeroes. A negative value keeps its sign even if it rounds to zero.
+The exact decimal `2.665` prints as `2.66` and `2.675` as `2.68`.
+The stored price remains unchanged. `Decimal` never passes through
+`float`. A `rat` uses its exact ratio, a `float` its actual binary64 value.
+If expanding a decimal exponent would append more than 10000 whole digits,
+formatting fails at runtime. For a pattern that arrives as data, use
+`Formatted` (§6.9).
 
 ## 6.4 What a string can do
 
@@ -244,9 +285,9 @@ slicing is for.
 
 ## 6.9 Laying out text
 
-Without interpolation, longer text is assembled from small objects that each
-know one transformation and answer `string()`. Two modules carry them:
-`strings/format` fills a pattern, and `text/layout` shapes paragraphs.
+When the pattern comes from a file or a caller, `strings/format` fills
+its slots at runtime. The objects in `text/layout` shape the result into
+paragraphs.
 
 {{example:06-layout}}
 

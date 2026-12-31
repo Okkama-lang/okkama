@@ -218,7 +218,7 @@ fn cap_outline(cap: &ast::CapDecl, lines: &LineIndex<'_>) -> OutlineItem {
     item(
         lines,
         &cap.name,
-        "cap".to_string(),
+        "shows".to_string(),
         OutlineKind::Cap,
         cap.span,
         children,

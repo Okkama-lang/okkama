@@ -54,9 +54,7 @@ object Zone does TimeZone {
     }
 
     // Its IANA name.
-    name() is string {
-        origin;
-    }
+    name() is string { origin; }
 
     // The offset from UTC at that moment.
     offset(at is Instant) is Duration {
@@ -124,24 +122,16 @@ object FixedZone does TimeZone {
     }
 
     // Its name.
-    name() is string {
-        zone_name;
-    }
+    name() is string { zone_name; }
 
     // Its offset.
-    offset(at is Instant) is Duration {
-        zone_offset;
-    }
+    offset(at is Instant) is Duration { zone_offset; }
 
     // false.
-    daylight_saving(at is Instant) is bool {
-        false;
-    }
+    daylight_saving(at is Instant) is bool { false; }
 
     // Its name.
-    abbreviation(at is Instant) is string {
-        zone_name;
-    }
+    abbreviation(at is Instant) is string { zone_name; }
 
     // The moment local names at this offset.
     instant(local is LocalDateTime, fold is Fold = Fold.earlier) is Instant {
@@ -165,14 +155,10 @@ object ZonedDateTime {
     }
 
     // The instant.
-    instant() is Instant {
-        source_instant;
-    }
+    instant() is Instant { source_instant; }
 
     // The zone.
-    zone() is TimeZone {
-        source_zone;
-    }
+    zone() is TimeZone { source_zone; }
 
     // The wall time there.
     local_datetime() is LocalDateTime {
@@ -184,19 +170,13 @@ object ZonedDateTime {
     }
 
     // The offset there.
-    offset() is Duration {
-        source_zone.offset(source_instant);
-    }
+    offset() is Duration { source_zone.offset(source_instant); }
 
     // The zone's abbreviation at this instant: "CET", "EST".
-    abbreviation() is string {
-        source_zone.abbreviation(source_instant);
-    }
+    abbreviation() is string { source_zone.abbreviation(source_instant); }
 
     // Whether daylight saving time is in effect there.
-    daylight_saving() is bool {
-        source_zone.daylight_saving(source_instant);
-    }
+    daylight_saving() is bool { source_zone.daylight_saving(source_instant); }
 }
 
 // The zone facts of a zoned date-time.
@@ -214,9 +194,7 @@ object Today {
     }
 
     // The date.
-    date() is Date {
-        ZonedDateTime(instant: clock.instant(), zone: zone).local_datetime().date();
-    }
+    date() is Date { ZonedDateTime(instant: clock.instant(), zone: zone).local_datetime().date(); }
 }
 
 object ZoneObservation {
@@ -228,14 +206,10 @@ object ZoneObservation {
     }
 
     // Whether daylight saving time is in effect.
-    daylight_saving() is bool {
-        origin.zone().daylight_saving(origin.instant());
-    }
+    daylight_saving() is bool { origin.zone().daylight_saving(origin.instant()); }
 
     // The zone abbreviation.
-    abbreviation() is string {
-        origin.zone().abbreviation(origin.instant());
-    }
+    abbreviation() is string { origin.zone().abbreviation(origin.instant()); }
 }
 
 // A local date-time in a time zone, read as an instant; `fold` picks the
@@ -253,9 +227,7 @@ object Zoned {
     }
 
     // The instant; MissingLocalTime for a skipped wall time.
-    instant() is Instant {
-        zone.instant(origin, fold);
-    }
+    instant() is Instant { zone.instant(origin, fold); }
 }
 
 // Which tzdata release std carries.
@@ -264,9 +236,7 @@ object TimeZoneDatabaseVersion {
     TimeZoneDatabaseVersion();
 
     // Such as "2026c".
-    string() is string {
-        timezone_version();
-    }
+    string() is string { timezone_version(); }
 }
 
 // No zone has that name.
@@ -388,7 +358,9 @@ test "today is the date in the zone at the clock's instant" {
         Today(
             zone: FixedZone(name: "UTC-5", offset: Duration(seconds: (-5 * 3600).rat())),
             clock: clock
-        ).date().string(),
+        )
+            .date()
+            .string(),
         "2025-12-31"
     );
     test.is(Today(zone: Zone("America/New_York"), clock: clock).date().string(), "2025-12-31");

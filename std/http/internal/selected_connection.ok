@@ -105,7 +105,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([waiting]);
         group.start(waiting);
         let tcp = await waiting;
@@ -126,7 +127,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
                     url: url,
                     fields: through.fields(),
                     limits: client::Policy::limits
-                ).ready();
+                )
+                    .ready();
             }
             else {}
         }
@@ -147,7 +149,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             policy: policy,
             client: client,
             clock: clock
-        ).acquisition();
+        )
+            .acquisition();
         pending_acquired.replace([adopting]);
         adopted_group.start(adopting);
         let acquired = await adopting;
@@ -257,7 +260,8 @@ object HttpConversationAdopting does HttpConversationConnecting {
             server: identity,
             policy: policy,
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([upgrading]);
         group.start(upgrading);
         let tls = await upgrading;
@@ -301,18 +305,12 @@ object HttpConversationAdopting does HttpConversationConnecting {
 hidden object SelectedTesting {
     SelectedTesting();
 
-    url(port is int) is UrlParts {
-        ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts();
-    }
+    url(port is int) is UrlParts { ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts(); }
 
     // A client that reaches this machine.
-    client() is ClientPolicy {
-        ClientPolicy(endpoints: LoopbackEndpoints());
-    }
+    client() is ClientPolicy { ClientPolicy(endpoints: LoopbackEndpoints()); }
 
-    tls() is TlsClientPolicy {
-        TlsClientPolicy(TrustedCertificates());
-    }
+    tls() is TlsClientPolicy { TlsClientPolicy(TrustedCertificates()); }
 
     // A client that speaks only HTTP/2, which cleartext takes on prior knowledge.
     prior_knowledge() is ClientPolicy {
@@ -336,7 +334,8 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
         policy: testing.tls(),
         client: testing.client(),
         clock: SystemClock()
-    ).acquisition();
+    )
+        .acquisition();
     let wire = await arriving;
     defer wire.close();
     test.is(acquired.details().version(), HttpVersion.http_1_1);
@@ -356,9 +355,8 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge, without wait
     let testing = SelectedTesting();
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
-    let tcp = await TcpConnecting(
-        remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port)
-    ).connection();
+    let tcp = await TcpConnecting(remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port))
+        .connection();
     let wire = await arriving;
     defer wire.close();
     let acquired = await HttpConversationAdopting(
@@ -367,7 +365,8 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge, without wait
         policy: testing.tls(),
         client: testing.prior_knowledge(),
         clock: SystemClock()
-    ).acquisition();
+    )
+        .acquisition();
     test.is(acquired.details().version(), HttpVersion.http_2);
     test.ok(acquired.session().multiplexed());
     acquired.session().close();
@@ -400,7 +399,8 @@ hidden object SelectedTlsServer {
                 )
             ),
             protocols: ["h2"]
-        ).connection();
+        )
+            .connection();
         secure.close();
         "handshaken";
     }
@@ -431,7 +431,8 @@ hidden object SelectedTunnelProxy {
                 )
             ),
             protocols: ["http/1.1"]
-        ).connection();
+        )
+            .connection();
         secure.close();
         read.value().split("\r\n")[0];
     }
@@ -495,7 +496,8 @@ async test "a certificate's dates are checked on the clock the connection is giv
             ),
             client: SelectedTesting().prior_knowledge(),
             clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
-        ).acquisition();
+        )
+            .acquisition();
         acquired.session().close();
         "accepted";
     }
@@ -531,7 +533,8 @@ async test "a session waits for a 100 on the clock its connection is given" {
         policy: testing.tls(),
         client: testing.client(),
         clock: clock
-    ).acquisition();
+    )
+        .acquisition();
     let session = acquired.session();
     let request = Request(
         url: "http://127.0.0.1/",
@@ -577,7 +580,8 @@ async test "TLS through a proxy's tunnel is with the server that the URL names" 
         policy: policy,
         client: ClientPolicy(),
         clock: SystemClock()
-    ).acquisition();
+    )
+        .acquisition();
     test.is(acquired.details().secure(), true);
     test.is(acquired.details().version(), HttpVersion.http_1_1);
     acquired.session().close();
@@ -592,7 +596,8 @@ async test "TLS through a proxy's tunnel is with the server that the URL names" 
             policy: policy,
             client: ClientPolicy(),
             clock: SystemClock()
-        ).acquisition();
+        )
+            .acquisition();
     };
     try {
         await again;

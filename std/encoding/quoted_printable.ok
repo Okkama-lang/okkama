@@ -27,9 +27,7 @@ object QuotedPrintableEncoded does ByteSource {
     }
 
     // The encoded bytes.
-    bytes() is @byte {
-        quoted_printable_encode(origin);
-    }
+    bytes() is @byte { quoted_printable_encode(origin); }
 }
 
 // Quoted-printable back to bytes.
@@ -60,10 +58,7 @@ test "quoted-printable escapes what is not plain text" {
     test.is(escaped, @byte(61, 48, 48, 61, 51, 68, 61, 70, 70));
     test.is(QuotedPrintableDecoded(escaped).bytes(), @byte(0, 61, 255));
     // A space at the end is escaped; inside a line it stays.
-    test.is(
-        QuotedPrintableEncoded(@byte(97, 32, 98, 32)).bytes(),
-        @byte(97, 32, 98, 61, 50, 48)
-    );
+    test.is(QuotedPrintableEncoded(@byte(97, 32, 98, 32)).bytes(), @byte(97, 32, 98, 61, 50, 48));
     // Lowercase digits are read too.
     test.is(QuotedPrintableDecoded(@byte(61, 51, 100)).bytes(), @byte(61));
     // A tab is always escaped, inside a line too (#549).
@@ -71,9 +66,7 @@ test "quoted-printable escapes what is not plain text" {
 }
 
 test "quoted-printable keeps lines within 76 bytes" {
-    let long is @byte = (0..100).map() -> index {
-        byte(97);
-    };
+    let long is @byte = (0..100).map() -> index { byte(97); };
     let encoded = QuotedPrintableEncoded(long).bytes();
     test.is(encoded.size(), 103);
     test.is(QuotedPrintableDecoded(encoded).bytes(), long);

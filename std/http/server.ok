@@ -157,26 +157,18 @@ object HttpServer does Closing {
     }
 
     // The address it listens on.
-    local_endpoint() is IpEndpoint {
-        state.local_endpoint();
-    }
+    local_endpoint() is IpEndpoint { state.local_endpoint(); }
 
     // The port it listens on, as TcpListener shows it: server::Local::port.
-    cap Local {
-        port is int {
-            state.local_endpoint()::Parts::port;
-        }
+    shows Local {
+        port is int { state.local_endpoint()::Parts::port; }
     }
 
     // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Stops serving and closes the listener at once; drain() is the gentle way.
-    close() is void {
-        state.close();
-    }
+    close() is void { state.close(); }
 
     // Serves until it is stopped; started() does this in the background.
     async serve() is HttpServer {
@@ -185,19 +177,13 @@ object HttpServer does Closing {
     }
 
     // Stops taking new connections; those open go on.
-    stop_accepting() is void {
-        state.stop_accepting();
-    }
+    stop_accepting() is void { state.stop_accepting(); }
 
     // Waits until no connection is left.
-    async drained() is bool {
-        await state.drained();
-    }
+    async drained() is bool { await state.drained(); }
 
     // Waits until serving has stopped.
-    async settled() is bool {
-        await state.settled();
-    }
+    async settled() is bool { await state.settled(); }
 
     // Serve in the background: let server = HttpServer(…).started(). drain()
     // waits for it.
@@ -277,30 +263,20 @@ hidden object HttpServerState {
     }
 
     // A peer's work, kept until it ends.
-    admit(work is Future<bool>) is void {
-        connections.start(work);
-    }
+    admit(work is Future<bool>) is void { connections.start(work); }
 
-    local_endpoint() is IpEndpoint {
-        origin.local_endpoint();
-    }
+    local_endpoint() is IpEndpoint { origin.local_endpoint(); }
 
-    closed() is bool {
-        stopped.ready() || (origin.closed() && !draining.ready());
-    }
+    closed() is bool { stopped.ready() || (origin.closed() && !draining.ready()); }
 
-    stopping_acceptance() is bool {
-        draining.ready();
-    }
+    stopping_acceptance() is bool { draining.ready(); }
 
     async drain_signal() is bool {
         await draining.wait();
         true;
     }
 
-    clock() is Timing {
-        clock;
-    }
+    clock() is Timing { clock; }
 
     stop_accepting() is void {
         if !draining.ready() {
@@ -454,8 +430,10 @@ hidden object HttpServerState {
                     clock: clock,
                     sites: sites,
                     tls: tls
-                ).run()
-            ).settled();
+                )
+                    .run()
+            )
+                .settled();
             self.admit(work);
             let peer = made.value()[0];
             peer.hold(work);
@@ -547,36 +525,24 @@ hidden object HttpServerPeer {
         session = Atomic(no_session);
     }
 
-    id() is int {
-        id;
-    }
+    id() is int { id; }
 
     // Finished and retired by the server.
-    gone() is bool {
-        departed.value();
-    }
+    gone() is bool { departed.value(); }
 
-    retire() is void {
-        departed.replace(true);
-    }
+    retire() is void { departed.replace(true); }
 
-    waiting_for_request() is bool {
-        phase.value() == 0;
-    }
+    waiting_for_request() is bool { phase.value() == 0; }
 
     async ready() is bool {
         await ready.wait();
         true;
     }
 
-    dispatch() is void {
-        dispatch.set();
-    }
+    dispatch() is void { dispatch.set(); }
 
     // Names the work that runs it, for close().
-    hold(running is Future<bool>) is void {
-        work.replace([running]);
-    }
+    hold(running is Future<bool>) is void { work.replace([running]); }
 
     // The server stops: the request being answered is cut off here, so its
     // watchers hear of it now, before the cancellation reaches the handler
@@ -696,9 +662,7 @@ hidden object HttpServerPeer {
             clock: clock
         );
         let connections = await handshake.connections();
-        let secured is @HttpServerStream = connections.map() -> secure {
-            TlsServerStream(secure);
-        };
+        let secured is @HttpServerStream = connections.map() -> secure { TlsServerStream(secure); };
         secured;
     }
 
@@ -729,7 +693,8 @@ hidden object HttpServerPeer {
                     FailureResponse(answer).response(),
                     Method.get,
                     policy::Policy::limits
-                ).write(stream.output());
+                )
+                    .write(stream.output());
                 self.report(ExchangeEnd.answered(answer));
             }
             catch e is Error {
@@ -876,7 +841,8 @@ hidden object HttpServerPeer {
                 FailureResponse(Status.expectation_failed).response(),
                 head::Head::method,
                 limits
-            ).write(stream.output());
+            )
+                .write(stream.output());
             return false;
         }
         let incoming = HttpServerBody(
@@ -953,13 +919,15 @@ hidden object HttpServerPeer {
         }
         sent.replace(true);
         try {
-            await protocol.upgraded(UpgradedConnection(
-                request: request,
-                site: sites[0],
-                input: WebSocketPrefixedInput(stream.input(), reading.kept()),
-                output: stream.output(),
-                owner: stream.owner()
-            ));
+            await protocol.upgraded(
+                UpgradedConnection(
+                    request: request,
+                    site: sites[0],
+                    input: WebSocketPrefixedInput(stream.input(), reading.kept()),
+                    output: stream.output(),
+                    owner: stream.owner()
+                )
+            );
         }
         catch e is Error {
             self.report(ExchangeEnd.dropped);
@@ -991,33 +959,21 @@ hidden object TcpServerStream does HttpServerStream {
         self.connection = connection;
     }
 
-    input() is AsyncReading {
-        connection.input();
-    }
+    input() is AsyncReading { connection.input(); }
 
-    output() is AsyncWriting {
-        connection.output();
-    }
+    output() is AsyncWriting { connection.output(); }
 
-    owner() is Closing {
-        connection;
-    }
+    owner() is Closing { connection; }
 
     details(version is HttpVersion) is ExchangeDetails {
         ExchangeDetails(endpoints: connection.endpoints(), version: version);
     }
 
-    protocol() is string {
-        "";
-    }
+    protocol() is string { ""; }
 
-    async finish() is bool {
-        true;
-    }
+    async finish() is bool { true; }
 
-    close() is void {
-        connection.close();
-    }
+    close() is void { connection.close(); }
 }
 
 hidden object TlsServerStream does HttpServerStream {
@@ -1027,35 +983,25 @@ hidden object TlsServerStream does HttpServerStream {
         self.connection = connection;
     }
 
-    input() is AsyncReading {
-        connection.input();
-    }
+    input() is AsyncReading { connection.input(); }
 
-    output() is AsyncWriting {
-        connection.output();
-    }
+    output() is AsyncWriting { connection.output(); }
 
-    owner() is Closing {
-        connection;
-    }
+    owner() is Closing { connection; }
 
     details(version is HttpVersion) is ExchangeDetails {
         let session = connection.details();
         ExchangeDetails(endpoints: session.endpoints(), version: version, tls: session);
     }
 
-    protocol() is string {
-        connection.details()::Session::protocol;
-    }
+    protocol() is string { connection.details()::Session::protocol; }
 
     async finish() is bool {
         await connection.shutdown();
         true;
     }
 
-    close() is void {
-        connection.close();
-    }
+    close() is void { connection.close(); }
 }
 
 // A response says how its body ends: one of known length gets its Content-Length, one of unknown length is chunked for an
@@ -1168,9 +1114,7 @@ hidden object HttpServerBody {
         }
     }
 
-    opening() is BodyOpening {
-        opening;
-    }
+    opening() is BodyOpening { opening; }
 
     // Whether the whole body has been read.
     over() is bool {
@@ -1231,14 +1175,10 @@ hidden object HttpServerInput does AsyncReading {
     }
 
     // A head follows.
-    head() is void {
-        inside.replace(false);
-    }
+    head() is void { inside.replace(false); }
 
     // Whether the client was told to go on.
-    continued() is bool {
-        continued.value();
-    }
+    continued() is bool { continued.value(); }
 
     async bytes(limit is int) is @byte {
         if !inside.value() {
@@ -1275,9 +1215,7 @@ hidden object HttpServerDeadline<T> {
         }
     }
 
-    outcome() is Future<T> {
-        waiting;
-    }
+    outcome() is Future<T> { waiting; }
 }
 
 // A peer's work as the server runs it (#1023). The server cancels a peer to
@@ -1482,18 +1420,10 @@ hidden object EndsRecord does ExchangeWatching {
             case ExchangeEnd.answered(status) {
                 "answered " + StatusCode(status).number().string();
             }
-            case ExchangeEnd.cut(status) {
-                "cut " + StatusCode(status).number().string();
-            }
-            case ExchangeEnd.reset {
-                "reset";
-            }
-            case ExchangeEnd.dropped {
-                "dropped";
-            }
-            case ExchangeEnd.shutdown {
-                "shutdown";
-            }
+            case ExchangeEnd.cut(status) { "cut " + StatusCode(status).number().string(); }
+            case ExchangeEnd.reset { "reset"; }
+            case ExchangeEnd.dropped { "dropped"; }
+            case ExchangeEnd.shutdown { "shutdown"; }
         };
         ends.replace(ends.value() + [path + " " + told]);
     }
@@ -1513,13 +1443,9 @@ hidden object BreakingReading does BodyReading {
         Utf8Encoded("partial").bytes();
     }
 
-    trailers() is Headers {
-        Headers();
-    }
+    trailers() is Headers { Headers(); }
 
-    closed() is bool {
-        false;
-    }
+    closed() is bool { false; }
 
     close() is void {}
 }
@@ -1539,12 +1465,8 @@ async test "the server reports what it wrote for each request (#1281)" {
         timeouts: timeouts,
         connections: 8
     );
-    let server = HttpServer(
-        listener: listener,
-        handling: application,
-        policy: policy,
-        clock: clock
-    ).started();
+    let server = HttpServer(listener: listener, handling: application, policy: policy, clock: clock)
+        .started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     test.is(await (await client.get(base + "/ok")).text(), "fine");
@@ -1579,12 +1501,8 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
         ),
         connections: 8
     );
-    let server = HttpServer(
-        listener: listener,
-        handling: application,
-        policy: policy,
-        clock: clock
-    ).started();
+    let server = HttpServer(listener: listener, handling: application, policy: policy, clock: clock)
+        .started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
     test.is(await (await client.get(base + "/ok")).text(), "fine");
@@ -1643,7 +1561,8 @@ hidden object StoppingExchange {
             handling: application,
             policy: ServerPolicy(protocols: protocols, connections: 8),
             clock: clock
-        ).started();
+        )
+            .started();
         let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
         defer client.close();
         let base = "http://127.0.0.1:" + server::Local::port.string();
@@ -1697,7 +1616,8 @@ async test "a server checks its URL and starts once" {
         listener: listener,
         handling: EchoApplication(),
         url: ParsedUrl("http://example.test/").parts()
-    ).started();
+    )
+        .started();
     test.throws(InvalidState) {
         await server.serve();
     };
@@ -1711,11 +1631,8 @@ async test "a server checks its URL and starts once" {
 async test "a server answers over loopback, reads bodies, and drains" {
     let listener = await TcpListening(port: 0).listener();
     let clock = SystemClock();
-    let server = HttpServer(
-        listener: listener,
-        handling: EchoApplication(),
-        clock: clock
-    ).started();
+    let server = HttpServer(listener: listener, handling: EchoApplication(), clock: clock)
+        .started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/hello?x=1");
@@ -1729,9 +1646,8 @@ async test "a server answers over loopback, reads bodies, and drains" {
     // A server accepts the absolute form too (RFC 9112 §3.2.2).
     let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
         .connection();
-    await raw.output().write(Utf8Encoded(
-        "GET " + base + "/absolute?y=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-    ).bytes());
+    await raw.output().write(Utf8Encoded("GET " + base +
+        "/absolute?y=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").bytes());
     let answer = Atomic("");
     loop {
         let chunk = await raw.input().bytes(4096);
@@ -1758,7 +1674,8 @@ async test "a server speaks HTTP/2 over cleartext and multiplexes one connection
         handling: EchoApplication(),
         policy: policy,
         clock: clock
-    ).started();
+    )
+        .started();
     let base = "http://127.0.0.1:" + server::Local::port.string();
     let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
     let get is async (string, Headers) is ClientResponse = client.get;
@@ -1779,11 +1696,8 @@ async test "a server speaks HTTP/2 over cleartext and multiplexes one connection
 
 async test "a server answers HTTP/1.0 and keeps its connection only when asked" {
     let listener = await TcpListening(port: 0).listener();
-    let server = HttpServer(
-        listener: listener,
-        handling: EchoApplication(),
-        clock: SystemClock()
-    ).started();
+    let server = HttpServer(listener: listener, handling: EchoApplication(), clock: SystemClock())
+        .started();
     // No Host and no keep-alive: the answer says close, and the server closes.
     let plain = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
         .connection();
@@ -1835,13 +1749,15 @@ async test "a request body that pauses past the idle timeout is answered with 40
         handling: EchoApplication(),
         policy: policy,
         clock: SystemClock()
-    ).started();
+    )
+        .started();
     // A body that keeps coming is read whole.
     let quick = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
         .connection();
-    await quick.output().write(
-        "POST /quick HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
-    );
+    await quick.output()
+        .write(
+            "POST /quick HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+        );
     let answer = Atomic("");
     loop {
         let chunk = await quick.input().bytes(4096);
@@ -1887,7 +1803,8 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
         tls: TlsServerPolicy(identity: identity),
         policy: policy,
         clock: SystemClock()
-    ).started();
+    )
+        .started();
     let base = "https://127.0.0.1:" + server::Local::port.string();
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
@@ -1920,7 +1837,8 @@ async test "plain HTTP to an HTTPS server is refused with an alert at once (#102
         handling: EchoApplication(),
         tls: TlsServerPolicy(identity: identity),
         clock: SystemClock()
-    ).started();
+    )
+        .started();
     let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
         .connection();
     await raw.output().write(Utf8Encoded("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").bytes());
@@ -1965,7 +1883,8 @@ async test "a TLS client that never speaks delays nobody else's handshake" {
         handling: EchoApplication(),
         tls: TlsServerPolicy(identity: identity),
         clock: SystemClock()
-    ).started();
+    )
+        .started();
     // Accepted first, it holds its handshake open for the whole 30 seconds of
     // the headers timeout; a server that handshakes in its accept loop would
     // keep the next client waiting as long.
@@ -2078,15 +1997,13 @@ async test "the handshake under the deadline keeps a failure it already saw out 
     gate.set();
     await failing.wait();
     peers.cancel();
-    test.ok(
-        try {
-            await peers.wait();
-            true;
-        }
-        catch e is Error {
-            false;
-        }
-    );
+    test.ok(try {
+        await peers.wait();
+        true;
+    }
+    catch e is Error {
+        false;
+    });
 }
 
 // A peer that a drain cancels while its connection fails (#1023): it waits in
@@ -2216,15 +2133,13 @@ async test "a drain that cancels a peer as its connection fails ends quietly (#1
 async test "a peer's failure that is not a cancellation still reaches the server (#1023)" {
     let failing = HttpServerDrainedPeer(way: 0, gate: Event(ready: true)).refusal();
     let peer = HttpServerPeerWork(HttpServerFailingWork(failing).run());
-    test.ok(
-        try {
-            await peer.settled();
-            false;
-        }
-        catch e is TlsFailure {
-            true;
-        }
-    );
+    test.ok(try {
+        await peer.settled();
+        false;
+    }
+    catch e is TlsFailure {
+        true;
+    });
 }
 
 // Work that fails as its origin does.
@@ -2275,9 +2190,7 @@ async test "an HTTP/1 server hands handling only HTTP/1 requests (#1270)" {
         "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
         "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade, HTTP2-Settings, close\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
     ];
-    let answers = heads.map() -> head {
-        HttpRawExchange(port: server::Local::port, head: head);
-    };
+    let answers = heads.map() -> head { HttpRawExchange(port: server::Local::port, head: head); };
     let texts is @string = [];
     let replies = Atomic(texts);
     defer replies.close();
@@ -2335,9 +2248,7 @@ hidden object HttpGatedResolution does Resolving {
         found;
     }
 
-    async name(origin is IpAddress) is HostName {
-        HostName("localhost");
-    }
+    async name(origin is IpAddress) is HostName { HostName("localhost"); }
 }
 
 // Two requests of a client with one connection wait for one opening, and the
@@ -2424,11 +2335,9 @@ async test "a request waiting for the connection another opens is answered after
     let multiplexed = HttpServer(
         listener: await TcpListening(port: 0).listener(),
         handling: EchoApplication(),
-        policy: ServerPolicy(
-            protocols: HttpProtocols.http_2,
-            connections: 8
-        )
-    ).started();
+        policy: ServerPolicy(protocols: HttpProtocols.http_2, connections: 8)
+    )
+        .started();
     let h2 = HttpLeavingOpener(
         base: "http://localhost:" + multiplexed::Local::port.string(),
         protocols: HttpProtocols.http_2
@@ -2439,7 +2348,8 @@ async test "a request waiting for the connection another opens is answered after
     let plain = HttpServer(
         listener: await TcpListening(port: 0).listener(),
         handling: EchoApplication()
-    ).started();
+    )
+        .started();
     let mixed = HttpLeavingOpener(
         base: "http://localhost:" + plain::Local::port.string(),
         protocols: HttpProtocols.both
@@ -2468,9 +2378,7 @@ test "a response says that the connection ends, whatever the handler said" {
     let fields = HttpServerFraming(origin: counted, head: head, keep: false)
         .response()::Head::headers;
     test.is(
-        fields.items().map() -> field {
-            field.name() + ": " + field.value();
-        },
+        fields.items().map() -> field { field.name() + ": " + field.value(); },
         ["Connection: close"]
     );
 }

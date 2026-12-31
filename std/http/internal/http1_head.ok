@@ -74,9 +74,7 @@ object Http1HeadText {
     }
 
     hidden fields(lines is @string) is Headers {
-        Headers((1..lines.size() - 2).map() -> index {
-            Http1FieldLine(lines[index]).header();
-        });
+        Headers((1..lines.size() - 2).map() -> index { Http1FieldLine(lines[index]).header(); });
     }
 }
 
@@ -146,9 +144,8 @@ object Http1HeadBytes {
 
     // Its bytes with the empty line; HttpError.too_many beyond limit of them.
     bytes(limit is int = 65536) is @byte {
-        let lines is @string = headers.items().map() -> field {
-            field.name() + ": " + field.value() + "\r\n";
-        };
+        let lines is @string = headers.items()
+            .map() -> field { field.name() + ": " + field.value() + "\r\n"; };
         let text = start + "\r\n" + lines.join("") + "\r\n";
         confirm text.length() <= limit else throw HttpError.too_many("bytes of a head");
         Latin1Encoded(text).bytes();
@@ -264,10 +261,7 @@ test "a request names one host" {
     test.throws(HttpError) {
         Http1HeadText("GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n").request();
     };
-    test.is(
-        Http1HeadText("GET / HTTP/1.0\r\n\r\n").request()::Head::version,
-        HttpVersion.http_1_0
-    );
+    test.is(Http1HeadText("GET / HTTP/1.0\r\n\r\n").request()::Head::version, HttpVersion.http_1_0);
 }
 
 // A request log picks its server's table by the request's version (#1270), so an HTTP/1 head never carries another one, and
@@ -283,7 +277,8 @@ test "a request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
     };
     let offer = Http1HeadText(
         "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
-    ).request();
+    )
+        .request();
     test.is(offer::Head::version, HttpVersion.http_1_1);
 }
 

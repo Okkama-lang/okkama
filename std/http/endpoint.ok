@@ -32,9 +32,7 @@ object AllEndpoints does EndpointAllowing {
     AllEndpoints();
 
     // true.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
-        true;
-    }
+    allowed(url is UrlParts, endpoint is IpEndpoint) is bool { true; }
 }
 
 // Global addresses only: no loopback, private or special ranges.
@@ -118,9 +116,7 @@ object HttpEndpointSelection {
     }
 
     // The URL.
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
     // The allowed addresses with the URL's port (at most 256); ClientError.denied
     // when none.

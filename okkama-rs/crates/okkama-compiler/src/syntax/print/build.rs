@@ -356,6 +356,13 @@ fn if_stmt_node(stmt: &IfStmt) -> Node {
 fn stmt_node(stmt: &Stmt) -> Node {
     let span = stmt.span;
     match &stmt.kind {
+        StmtKind::CapBindings { fields, value } => Node::new("CapBindings", span)
+            .field("fields", list(fields, |field| {
+                Node::new("CapBinding", field.span)
+                    .field("field", name(&field.field))
+                    .field("alias", opt_name(field.alias.as_ref()))
+            }))
+            .field("value", Value::node(expr_node(value))),
         StmtKind::Let {
             name: binding,
             ty,
@@ -410,12 +417,13 @@ fn stmt_node(stmt: &Stmt) -> Node {
                 .field("condition", Value::node(expr_node(condition)))
                 .field("fallback", fallback)
         }
-        StmtKind::SuccessorAssign { name: field, value, condition } => postfix(
-            Node::new("SuccessorAssignStatement", span)
-                .field("name", name(field))
-                .field("value", Value::node(expr_node(value))),
-            condition.as_ref(),
-        ),
+        StmtKind::SuccessorAssign { name: field, compound, value, condition } => {
+            let mut node = Node::new("SuccessorAssignStatement", span).field("name", name(field));
+            if let Some(op) = compound {
+                node = node.field("operator", Value::Word(format!("{}=", op.symbol())));
+            }
+            postfix(node.field("value", Value::node(expr_node(value))), condition.as_ref())
+        }
         StmtKind::Block(block) => {
             Node::new("BlockStatement", span).field("statements", list(&block.stmts, stmt_node))
         }
@@ -614,6 +622,21 @@ fn expr_node(expr: &Expr) -> Node {
             )
             .field("start", opt_node(start.as_deref(), expr_node))
             .field("end", opt_node(end.as_deref(), expr_node)),
+        ExprKind::Call { callee, args, .. } if crate::syntax::is_interpolation(callee) => {
+            // Represent the source form, without the synthetic callee.
+            let parts = args.iter().enumerate().map(|(i, arg)| {
+                let kind = match i % 3 {
+                    0 => "Text",
+                    1 => return Value::node(expr_node(&arg.value)),
+                    _ => "FormatSpec",
+                };
+                let ExprKind::Literal(Literal::String(literal)) = &arg.value.kind else {
+                    return Value::node(expr_node(&arg.value));
+                };
+                Value::node(Node::new(kind, arg.span).field("value", text(&literal.value)))
+            }).collect();
+            Node::new("InterpolatedString", span).field("parts", Value::List(parts))
+        }
         ExprKind::Call { callee, args, key } => {
             let node = Node::new("Call", span).field("callee", Value::node(expr_node(callee)))
                 .field("arguments", list(args, argument_node));

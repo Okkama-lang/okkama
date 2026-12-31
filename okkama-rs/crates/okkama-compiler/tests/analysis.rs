@@ -1264,16 +1264,16 @@ fn calls_through_a_cap_name_the_cap() {
         messages(
             "object Customer { has given, family is string; Customer(:given, :family); \
              greet() is void {} \
-             cap Public { full_name is string { given + \" \" + family; } } } \
+             shows Public { full_name is string { given + \" \" + family; } } } \
              main() is int { let owner = Customer(given: \"J\", family: \"D\"); let c = owner::Public; \
              c.greet(); c.full_name(); c.other(); 0; }"
         ),
         [
-            "Action \"greet\" of \"Customer\" is not available through cap \"Customer::Public\": \
-             a cap has no actions; read its computed fields with \"::\" (full_name)",
-            "\"full_name\" is a computed field of cap \"Customer::Public\", not an action: \
+            "Action \"greet\" of \"Customer\" is not available through view \"Customer::Public\": \
+             a view has no actions; read its computed fields with \"::\" (full_name)",
+            "\"full_name\" is a computed field of view \"Customer::Public\", not an action: \
              read it with \"::full_name\"",
-            "Cap \"Customer::Public\" has no actions; read its computed fields with \"::\" (full_name)",
+            "View \"Customer::Public\" has no actions; read its computed fields with \"::\" (full_name)",
         ]
     );
 }
@@ -1454,8 +1454,8 @@ fn fake_errors_name_the_role_and_point_at_the_fake() {
 
 /// A refused constructor is reported once (#1463): a construction that no constructor fits, because the one it
 /// may mean was refused at its declaration, is that error's echo, not a second error with an empty list of
-/// constructors. A fake whose field needs a default, a shorthand that leaves a required field, an object with no
-/// constructor: each is one message, its use in a test or a body none.
+/// constructors. A fake whose field needs a default and a shorthand that leaves a required field each
+/// give one message, their uses in a test or a body none.
 #[test]
 fn a_refused_constructor_is_reported_once() {
     let fake = "role Reader {\n read() is int;\n fake {\n has value is int;\n read() is int { value; }\n }\n}\n\
@@ -1466,12 +1466,10 @@ fn a_refused_constructor_is_reported_once() {
     let found: Vec<String> =
         analysis::analyze_mode(vec![module], 1, true).err().unwrap_or_default().into_iter().map(|error| error.message).collect();
     assert_eq!(found, ["Fake field \"value\" of role \"Reader\" needs a default: a fake takes no constructor arguments"]);
-    for (object, message) in [
-        ("object Point { has x is int; has y is int; Point(:x); }", "Constructor shorthand for \"Point\" cannot initialize required field \"y\""),
-        ("object Point { has x is int = 0; }", "Object \"Point\" must declare a constructor"),
-    ] {
-        assert_eq!(messages(&format!("{object} main() is int {{ let p = Point(x: 1); 0; }}")), [message], "{object}");
-    }
+    assert_eq!(
+        messages("object Point { has x is int; has y is int; Point(:x); } main() is int { let p = Point(x: 1); 0; }"),
+        ["Constructor shorthand for \"Point\" cannot initialize required field \"y\""]
+    );
     // A constructor that exists and does not fit is still an error, with the list of those that do exist.
     assert_eq!(
         messages("object Point { has x is int; Point(:x); } main() is int { let p = Point(x: \"one\", y: 2); 0; }"),
@@ -2402,6 +2400,88 @@ fn an_untyped_empty_reduce_accumulator_says_what_to_write() {
         "main() is int { let same = (0..3).reduce([]) -> acc, i { acc; }; 0; }",
     ] {
         assert!(messages(accepted).is_empty(), "{accepted}: {:?}", messages(accepted));
+    }
+}
+
+// #1805: the prefix binds the leading parameters before names are considered.
+#[test]
+fn positional_prefix_selects_a_signature_before_applying_defaults() {
+    let script = r#"
+        role Sum { sum(a is int, b is int) is int; }
+        object Box<T> does Sum {
+            has item is T;
+            Box(seed is int, value is T, optional is string = "") { item = value; }
+            sum(a is int, b is int) is int { a + b; }
+            choose(a is int, b is string = "", c is int = 0) is int { c; }
+            choose(c is int, a is int) is string { ""; }
+        }
+        main() is int {
+            let c = 3;
+            let box = Box(1, value: c);
+            let sum is Sum = box;
+            let first is int = box.choose(2, :c);
+            let second is string = box.choose(2, a: c);
+            sum.sum(1, b: first);
+        }
+    "#;
+    assert_eq!(messages(script), Vec::<String>::new());
+}
+
+#[test]
+fn positional_prefix_ranks_the_same_arguments_across_reordered_parameters() {
+    // In declaration order both signatures have a different best slot.
+    // The first wins on the actual argument for b and ties on a and c.
+    let script = r#"
+        role R { n() is int; }
+        object Item does R { Item(); n() is int { 1; } }
+        object V {
+            V();
+            f(a is int, b is R, c is int) is int { a; }
+            f(a is int, c is int, b is any) is string { ""; }
+        }
+        main() is int { V().f(1, c: 2, b: Item()); }
+    "#;
+    assert_eq!(messages(script), Vec::<String>::new());
+}
+
+#[test]
+fn positional_prefix_errors_point_to_the_offender() {
+    let prefix = "module app; object C { C(); f(a, b, c is int) is int { a; } }";
+    for (args, token, expected) in [
+        ("a: 1, 2, c: 3", "2", "Positional argument"),
+        (":a, 2, c: 3", "2", "Positional argument"),
+        ("1, b: 2, 3", "3", "Positional argument"),
+        ("1, :a, c: 3", "a", "Duplicate argument"),
+        ("1, b: 2, :c, c: 4", "c", "Duplicate argument"),
+        ("1, z: 3, :c", "z", "Unknown argument"),
+        ("1, b: 2, c: false", "false", "accepts"),
+    ] {
+        let source = format!("{prefix} main() is int {{ let a = 1; let c = 3; C().f({args}); }}");
+        let found = errors(&source);
+        let e = found.iter().find(|e| e.message.contains(expected)).unwrap_or_else(|| panic!("{args}: {found:?}"));
+        assert_eq!(&source[e.span.start as usize..e.span.end as usize], token, "{args}: {found:?}");
+    }
+    assert!(errors(&format!("{prefix} main() is int {{ C().f(1, c: 3); }}"))
+        .iter().any(|e| e.message.contains("Missing argument \"b\"")));
+}
+
+#[test]
+fn positional_prefix_respects_call_boundaries_and_ties() {
+    let point = "object Point { has x, y is int; Point(:x, :y); }";
+    let many = "object V { V(); f(n is int, rest is ...int) is int { n; } }";
+    for (decl, expr) in [
+        (point, "let p = Point(1, y: 2);"),
+        ("object Point { has x, y is int; }", "let p = Point(1, y: 2);"),
+        (many, "V().f(1, rest: [2]);"),
+        (many, "V().f(n: 1, [2]...);"),
+        ("", "let f = (x, y is int) is int { x + y; }; f(1, y: 2);"),
+    ] {
+        assert!(!messages(&format!("{decl} main() is int {{ {expr} 0; }}")).is_empty(), "{expr}");
+    }
+    for (left, right) in [("int", "any"), ("any", "int")] {
+        let found = messages(&format!("object V {{ V(); f(a is {left}, b is {right}) is int {{ 1; }}
+            f(a is {right}, b is {left}) is int {{ 2; }} }} main() is int {{ V().f(1, b: 2); }}"));
+        assert!(found.iter().any(|e| e.contains("Ambiguous call")), "{found:?}");
     }
 }
 
@@ -3713,20 +3793,20 @@ fn interval_patterns_are_checked_against_the_domain() {
 
 // #1586.
 #[test]
-fn uses_delegation_basic() {
-    assert!(messages("object T { T(); value(x is int) is int { x; } } object W { has origin is T; W(:origin); value(x is int = 4) is int uses origin; }").is_empty());
+fn by_delegation_basic() {
+    assert!(messages("object T { T(); value(x is int) is int { x; } } object W { has origin is T; W(:origin); value(x is int = 4) is int by origin; }").is_empty());
 }
 
 #[test]
-fn uses_delegation_missing_field() {
-    assert_eq!(messages("object W { W(); value() is int uses origin; }"), [
+fn by_delegation_missing_field() {
+    assert_eq!(messages("object W { W(); value() is int by origin; }"), [
         "Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."
     ]);
 }
 
 // #1586: every signature component is exact, including same-type parameter names.
 #[test]
-fn uses_delegation_signature_diagnostics() {
+fn by_delegation_signature_diagnostics() {
     for (target, wrapper, actual, expected) in [
         ("f(y is int) is int { y; }", "f(x is int) is int", "f(y is int) is int", "f(x is int) is int"),
         ("f(b is int, a is int) is int { a; }", "f(a is int, b is int) is int", "f(b is int, a is int) is int", "f(a is int, b is int) is int"),
@@ -3740,35 +3820,35 @@ fn uses_delegation_signature_diagnostics() {
         ("f() is ^T {}", "f() is T", "f() is ^T", "f() is T"),
         ("f(items is @int) is int { 0; }", "f(items is ...int) is int", "f(items is @int) is int", "f(items is ...int) is int"),
     ] {
-        let text = format!("object T {{ T(); {target} }} object W {{ has origin is T; W(:origin); {wrapper} uses origin; }}");
+        let text = format!("object T {{ T(); {target} }} object W {{ has origin is T; W(:origin); {wrapper} by origin; }}");
         assert_eq!(messages(&text), [format!("Delegation signature mismatch on T: expected {expected}; actual {actual}. Write an explicit body for adaptation.")], "{text}");
     }
-    assert_eq!(messages("object T { T(); hidden f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; }"), ["Delegation target \"f\" on T is hidden; expected a public action. Write an explicit body."]);
-    assert_eq!(messages("object W { W(); f(origin is int) is int uses origin; }"), ["Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."]);
-    assert_eq!(messages("object T { T(); } object W { has origin is T; W(:origin); f() is ^W uses origin; }"), ["Successor actions cannot delegate. Write an explicit body."]);
+    assert_eq!(messages("object T { T(); hidden f() is int { 1; } } object W { has origin is T; W(:origin); f() is int by origin; }"), ["Delegation target \"f\" on T is hidden; expected a public action. Write an explicit body."]);
+    assert_eq!(messages("object W { W(); f(origin is int) is int by origin; }"), ["Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."]);
+    assert_eq!(messages("object T { T(); } object W { has origin is T; W(:origin); f() is ^W by origin; }"), ["Successor actions cannot delegate. Write an explicit body."]);
 }
 
 #[test]
-fn uses_delegation_generic_roles_overloads_and_receivers() {
-    assert!(messages("role R { f(x is int) is int; } object W<T: R> { has origin is T; W(:origin); f(x is int) is int uses origin; }").is_empty());
-    assert_eq!(messages("role R<T> { f(x is T) is T; } object Target<T> does R<T> { has value is T; Target(:value); f(x is T) is T { x; } f(x is int, y is int) is int { x + y; } async close() is void {} } object W<T> does R<T> { has origin is R<T>; has lease is Target<T>; W(:origin, :lease); f(x is T) is T uses origin; f(x is int, y is int = 2) is int uses lease; async close() is void uses lease; manual() is int { 1; } }"), Vec::<String>::new());
+fn by_delegation_generic_roles_overloads_and_receivers() {
+    assert!(messages("role R { f(x is int) is int; } object W<T: R> { has origin is T; W(:origin); f(x is int) is int by origin; }").is_empty());
+    assert_eq!(messages("role R<T> { f(x is T) is T; } object Target<T> does R<T> { has value is T; Target(:value); f(x is T) is T { x; } f(x is int, y is int) is int { x + y; } async close() is void {} } object W<T> does R<T> { has origin is R<T>; has lease is Target<T>; W(:origin, :lease); f(x is T) is T by origin; f(x is int, y is int = 2) is int by lease; async close() is void by lease; manual() is int { 1; } }"), Vec::<String>::new());
 }
 
 // #1586: delegation never supplies missing role actions or adds receiver overloads.
 #[test]
-fn uses_delegation_keeps_explicit_contract() {
-    assert_eq!(messages("role R { f() is int; g() is int; } object T { T(); f() is int { 1; } g() is int { 2; } } object W does R { has origin is T; W(:origin); f() is int uses origin; }"), ["Object \"W\" does role \"R\" but does not implement action \"g\""]);
-    assert_eq!(messages("role R { g() is int; } object W { has origin is R; W(:origin); f() is int uses origin; }"), ["Delegation signature mismatch on R: expected f() is int; actual no action with this name. Write an explicit body for adaptation."]);
-    assert_eq!(messages("object T { T(); f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; f() is int { 2; } }"), ["Action \"f\" on object \"W\" has conflicting overloads with signature f(); parameter names and return types do not distinguish overloads", "\"f\" is first declared here"]);
-    assert_eq!(messages("object T { T(); f(x is int) is int { x; } f(x is string) is int { 1; } } object W { has origin is T; W(:origin); f(x is int) is int uses origin; } main() is int { W(origin: T()).f(\"new\"); }"), ["No action \"f\" on object \"W\" accepts (string)\nAvailable: f(x is int)"]);
+fn by_delegation_keeps_explicit_contract() {
+    assert_eq!(messages("role R { f() is int; g() is int; } object T { T(); f() is int { 1; } g() is int { 2; } } object W does R { has origin is T; W(:origin); f() is int by origin; }"), ["Object \"W\" does role \"R\" but does not implement action \"g\""]);
+    assert_eq!(messages("role R { g() is int; } object W { has origin is R; W(:origin); f() is int by origin; }"), ["Delegation signature mismatch on R: expected f() is int; actual no action with this name. Write an explicit body for adaptation."]);
+    assert_eq!(messages("object T { T(); f() is int { 1; } } object W { has origin is T; W(:origin); f() is int by origin; f() is int { 2; } }"), ["Action \"f\" on object \"W\" has conflicting overloads with signature f(); parameter names and return types do not distinguish overloads", "\"f\" is first declared here"]);
+    assert_eq!(messages("object T { T(); f(x is int) is int { x; } f(x is string) is int { 1; } } object W { has origin is T; W(:origin); f(x is int) is int by origin; } main() is int { W(origin: T()).f(\"new\"); }"), ["No action \"f\" on object \"W\" accepts (string)\nAvailable: f(x is int)"]);
     // A same-named parameter cannot redirect the declared field receiver.
-    assert!(messages("object T { T(); f(origin is int) is int { origin; } } object W { has origin is T; W(:origin); f(origin is int) is int uses origin; }").is_empty());
-    assert!(messages("object T { T(); sum(items is ...int) is int { 0; } } object W { has origin is T; W(:origin); sum(items is ...int) is int uses origin; }").is_empty());
+    assert!(messages("object T { T(); f(origin is int) is int { origin; } } object W { has origin is T; W(:origin); f(origin is int) is int by origin; }").is_empty());
+    assert!(messages("object T { T(); sum(items is ...int) is int { 0; } } object W { has origin is T; W(:origin); sum(items is ...int) is int by origin; }").is_empty());
 }
 
 // #1586: builtin contracts come from the ordinary call table, without labels.
 #[test]
-fn uses_delegation_builtin_signatures() {
+fn by_delegation_builtin_signatures() {
     for (receiver, action) in [
         ("@int", "size() is int"),
         ("string", "contains(needle is string) is bool"),
@@ -3780,7 +3860,7 @@ fn uses_delegation_builtin_signatures() {
         ("%string:int", "values() is @int"),
         ("string", "repeat(count is int) is string"),
     ] {
-        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} by origin; }}");
         assert!(messages(&text).is_empty(), "{text}: {:?}", messages(&text));
     }
     for (receiver, action) in [
@@ -3795,14 +3875,14 @@ fn uses_delegation_builtin_signatures() {
         ("%string:int", "has(key is int) is bool"),
         ("@string", "replaced(value is string, index is int) is @string"),
     ] {
-        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} by origin; }}");
         let errors = messages(&text);
         assert_eq!(errors.len(), 1, "{text}: {errors:?}");
         assert!(errors[0].contains("Delegation signature mismatch"), "{text}: {errors:?}");
         assert!(!errors[0].contains("no action with this name"), "{text}: {errors:?}");
     }
     // The table alone does not make an illegal ordinary call legal.
-    assert!(messages("object W { has origin is @int; W(:origin); join(separator is string) is string uses origin; }")
+    assert!(messages("object W { has origin is @int; W(:origin); join(separator is string) is string by origin; }")
         .iter().any(|error| error.contains("requires an array of string")));
 }
 
@@ -4427,5 +4507,194 @@ fn membership_review_panic_left() {
 #[test]
 fn membership_review_panic_right() {
     let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+// #1795: an omitted constructor exposes all fields by name, including defaulted ones.
+#[test]
+fn automatic_constructor_binds_named_fields_and_infers_generic_arguments() {
+    let found = messages(r#"
+        object Marker {}
+        object Box<T> {
+            has value is T;
+            has active = true;
+            get() is T { value; }
+        }
+        object Count { has n is int = 0; }
+        main() is int {
+            let marker = Marker();
+            let zero = Count();
+            let first is int = Box(value: 2).get();
+            let second = Box(active: false, value: "abc");
+            first + second.get().length();
+        }"#);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn automatic_constructor_checks_the_call() {
+    for (args, expected) in [
+        ("1", "takes named arguments only"),
+        ("", "No constructor"),
+        ("other: 1", "No constructor"),
+        ("x: 1, x: 2", "Duplicate argument"),
+        ("x: 1, active: 2", "bool"),
+    ] {
+        let found = messages(&format!(
+            "object Point {{ has x is int; has active is bool = true; }}
+             main() is int {{ let p = Point({args}); 0; }}"
+        ));
+        assert!(found.iter().any(|message| message.contains(expected)), "{args}: {found:?}");
+    }
+}
+
+#[test]
+fn automatic_constructor_never_bypasses_an_explicit_constructor() {
+    for (ctor, args) in [
+        ("Money(value is int) { confirm value >= 0; amount = value; }", "amount: -1"),
+        ("Money(:amount);", "amount: 1, internal: false"),
+    ] {
+        let found = messages(&format!(
+            "object Money {{ has amount is int; has internal is bool = true; {ctor} }}
+             main() is int {{ let money = Money({args}); 0; }}"
+        ));
+        assert!(found.iter().any(|message| message.contains("No constructor")), "{args}: {found:?}");
+    }
+}
+
+#[test]
+fn automatic_constructor_exposes_input_types_but_an_explicit_list_can_hide_defaults() {
+    let object = "hidden enum Secret = (a, b); object Token { has id is int; has key = Secret.a;";
+    assert_eq!(
+        messages(&format!("{object} }}")),
+        [r#"Constructor of public object "Token" exposes hidden type "Secret""#]
+    );
+    assert!(messages(&format!("{object} Token(:id); }}")).is_empty());
+}
+
+#[test]
+fn successor_self_alias() {
+    for program in [
+        "hidden object Box<T> { has item is T; Box(:item); replace(v is T) is ^Self { ^item = v; } }",
+        "role Changed { change() is ^Changed; } object C does Changed { C(); change() is ^Self {} }",
+        "object Self { Self(); } object C { C(); copy() is ^Self {} original() is Self { Self(); } }",
+        "role Self { copy() is ^Self; } object C does Self { C(); copy() is ^C {} }",
+    ] {
+        assert_eq!(messages(program), Vec::<String>::new(), "{program}");
+    }
+    assert_eq!(messages("role R { copy() is ^Self; }"), ["Type \"Self\" is not declared"]);
+    assert_eq!(messages("object C { C(); copy() is ^Self {} } main() is int { C().copy(); 0; }"),
+        ["Successor action result must be used"]);
+}
+
+#[test]
+fn compound_successor_checks() {
+    let errors_for = |result: &str, body: &str| {
+        messages(&format!("object C {{ has n is int = 4; C(); change() is {result} {{ {body} }} }}"))
+    };
+    for (short, long) in [("^n += 2;", "^n = n + 2;"), ("^n -= 1;", "^n = n - 1;"),
+        ("^n *= 2 if true;", "^n = n * 2 if true;"), ("^n += false;", "^n = n + false;")] {
+        let errors = errors_for("^C", short);
+        assert_eq!(errors, errors_for("^C", long));
+        assert_eq!(errors.is_empty(), !short.contains("false"));
+    }
+    assert_eq!(errors_for("void", "^n += 1;"), ["`^field = value` is allowed only in successor actions"]);
+    assert_eq!(errors_for("^C", "^missing += 1;"), errors_for("^C", "^missing = 1;"));
+}
+
+#[test]
+fn grouped_delegation_checks_each_signature() {
+    let wrapper = |members: &str| messages(&format!("object T {{ T(); f(x is int) is int {{ x; }} f() is int {{ 0; }} async g() is void {{}} extra() is int {{ 2; }} }} object W {{ has a, b is T; W(:a, :b); {members} }}"));
+    assert!(wrapper("by a { f(x is int = 5) is int; async g() is void; } by b { hidden f() is int; } by() is int { 1; }").is_empty());
+    for (members, expected) in [
+        ("by unknown { f() is int; }", "direct field"),
+        ("by a { f() is int; f() is int; }", "conflicting overloads"),
+        ("by a { f() is int; } f() is int by b;", "conflicting overloads"),
+        ("by a { f() is int; g() is void; }", "signature mismatch"),
+        ("by a { missing() is int; }", "no action with this name"),
+        ("by a { f() is ^W; }", "Successor actions cannot delegate"),
+        ("by a { f() is int; } test_extra() is int { self.extra(); }", "extra"),
+    ] {
+        let errors = wrapper(members);
+        assert!(errors.iter().any(|e| e.contains(expected)), "{members}: {errors:?}");
+    }
+}
+
+const CAP_BINDINGS: &str = r#"
+object Card<T> {
+    has secret is T;
+    Card(:secret);
+    shows Public {
+        id is T { secret; }
+        name is string { "Ada"; }
+    }
+}
+"#;
+
+#[test]
+fn cap_bindings_read_generic_fields_and_scope_only_the_local_names() {
+    let program = format!(r#"{CAP_BINDINGS}
+    main() is int {{
+        let card = Card(secret: 3)::Public;
+        let (:id as left, :name) = card;
+        let (:id as right) = Card(secret: "abc")::Public;
+        let id = 1;
+        let total is int = left + id + name.length() + right.length();
+        total;
+    }}"#);
+    assert_eq!(messages(&program), Vec::<String>::new());
+}
+
+#[test]
+fn cap_bindings_require_a_cap_unique_fields_and_fresh_names() {
+    for (statement, expected) in [
+        ("let (:id) = owner;", "View bindings require an explicit view value"),
+        ("let (:id) = 12;", "View bindings require an explicit view value"),
+        ("let (:secret) = card;", "View has no computed field \"secret\""),
+        ("let (:missing as other) = card;", "View has no computed field \"missing\""),
+        ("let (:id, :id as other) = card;", "View field \"id\" is selected more than once"),
+        ("let (:id as x, :name as x) = card;", "Variable \"x\" is already defined in this scope"),
+        ("let (:id as card) = card;", "Variable \"card\" is already defined in this scope"),
+        ("let (:id as key) = card; let x = id;", "Undefined variable \"id\""),
+    ] {
+        let program = format!("{CAP_BINDINGS} main() is int {{ let owner = Card(secret: 1); let card = owner::Public; {statement} 0; }}");
+        assert_eq!(messages(&program), [expected], "{statement}");
+    }
+}
+
+#[test]
+fn interpolation_checks_each_spec_at_its_own_source_span() {
+    for (field, marked, diagnostic) in [
+        ("missing", "missing", "Undefined variable"),
+        ("name:.2f", ".2f", "does not accept string"),
+        ("true:04", "04", "does not accept bool"),
+        ("1.0:x", "x", "does not accept float"),
+        ("1:>0", ">0", "Invalid format specification"),
+        ("1:^10001", "^10001", "Invalid format specification"),
+        ("1:.101f", ".101f", "Invalid format specification"),
+        ("1:.2q", ".2q", "Invalid format specification"),
+        ("1:z", "z", "Invalid format specification"),
+        ("[1]", "[1]", "Cannot interpolate"),
+    ] {
+        let source = format!("module app; main() is int {{ let name = \"abc\"; let s = `π {{{field}}}`; 0; }}");
+        let found = errors(&source);
+        assert_eq!(found.len(), 1, "{field}: {found:?}");
+        assert!(found[0].message.contains(diagnostic), "{field}: {found:?}");
+        let span = found[0].span;
+        assert_eq!(&source[span.start as usize..span.end as usize], marked, "{field}");
+    }
+}
+
+#[test]
+fn interpolation_is_a_string_and_uses_the_same_text_conversion_as_variadic_calls() {
+    let found = messages(r#"object Item {
+        Item();
+        string() is string { "item"; }
+    }
+    main() is int {
+        let name = "ok";
+        let s is string = `{name} {Item():^6} {true} {1 / 2:.1%} {`{1 + 1}`}`;
+        s.length();
+    }"#);
     assert!(found.is_empty(), "{found:?}");
 }

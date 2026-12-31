@@ -28,14 +28,10 @@ object HostOperation {
     }
 
     // The result as text.
-    text() is string {
-        Utf8Decoded(self.bytes()).string();
-    }
+    text() is string { Utf8Decoded(self.bytes()).string(); }
 
     // The result of a question: the host answers [1] or [0].
-    truth() is bool {
-        self.bytes()[0].int() == 1;
-    }
+    truth() is bool { self.bytes()[0].int() == 1; }
 }
 
 // A failure of the host as what a caller sees.
@@ -52,9 +48,7 @@ object HostFailure {
         match origin.code() {
             case "invalid_input": CryptoError.invalid(origin.message());
             case "permission_denied": CryptoError.authentication_failed;
-            else {
-                CryptoError.unsupported(origin.message());
-            }
+            else { CryptoError.unsupported(origin.message()); }
         };
     }
 }
@@ -69,9 +63,7 @@ object HostInt {
     }
 
     // Its decimal digits.
-    bytes() is @byte {
-        Utf8Encoded(value.string()).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(value.string()).bytes(); }
 }
 
 // A hash as the host knows it.
@@ -119,9 +111,7 @@ test "failures of the host become errors" {
         HostOperation("no-such-operation", []).bytes();
     } {
         case CryptoError.unsupported(reason): test.ok(reason != "");
-        else {
-            test.ok(false);
-        }
+        else { test.ok(false); }
     }
     let refused = try {
         host.crypto("no-such-operation", []);

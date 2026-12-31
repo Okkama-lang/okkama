@@ -67,113 +67,47 @@ object UnicodeCharacter {
     }
 
     // Its name, such as LATIN SMALL LETTER E WITH ACUTE; "" when it has none.
-    name() is string {
-        character_name(origin);
-    }
+    name() is string { character_name(origin); }
 
     // Its general category.
     category() is UnicodeCategory {
         match category_code(origin) {
-            case "Lu" {
-                UnicodeCategory.uppercase_letter;
-            }
-            case "Ll" {
-                UnicodeCategory.lowercase_letter;
-            }
-            case "Lt" {
-                UnicodeCategory.titlecase_letter;
-            }
-            case "Lm" {
-                UnicodeCategory.modifier_letter;
-            }
-            case "Lo" {
-                UnicodeCategory.other_letter;
-            }
-            case "Mn" {
-                UnicodeCategory.nonspacing_mark;
-            }
-            case "Mc" {
-                UnicodeCategory.spacing_mark;
-            }
-            case "Me" {
-                UnicodeCategory.enclosing_mark;
-            }
-            case "Nd" {
-                UnicodeCategory.decimal_number;
-            }
-            case "Nl" {
-                UnicodeCategory.letter_number;
-            }
-            case "No" {
-                UnicodeCategory.other_number;
-            }
-            case "Pc" {
-                UnicodeCategory.connector_punctuation;
-            }
-            case "Pd" {
-                UnicodeCategory.dash_punctuation;
-            }
-            case "Ps" {
-                UnicodeCategory.open_punctuation;
-            }
-            case "Pe" {
-                UnicodeCategory.close_punctuation;
-            }
-            case "Pi" {
-                UnicodeCategory.initial_punctuation;
-            }
-            case "Pf" {
-                UnicodeCategory.final_punctuation;
-            }
-            case "Po" {
-                UnicodeCategory.other_punctuation;
-            }
-            case "Sm" {
-                UnicodeCategory.math_symbol;
-            }
-            case "Sc" {
-                UnicodeCategory.currency_symbol;
-            }
-            case "Sk" {
-                UnicodeCategory.modifier_symbol;
-            }
-            case "So" {
-                UnicodeCategory.other_symbol;
-            }
-            case "Zs" {
-                UnicodeCategory.space_separator;
-            }
-            case "Zl" {
-                UnicodeCategory.line_separator;
-            }
-            case "Zp" {
-                UnicodeCategory.paragraph_separator;
-            }
-            case "Cc" {
-                UnicodeCategory.control;
-            }
-            case "Cf" {
-                UnicodeCategory.format;
-            }
-            case "Cs" {
-                UnicodeCategory.surrogate;
-            }
-            case "Co" {
-                UnicodeCategory.private_use;
-            }
-            case "Cn" {
-                UnicodeCategory.unassigned;
-            }
-            else {
-                UnicodeCategory.unassigned;
-            }
+            case "Lu" { UnicodeCategory.uppercase_letter; }
+            case "Ll" { UnicodeCategory.lowercase_letter; }
+            case "Lt" { UnicodeCategory.titlecase_letter; }
+            case "Lm" { UnicodeCategory.modifier_letter; }
+            case "Lo" { UnicodeCategory.other_letter; }
+            case "Mn" { UnicodeCategory.nonspacing_mark; }
+            case "Mc" { UnicodeCategory.spacing_mark; }
+            case "Me" { UnicodeCategory.enclosing_mark; }
+            case "Nd" { UnicodeCategory.decimal_number; }
+            case "Nl" { UnicodeCategory.letter_number; }
+            case "No" { UnicodeCategory.other_number; }
+            case "Pc" { UnicodeCategory.connector_punctuation; }
+            case "Pd" { UnicodeCategory.dash_punctuation; }
+            case "Ps" { UnicodeCategory.open_punctuation; }
+            case "Pe" { UnicodeCategory.close_punctuation; }
+            case "Pi" { UnicodeCategory.initial_punctuation; }
+            case "Pf" { UnicodeCategory.final_punctuation; }
+            case "Po" { UnicodeCategory.other_punctuation; }
+            case "Sm" { UnicodeCategory.math_symbol; }
+            case "Sc" { UnicodeCategory.currency_symbol; }
+            case "Sk" { UnicodeCategory.modifier_symbol; }
+            case "So" { UnicodeCategory.other_symbol; }
+            case "Zs" { UnicodeCategory.space_separator; }
+            case "Zl" { UnicodeCategory.line_separator; }
+            case "Zp" { UnicodeCategory.paragraph_separator; }
+            case "Cc" { UnicodeCategory.control; }
+            case "Cf" { UnicodeCategory.format; }
+            case "Cs" { UnicodeCategory.surrogate; }
+            case "Co" { UnicodeCategory.private_use; }
+            case "Cn" { UnicodeCategory.unassigned; }
+            else { UnicodeCategory.unassigned; }
         }
     }
 
     // Its canonical combining class, 0 for most characters.
-    combining_class() is int {
-        character_combining_class(origin);
-    }
+    combining_class() is int { character_combining_class(origin); }
 
     // Its numeric value, 5.0 for `5` or 0.5 for `½`; NonNumericCharacter when
     // it has none.

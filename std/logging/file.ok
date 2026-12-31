@@ -47,14 +47,10 @@ object SizeRotation does Rotating {
     }
 
     // Whether size reached the limit.
-    needed(size is int, since is Instant, now is Instant) is bool {
-        size >= limit;
-    }
+    needed(size is int, since is Instant, now is Instant) is bool { size >= limit; }
 
     // "".
-    suffix(now is Instant) is string {
-        "";
-    }
+    suffix(now is Instant) is string { ""; }
 }
 
 // Rotation when a new period begins on the clock: a day's log starts at
@@ -102,17 +98,11 @@ hidden object LogArchive does Comparing<LogArchive> {
         self.number = number;
     }
 
-    path() is Path {
-        path;
-    }
+    path() is Path { path; }
 
-    number() is int {
-        number;
-    }
+    number() is int { number; }
 
-    order(other is LogArchive) is Order {
-        number.order(other.number());
-    }
+    order(other is LogArchive) is Order { number.order(other.number()); }
 }
 
 // The rotation of the file at path. Names that begin with `NAME.archive.` and a
@@ -149,9 +139,7 @@ hidden object LogRotation {
         since.replace(if held > 0: stat.modified() else: clock.instant());
     }
 
-    written(count is int) is void {
-        size.replace(size.value() + count);
-    }
+    written(count is int) is void { size.replace(size.value() + count); }
 
     due() is bool {
         regular.value()
@@ -188,12 +176,14 @@ hidden object LogRotation {
     // The old files, the oldest first.
     hidden archives() is @LogArchive {
         let prefix = path.name() + ".archive.";
-        let ours = Directory(path.parent()).entries().filter() -> entry {
-            entry.kind() == FileKind.file
-                && entry.name().starts_with(prefix)
-                && entry.name()
-                .slice(prefix.length(), entry.name().length()) =~ m/^[1-9][0-9]*(?:\.|$)/;
-        };
+        let ours = Directory(path.parent())
+            .entries()
+            .filter() -> entry {
+                entry.kind() == FileKind.file
+                    && entry.name().starts_with(prefix)
+                    && entry.name()
+                    .slice(prefix.length(), entry.name().length()) =~ m/^[1-9][0-9]*(?:\.|$)/;
+            };
         let found is @LogArchive = ours.map() -> entry {
             let tail = entry.name().slice(prefix.length(), entry.name().length());
             LogArchive(path: entry.path(), number: Number(tail.split(".")[0]).int());
@@ -287,9 +277,7 @@ object LogFile does Writing, Closing {
     }
 
     // Appends source's bytes.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Appends bytes, rotating first when it is time; InvalidState after close().
     write(bytes is @byte) is void {
@@ -324,9 +312,7 @@ object LogFile does Writing, Closing {
     }
 
     // Nothing is held back; InvalidState after close().
-    flush() is void {
-        self.check();
-    }
+    flush() is void { self.check(); }
 
     // Opens path anew, as after another program moved the file away.
     reopen() is void {
@@ -336,9 +322,7 @@ object LogFile does Writing, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        finished.value();
-    }
+    closed() is bool { finished.value(); }
 
     // Closes it.
     close() is void {
@@ -464,16 +448,17 @@ test "a file that rotates by size keeps the newest old files" {
         }
         logs.close();
     }
-    let names is @string = scratch.entries().map() -> entry {
-        entry.name();
-    };
-    test.is(names, [
-        "app.log",
-        "app.log.archive.2",
-        "app.log.archive.3",
-        "app.log.archive.9",
-        "app.log.archive.old"
-    ]);
+    let names is @string = scratch.entries().map() -> entry { entry.name(); };
+    test.is(
+        names,
+        [
+            "app.log",
+            "app.log.archive.2",
+            "app.log.archive.3",
+            "app.log.archive.9",
+            "app.log.archive.old"
+        ]
+    );
     test.is(File(path).text(), "gggggggg\n");
     test.is(File(scratch.path().child("app.log.archive.2")).text(), "cccccccc\ndddddddd\n");
     test.is(File(scratch.path().child("app.log.archive.3")).text(), "eeeeeeee\nffffffff\n");

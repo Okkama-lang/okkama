@@ -64,26 +64,21 @@ test "missing bindings fail before the first write" {
 hidden object BracketFilter does TemplateFilter {
     BracketFilter();
 
-    name() is string {
-        "bracket";
-    }
+    name() is string { "bracket"; }
 
     validate(arguments is @string) is void {
         confirm arguments.size() == 1 else throw TestFilterFailure.invalid;
     }
 
-    apply(value is string, arguments is @string) is string {
-        arguments[0] + value + arguments[0];
-    }
+    apply(value is string, arguments is @string) is string { arguments[0] + value + arguments[0]; }
 }
 
 hidden enum TestFilterFailure is Error = (invalid);
 
 test "custom filters compose and duplicate names and validation fail" {
     test.is(
-        TextTemplate(source: "<%= x | bracket(\"!\") | url %>", filters: [BracketFilter()]).string(
-            ["x": "a b"]
-        ),
+        TextTemplate(source: "<%= x | bracket(\"!\") | url %>", filters: [BracketFilter()])
+            .string(["x": "a b"]),
         "%21a%20b%21"
     );
     test.throws(TemplateFailure) {
@@ -118,7 +113,8 @@ test "syntax diagnostics use scalar positions and include traces" {
         TextTemplate(
             source: "<%= include \"a\" %>",
             includes: ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
-        ).keys();
+        )
+            .keys();
     };
     test.throws(TemplateFailure) {
         TextTemplate(source: "<%== include \"p\" %>", includes: ["p": "x"]).keys();
@@ -127,9 +123,8 @@ test "syntax diagnostics use scalar positions and include traces" {
 
 test "EPL literals trimming comments and continuation match template2" {
     test.is(
-        TextTemplate(source: "a  <%= x =%> \n\t b<%% <%= x %><%# \" %>c\\\\d\\\ne\\\r\nf").string(
-            ["x": "X"]
-        ),
+        TextTemplate(source: "a  <%= x =%> \n\t b<%% <%= x %><%# \" %>c\\\\d\\\ne\\\r\nf")
+            .string(["x": "X"]),
         "aXb<% Xc\\def"
     );
     test.is(TextTemplate(source: "  %% hello\n").string([:]), "  % hello\n");
@@ -171,25 +166,15 @@ hidden object TestPosition {
         }
     }
 
-    source() is string {
-        self.part(0);
-    }
+    source() is string { self.part(0); }
 
-    line() is int {
-        Number(self.part(1)).int();
-    }
+    line() is int { Number(self.part(1)).int(); }
 
-    column() is int {
-        Number(self.part(2)).int();
-    }
+    column() is int { Number(self.part(2)).int(); }
 
-    offset() is int {
-        Number(self.part(3)).int();
-    }
+    offset() is int { Number(self.part(3)).int(); }
 
-    trace() is string {
-        self.part(4);
-    }
+    trace() is string { self.part(4); }
 }
 
 // Converts internal parser coordinates into this module's public failure type.
@@ -207,7 +192,8 @@ hidden object TemplateSourcePosition {
             offset: offset,
             source_name: source_name,
             include_chain: include_chain
-        ).position();
+        )
+            .position();
     }
 
     TemplateSourcePosition(position is SyntaxPosition) {
@@ -282,36 +268,24 @@ object TemplateLimits {
     }
 
     // Structural and per-render budgets.
-    cap Bounds {
+    shows Bounds {
         // Aggregate reachable source scalars, each source counted once.
-        characters is int {
-            characters;
-        }
+        characters is int { characters; }
 
         // Literal, value, comment and include tokens, plus filter calls/arguments.
-        tokens is int {
-            tokens;
-        }
+        tokens is int { tokens; }
 
         // Include insertions per render, including repeated insertions.
-        includes is int {
-            includes;
-        }
+        includes is int { includes; }
 
         // Include nesting depth, also bounding compilation recursion.
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
 
         // One unit per filter call, plus its UTF-8 input, output and arguments.
-        filter_work is int {
-            filter_work;
-        }
+        filter_work is int { filter_work; }
 
         // UTF-8 bytes written per render.
-        output is int {
-            output;
-        }
+        output is int { output; }
     }
 }
 
@@ -338,14 +312,10 @@ object TextTemplate {
     }
 
     // Required identifiers, depth first through includes, in first-use order.
-    keys() is @string {
-        document.keys();
-    }
+    keys() is @string { document.keys(); }
 
     // Buffers a complete rendering; failures return no partial result.
-    string(values is %string:string) is string {
-        document.string(values);
-    }
+    string(values is %string:string) is string { document.string(values); }
 
     // Checks all required keys before writing. Later filter, limit or receiver
     // failures may leave a prefix. Does not flush or close destination.
@@ -377,14 +347,10 @@ object HtmlTemplate {
     }
 
     // Required identifiers, depth first through includes, in first-use order.
-    keys() is @string {
-        document.keys();
-    }
+    keys() is @string { document.keys(); }
 
     // Buffers a complete HTML rendering.
-    string(values is %string:string) is string {
-        document.string(values);
-    }
+    string(values is %string:string) is string { document.string(values); }
 
     // Checks keys before the first write; later failures may leave a prefix.
     write(values is %string:string, destination is WritingText) is void {
@@ -404,13 +370,9 @@ hidden object TemplateRendering does HtmlRendering {
         self.text = text;
     }
 
-    write(destination is WritingText) is void {
-        destination.write(text);
-    }
+    write(destination is WritingText) is void { destination.write(text); }
 
-    html() is Html {
-        Html.trusted(text);
-    }
+    html() is Html { Html.trusted(text); }
 }
 
 hidden enum TemplateNode = (
@@ -484,9 +446,7 @@ hidden object TemplateDocument {
         };
     }
 
-    keys() is @string {
-        self.plan().keys();
-    }
+    keys() is @string { self.plan().keys(); }
 
     string(values is %string:string) is string {
         let output = TextBuffer();
@@ -505,7 +465,8 @@ hidden object TemplateDocument {
             destination: destination,
             limits: limits,
             html: html
-        ).write("root");
+        )
+            .write("root");
     }
 }
 
@@ -540,7 +501,8 @@ hidden object TemplateCompilation {
             offset: 0,
             source_name: name,
             include_chain: trace
-        ).position();
+        )
+            .position();
         confirm trace.size() <= limits::Bounds::depth
             else throw TemplateFailure.limit(position, "depth");
         if sources.has(cache_key) {
@@ -558,7 +520,8 @@ hidden object TemplateCompilation {
                     offset: offset,
                     source_name: name,
                     include_chain: trace
-                ).position(),
+                )
+                    .position(),
                 reason
             );
         };
@@ -567,9 +530,7 @@ hidden object TemplateCompilation {
                 case TemplateNode.value(_key, _raw, calls, _at): 1 + calls.reduce(0) -> n, call {
                     n + 1 + call::Call::arguments.size();
                 };
-                else {
-                    1;
-                }
+                else { 1; }
             };
         };
         confirm tokens + count <= limits::Bounds::tokens
@@ -616,35 +577,21 @@ hidden object TemplateCompilation {
         ^names = if names.contains(key): names else: names + [key];
     }
 
-    cap State {
-        sources is %string:@TemplateNode {
-            sources;
-        }
+    shows State {
+        sources is %string:@TemplateNode { sources; }
 
-        names is @string {
-            names;
-        }
+        names is @string { names; }
 
-        characters is int {
-            characters;
-        }
+        characters is int { characters; }
 
-        tokens is int {
-            tokens;
-        }
+        tokens is int { tokens; }
     }
 
-    keys() is @string {
-        names;
-    }
+    keys() is @string { names; }
 
-    nodes(key is string) is @TemplateNode {
-        sources[key];
-    }
+    nodes(key is string) is @TemplateNode { sources[key]; }
 
-    filter(name is string) is TemplateFilter {
-        registry[name];
-    }
+    filter(name is string) is TemplateFilter { registry[name]; }
 }
 
 hidden object TemplateScanner {
@@ -743,7 +690,8 @@ hidden object TemplateScanner {
             for key.characters() -> character {
                 last if !TemplateIdentifier(
                     if prefix.value() == 0: character.string() else: "a" + character.string()
-                ).valid();
+                )
+                    .valid();
                 prefix.replace(prefix.value() + 1);
             }
             throw self.failure(
@@ -770,9 +718,7 @@ hidden object TemplateScanner {
         let index = Atomic(nodes.size() - 1);
         for nodes.reversed() -> node {
             match node {
-                case TemplateNode.comment(_at) {
-                    index.replace(index.value() - 1);
-                }
+                case TemplateNode.comment(_at) { index.replace(index.value() - 1); }
                 case TemplateNode.literal(text, at) {
                     return nodes.slice(0, index.value()) + [
                         TemplateNode.literal(text.trim_end(), at)
@@ -825,9 +771,7 @@ hidden object TemplateScanner {
             }
             if self.at(i.value(), "<%") {
                 let tag = i.value();
-                literal.replace(
-                    literal.value() + [source.slice(literal_start.value(), tag)]
-                );
+                literal.replace(literal.value() + [source.slice(literal_start.value(), tag)]);
                 let comment = self.at(tag + 2, "#");
                 confirm comment || self.at(tag + 2, "=")
                     else throw self.failure(tag + 2, "logic belongs in template2");
@@ -878,9 +822,8 @@ hidden object TemplateScanner {
             }
             i.replace(i.value() + 1);
         }
-        let text = (literal.value() + [source.slice(literal_start.value(), source.length())]).join(
-            ""
-        );
+        let text = (literal.value() + [source.slice(literal_start.value(), source.length())])
+            .join("");
         if text != "" {
             result.replace(
                 result.value() + [TemplateNode.literal(text, self.position(literal_offset.value()))]
@@ -942,9 +885,7 @@ hidden object TemplateOutput {
         let path = trace.join(" > ");
         for plan.nodes(key) -> node {
             match node {
-                case TemplateNode.literal(text, at) {
-                    self.emit(text, self.location(at, path));
-                }
+                case TemplateNode.literal(text, at) { self.emit(text, self.location(at, path)); }
                 case TemplateNode.comment(_at) {}
                 case TemplateNode.included(name, at) {
                     confirm insertions.value() < limits::Bounds::includes
@@ -967,10 +908,8 @@ hidden object TemplateOutput {
                         for call::Call::arguments -> argument {
                             self.charge(argument, position);
                         }
-                        let transformed = plan.filter(call::Call::name).apply(
-                            text,
-                            call::Call::arguments
-                        );
+                        let transformed = plan.filter(call::Call::name)
+                            .apply(text, call::Call::arguments);
                         self.charge(transformed, position);
                         transformed;
                     };
@@ -999,7 +938,8 @@ test "resource limits bound compilation and repeated include expansions" {
                 filter_work: 0,
                 output: 0
             )
-        ).string([:]),
+        )
+            .string([:]),
         ""
     );
     test.throws(TemplateFailure) {
@@ -1026,7 +966,8 @@ test "resource limits bound compilation and repeated include expansions" {
                 includes: 2,
                 output: 4
             )
-        ).string([:]),
+        )
+            .string([:]),
         "éé"
     );
     test.throws(TemplateFailure) {
@@ -1034,17 +975,16 @@ test "resource limits bound compilation and repeated include expansions" {
             source: source,
             includes: includes,
             limits: TemplateLimits(characters: source.length())
-        ).keys();
+        )
+            .keys();
     };
     test.throws(TemplateFailure) {
         TextTemplate(source: source, includes: includes, limits: TemplateLimits(depth: 0)).keys();
     };
     let output = TextBuffer();
     let failure = try {
-        TextTemplate(source: source, includes: includes, limits: TemplateLimits(includes: 1)).write(
-            [:],
-            output
-        );
+        TextTemplate(source: source, includes: includes, limits: TemplateLimits(includes: 1))
+            .write([:], output);
         "ok";
     }
     catch TemplateFailure.limit(_position, resource) {
@@ -1091,39 +1031,31 @@ test "UTF-8 filter and output budgets reset for every rendering" {
             source: "<%= x | bracket(\"!\") %>",
             filters: [BracketFilter()],
             limits: TemplateLimits(filter_work: 3)
-        ).string(["x": "a"]);
+        )
+            .string(["x": "a"]);
     };
     test.throws(TemplateFailure) {
-        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0)).string(
-            ["x": "a"]
-        );
+        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0))
+            .string(["x": "a"]);
     };
 }
 
 hidden object RefusingTemplateFilter does TemplateFilter {
     RefusingTemplateFilter();
 
-    name() is string {
-        "refusing";
-    }
+    name() is string { "refusing"; }
 
     validate(arguments is @string) is void {}
 
-    apply(value is string, arguments is @string) is string {
-        throw TestFilterFailure.invalid;
-    }
+    apply(value is string, arguments is @string) is string { throw TestFilterFailure.invalid; }
 }
 
 hidden object RefusingTemplateDestination does WritingText {
     RefusingTemplateDestination();
 
-    write(values is ...string) is void {
-        throw TestFilterFailure.invalid;
-    }
+    write(values is ...string) is void { throw TestFilterFailure.invalid; }
 
-    writeln(values is ...string) is void {
-        throw TestFilterFailure.invalid;
-    }
+    writeln(values is ...string) is void { throw TestFilterFailure.invalid; }
 }
 
 test "filter and receiver failures propagate with their successful prefixes" {
@@ -1137,9 +1069,8 @@ test "filter and receiver failures propagate with their successful prefixes" {
         HtmlTemplate(source: "x").write([:], RefusingTemplateDestination());
     };
     test.throws(TestFilterFailure) {
-        HtmlTemplate(source: "<%= x | refusing %>", filters: [RefusingTemplateFilter()]).rendering(
-            ["x": ""]
-        );
+        HtmlTemplate(source: "<%= x | refusing %>", filters: [RefusingTemplateFilter()])
+            .rendering(["x": ""]);
     };
     test.throws(TemplateFailure) {
         TextTemplate(source: "", filters: [HtmlFilter()]).keys();
@@ -1151,7 +1082,8 @@ test "include diagnostics retain names and the full chain" {
         TextTemplate(
             source: "<%= include \"a\" %>",
             includes: ["a": "<%= include \"b\" %>", "b": "😀\n<%= x | unknown %>"]
-        ).keys();
+        )
+            .keys();
         "ok";
     }
     catch TemplateFailure.invalid_filter(position, _name, _reason) {
@@ -1163,7 +1095,8 @@ test "include diagnostics retain names and the full chain" {
         TextTemplate(
             source: "<%= include \"a\" %>",
             includes: ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
-        ).keys();
+        )
+            .keys();
         "ok";
     }
     catch TemplateFailure.include_cycle(position, name) {
@@ -1180,9 +1113,8 @@ test "filter strings may contain pipes and tag delimiters; include uses the pare
     );
     test.is(page.string(["x": "<&"]), "|%&gt;&lt;&amp;|%&gt;<&");
     test.is(
-        TextTemplate(source: "<%= include \"p\" %>", includes: ["p": "<%= x %>"]).string(
-            ["x": "<&"]
-        ),
+        TextTemplate(source: "<%= include \"p\" %>", includes: ["p": "<%= x %>"])
+            .string(["x": "<&"]),
         "<&"
     );
 }
@@ -1194,17 +1126,11 @@ hidden object CountedTemplateFilter does TemplateFilter {
         self.validations = validations;
     }
 
-    name() is string {
-        "counted";
-    }
+    name() is string { "counted"; }
 
-    validate(arguments is @string) is void {
-        validations.replace(validations.value() + 1);
-    }
+    validate(arguments is @string) is void { validations.replace(validations.value() + 1); }
 
-    apply(value is string, arguments is @string) is string {
-        value;
-    }
+    apply(value is string, arguments is @string) is string { value; }
 }
 
 test "compilation is lazy and reachable includes validate once across renders" {
@@ -1228,9 +1154,8 @@ test "compilation is lazy and reachable includes validate once across renders" {
 
 test "even empty filter operations consume work" {
     test.throws(TemplateFailure) {
-        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0)).string(
-            ["x": ""]
-        );
+        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0))
+            .string(["x": ""]);
     };
     test.is(
         TextTemplate(source: "<%= x | html | url %>", limits: TemplateLimits(filter_work: 2))
@@ -1268,9 +1193,8 @@ test "HTML has no context refusals or implicit URL checks" {
         "<a href=\"JaVaScRiPt:go()\" onclick=go()><script>\"\\u003c\\u003e\\u0026\"</script></a>"
     );
     test.is(
-        HtmlTemplate(source: "<%= x | safe_url %>|<%= y | json %>").string(
-            ["x": "https://host/?a=1&b=2", "y": "<"]
-        ),
+        HtmlTemplate(source: "<%= x | safe_url %>|<%= y | json %>")
+            .string(["x": "https://host/?a=1&b=2", "y": "<"]),
         "https://host/?a=1&amp;b=2|&quot;\\u003c&quot;"
     );
 }

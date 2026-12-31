@@ -276,6 +276,12 @@ impl Rewrite {
     fn stmt(&mut self, stmt: &mut ast::Stmt) {
         use ast::StmtKind as S;
         match &mut stmt.kind {
+            S::CapBindings { fields, value } => {
+                for field in fields {
+                    self.binding(field.binding());
+                }
+                self.expr(value, false);
+            }
             S::Let { name, ty, value, exit, .. } => {
                 self.binding(name);
                 if let Some(ty) = ty {

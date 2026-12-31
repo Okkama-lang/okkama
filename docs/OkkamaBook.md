@@ -3,7 +3,7 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: Okkama 0.12.6, the third stable line. An even minor version (0.8,
+Edition: Okkama 0.13.0-dev, the unstable line. An even minor version (0.8,
 0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,
@@ -41,6 +41,13 @@ okkama check test.ok              # report every compile-time error
 okkama build test.ok -o out.spb   # compile to Sparrow bytecode
 sparrow out.spb                   # run the bytecode (also `okkama exec out.spb`)
 ```
+
+The editor and `okkama fmt` use the same 100-column limit. The count includes
+indentation and the final semicolon. A short action, computed view field or collection
+block can fit on one line, as in `values.map() -> value { value * 2; }`. Longer
+chains break before a call's dot. A `match` keeps its arms on separate lines and
+preserves each arm's colon or braces. A short arm can read `else { throw InputError.duplicate; }`.
+Internal comments, multiline literals and nested control flow keep a body expanded.
 
 `okkama help` lists the rest: `fmt`, `lint`, `man`, `repl`, `lsp`, `env`,
 `agents` and the inspection commands `tokens`, `ast` and `ir`. Programs run on
@@ -104,6 +111,59 @@ most a second after the time is up. A BigInt product that cannot fit is
 refused before it is computed.
 
 ---
+
+### Migrating to 0.13
+
+Use a 0.13 nightly for these examples. In a delegating action, change
+`value() is int uses counter;` to `value() is int by counter;`.
+The compiler can make this edit. An action or variable named `uses` keeps its name.
+
+The program below exits with 7. The constructor takes the field by name.
+The call adds 2 three times, leaving `first` at 1. The display forwards two
+actions and grants a reading whose `count` is bound locally as `result`.
+
+<!-- check: run exit=7 -->
+```typescript okkama
+module app;
+
+object Counter {
+    has n is int;
+
+    add(step is int, times is int = 1) is ^Self {
+        ^n += step * times;
+    }
+
+    value() is int {
+        n;
+    }
+
+    empty() is bool {
+        n == 0;
+    }
+}
+
+object Display {
+    has counter is Counter;
+
+    by counter {
+        value() is int;
+        empty() is bool;
+    }
+
+    shows Reading {
+        count is int {
+            counter.value();
+        }
+    }
+}
+
+main() is int {
+    let first = Counter(n: 1);
+    let display = Display(counter: first.add(2, times: 3));
+    let (:count as result) = display::Reading;
+    result;
+}
+```
 
 ## Table of Contents
 
@@ -272,7 +332,7 @@ Rules to remember:
 - Executable modules must declare `main()`. Library modules may omit it;
   `okkama run` on a module without `main` is a compile error.
 - Only *declarations* are allowed at module scope: objects, roles, enums,
-  constants, native declarations, test blocks, module-level caps and the
+  constants, native declarations, test blocks, module-level views and the
   entry point `main`. Every other action belongs to an object (`Only main()
   may be declared at module scope.`), and there are no top-level executable
   statements.
@@ -326,8 +386,7 @@ main() is int {
 Everything essential about Okkama is already visible here:
 
 - `has opened is bool = false;` declares private state with a default.
-- `Bottle() {}` — every object must declare at least one explicit
-  constructor; nothing is generated from fields.
+- `Bottle() {}` keeps the initial value private. A caller cannot pass `opened: true`.
 - `open() is ^Bottle` declares a **successor action**: it does not mutate the
   bottle, it returns a *new* `Bottle` whose `opened` field is `true`.
 - `confirm !opened;` fails fast if the bottle is already open.
@@ -426,8 +485,8 @@ comment-looking text, indentation and line endings — a CRLF or a lone CR
 included (#310) — have no special treatment.
 There is no interpolation, escape processing, dedenting, trimming or fence
 modifier. The first following three-backtick sequence closes the literal, so
-that exact sequence cannot occur inside this initial form. One or two
-backticks outside a fence and a missing closing fence are lexer errors.
+that sequence cannot occur inside a raw literal. A missing closing fence is
+a lexer error. Two backticks alone make an empty string (§6.2).
 
 There is no decimal literal and no built-in decimal type. A literal with a
 decimal point or an exponent is a `float` (binary64); exact arithmetic uses
@@ -727,8 +786,7 @@ Strings concatenate with `+`, and only with other strings:
 "n = " + 1;      // compile-time error: no implicit stringification
 ```
 
-There is no string repetition operator (`"ab".repeat(3)` is an action) and
-no interpolation in 1.0.
+To repeat a string, call `"ab".repeat(3)`. For substitutions, see §6.2.
 
 Portable builtin behaviors are available on every string (Chapter 10):
 
@@ -882,6 +940,65 @@ if name =~ /^a/ { 1; }    // Write: name =~ m/^a/
 
 A pattern that arrives as data goes to `Regex(expression)`. Section 31.3 has
 the dialect and the library around it.
+
+### 6.2 Interpolated strings
+
+In 0.13 a single backtick at each end makes a `string` with substitutions.
+Each `{expression}` runs once, in the surrounding scope, from left to right.
+If one fails, later expressions do not run. The usual string escapes work.
+A backslash before a backtick puts that backtick in the text. Write `{{` and
+`}}` for literal braces. Indentation and line breaks stay in the string.
+
+<!-- check: run output -->
+```typescript okkama
+module bible/interpolation v1.0.0;
+
+import "io/stdout" take Stdout;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let out = Stdout();
+    let id = 31;
+    let item = "Tea";
+    let price = Decimal("2.665");
+    let rate = 1 / 8;
+    out.writeln(`{{order {id:06}}} 0x{id:x}`);
+    out.writeln(`{item:<6} | {price:>6.2f} | {rate:.2%}`);
+    out.writeln(`Next order: {id + 1}`);
+    0;
+}
+```
+
+```text
+{order 000031} 0x1f
+Tea    |   2.66 | 12.50%
+Next order: 32
+```
+
+The colon after a complete expression starts a format specification.
+The compiler checks each specification against the expression's static type.
+For example, `{customer::Public::name:>20}` aligns a view field. The two
+double colons belong to the expression. A string cannot take `.2f`.
+
+| Form | Accepted values | Result |
+|---|---|---|
+| `{v}` | A string or any value that `Formatted` converts via `string()` | Ordinary text |
+| `{v:<8}`, `{v:>8}`, `{v:^8}` | Same | Left, right or centre in at least eight places |
+| `{v:06}`, `{v:x}`, `{v:06x}` | `int` | Zero padding, lowercase hex, or both |
+| `{v:.2f}`, `{v:.2%}` | `int`, `rat`, `float`, `math/decimal.Decimal` | Two fractional digits, optionally scaled by 100 with `%` appended |
+
+Use `<`, `>` or `^` and a width before `x`, `.2f` or `.2%` to align the
+result. Width is 1–10000 Unicode scalar values, including the sign and any
+suffix. Long values stay whole. Centring puts an odd extra space on the right.
+Zero padding goes after a minus sign. Precision is 0–100 fractional digits.
+Write both numbers without leading zeroes. The initial `0` in `06` is the
+padding instruction.
+
+Rounding goes to the nearest value, ties to even. The price still equals
+`2.665` after printing. `Decimal` stays exact, while `float` rounds the
+actual binary64 value. A negative sign survives rounding to zero. Expanding
+a decimal exponent by more than 10000 whole places fails at runtime.
+For a pattern supplied at runtime, use `Formatted` from `strings/format`.
 
 ## Chapter 7. Booleans and the Absence of Null
 
@@ -1040,7 +1157,7 @@ let empty_map = [:];
   declared in, then by their payloads.
 - A **value object** is a key when every field is a scalar (`byte`
   included), a key enum or another such object, and it has no `destroy`
-  block and no capabilities. Objects are immutable, so a key compares by its
+  block and no views. Objects are immutable, so a key compares by its
   fields exactly like `==`, and `keys()` orders object keys field by field in
   declaration order:
 
@@ -1158,7 +1275,7 @@ first boundary establishes its type.
 
 Some values do not compare at all (#1348–#1350). A value of a **role** type
 has no `==`: a consumer that receives a `Pricing` must not observe the fields
-of whatever object stands behind it. The same holds for `any`, caps and opaque
+of whatever object stands behind it. The same holds for `any`, views and opaque
 native handles, and for anything that holds one at a statically visible depth
 — an object field, an array element, a map value, a variant payload, a generic
 argument. The message names the path to the leaf:
@@ -1397,7 +1514,11 @@ cash.add_bonus(10);
 cash.add_bonus(bonus: 10);
 ```
 
-- Positional and named arguments must not be mixed in one call.
+- Positional arguments fill consecutive parameters from the first. Once a
+  name appears, including `:name`, give every remaining argument by name.
+  For example, `hello.greet("Ada", mark: "?")` supplies the first parameter
+  positionally. The named arguments can come in any order and cannot bind
+  a parameter twice.
 - Duplicate named arguments, wrong arity, and unknown action names are
   errors.
 - Receiver and arguments evaluate exactly once, left to right as written
@@ -2579,7 +2700,7 @@ Object names are type names (uppercase). Two objects with the same name in
 one module are forbidden. Object headers take no parameters (state is never
 declared in the header).
 
-An object body may contain: `has` and `cap` declarations, constructors, at most one
+An object body may contain: `has` and `shows` declarations, constructors, at most one
 `destroy` block, test blocks and actions; an action marked `hidden` is callable
 only through `self`.
 
@@ -2620,46 +2741,57 @@ This is Elegant Objects' "no getters" rule made mechanical: if a caller needs
 something derived from state, the object exposes a *behavior* (`total_cents()`)
 — never the raw state.
 
-### 16.3 Object capabilities (`cap`)
+### 16.3 Object views (`shows`)
 
-An object may declare a named contract of synchronous computed fields:
+An object shows a **view** of its state. A view names a set of synchronous
+computed fields. Declare it with `shows` inside the object or at module scope.
+Selecting a view does not perform a runtime authorization check.
 
 <!-- check: decls -->
 ```typescript okkama
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
-    cap BusinessCard {
+    shows BusinessCard {
         full_name is string { given_name + " " + family_name; }
     }
 }
 ```
 
-A cap may also be declared at module scope for an object owned by that module:
+A view may also be declared at module scope for an object owned by that module:
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```typescript okkama
-cap Customer::BusinessCard {
+shows Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
 }
 ```
 
 The external body requires owner-type qualification for private fields.
 `Customer::given_name` reads the selected instance; it does not expose a receiver,
-owner methods or sibling caps. Internal declarations keep short field names.
+owner methods or sibling views. Internal declarations keep short field names.
 Both forms share one nominal namespace, so duplicates are errors. Declaration
 order is irrelevant, and linked files of the same module may differ; imports
-resolve in the cap's defining file. Imported objects cannot be extended.
-An external `cap Box::Public` inherits the parameters of `object Box<T>` and
+resolve in the view's defining file. Imported objects cannot be extended.
+An external `shows Box::Public` inherits the parameters of `object Box<T>` and
 uses `Box::item` in its body; consumers still use `Box<int>::Public`.
 
 Inside `Customer`, this declares the nominal type `Customer::BusinessCard`.
 Acquire it explicitly with `customer::BusinessCard`; read with `card::full_name`
 or `customer::BusinessCard::full_name`. The owner expression runs once per
 acquisition. Operand type resolves `::`; identifier case does not select the
-operation. A full owner never converts implicitly. Caps cannot become owners,
-sibling caps or roles, cannot be constructed directly, and cannot be acquired
+operation. A full owner never converts implicitly. Views cannot become owners,
+sibling views or roles, cannot be constructed directly, and cannot be acquired
 by unwrapping a restricted role reference.
+
+To bind a field, write `let (:full_name as label) = customer::BusinessCard;`.
+This introduces only `label`, with the type of `full_name`. With a stored
+view, `let (:full_name) = card;` keeps the field name. Separate selections
+with commas. Both the fields and the local names must be distinct.
+
+The source must be a view. It runs once and keeps its owner alive just as a
+local view would. Each selected field is read once in the order written.
+An error stops the remaining reads. Unselected fields never run.
 
 Bodies use ordinary Okkama blocks, local bindings, control flow, result checks
 and error handling. Private fields of the immediate owner are readable by name.
@@ -2667,48 +2799,78 @@ A same-named computed field reads the owner field; locals may shadow it.
 There is no `self`, including in nested closures, no implicit owner method
 receiver or substitute owner binding, and no implicit sibling-field lookup.
 Nested objects retain their privacy. Owner writes and successor writes are
-forbidden. Each field has a synchronous context with no `await`; explicit
-capabilities may still have effects. A field may explicitly return a Future.
+forbidden. Each field has a synchronous context with no `await`. Calls to
+other objects may still have effects. A field may explicitly return a Future.
 
 Acquisition is lazy; every read recomputes its body, with no value/error cache.
-Typed errors and panic retain their existing categories. A cap retains the
+Typed errors and panic retain their existing categories. A view retains the
 entire owner lifetime graph, including hidden resources, and remains bound to
 its original immutable snapshot after a successor. Locals, parameters, returns,
 object fields, collections, generics, closures and local async/Future transport
-preserve the exact cap type. `any` remains opaque. Returned values keep their
+preserve the exact view type. `any` remains opaque. Returned values keep their
 own contracts, including restricted roles and explicitly broad object results.
 
 Identity includes the defining owner, module/ABI major and owner type arguments
 (`Box<int>::Public`). Existing imports and aliases apply. Version 0.0.1 permits
 only unique computed fields: no methods, constructors, roles, `has`, lifecycle
-blocks, nested caps or async fields. Ordinary dot access does not provide an
+blocks, nested views or async fields. Ordinary dot access does not provide an
 alternative API. Equality, ordering, hashing, automatic formatting,
 serialization and owner reflection are unavailable; structural/dynamic paths
-cannot unwrap the owner. Diagnostic formatting may safely name the cap type.
+cannot unwrap the owner. Diagnostic formatting may safely name the view type.
 This is an interface boundary with no general secrecy, purity or revocation
-promise. Other full references retain their capabilities.
+promise. Other full references still expose the original interface.
 
-Object views and `#projected` have been removed. Roles keep their
-separate contracts. Objects and caps compile like everything else;
-`okkama ir FILE.ok` shows how a cap is lowered.
+The old `#projected` mechanism has been removed. Roles keep their
+separate contracts. Objects and views compile like everything else;
+`okkama ir FILE.ok` shows how a view is lowered.
 
 ## Chapter 17. Constructors
 
-### 17.1 Constructors are mandatory and explicit
+### 17.1 Automatic and explicit constructors
 
-Every object must declare at least one constructor. Constructors are never
-generated from `has` fields — an object without one is a registration error
-even if never constructed. A stateless object still writes one:
+An ordinary object with no declared constructor accepts its fields by name,
+as if it declared `Customer(:id, :name, :active);` in this example.
 
-<!-- check: decls -->
+<!-- check: run output -->
 ```typescript okkama
-object Marker {
-    Marker() {}
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has id is int;
+    has name is string;
+    has active is bool = true;
+
+    label() is string {
+        if active: name else: "#" + id.string();
+    }
+}
+
+main() is int {
+    let first = Customer(id: 1, name: "Alex");
+    let second = Customer(name: "John", active: false, id: 2);
+    Stdout().writeln(first.label(), " ", second.label());
+    0;
 }
 ```
 
-Construction is call-based: `Cash(digit: 1, cents: 25)`. There is no
-construction block: `Cash { digit = 1; }` is a syntax error.
+```text
+Alex #2
+```
+
+Supply each required field exactly once, in any order. A field with a default
+can be omitted or overridden. Defaults still run before the supplied values
+replace them. A stateless `object Marker {}` accepts `Marker()`.
+
+The field names and types are now part of the construction API. The fields
+stay private and no accessors are generated. To keep `active` internal, write
+`Customer(:id, :name);`. Any explicit constructor disables automatic
+construction, even when no overload matches. A validating `Money(value is int)`
+that binds `amount` therefore rejects `Money(amount: -1)`.
+
+Construction uses a call such as `Cash(digit: 1, cents: 25)`. A construction
+block such as `Cash { digit = 1; }` is a syntax error.
 
 ### 17.2 Full constructors
 
@@ -2723,8 +2885,9 @@ Cash(value is int) {
 ```
 
 - The constructor's name must equal the object's name.
-- Calls use named **or** positional arguments — never mixed. Positional
-  arguments bind to constructor *parameters* (never to field order).
+- Positional arguments bind to constructor *parameters* in order, starting
+  with the first. A call may then name any remaining parameters, as in
+  `Cash(3, cents: 25)` for `Cash(digit is int, cents is int)`.
 - The body consists of ordinary statements plus **field bind statements**:
   `field = expr;` or `self.field = expr;`. Field binds are valid only in
   constructor bodies (and their lexical children); a bind anywhere else is a
@@ -3023,7 +3186,7 @@ action is callable only through `self` from the same object's actions. Each
 action is marked on its own, wherever it stands among the members, and
 `hidden async` marks an async action. Only actions take `hidden` inside an
 object: a constructor is how the object is made and is always public, and
-fields, caps, `destroy` and tests are not part of the contract anyway, so
+fields, views, `destroy` and tests are not part of the contract anyway, so
 `hidden Cash(...)` and `hidden has ...` are syntax errors. An action may still
 be named `hidden`: `hidden()` is an ordinary public action.
 
@@ -3330,7 +3493,7 @@ object Stats {
 The rules keep the stored value right for every later call:
 
 - `once let` stands among the statements of an object's action, not in a
-  nested block, a constructor, a cap, a test or `main`.
+  nested block, a constructor, a view, a test or `main`.
 - Its value reads only fields, `self`, constants and earlier `once let`s. A
   parameter or an ordinary local makes the value depend on the call:
   `once let cannot depend on "n"`.
@@ -3413,7 +3576,7 @@ main() is int {
 The program above prints `10` and exits 0, after three warnings for the
 lines 9, 13 and 20.
 
-### 18.8 Delegating an action: `uses`
+### 18.8 Delegating an action: `by`
 
 An action whose body only passes the call to a field can name that field in
 place of the body:
@@ -3437,12 +3600,16 @@ object Wallet {
 
     Wallet(:counter);
 
-    total(step is int = 10) is int uses counter;
-    reset() is void uses counter;
+    by counter {
+        total(step is int = 10) is int;
+        reset() is void;
+    }
 }
 ```
 
-`total(step is int = 10) is int uses counter;` means exactly
+Group signatures under `by counter` when they forward to the same field. Each signature keeps its defaults and undergoes the same checks as a single delegation. Only listed actions are exposed.
+
+`total(step is int = 10) is int by counter;` means exactly
 `total(step is int = 10) is int { counter.total(step); }`: one call on the
 field object, whose `self` stays the field. The wrapper's whole signature stays
 in view, and when `Counter` gains or changes actions, nothing appears on
@@ -3465,17 +3632,17 @@ object Counter {
 object Wallet {
     has counter is Counter;
     Wallet(:counter);
-    total(count is int) is int uses counter;
+    total(count is int) is int by counter;
 }
 ```
 
 Defaults belong to the wrapper: `Wallet(counter: Counter(start: 5)).total()`
 is 15, because the wrapper's default 10 is evaluated once and passed on
-explicitly. Only a direct field of the object may follow `uses`; a local, a
+explicitly. Only a direct field of the object may follow `by`; a local, a
 parameter, a chain, a call or a body after it is rejected. Ordinary and hidden
 actions, sync and async, may delegate; an async one awaits the target once.
 Constructors, `destroy` and successor actions keep written bodies. Anything
-beyond a plain forward needs a written body. `uses` is a word only here; it
+beyond a plain forward needs a written body. `by` is a word only here; it
 stays free as a name elsewhere.
 
 ## Chapter 19. Successor Actions and Immutability
@@ -3492,12 +3659,18 @@ object Bottle {
 
     Bottle() {}
 
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
 ```
+
+In an object action, `is ^Self` means the enclosing type with its current
+type arguments. For example, in `Box<T>`, `copy() is ^Self {}` returns a
+successor of type `Box<T>`. Only this result position gives `Self` a special
+meaning. Role signatures still name the role. The expression `self` refers
+to the receiver.
 
 Semantics:
 
@@ -3518,6 +3691,12 @@ Semantics:
 - If the action fails midway, no partial successor is produced and the
   staging context is cleared. Its owned resources are destroyed, including
   staged field objects; resources borrowed from the original remain borrowed.
+
+`^count += 1;` stages the same value as `^count = self.count + 1;`.
+The three forms are `+=`, `-=` and `*=`. Each reads the original field and
+evaluates the right operand once. If the field started at 4, `^count *= 10;`
+followed by `^count += 3;` gives 7. A failing operand leaves the receiver
+unchanged. Calls such as `^count.update();` are invalid.
 
 **The result must be consumed.** Statically visible loss is a semantic error,
 because the caller would silently keep operating on stale state:
@@ -4876,7 +5055,7 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 - A public declaration cannot name a hidden type where other modules see it:
   parameters and results of public actions (including collections, `Maybe`,
   successors, async and action types), constructor parameters, role
-  signatures, enum payloads, generic arguments and bounds, cap fields, and
+  signatures, enum payloads, generic arguments and bounds, view fields, and
   the type of a public constant, inferred or written (a hidden one needs
   `hidden const`). Hidden actions, fields and bodies may use hidden types.
 - A public object cannot do a hidden role — the `does` list is part of its
@@ -5259,7 +5438,7 @@ by column name. `Committed(db, work).outcome()` runs work in a transaction,
 `examples/logging/`, `config/`, `template/`, `terminal/`, `db/`, `locale/` and
 `i18n/` show each area.
 
-`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the cap `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
+`http/client` sends requests with `HttpClient()`. By default it uses the system's DNS and trusted roots, reaches public endpoints only and speaks HTTP/1.1. Every other part is a named argument: `endpoints`, `protocols`, `timeouts`, `redirects: 5` and `cookies: MemoryCookieJar()`; `protocols: HttpProtocols.both` offers HTTP/2 over TLS. Every REST method has a shortcut: `get(url)`, `head`, `options`, `delete`, and `post(url:, body:)`, `put`, `patch` with a `Content` such as `JsonBody(json)`; each takes `headers` as well. A request that may be sent twice goes out again when a kept connection turns out closed; a POST fails with `ClientError.stale` then. The other cases of `ClientError` are `timeout`, `denied`, `request` and `redirect`. Anything else is `client.response(request)`: a `Request` is a `RequestHead(method:, url:, headers:)` with a `Content` (`Request(head:, content:)`, which adds Content-Type and a known Content-Length) or any `BodyOpening` (`Request(head:, body:)`), or shorter `Request(url:, method:, content:)`; `FormBody(parameters)` sends a form, and `UrlParts.query_appended(parameters)` adds query parameters to the URL first. A reply shows its head through the view `Head` (`page::Head::status`, `::class`, `::headers`) and reads its body with `await page.text()`, `bytes()`, `json()` or `reading()`. `Status` and `Method` are enums: `Status.ok`, `Status.not_found`, `Status.other(299)`, `Method.put`. `StatusCode` and `MethodName` turn them into wire numbers and tokens and back. `examples/http/client/` shows each task as a program.
 
 `http/server` serves HTTP on a listener. A `Handling` object answers
 `handling(request, context)` with a
@@ -5446,7 +5625,7 @@ replace. Offsets count Unicode scalars.
 `UnicodeCharacter(c).name()` Unicode 17.0.0.
 
 `url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
-or a relative reference into one `UrlParts`, whose cap `Parts` holds `scheme`,
+or a relative reference into one `UrlParts`, whose view `Parts` holds `scheme`,
 `userinfo`, `host`, `port`, `path`, `query` and `fragment`. Optional parts are
 `Maybe`, so an absent query is told apart from an empty one.
 `parts.absolute()` tells whether it has a scheme, `base.resolved(reference)`
@@ -5646,6 +5825,7 @@ computes (26.3.2), not objects.
 
 The standard streams are ordinary objects:
 
+<!-- check: run exit=1 -->
 ```typescript okkama
 module app v1.0.0;
 
@@ -5655,12 +5835,12 @@ import "io/stdout" take Stdout, Stderr;
 main() is int {
     let out = Stdout();
     out <- "input value: ";
-    let value = Stdin().line() else {
-        Stderr().writeln("no input");
-        return 1;
-    };
-    out <- "your value is " <- value <- "\n";
-    return 0;
+    if let value = Stdin().line() {
+        out <- "your value is " <- value <- "\n";
+        return 0;
+    }
+    Stderr().writeln("no input");
+    return 1;
 }
 ```
 
@@ -5942,7 +6122,7 @@ okkama man --format markdown json   the page as Markdown
 A page has the sections NAME, VERSION, SYNOPSIS, DESCRIPTION, PUBLIC API,
 ERRORS, ENGINE NOTES and SEE ALSO, each only when there is something to say.
 Signatures come from the declarations themselves; hidden declarations, stored
-fields and tests never appear. Public enum cases and computed cap fields are
+fields and tests never appear. Public enum cases and computed view fields are
 part of the reference. Enums that are `Error` go under ERRORS.
 
 Where a comment belongs:
@@ -6055,7 +6235,7 @@ example names, which contain `doctest FILE:LINE`.
 
 `missing-docs` warns about undocumented public API in user modules. For std,
 only completed migration waves are errors; there is no global error yet.
-Coverage counts actual declarations, overloads, enum cases and computed cap
+Coverage counts actual declarations, overloads, enum cases and computed view
 fields, excluding hidden API and implementation code. An inline enum case
 can be documented in its enum comment with a list entry such as
 ``- `reading`: Opens an existing file for reading.``. The completed pilot wave
@@ -6369,7 +6549,7 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 ### 31.4 Private fields and owner operations
 
 Only lexical owner fields and `self.field` read private state. Other objects,
-role implementations and cap computations have no access grants. Move an
+role implementations and view computations have no access grants. Move an
 operation into the owner; adapters delegate and retain that owner for resource
 lifetime. Return a deliberate typed value/resource rather than a private native
 handle.
@@ -6672,7 +6852,7 @@ Keyword inventory in active use: `module`, `import`, `as`, `take`, `object`,
 Keyword-shaped names are accepted where a member or label is expected:
 module path segments such as `test` in `module test/more`, declared action
 labels such as `is` and `has`, `fake` in `Role.fake()` and assertion names in
-`test.ok(...)`. `cap`, `once` (before `let`) and `void` (after `is`) are
+`test.ok(...)`. `shows`, `once` (before `let`) and `void` (after `is`) are
 contextual words, not reserved ones. Builtin action names such as `size`,
 `slice`, `length`, `trim`, `keys`, `values`, `less` and `greater` are ordinary
 identifiers that have a builtin meaning on particular receivers.
@@ -6694,7 +6874,7 @@ conformance cases under `conformance/cases/` and implementation tests under
 - `confirm`, valued/bare `throw`, string-only `panic`, typed `try`/`catch`;
 - optional single-value `return` from the current action;
 - `defer` (LIFO on normal, return, failure and loop-control exits);
-- mandatory explicit constructors: full (typed parameters with optional
+- automatic named field constructors or explicit constructors: full (typed parameters with optional
   trailing defaults), field shorthand (named-only) and variadic; field
   defaults; construction by explicit calls;
 - actions: typed parameters with optional trailing defaults, named arguments,
@@ -6710,10 +6890,10 @@ conformance cases under `conformance/cases/` and implementation tests under
 - enums, payload enums with exhaustive patterns, recursive variants, nested
   variant patterns, literal subpatterns and case guards, `Maybe` / `Presence`
   with `else` and `fold()`, compact `match` cases, variants as map keys;
-- static equality: role values, `any`, caps and opaque handles do not compare,
+- static equality: role values, `any`, views and opaque handles do not compare,
   at any visible depth; enum constructors direct `==`;
 - `...` stubs with startup warnings;
-- module constants (`const`, `hidden const`), `once let`, object caps, `Cell`,
+- module constants (`const`, `hidden const`), `once let`, object views, `Cell`,
   operator roles;
 - `async`/`await`, `async destroy`, process-parallel `spawn`, typed channels;
 - error enums (`enum E is Error`), catch patterns and type lists, `try?` /
@@ -6764,7 +6944,7 @@ object Cash {
     has digit is int;                 // private field, required
     has cents is int = 0;             // private field, defaulted
 
-    Cash(digit is int, cents is int) {  // full ctor: positional or named
+    Cash(digit is int, cents is int) {  // full constructor, e.g. Cash(3, cents: 5)
         digit = digit;
         cents = cents;
         confirm self.digit >= 0;

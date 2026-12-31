@@ -27,7 +27,7 @@ case by position, with three classes.
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, view and view-field names: any case *)
 ```
 
 A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
@@ -57,7 +57,7 @@ position:
 | Word | Meaning |
 |---|---|
 | `hidden` | before `object`, `role`, `enum` or `const` at module scope; before an action in an object |
-| `cap` | starts a cap when another identifier follows |
+| `shows` | starts a view declaration when another identifier follows |
 | `once` | only directly before `let` |
 | `void` | result marker after `is` |
 | `main` | the only action allowed at module scope |
@@ -147,7 +147,7 @@ module declarations."). A standard-library path such as
 
 ```text
 module_item = [ "hidden" ] ( object_decl | role_decl | enum_decl | const_decl )
-            | external_cap
+            | external_view
             | test_decl
             | native_decl
             | main_decl ;
@@ -167,8 +167,10 @@ checks as a library, and `okkama run` refuses it before anything runs:
 ```text
 object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type } ] object_body ;
 object_body   = "{" { object_member } "}" ;
-object_member = has_decl | constructor | action_decl | "hidden" action_decl
-              | cap_decl | destroy_decl | test_decl ;
+delegation_group = "by" LOWER_NAME "{" delegated { delegated } "}" ;
+delegated = [ "hidden" ] [ "async" ] LOWER_NAME parameter_list "is" result ";" ;
+object_member = delegation_group | has_decl | constructor | action_decl | "hidden" action_decl
+              | view_decl | destroy_decl | test_decl ;
 has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
@@ -176,7 +178,7 @@ destroy_decl  = [ "async" ] "destroy" block ;
 - An object header takes no parameters: "Object headers do not accept
   parameters in v1.0."
 - `hidden` may stand only before an action. Before a constructor, a field, a
-  cap, `destroy` or a test it is a syntax error. `hidden(` is an action named
+  view, `destroy` or a test it is a syntax error. `hidden(` is an action named
   `hidden`, and `has(` is an action named `has`.
 - A field without a type takes it from its initializer, at compile time:
   `has x = 1;` is `has x is int = 1;`. With neither a type nor an initializer
@@ -203,7 +205,7 @@ They remain free as binding names.
 
 ```text
 action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
-                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
+                 ( block | "by" LOWER_NAME ";" ) ;   (* by: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -222,15 +224,15 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 - Defaults are rejected by the checker in role signatures, enum payloads,
   natives (syntax error), and actions with a variadic parameter.
 
-### Caps
+### Views
 
 ```text
-cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
-external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
-cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
+view_decl     = "shows" BINDING "{" { view_field } "}" ;               (* inside an object *)
+external_view = "shows" name "::" BINDING "{" { view_field } "}" ;     (* at module scope *)
+view_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 
-Inside an external cap, `Owner::field` reads a private field of the owner.
+Inside an external view, `Owner::field` reads a private field of the owner.
 
 ### Roles, fakes and enums
 
@@ -242,7 +244,7 @@ fake_decl   = "fake" object_body ;
 ```
 
 Role type parameters cannot have bounds: "Generic bounds are currently
-supported only on object declarations." A cap in a role or a fake is an
+supported only on object declarations." A view in a role or a fake is an
 error. A fake body uses the object-member grammar without the
 constructor-name check.
 
@@ -288,7 +290,7 @@ A parameter may not repeat or shadow the declaration's own name.
 
 ```text
 block     = "{" { statement } "}" ;
-statement = let_stmt | once_let | rebind | self_bind | successor_bind
+statement = let_stmt | view_bindings | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
           | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
@@ -300,11 +302,13 @@ one optional `;`.
 
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+view_bindings   = "let" "(" view_binding { "," view_binding } [ "," ] ")" "=" expression ";" ;
+view_binding    = ":" BINDING [ "as" BINDING ] ;
 let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
+successor_bind = "^" LOWER_NAME ( "=" | "+=" | "-=" | "*=" ) expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -466,7 +470,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
+primary = literal | interpolated | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -474,6 +478,16 @@ primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array 
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
 literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
+
+interpolated = "`" { text_char | ESCAPE | "\`" | "{{" | "}}" | substitution } "`" ;
+substitution = "{" expression [ ":" format_spec ] "}" ;
+format_spec = alignment width [ numeric ] | "0" width [ "x" ] | numeric ;
+alignment   = "<" | ">" | "^" ;
+numeric     = "x" | "." precision ( "f" | "%" ) ;
+width       = nonzero { digit } ;                           (* 1..10000 *)
+precision   = "0" | nonzero { digit } ;                     (* 0..100 *)
+nonzero     = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+text_char   = (* a Unicode scalar other than a backtick, backslash or brace *) ;
 ```
 
 ```text
@@ -562,8 +576,8 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 - `void` is only a result marker: "void is only allowed as an action result
   marker."
 - Type arguments take no trailing comma.
-- `ns.Name` names a type through an import namespace. `Owner::Cap` and
-  `Box<int>::Tag` name cap types.
+- `ns.Name` names a type through an import namespace. `Owner::View` and
+  `Box<int>::Tag` name view types.
 - The built-in names are ordinary identifiers that the checker resolves:
   `int`, `float`, `rat`, `byte`, `bool`, `string`, `char`, `any`, and the
   generics `Future<T>`, `Maybe<T>` and `Presence<T>`.
@@ -576,5 +590,5 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `(int, int) is int` | synchronous action type |
 | `async (int) is string` | async action type (a bound async action) |
 | `Box<Maybe<int>>` | nested arguments (`>>` is split) |
-| `Customer::BusinessCard` | cap type |
+| `Customer::BusinessCard` | view type |
 

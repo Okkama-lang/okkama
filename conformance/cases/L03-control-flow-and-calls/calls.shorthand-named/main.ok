@@ -32,5 +32,8 @@ main() is int {
     let second = "S";
     out.writeln(call.receiver().defaults(third: call.mark("T;"), :second));
     out.writeln(call.defaults());
+    out.writeln(call.receiver().defaults(call.mark("P;"), third: call.mark("T;"), :second));
+    out.writeln(call.defaults(call.mark("P;"), third: call.mark("T;")));
+    out.writeln(call.pair("first", :right));
     0;
 }

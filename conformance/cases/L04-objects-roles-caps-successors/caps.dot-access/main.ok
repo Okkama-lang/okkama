@@ -11,13 +11,13 @@ object Customer {
         ^given_name = name;
     }
 
-    cap Card {
+    shows Card {
         full_name is string { given_name + " " + family_name; }
         initials is string { given_name.slice(0, 1) + family_name.slice(0, 1); }
     }
 }
 
-cap Customer::Billing {
+shows Customer::Billing {
     owed is int { Customer::balance; }
 }
 

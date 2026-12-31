@@ -32,26 +32,18 @@ hidden object WatchedBody does BodyOpening {
         openings = Atomic(0);
     }
 
-    length() is Maybe<int> {
-        Maybe.some(0);
-    }
+    length() is Maybe<int> { Maybe.some(0); }
 
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
-    replayable() is bool {
-        true;
-    }
+    replayable() is bool { true; }
 
     reading() is BodyReading {
         openings.replace(openings.value() + 1);
         ByteBody([]).reading();
     }
 
-    openings() is int {
-        openings.value();
-    }
+    openings() is int { openings.value(); }
 }
 
 test "the body of a response nobody took is closed once, and not when it was handed out" {

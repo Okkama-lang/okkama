@@ -66,9 +66,7 @@ object HttpTcpDisposal {
     HttpTcpDisposal();
 
     // Closes connection.
-    release(connection is TcpConnection) is void {
-        connection.close();
-    }
+    release(connection is TcpConnection) is void { connection.close(); }
 }
 
 // Closes a TLS connection nobody took.
@@ -77,9 +75,7 @@ object HttpTlsDisposal {
     HttpTlsDisposal();
 
     // Closes connection.
-    release(connection is TlsConnection) is void {
-        connection.close();
-    }
+    release(connection is TlsConnection) is void { connection.close(); }
 }
 
 // A TCP connection closed unless it is handed out.

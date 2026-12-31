@@ -18,9 +18,7 @@ object MimeToken {
     }
 
     // Whether it is one: visible ASCII but ()<>@,;:\"/[]?=.
-    valid() is bool {
-        text =~ m/^[!#$%&'*+.^_`{|}~A-Za-z0-9-]+$/;
-    }
+    valid() is bool { text =~ m/^[!#$%&'*+.^_`{|}~A-Za-z0-9-]+$/; }
 }
 
 // The parameters of a text, read from start.
@@ -77,18 +75,14 @@ hidden object ParameterTable {
         self.end = end;
     }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
     // Read up to end.
     following(end is int) is ^ParameterTable {
         ^end = end;
     }
 
-    values() is %string:string {
-        values;
-    }
+    values() is %string:string { values; }
 
     kept(name is string, value is string) is ^ParameterTable {
         ^values = if values.has(name): values else: values + [name: value];
@@ -153,17 +147,11 @@ hidden object ParameterParts {
         self.done = done;
     }
 
-    encoded() is string {
-        encoded;
-    }
+    encoded() is string { encoded; }
 
-    plain() is string {
-        plain;
-    }
+    plain() is string { plain; }
 
-    done() is bool {
-        done;
-    }
+    done() is bool { done; }
 
     followed(encoded is string, plain is string) is ^ParameterParts {
         ^encoded = self.encoded + encoded;
@@ -187,9 +175,8 @@ hidden object ExtendedText {
     string() is string {
         if text =~ m/^(?<charset>[^']*)'[^']*'(?<encoded>[^']*)$/ {
             try {
-                Charset(if charset == "": "UTF-8" else: charset).decoded(
-                    PercentDecoded(encoded).bytes()
-                );
+                Charset(if charset == "": "UTF-8" else: charset)
+                    .decoded(PercentDecoded(encoded).bytes());
             }
             catch failure is EncodingError {
                 other;
@@ -243,7 +230,8 @@ test "parameters are read with quotes, comments and spaces" {
         "a media type",
         "; charset=utf-8 (plain) ; Name = \"a \\\"b\\\\ c;d\"; x=; y=two words;name=late;",
         0
-    ).values();
+    )
+        .values();
     test.is(values.keys().join(","), "charset,name,x,y");
     test.is(values["charset"], "utf-8");
     test.is(values["name"], "a \"b\\ c;d");
@@ -288,10 +276,8 @@ test "written parameters read back" {
             WrittenParameters("a disposition", wrong).string();
         };
     }
-    test.ok(
-        MimeToken("text").valid()
-            && !MimeToken("te/xt").valid()
-            && !MimeToken("").valid()
-            && !MimeToken("a\n").valid()
-    );
+    test.ok(MimeToken("text").valid()
+        && !MimeToken("te/xt").valid()
+        && !MimeToken("").valid()
+        && !MimeToken("a\n").valid());
 }

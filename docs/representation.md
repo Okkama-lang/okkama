@@ -1,7 +1,7 @@
 # Behavioral representations
 
 `representation` is a consumer-independent way to describe application data.
-It uses ordinary Okkama roles, caps, collections and closures. There is no new
+It uses ordinary Okkama roles, views, collections and closures. There is no new
 language rule, builder, universal value type, reflection or required JSON tree.
 
 ```okkama
@@ -19,9 +19,9 @@ let json = RepresentationJson(page).string();
 ```
 
 The runnable `examples/representation/orders.ok` also shows `Customer` and
-`Order` exposing `Representation` through a `Presentation` cap. Domain classes
+`Order` exposing `Representation` through a `Presentation` view. Domain classes
 do not have to implement the protocol: `Field`, `Record` and `Rows<T>` compose
-existing service results inline. A cap can expose an explicit presentation
+existing service results inline. A view can expose an explicit presentation
 without exposing the rest of an object's capabilities.
 
 ## Contract and names
@@ -114,8 +114,8 @@ apply the same authorization/tenant key and whatever version or transaction
 policy those services require. A representation cannot create a transaction
 across independent services.
 
-Only explicitly supplied fields are exposed. This is useful capability
-selection, not authorization by itself. Text is not safe HTML, JavaScript,
+Only explicitly supplied fields are exposed. Selecting fields does not
+authorize access at runtime. Text is not safe HTML, JavaScript,
 URLs or SQL; escaping and accepted positions belong to the output consumer.
 The template package checks HTML insertion contexts, and has no raw-data markup
 callback. JSON text must not be inserted into a script element without a

@@ -28,19 +28,13 @@ object Http1Input does AsyncReading {
     }
 
     // The next message is about to be read.
-    begin() is void {
-        touched.replace(kept.value().size() > 0);
-    }
+    begin() is void { touched.replace(kept.value().size() > 0); }
 
     // Whether a byte of the message has come.
-    begun() is bool {
-        touched.value();
-    }
+    begun() is bool { touched.value(); }
 
     // The bytes that were read and not taken.
-    kept() is @byte {
-        kept.value();
-    }
+    kept() is @byte { kept.value(); }
 
     // The next size bytes when they are here already.
     ready(size is int) is Maybe<@byte> {

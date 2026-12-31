@@ -32,9 +32,8 @@ object ContentDisposition {
             else throw MimeError.malformed("a disposition", 0, "the kind is not a token");
         self.kind = kind.lower();
         let empty is %string:string = [:];
-        let lowered = parameters.keys().reduce(empty) -> kept, key {
-            kept + [key.lower(): parameters[key]];
-        };
+        let lowered = parameters.keys()
+            .reduce(empty) -> kept, key { kept + [key.lower(): parameters[key]]; };
         WrittenParameters("a disposition", lowered).string();
         self.parameters = lowered;
     }
@@ -46,20 +45,14 @@ object ContentDisposition {
     }
 
     // Every parameter by its name.
-    parameters() is %string:string {
-        parameters;
-    }
+    parameters() is %string:string { parameters; }
 
     // The value as a field has it, the parameters in the order of their names.
-    string() is string {
-        kind + WrittenParameters("a disposition", parameters).string();
-    }
+    string() is string { kind + WrittenParameters("a disposition", parameters).string(); }
 
     // "inline", "attachment" or another kind, in lower case.
-    cap Disposition {
-        kind is string {
-            kind;
-        }
+    shows Disposition {
+        kind is string { kind; }
     }
 }
 

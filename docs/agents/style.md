@@ -399,26 +399,26 @@ main() is int {
 Good day, Dr. Ada
 ```
 
-### 1.5 When callers must see parts, grant a cap (review)
+### 1.5 When callers must see parts, define a view (review)
 
 Idioms: OI-009, OI-002.
 
 **Why.** Sometimes what a consumer needs is a representation: a date's year
-for a calendar, the fields of a payment for a report. Then the object grants
-a *cap*, a named read-only view, instead of a getter per field. A cap says
+for a calendar, the fields of a payment for a report. Then the object shows
+a named, read-only *view*, instead of a getter per field. A view says
 what its consumer needs to see, not what the object contains. Its fields may
 be stored values or computed ones (a full name, a total, formatted text), and
-may use effect-free actions of composed objects. Reading a cap must not do
+may use effect-free actions of composed objects. Reading a view must not do
 anything to the outside world: no I/O, clock, query or state change. The
-compiler does not check that, so the reviewer does. Grant several narrow caps
-rather than one that shows everything. A cap is not a way around behaviour:
+compiler does not check that, so the reviewer does. Define several narrow views
+rather than one that shows everything. A view is not a way around behaviour:
 when the caller's real question can be answered by the object, give the
-object that action (1.2), and do not rebuild its rules from its cap.
+object that action (1.2), and do not rebuild its rules from its view.
 
 Fields are private per instance: inside `order(other is Money)` the code
 cannot read `other.amount` either. Comparing two instances is one reason for
-a cap: `order()` reads `other::Amount::cents`, as std's calendar dates do
-(`other::Calendar::year`), and no getter appears. A cap is taken from a
+a view: `order()` reads `other::Amount::cents`, as std's calendar dates do
+(`other::Calendar::year`), and no getter appears. A view is taken from a
 reference to the object itself, not through a role.
 
 **Avoid**
@@ -461,7 +461,7 @@ object Day {
     Day(:year, :month, :day);
 
     // The calendar parts of the day.
-    cap Calendar {
+    shows Calendar {
         // The year.
         year is int {
             year;
@@ -1189,7 +1189,7 @@ object CatalogService {
 
     CatalogService(:catalog);
 
-    size() is int uses catalog;
+    size() is int by catalog;
 }
 ```
 
@@ -1616,7 +1616,10 @@ the contract too. Overloads are alternative ways to make the same object, all
 with the same guarantees; prefer a default to an overload that only drops an
 argument. A shorthand constructor (`Name(:a, :b)`) accepts only named
 arguments and ties the parameters to the fields, so use it when that
-correspondence is meant. No call may mix the two kinds.
+correspondence is meant. In a full
+constructor or an action, you may give the subject positionally and name
+the options, as in `mailer.send(message, copies: 2)`. After the first
+name, give all remaining arguments by name.
 
 ```typescript okkama,fail
 module mixed;
@@ -1635,7 +1638,7 @@ main() is int {
 }
 ```
 ```error
-example.ok:11:13: semantic error: A call cannot mix positional and named arguments
+example.ok:11:19: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 example.ok:12:13: semantic error: Constructor of "Fetch" takes named arguments only: write Fetch(url: …, retries: …)
 ```
 
@@ -3449,7 +3452,7 @@ see the foreign side.
 name/value pair (a header, a cookie, a query parameter) and the content of
 a holder (`Cell`, `Atomic`). An accessor is acceptable when the value
 really is what callers need and no question of theirs can replace it,
-such as an identifier used as a map key; ask first whether a cap (1.5) or
+such as an identifier used as a map key; ask first whether a view (1.5) or
 an action would do.
 
 ### 11.5 Small programs, tests and `main`
@@ -3469,7 +3472,7 @@ Run them after every change (`okkama agents workflow`):
   hand.
 - `okkama lint FILE.ok` reports everything `check` reports and:
   - `missing-docs`: a public declaration without a doc comment (objects,
-    roles, enums with their cases, constructors, actions, caps). Write one
+    roles, enums with their cases, constructors, actions, views). Write one
     line saying what it is or does, as in the examples above.
   - `snake-case`: a local, parameter, field or action not in `snake_case`.
   - `unused-import`, `unused-let`, `unused-hidden`, `unreachable`.
@@ -3483,7 +3486,7 @@ Run them after every change (`okkama agents workflow`):
   - `accessor` (note): a public action of a public object, without
     parameters, whose body is only one of the object's fields (`cents;`,
     `self.cents;` or `return cents;`), as it is (1.2). Not reported: hidden
-    and async actions, caps, a role's fake, an action that answers a role the
+    and async actions, views, a role's fake, an action that answers a role the
     object does (the role asks the question: a composite's leaf, a decorator
     chain's base, a fixed clock), and `string()`, the text form (1.3).
   - `keyed-forwarding` (note): every public variant of a keyed family of three
@@ -3500,7 +3503,7 @@ Run them after every change (`okkama agents workflow`):
   idiom they check.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
-  arguments for shorthand constructors, no mixed calls, no `Cell` in fields
+  arguments for shorthand constructors, positional arguments before named ones, no `Cell` in fields
   or async code, no self calls in constructors. It also warns about a string
   literal given to `Regex(expression)` that is not Regex Dialect 1 (the
   constructor would throw at its first use); a warning keeps exit status 0.
@@ -3512,7 +3515,7 @@ Before calling the work done:
 - [ ] `okkama check`, `okkama fmt --check`, `okkama lint` and the tests of every
       module pass; every note of lint has an answer (`okkama agents workflow`).
 - [ ] No caller makes an object's decision from its parts; callers ask for
-      results, or take a narrow cap (1.2, 1.5).
+      results, or take a narrow view (1.2, 1.5).
 - [ ] Objects answer in the form callers use; no formatter fences (1.3).
 - [ ] Helpers are `hidden`; implementations hide behind roles (1.4).
 - [ ] Changes are successors named for events, and keep the invariants; no

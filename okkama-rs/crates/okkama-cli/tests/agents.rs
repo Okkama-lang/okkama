@@ -46,6 +46,49 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
     }
 }
 
+#[test]
+fn both_entry_points_require_existing_solutions_before_extensions() {
+    let dir = std::env::temp_dir().join(format!("okkama-agents-std-lookup-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let (code, _, err) = agents(&["init", dir.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let (code, page, err) = agents(&[]);
+    assert_eq!(code, Some(0), "{err}");
+    for text in [&page, &written] {
+        assert!(text.len() < 24 * 1024, "{} bytes", text.len());
+        for needle in [
+            "Check builtins and std before writing a custom helper",
+            "Before proposing an extension",
+            "show the simplest existing solution",
+            "Apply the same check when reviewing an extension",
+            "proposes no extension",
+            "`okkama agents workflow 8`",
+        ] {
+            assert!(text.contains(needle), "{needle}: {text}");
+        }
+    }
+
+    let (code, workflow, err) = agents(&["workflow", "8"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(workflow.len() <= 24 * 1024);
+    for needle in [
+        "`okkama --version`",
+        "`okkama env`",
+        "`okkama agents language --index`",
+        "`okkama agents std --index`",
+        "`okkama man -k QUERY`",
+        "`okkama man MODULE [NAME]`",
+        "show it and stop",
+        "name the exact",
+        "Reviewers apply the same criterion",
+    ] {
+        assert!(workflow.contains(needle), "{needle}: {workflow}");
+    }
+}
+
 fn ids(prefix: &str, count: u32) -> Vec<String> {
     (1..=count).map(|number| format!("{prefix}-{number:02}")).collect()
 }
@@ -105,7 +148,7 @@ fn the_full_guide_the_checklists_and_each_id_agree() {
     assert!(last.contains("### When to end the review") && last.contains("probabilistic"), "{last}");
 }
 
-/// #1732, #1789: design v0.7. Every section names its idioms, the nine together all the accepted ones and no other.
+/// #1732, #1789: design v0.8. Every section names its idioms, the nine together all the accepted ones and no other.
 #[test]
 fn the_design_guide_names_every_accepted_idiom() {
     const ACCEPTED: [&str; 18] = [
@@ -120,7 +163,7 @@ fn the_design_guide_names_every_accepted_idiom() {
     let accepted: std::collections::BTreeSet<&str> = ACCEPTED.into();
     let (code, full, _) = agents(&["design"]);
     assert_eq!(code, Some(0));
-    assert!(full.starts_with("# Okkama application design (v0.7)\n"), "{full}");
+    assert!(full.starts_with("# Okkama application design (v0.8)\n"), "{full}");
     assert_eq!(idioms(&full), accepted, "the guide names the accepted idioms and no other");
     for command in ["okkama agents idioms`", "okkama agents idioms OI-013`", "okkama agents idioms --checklist`"] {
         assert!(full.contains(command), "{command}");
@@ -274,6 +317,7 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(written.starts_with(&format!("<!-- written by `okkama agents init`, okkama {} -->", env!("CARGO_PKG_VERSION"))));
     for route in [
+        "okkama man -k QUERY",
         "okkama agents language",
         "okkama agents workflow",
         "okkama agents style",
@@ -888,7 +932,7 @@ fn a_section_of_a_guide_prints_by_its_number() {
     let language = LONG[0].1;
     let (_, declarations, _) = agents(&["language", "3"]);
     // The whole chapter stays available, and says how to read it in pieces.
-    assert!(declarations.contains("## 3. Declarations\n") && declarations.contains("### 3.13 Caps"), "{declarations}");
+    assert!(declarations.contains("## 3. Declarations\n") && declarations.contains("### 3.13 Views"), "{declarations}");
     let start: String = declarations.chars().take(400).collect();
     assert!(start.contains("in steps: `okkama agents language 3-3."), "{start}");
     let (_, roles, _) = agents(&["language", "3.5"]);
@@ -1090,13 +1134,13 @@ fn the_static_commands_of_a_review_leave_the_project_as_it_is() {
     std::fs::write(dir.join("blade.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[build]\nentry = \"src/main.ok\"\n").unwrap();
     std::fs::write(
         dir.join("src/main.ok"),
-        "module shop;\n\nimport \"cart\" take Cart;\n\nmain() is int {\n    Cart(count: 0).size();\n}\n\ntest \"an empty cart\" {\n    test.is(Cart(count: 0).size(), 0);\n}\n",
+        "module shop;\n\nimport \"cart\" take Cart;\n\nmain() is int { Cart(count: 0).size(); }\n\ntest \"an empty cart\" {\n    test.is(Cart(count: 0).size(), 0);\n}\n",
     )
     .unwrap();
     // Not in the canonical layout, and with an accessor: the commands have something to say.
     std::fs::write(
         dir.join("src/cart.ok"),
-        "module cart;\n\n// A cart.\nobject Cart {\n    has count is int;\n\n    // A cart of count items.\n    Cart(:count);\n\n    // The items.\n    size() is int { count; }\n}\n",
+        "module cart;\n\n// A cart.\nobject Cart {\n    has count is int;\n\n    // A cart of count items.\n    Cart(:count);\n\n    // The items.\n    size() is int {\n        count;\n    }\n}\n",
     )
     .unwrap();
     assert_eq!(agents(&["init", dir.to_str().unwrap(), "--claude"]).0, Some(0));

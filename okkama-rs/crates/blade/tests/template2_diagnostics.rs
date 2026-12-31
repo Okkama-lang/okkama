@@ -86,7 +86,9 @@ fn wrong_type() { refusal("wrong_type", r#"t.render(=> "feedback/thanks", name: 
 fn duplicate_name() { refusal("duplicate_name", r#"t.render(=> "auth/login", :email, :email)"#, r#"email"#, r#"Duplicate argument"#); }
 
 #[test]
-fn mixed_arguments() { refusal("mixed_arguments", r#"t.render(=> "auth/login", email, :password)"#, r#"password"#, r#"mix"#); }
+fn positional_after_named() {
+    refusal("positional_after_named", r#"t.render(=> "auth/login", :email, password)"#, "password", "Positional argument after a named argument");
+}
 
 #[test]
 fn missing_arrow() { refusal("missing_arrow", r#"t.render("auth/login", :email, :password)"#, r#"render"#, r#"add `=>`"#); }

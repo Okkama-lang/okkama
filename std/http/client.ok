@@ -151,17 +151,13 @@ object HttpClient does Exchanging, Closing {
     // Closes every connection; a request after it is InvalidState.
     close() is void {
         match transport {
-            case Maybe.some(pool) {
-                pool.close();
-            }
+            case Maybe.some(pool) { pool.close(); }
             else {}
         }
     }
 
     // Sends request; its target must be an absolute http or https URL.
-    async response(request is Request) is ClientResponse {
-        await chain.response(request);
-    }
+    async response(request is Request) is ClientResponse { await chain.response(request); }
 
     // GET url.
     async get(url is string, headers is Headers = Headers()) is ClientResponse {
@@ -343,14 +339,10 @@ object HttpTransport does Exchanging, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        pool.closed();
-    }
+    closed() is bool { pool.closed(); }
 
     // Closes every connection.
-    close() is void {
-        pool.close();
-    }
+    close() is void { pool.close(); }
 
     // Sends request on a kept or a new connection.
     async response(request is Request) is ClientResponse {
@@ -420,18 +412,10 @@ object HttpTransport does Exchanging, Closing {
                 throw ClientError.stale(gone.text());
             }
             match gone {
-                case HttpPeerGoneBeforeResponse.unprocessed(cause) {
-                    throw cause;
-                }
-                case HttpPeerGoneBeforeResponse.reset(cause) {
-                    throw cause;
-                }
-                case HttpPeerGoneBeforeResponse.closed(cause) {
-                    throw cause;
-                }
-                case HttpPeerGoneBeforeResponse.truncated(cause) {
-                    throw cause;
-                }
+                case HttpPeerGoneBeforeResponse.unprocessed(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.reset(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.closed(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.truncated(cause) { throw cause; }
             }
         };
         operation.published(exchange);
@@ -522,9 +506,9 @@ hidden object LoopbackRequest {
             received.replace(received.value() + Utf8Decoded(chunk).string());
             let parts = received.value().split("\r\n\r\n");
             if parts.size() >= 2 {
-                let lengths = parts[0].split("\r\n").filter() -> line {
-                    line.lower().starts_with("content-length:");
-                };
+                let lengths = parts[0]
+                    .split("\r\n")
+                    .filter() -> line { line.lower().starts_with("content-length:"); };
                 let expected = if lengths.size() == 1 {
                     Number(lengths[0].split(":")[1].trim()).int();
                 }
@@ -559,9 +543,13 @@ async test "a client gets text and posts JSON through its shortcuts" {
     defer one.close();
     let asked = await LoopbackRequest(one.input()).text();
     test.ok(asked.starts_with("GET /hello HTTP/1.1\r\n"));
-    await one.output().write(Utf8Encoded(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
-    ).bytes());
+    await one.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
+            )
+                .bytes()
+        );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(await page.text(), "héllo");
@@ -576,9 +564,13 @@ async test "a client gets text and posts JSON through its shortcuts" {
     test.ok(sent.starts_with("POST /orders HTTP/1.1\r\n"));
     test.ok(sent.lower().contains("content-type: application/json\r\n"));
     test.ok(sent.ends_with("\r\n\r\n{\"id\":7}"));
-    await two.output().write(Utf8Encoded(
-        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
-    ).bytes());
+    await two.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
+            )
+                .bytes()
+        );
     let created = await posting;
     test.is(created::Head::status, Status.created);
     test.is(created::Head::class, StatusClass.successful);
@@ -618,17 +610,23 @@ async test "a client follows redirects and carries its cookies when told" {
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /start HTTP/1.1\r\n"));
     let second = spawn accepting();
-    await one.output().write(Utf8Encoded(
-        "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    ).bytes());
+    await one.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+                .bytes()
+        );
     let two = await second;
     defer two.close();
     let followed = await LoopbackRequest(two.input()).text();
     test.ok(followed.starts_with("GET /next HTTP/1.1\r\n"));
     test.ok(followed.lower().contains("cookie: seen=1\r\n"));
-    await two.output().write(Utf8Encoded(
-        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone"
-    ).bytes());
+    await two.output()
+        .write(
+            Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone")
+                .bytes()
+        );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(page::Exchange::history.size(), 1);
@@ -648,9 +646,8 @@ hidden object LoopbackOnce {
         let accepted = await listener.connection();
         defer accepted.close();
         let asked = await LoopbackRequest(accepted.input()).text();
-        await accepted.output().write(
-            Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes()
-        );
+        await accepted.output()
+            .write(Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes());
         let answered = await page;
         test.is(answered::Head::code, 204);
         asked;
@@ -670,10 +667,14 @@ async test "shortcuts and composed requests go out the same way: content, forms,
     let patch is async (string, Content, Headers) is ClientResponse = client.patch;
     let send is async (Request) is ClientResponse = client.response;
     let shortcut = await once.heard(spawn post(base + "/orders", JsonBody(order), Headers()));
-    let composed = await once.heard(spawn send(Request(
-        head: RequestHead(url: base + "/orders", method: Method.post),
-        content: JsonBody(order)
-    )));
+    let composed = await once.heard(
+        spawn send(
+            Request(
+                head: RequestHead(url: base + "/orders", method: Method.post),
+                content: JsonBody(order)
+            )
+        )
+    );
     test.is(composed, shortcut);
     test.ok(shortcut.starts_with("POST /orders HTTP/1.1\r\n"));
     test.ok(shortcut.lower().contains("\r\ncontent-type: application/json\r\n"));
@@ -690,19 +691,26 @@ async test "shortcuts and composed requests go out the same way: content, forms,
         spawn patch(base + "/notes/1", BytesBody(bytes: [byte(1)]), Headers())
     );
     test.ok(patched.starts_with("PATCH /notes/1 HTTP/1.1\r\n"));
-    let form = await once.heard(spawn send(Request(
-        url: base + "/search",
-        method: Method.post,
-        content: FormBody(QueryParameters(QueryParameter(name: "q", value: "tea & milk")))
-    )));
+    let form = await once.heard(
+        spawn send(
+            Request(
+                url: base + "/search",
+                method: Method.post,
+                content: FormBody(QueryParameters(QueryParameter(name: "q", value: "tea & milk")))
+            )
+        )
+    );
     test.ok(form.lower().contains("\r\ncontent-type: application/x-www-form-urlencoded\r\n"));
     test.ok(form.ends_with("\r\n\r\nq=tea+%26+milk"));
-    let url = ParsedUrl(base + "/search?q=tea").parts().query_appended(
-        QueryParameters(
-            QueryParameter(name: "page", value: "2"),
-            QueryParameter(name: "q", value: "a/b é")
+    let url = ParsedUrl(base + "/search?q=tea")
+        .parts()
+        .query_appended(
+            QueryParameters(
+                QueryParameter(name: "page", value: "2"),
+                QueryParameter(name: "q", value: "a/b é")
+            )
         )
-    ).string();
+        .string();
     let query = await once.heard(spawn send(Request(url: url)));
     test.ok(query.starts_with("GET /search?q=tea&page=2&q=a%2Fb%20%C3%A9 HTTP/1.1\r\n"));
     test.throws(HttpError) {
@@ -719,10 +727,16 @@ async test "a body of unknown length goes out chunked over HTTP/1.1, read once a
     let once = LoopbackOnce(listener);
     let send is async (Request) is ClientResponse = client.response;
     let input = ByteBodyInput(Utf8Encoded("a stream").bytes());
-    let stream = await once.heard(spawn send(Request(
-        head: RequestHead(url: base + "/upload", method: Method.post),
-        body: OneShotBody(StreamBodyReading(input: input, owner: input, trailers: Headers()))
-    )));
+    let stream = await once.heard(
+        spawn send(
+            Request(
+                head: RequestHead(url: base + "/upload", method: Method.post),
+                body: OneShotBody(
+                    StreamBodyReading(input: input, owner: input, trailers: Headers())
+                )
+            )
+        )
+    );
     test.ok(stream.lower().contains("\r\ntransfer-encoding: chunked\r\n"));
     test.ok(!stream.lower().contains("content-length"));
     test.ok(stream.ends_with("\r\n\r\n8\r\na stream\r\n0\r\n\r\n"));
@@ -741,9 +755,8 @@ async test "a mixed client opens a second connection while the first body is unr
     let one = await first_accepted;
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
     let first = await first_getting;
     let second_accepted = spawn accepting();
     let second_getting = spawn get(base + "/b", Headers());
@@ -755,9 +768,8 @@ async test "a mixed client opens a second connection while the first body is unr
     let two = await accepted.outcome();
     defer two.close();
     test.ok((await LoopbackRequest(two.input()).text()).starts_with("GET /b HTTP/1.1\r\n"));
-    await two.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
-    );
+    await two.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
     await one.output().write(Utf8Encoded("st").bytes());
@@ -781,9 +793,8 @@ async test "at its connection limit a mixed client waits for the conversation in
     let one = await first_accepted;
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
     let first = await first_getting;
     let second_getting = spawn get(base + "/b", Headers());
     await SystemClock().wait(Duration(seconds: rat(1, 10)));
@@ -795,9 +806,8 @@ async test "at its connection limit a mixed client waits for the conversation in
         clock: SystemClock()
     );
     test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
 }
@@ -820,16 +830,13 @@ hidden object ForgetfulServer {
             defer wire.close();
             let text = await LoopbackRequest(wire.input()).text();
             heard.replace(heard.value() + [text.split("\r\n")[0]]);
-            await wire.output().write(
-                Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").bytes()
-            );
+            await wire.output()
+                .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").bytes());
         }
         connections;
     }
 
-    heard() is @string {
-        heard.value();
-    }
+    heard() is @string { heard.value(); }
 }
 
 async test "a kept connection that closed is replaced for a request that may be sent twice" {
@@ -879,13 +886,15 @@ hidden object SignedClient does Exchanging {
     }
 
     async response(request is Request) is ClientResponse {
-        await origin.response(Request(
-            target: request::Head::target,
-            method: request::Head::method,
-            headers: request::Head::headers + Header(name: "X-Signature", value: "s1"),
-            body: request.body(),
-            version: request::Head::version
-        ));
+        await origin.response(
+            Request(
+                target: request::Head::target,
+                method: request::Head::method,
+                headers: request::Head::headers + Header(name: "X-Signature", value: "s1"),
+                body: request.body(),
+                version: request::Head::version
+            )
+        );
     }
 }
 
@@ -918,9 +927,7 @@ hidden object ProxyWire {
         url = "http://127.0.0.1:" + listener::Local::port.string();
     }
 
-    url() is string {
-        url;
-    }
+    url() is string { url; }
 
     async answered(answer is string) is string {
         let wire = await listener.connection();

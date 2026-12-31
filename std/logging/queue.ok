@@ -41,9 +41,7 @@ hidden object WrittenDelivery does LogDelivering {
         self.origin = origin;
     }
 
-    async deliver(record is LogRecord) is void {
-        origin.write(record);
-    }
+    async deliver(record is LogRecord) is void { origin.write(record); }
 }
 
 hidden object LogQueue {
@@ -188,13 +186,9 @@ hidden object LogQueue {
         }
     }
 
-    dropped() is int {
-        dropped.value();
-    }
+    dropped() is int { dropped.value(); }
 
-    closed() is bool {
-        finished.value();
-    }
+    closed() is bool { finished.value(); }
 
     close() is void {
         if !finished.value() {
@@ -288,24 +282,16 @@ object QueuedLogs does LogWriting, Closing {
 
     // Waits for the records queued so far, then throws the first failure of a
     // delivery since the last drain.
-    async drain() is void {
-        await queue.drain();
-    }
+    async drain() is void { await queue.drain(); }
 
     // How many records were dropped or could not be delivered.
-    dropped() is int {
-        queue.dropped();
-    }
+    dropped() is int { queue.dropped(); }
 
     // Whether it was closed.
-    closed() is bool {
-        queue.closed();
-    }
+    closed() is bool { queue.closed(); }
 
     // Stops at once: what is still queued is dropped. Drain first to keep it.
-    close() is void {
-        queue.close();
-    }
+    close() is void { queue.close(); }
 
     destroy {
         self.close();
@@ -328,13 +314,9 @@ hidden object GatedDelivery does LogDelivering {
         sink.write(record);
     }
 
-    async started() is void {
-        await entered.wait();
-    }
+    async started() is void { await entered.wait(); }
 
-    open() is void {
-        gate.set();
-    }
+    open() is void { gate.set(); }
 }
 
 hidden object QueuedRecord {
@@ -395,17 +377,11 @@ hidden object QueueRun {
         0;
     }
 
-    rejected() is bool {
-        rejected.value();
-    }
+    rejected() is bool { rejected.value(); }
 
-    refused() is bool {
-        refused.value();
-    }
+    refused() is bool { refused.value(); }
 
-    dropped() is int {
-        dropped.value();
-    }
+    dropped() is int { dropped.value(); }
 }
 
 async test "a full queue refuses, drops the newest or drops the oldest" {
@@ -421,9 +397,7 @@ async test "a full queue refuses, drops the newest or drops the oldest" {
         test.is(run.rejected(), overflow == LogOverflow.reject);
         test.is(run.dropped(), 1);
         test.is(run.refused(), true);
-        let messages is @string = sink.records().map() -> record {
-            record::Entry::message;
-        };
+        let messages is @string = sink.records().map() -> record { record::Entry::message; };
         let kept is @string = if overflow == LogOverflow.drop_oldest {
             ["1", "3", "4"];
         }
@@ -478,9 +452,7 @@ hidden object FailingRun {
         0;
     }
 
-    seen() is @string {
-        seen.value();
-    }
+    seen() is @string { seen.value(); }
 }
 
 async test "a record that cannot be delivered is counted and the queue goes on" {

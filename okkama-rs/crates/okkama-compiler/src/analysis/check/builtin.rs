@@ -674,7 +674,7 @@ impl Checker<'_, '_> {
         let cap_name = self.type_name(receiver);
         if fields.contains(&name) {
             return format!(
-                "\"{name}\" is a computed field of cap \"{cap_name}\", not an action: read it with \"::{name}\""
+                "\"{name}\" is a computed field of view \"{cap_name}\", not an action: read it with \"::{name}\""
             );
         }
         let exposed = if fields.is_empty() {
@@ -684,11 +684,11 @@ impl Checker<'_, '_> {
         };
         if !info.methods_named(name).is_empty() {
             format!(
-                "Action \"{name}\" of \"{}\" is not available through cap \"{cap_name}\": a cap has no actions; {exposed}",
+                "Action \"{name}\" of \"{}\" is not available through view \"{cap_name}\": a view has no actions; {exposed}",
                 info.name
             )
         } else {
-            format!("Cap \"{cap_name}\" has no actions; {exposed}")
+            format!("View \"{cap_name}\" has no actions; {exposed}")
         }
     }
 

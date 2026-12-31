@@ -18,7 +18,7 @@ object Wallet {
     Wallet(:counter);
 
     // The wrapper keeps the full signature and its own default.
-    total(step is int = 10) is int uses counter;
+    total(step is int = 10) is int by counter;
 }
 
 main() is int {

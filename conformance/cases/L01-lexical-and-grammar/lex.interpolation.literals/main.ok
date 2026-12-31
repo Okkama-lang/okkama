@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(``.length(), "/", ``````.length());
+    out.writeln("{x}", ```{x}\n```);
+    out.writeln(`{{{1 + 2}}}
+  \`\t\u{03B1}`);
+    out.writeln(`{if true { ["}": 7]["}"] else 0; } else { 1; }:06} {`{3 * 3}`}`);
+    out.writeln(`|{"é🦀":^5}|{-17:06}|{255:x}|{12345:>2}|{1 / 8:.2%}|`);
+    0;
+}

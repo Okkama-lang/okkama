@@ -1322,7 +1322,7 @@
     "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
    ],
    "status": "mandatory",
-   "title": "Positional or named arguments, never mixed; duplicate names, wrong arity and unknown actions fail"
+   "title": "Positional arguments may precede named arguments. Duplicate bindings, wrong arity and unknown actions fail"
   },
   {
    "aspects": {
@@ -1948,19 +1948,23 @@
     "interaction": {
      "cases": [
       "L04.caps.recompute-every-read",
-      "L04.caps.role-reference-cannot-select"
+      "L04.caps.role-reference-cannot-select",
+      "L04.caps.selected-bindings"
      ],
      "mandatory_cases": [
       "L04.caps.recompute-every-read",
-      "L04.caps.role-reference-cannot-select"
+      "L04.caps.role-reference-cannot-select",
+      "L04.caps.selected-bindings"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
+      "L04.caps.repeated-binding",
       "L04.caps.unknown-field"
      ],
      "mandatory_cases": [
+      "L04.caps.repeated-binding",
       "L04.caps.unknown-field"
      ],
      "requirement": "required"
@@ -1969,13 +1973,17 @@
      "cases": [
       "L04.caps.internal-and-external",
       "L04.caps.lowercase-name",
+      "L04.caps.repeated-binding.control",
       "L04.caps.role-reference-cannot-select.control",
+      "L04.caps.selected-bindings",
       "L04.caps.unknown-field.control"
      ],
      "mandatory_cases": [
       "L04.caps.internal-and-external",
       "L04.caps.lowercase-name",
+      "L04.caps.repeated-binding.control",
       "L04.caps.role-reference-cannot-select.control",
+      "L04.caps.selected-bindings",
       "L04.caps.unknown-field.control"
      ],
      "requirement": "required"
@@ -1990,7 +1998,7 @@
     "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
    ],
    "status": "mandatory",
-   "title": "`owner::Cap` acquires lazily; `cap::field` recomputes on every read; caps retain their original owner"
+   "title": "A cap retains its owner and computes each field on read. A selected binding evaluates its cap once and reads distinct fields in written order, with optional local aliases"
   },
   {
    "aspects": {
@@ -2052,7 +2060,7 @@
    "spec_refs": [
     "docs/agents/language.md#3.13",
     "docs/OkkamaBible/chapters/en/12-objects.md#12.8",
-    "docs/OkkamaBible/chapters/en/a-grammar.md#caps"
+    "docs/OkkamaBible/chapters/en/a-grammar.md#views"
    ],
    "status": "mandatory",
    "title": "Caps declare unique synchronous computed fields inside objects or externally for local owners"
@@ -7031,7 +7039,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
    ],
    "status": "mandatory",
-   "title": "Call arguments: positional or named, trailing comma allowed"
+   "title": "Call arguments may be positional followed by named, with an optional trailing comma"
   },
   {
    "aspects": {
@@ -9359,6 +9367,98 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [
+      "L01.lex.interpolation.literals",
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.literals",
+      "L09.decimal.interpolation"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.order",
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.order",
+      "L09.decimal.interpolation"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L01.lex.interpolation.empty-expression",
+      "L01.lex.interpolation.incompatible-type",
+      "L01.lex.interpolation.precision-overflow",
+      "L01.lex.interpolation.unknown-name",
+      "L01.lex.interpolation.unknown-specifier",
+      "L01.lex.interpolation.unmatched-brace",
+      "L01.lex.interpolation.width-overflow",
+      "L01.lex.raw.double-backtick",
+      "L01.lex.raw.single-backtick"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.empty-expression",
+      "L01.lex.interpolation.incompatible-type",
+      "L01.lex.interpolation.precision-overflow",
+      "L01.lex.interpolation.unknown-name",
+      "L01.lex.interpolation.unknown-specifier",
+      "L01.lex.interpolation.unmatched-brace",
+      "L01.lex.interpolation.width-overflow",
+      "L01.lex.raw.double-backtick",
+      "L01.lex.raw.single-backtick"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L01.lex.interpolation.empty-expression.control",
+      "L01.lex.interpolation.incompatible-type.control",
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.precision-overflow.control",
+      "L01.lex.interpolation.unknown-name.control",
+      "L01.lex.interpolation.unknown-specifier.control",
+      "L01.lex.interpolation.unmatched-brace.control",
+      "L01.lex.interpolation.width-overflow.control",
+      "L01.lex.raw.double-backtick.control",
+      "L01.lex.raw.single-backtick.control"
+     ],
+     "mandatory_cases": [
+      "L01.lex.interpolation.empty-expression.control",
+      "L01.lex.interpolation.incompatible-type.control",
+      "L01.lex.interpolation.literals",
+      "L01.lex.interpolation.precision-overflow.control",
+      "L01.lex.interpolation.unknown-name.control",
+      "L01.lex.interpolation.unknown-specifier.control",
+      "L01.lex.interpolation.unmatched-brace.control",
+      "L01.lex.interpolation.width-overflow.control",
+      "L01.lex.raw.double-backtick.control",
+      "L01.lex.raw.single-backtick.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "LEX.INTERPOLATION",
+   "discrepancies": [],
+   "family": "Lexical structure",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
+   ],
+   "status": "mandatory",
+   "title": "Single backticks interpolate expressions once in source order with checked format specifications, escaped delimiters and ordinary string conversion"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [],
      "mandatory_cases": [],
      "requirement": "n/a: a character is in the token set or it is not"
@@ -9372,27 +9472,23 @@
      "cases": [
       "L01.lex.invalid-char.backslash",
       "L01.lex.invalid-char.dollar",
-      "L01.lex.invalid-char.question",
-      "L01.lex.raw.single-backtick"
+      "L01.lex.invalid-char.question"
      ],
      "mandatory_cases": [
       "L01.lex.invalid-char.backslash",
       "L01.lex.invalid-char.dollar",
-      "L01.lex.invalid-char.question",
-      "L01.lex.raw.single-backtick"
+      "L01.lex.invalid-char.question"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
       "L01.gram.let.no-initializer.control",
-      "L01.lex.invalid-char.question.control",
-      "L01.lex.raw.double-backtick.control"
+      "L01.lex.invalid-char.question.control"
      ],
      "mandatory_cases": [
       "L01.gram.let.no-initializer.control",
-      "L01.lex.invalid-char.question.control",
-      "L01.lex.raw.double-backtick.control"
+      "L01.lex.invalid-char.question.control"
      ],
      "requirement": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise"
     }
@@ -9564,10 +9660,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.empty-and-backticks",
       "L01.lex.raw.multiline"
      ],
      "mandatory_cases": [
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.empty-and-backticks",
       "L01.lex.raw.multiline"
      ],
@@ -9576,23 +9674,21 @@
     "interaction": {
      "cases": [
       "L01.lex.crlf.raw-string-keeps-cr",
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.concatenation"
      ],
      "mandatory_cases": [
       "L01.lex.crlf.raw-string-keeps-cr",
+      "L01.lex.interpolation.literals",
       "L01.lex.raw.concatenation"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
-      "L01.lex.raw.double-backtick",
-      "L01.lex.raw.single-backtick",
       "L01.lex.raw.unterminated"
      ],
      "mandatory_cases": [
-      "L01.lex.raw.double-backtick",
-      "L01.lex.raw.single-backtick",
       "L01.lex.raw.unterminated"
      ],
      "requirement": "required"
@@ -9600,12 +9696,10 @@
     "normal": {
      "cases": [
       "L01.lex.raw.basic",
-      "L01.lex.raw.double-backtick.control",
       "L01.lex.raw.unterminated.control"
      ],
      "mandatory_cases": [
       "L01.lex.raw.basic",
-      "L01.lex.raw.double-backtick.control",
       "L01.lex.raw.unterminated.control"
      ],
      "requirement": "required"
@@ -9618,10 +9712,11 @@
    "spec_refs": [
     "docs/agents/language.md#1",
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
-    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
    ],
    "status": "mandatory",
-   "title": "Triple-backtick fenced strings keep every character literally; unterminated fences and isolated backticks are errors"
+   "title": "Triple-backtick fenced strings keep every character literally and must be closed by another triple backtick"
   },
   {
    "aspects": {
@@ -9726,10 +9821,12 @@
     },
     "interaction": {
      "cases": [
-      "L01.lex.comments.markers-inside-strings"
+      "L01.lex.comments.markers-inside-strings",
+      "L01.lex.interpolation.literals"
      ],
      "mandatory_cases": [
-      "L01.lex.comments.markers-inside-strings"
+      "L01.lex.comments.markers-inside-strings",
+      "L01.lex.interpolation.literals"
      ],
      "requirement": "required"
     },
@@ -11438,7 +11535,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
    ],
    "status": "mandatory",
-   "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
+   "title": "`name(params) is T by field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
   },
   {
    "aspects": {
@@ -11645,15 +11742,13 @@
       "L04.ctor.ambiguous-arity",
       "L04.ctor.missing-initialization",
       "L04.ctor.no-matching-arity",
-      "L04.ctor.shorthand-full-duplicate",
-      "L04.decl.missing-constructor"
+      "L04.ctor.shorthand-full-duplicate"
      ],
      "mandatory_cases": [
       "L04.ctor.ambiguous-arity",
       "L04.ctor.missing-initialization",
       "L04.ctor.no-matching-arity",
-      "L04.ctor.shorthand-full-duplicate",
-      "L04.decl.missing-constructor"
+      "L04.ctor.shorthand-full-duplicate"
      ],
      "requirement": "required"
     },
@@ -11664,8 +11759,7 @@
       "L04.ctor.missing-initialization.control",
       "L04.ctor.no-matching-arity.control",
       "L04.ctor.shorthand-full-duplicate.control",
-      "L04.ctor.typed-overload",
-      "L04.decl.missing-constructor.control"
+      "L04.ctor.typed-overload"
      ],
      "mandatory_cases": [
       "L04.ctor.ambiguous-arity.control",
@@ -11673,8 +11767,7 @@
       "L04.ctor.missing-initialization.control",
       "L04.ctor.no-matching-arity.control",
       "L04.ctor.shorthand-full-duplicate.control",
-      "L04.ctor.typed-overload",
-      "L04.decl.missing-constructor.control"
+      "L04.ctor.typed-overload"
      ],
      "requirement": "required"
     }
@@ -11689,14 +11782,18 @@
     "docs/OkkamaBible/chapters/en/12-objects.md#12.5"
    ],
    "status": "mandatory",
-   "title": "Full constructors: selection by arity, names and parameter types, named or positional, complete initialization"
+   "title": "Full constructors: selection by arity, names and parameter types, positional arguments before named ones, complete initialization"
   },
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: one constructor is the least an object declares and is the normal case"
+     "cases": [
+      "L04.decl.automatic-constructor"
+     ],
+     "mandatory_cases": [
+      "L04.decl.automatic-constructor"
+     ],
+     "requirement": "required"
     },
     "interaction": {
      "cases": [],
@@ -11717,11 +11814,13 @@
     "normal": {
      "cases": [
       "L04.ctor.full-selection",
+      "L04.decl.automatic-constructor",
       "L04.decl.duplicate-object.control",
       "L04.decl.missing-constructor.control"
      ],
      "mandatory_cases": [
       "L04.ctor.full-selection",
+      "L04.decl.automatic-constructor",
       "L04.decl.duplicate-object.control",
       "L04.decl.missing-constructor.control"
      ],
@@ -11737,7 +11836,7 @@
     "docs/OkkamaBible/chapters/en/12-objects.md#12.1"
    ],
    "status": "mandatory",
-   "title": "Object names are unique type names; every object declares at least one constructor"
+   "title": "Object names are unique type names. Without explicit constructors, ordinary objects take their fields by name."
   },
   {
    "aspects": {
@@ -12190,9 +12289,11 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.decl.automatic-constructor",
       "L04.shorthand.named-only"
      ],
      "mandatory_cases": [
+      "L04.decl.automatic-constructor",
       "L04.shorthand.named-only"
      ],
      "requirement": "required"
@@ -12204,6 +12305,7 @@
     },
     "invalid": {
      "cases": [
+      "L04.decl.missing-constructor",
       "L04.shorthand.bodyless-incomplete",
       "L04.shorthand.missing-required",
       "L04.shorthand.positional",
@@ -12211,6 +12313,7 @@
       "L04.shorthand.untyped-field"
      ],
      "mandatory_cases": [
+      "L04.decl.missing-constructor",
       "L04.shorthand.bodyless-incomplete",
       "L04.shorthand.missing-required",
       "L04.shorthand.positional",
@@ -12221,6 +12324,8 @@
     },
     "normal": {
      "cases": [
+      "L04.decl.automatic-constructor",
+      "L04.decl.missing-constructor.control",
       "L04.shorthand.bodyless-incomplete.control",
       "L04.shorthand.inferred-field",
       "L04.shorthand.missing-required.control",
@@ -12229,6 +12334,8 @@
       "L04.shorthand.untyped-field.control"
      ],
      "mandatory_cases": [
+      "L04.decl.automatic-constructor",
+      "L04.decl.missing-constructor.control",
       "L04.shorthand.bodyless-incomplete.control",
       "L04.shorthand.inferred-field",
       "L04.shorthand.missing-required.control",
@@ -12248,7 +12355,7 @@
     "docs/OkkamaBible/chapters/en/12-objects.md#12.4"
    ],
    "status": "mandatory",
-   "title": "Field shorthand constructors: named-only allow-list, required vs defaulted fields, optional body"
+   "title": "Named-only field constructors cover explicit allow-lists and automatic construction with all fields, respecting defaults"
   },
   {
    "aspects": {
@@ -21583,8 +21690,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L09.decimal.interpolation"
+     ],
+     "mandatory_cases": [
+      "L09.decimal.interpolation"
+     ],
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
@@ -33697,5 +33808,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e404bc0327abe21867e10aba43f61142a79dbbd97a49a7cae6526f8bd2baedad"
+ "suite_tree_sha256": "8081f4b9eba457a4b8b30798decf007a44e4e44e03fc7e4394be0cedf00356ad"
 }

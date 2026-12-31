@@ -37,13 +37,9 @@ role Digesting {
     fake {
         has origin is @byte = [];
 
-        bytes() is @byte {
-            origin;
-        }
+        bytes() is @byte { origin; }
 
-        hex() is string {
-            hex_encode(origin);
-        }
+        hex() is string { hex_encode(origin); }
 
         state(origin is @byte) is ^Digesting {
             let before = self.origin;
@@ -65,9 +61,7 @@ hidden object DigestLength {
         self.length = length;
     }
 
-    int() is int {
-        length;
-    }
+    int() is int { length; }
 }
 
 // SHA-224 (FIPS 180-4), 28 bytes.
@@ -85,14 +79,10 @@ object Sha224 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha224 {
@@ -120,14 +110,10 @@ object Sha256 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha256 {
@@ -155,14 +141,10 @@ object Sha384 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha384 {
@@ -190,14 +172,10 @@ object Sha512 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha512 {
@@ -225,14 +203,10 @@ object Sha512_256 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha512_256 {
@@ -260,14 +234,10 @@ object Sha3_224 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha3_224 {
@@ -295,14 +265,10 @@ object Sha3_256 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha3_256 {
@@ -330,14 +296,10 @@ object Sha3_384 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha3_384 {
@@ -365,14 +327,10 @@ object Sha3_512 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha3_512 {
@@ -400,14 +358,10 @@ object Shake128 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Shake128 {
@@ -435,14 +389,10 @@ object Shake256 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Shake256 {
@@ -470,14 +420,10 @@ object Blake2b does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Blake2b {
@@ -505,14 +451,10 @@ object Blake2s does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Blake2s {
@@ -540,14 +482,10 @@ object Md5 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Md5 {
@@ -575,14 +513,10 @@ object Sha1 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // The digest of everything fed so far and then origin.
     state(origin is @byte) is ^Sha1 {
@@ -620,14 +554,10 @@ object ReadDigest {
     }
 
     // Its bytes.
-    bytes() is @byte {
-        self.digest().bytes();
-    }
+    bytes() is @byte { self.digest().bytes(); }
 
     // The same as lowercase hex.
-    hex() is string {
-        self.digest().hex();
-    }
+    hex() is string { self.digest().hex(); }
 
     hidden continued(current is Digesting) is Digesting {
         let piece = origin.bytes(chunk);
@@ -685,10 +615,7 @@ test "SHA-2 matches the examples of FIPS 180-4" {
         Sha512_256("abc").hex(),
         "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
     );
-    test.is(
-        Sha256().hex(),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
+    test.is(Sha256().hex(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
 test "SHA-3 and SHAKE match the examples of FIPS 202" {
@@ -769,15 +696,11 @@ hidden object DigestTestPieces does AsyncReading {
         self.origin = ByteBuffer(origin);
     }
 
-    async bytes(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { origin.bytes(limit); }
 }
 
 test "a reading is digested once, whatever the pieces" {
-    let input is @byte = (0..1000).map() -> i {
-        (i % 256).byte();
-    };
+    let input is @byte = (0..1000).map() -> i { (i % 256).byte(); };
     let read = ReadDigest(origin: ByteBuffer(input), digest: Sha256(), chunk: 7);
     test.is(read.hex(), Sha256(input).hex());
     test.is(read.bytes(), Sha256(input).bytes());
@@ -789,14 +712,9 @@ test "a reading is digested once, whatever the pieces" {
 }
 
 async test "a source that is waited for is digested to its end" {
-    let input is @byte = (0..1000).map() -> i {
-        (i % 256).byte();
-    };
-    let read = await AsyncReadDigest(
-        origin: DigestTestPieces(input),
-        digest: Blake2s(),
-        chunk: 64
-    ).digest();
+    let input is @byte = (0..1000).map() -> i { (i % 256).byte(); };
+    let read = await AsyncReadDigest(origin: DigestTestPieces(input), digest: Blake2s(), chunk: 64)
+        .digest();
     test.is(read.hex(), Blake2s(input).hex());
     test.is(
         (await AsyncReadDigest(DigestTestPieces(@byte()), Sha1()).digest()).hex(),

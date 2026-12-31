@@ -40,20 +40,14 @@ object Datagram does ByteSource {
     }
 
     // The sender.
-    source() is IpEndpoint {
-        peer;
-    }
+    source() is IpEndpoint { peer; }
 
     // The payload.
-    bytes() is @byte {
-        payload;
-    }
+    bytes() is @byte { payload; }
 
     // Whether the datagram was cut to the read limit.
-    cap Received {
-        truncated is bool {
-            incomplete;
-        }
+    shows Received {
+        truncated is bool { incomplete; }
     }
 }
 
@@ -93,19 +87,13 @@ object UdpOptions {
     }
 
     // Whether the address may be shared.
-    address_reuse() is bool {
-        reuse;
-    }
+    address_reuse() is bool { reuse; }
 
     // Whether broadcast sends are allowed.
-    broadcast() is bool {
-        broadcasting;
-    }
+    broadcast() is bool { broadcasting; }
 
     // Whether an IPv6 socket takes IPv4 too.
-    dual_stack() is bool {
-        dual;
-    }
+    dual_stack() is bool { dual; }
 }
 
 // Lazy UDP bind request. Construction retains only values; each socket() call
@@ -222,14 +210,10 @@ object UdpSocket {
     }
 
     // Where it is bound.
-    local_endpoint() is IpEndpoint {
-        endpoint;
-    }
+    local_endpoint() is IpEndpoint { endpoint; }
 
     // Whether it is closed.
-    closed() is bool {
-        network.closed(state);
-    }
+    closed() is bool { network.closed(state); }
 
     // Sends source to target; how many bytes went.
     async send(target is IpEndpoint, source is ByteSource) is int {
@@ -439,19 +423,13 @@ object UdpConnection {
     }
 
     // Its two ends.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        ends;
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { ends; }
 
     // Whether the connection is closed.
-    closed() is bool {
-        owner.closed();
-    }
+    closed() is bool { owner.closed(); }
 
     // Closes the connection; closing again does nothing.
-    close() is void {
-        owner.close();
-    }
+    close() is void { owner.close(); }
 
     // Sends source to the remote end.
     async send(source is ByteSource) is int {
@@ -574,9 +552,7 @@ hidden object UdpMembershipLease does UdpMembership {
         self.owner = owner;
     }
 
-    closed() is bool {
-        network.multicast_closed(state);
-    }
+    closed() is bool { network.multicast_closed(state); }
 
     close() is void {
         try {

@@ -78,12 +78,8 @@ object DigestAuthorization does Authorization {
         left is int
     ) is ClientResponse {
         let reply = match known {
-            case Maybe.some(challenge) {
-                await self.answered(request, origin, challenge);
-            }
-            else {
-                await origin.response(request);
-            }
+            case Maybe.some(challenge) { await self.answered(request, origin, challenge); }
+            else { await origin.response(request); }
         };
         if left == 0
             || reply::Head::status != Status.unauthorized
@@ -98,9 +94,7 @@ object DigestAuthorization does Authorization {
                         challenge::Challenge::nonce == offered::Challenge::nonce
                             || !(early || offered::Challenge::stale);
                     }
-                    else {
-                        false;
-                    }
+                    else { false; }
                 };
                 if refused {
                     return reply;
@@ -108,9 +102,7 @@ object DigestAuthorization does Authorization {
                 reply::Exchange::response.body().reading().close();
                 await self.turn(request, origin, Maybe.some(self.kept(offered)), false, left - 1);
             }
-            else {
-                reply;
-            }
+            else { reply; }
         }
     }
 
@@ -287,9 +279,7 @@ hidden object DigestServer does Exchanging {
     }
 
     // What came: ? without credentials, s with an old nonce, + with the right count, ! refused.
-    seen() is string {
-        seen.value();
-    }
+    seen() is string { seen.value(); }
 }
 
 hidden object DigestTesting {
@@ -303,9 +293,7 @@ hidden object DigestTesting {
         );
     }
 
-    request() is Request {
-        Request(url: "https://example.test/a?b=1");
-    }
+    request() is Request { Request(url: "https://example.test/a?b=1"); }
 }
 
 async test "one challenge serves many requests, and a new nonce is taken at once" {

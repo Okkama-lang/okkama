@@ -30,6 +30,7 @@ COPIED = {
     "language-configuration.json": "language-configuration.json",
     "syntaxes/okkama-template.tmLanguage.json": "syntaxes/okkama-template.tmLanguage.json",
     "template-language-configuration.json": "template-language-configuration.json",
+    "capabilities.code-snippets": "capabilities.code-snippets",
     "icon.png": "icon.png",
     "README.md": "readme.md",
     "CHANGELOG.md": "changelog.md",

@@ -76,14 +76,10 @@ object GettextComment {
     }
 
     // Its parts.
-    cap Comment {
-        kind is GettextCommentKind {
-            kind;
-        }
+    shows Comment {
+        kind is GettextCommentKind { kind; }
 
-        text is string {
-            text;
-        }
+        text is string { text; }
     }
 
     // Its line in a .po file.
@@ -154,48 +150,31 @@ object GettextEntry does Adding<GettextComment, GettextEntry> {
     }
 
     // Its parts.
-    cap Entry {
+    shows Entry {
         // None, or some, also an empty one.
-        context is Maybe<string> {
-            context;
-        }
+        context is Maybe<string> { context; }
 
-        id is string {
-            id;
-        }
+        id is string { id; }
 
         // The form for many in the language of the program; "" for an entry with one text.
-        plural is string {
-            plural;
-        }
+        plural is string { plural; }
 
-        texts is @string {
-            texts;
-        }
+        texts is @string { texts; }
 
-        comments is @GettextComment {
-            comments;
-        }
+        comments is @GettextComment { comments; }
 
         // Whether a program shows it: it is translated and not fuzzy.
-        shown is bool {
-            shown;
-        }
+        shown is bool { shown; }
     }
 
     // The texts of its comments of a kind.
     comments(kind is GettextCommentKind) is @string {
-        comments.filter() -> comment {
-            comment::Comment::kind == kind;
-        }.map() -> comment {
-            comment::Comment::text;
-        };
+        comments.filter() -> comment { comment::Comment::kind == kind; }
+            .map() -> comment { comment::Comment::text; };
     }
 
     // Whether it has the flag name, such as "fuzzy".
-    flagged(name is string) is bool {
-        self.comments(GettextCommentKind.flag).contains(name);
-    }
+    flagged(name is string) is bool { self.comments(GettextCommentKind.flag).contains(name); }
 
     // entry + comment: with one more comment.
     plus(other is GettextComment) is GettextEntry {
@@ -220,9 +199,10 @@ object GettextEntry does Adding<GettextComment, GettextEntry> {
         if plural == "" {
             return head + "msgstr " + PoQuoted(texts[0]).string() + "\n";
         }
-        let forms is @string = (0..texts.size()).map() -> index {
-            "msgstr[" + index.string() + "] " + PoQuoted(texts[index]).string() + "\n";
-        };
+        let forms is @string = (0..texts.size())
+            .map() -> index {
+                "msgstr[" + index.string() + "] " + PoQuoted(texts[index]).string() + "\n";
+            };
         head + "msgid_plural " + PoQuoted(plural).string() + "\n" + forms.join("");
     }
 }
@@ -261,14 +241,10 @@ object GettextCatalog does Translating, Adding<GettextEntry, GettextCatalog> {
     }
 
     // All entries in the order of the file, also that of the header, whose id is "".
-    items() is @GettextEntry {
-        entries;
-    }
+    items() is @GettextEntry { entries; }
 
     // The comments after the last entry; entries that the program no longer has are here.
-    ending() is @GettextComment {
-        ending;
-    }
+    ending() is @GettextComment { ending; }
 
     // A field of the header, such as "Language"; letter case does not matter.
     header(name is string) is Maybe<string> {
@@ -316,9 +292,7 @@ object GettextCatalog does Translating, Adding<GettextEntry, GettextCatalog> {
                         }
                         Maybe<string>.none;
                     }
-                    case _ {
-                        throw TranslationError.uncounted(id, context);
-                    }
+                    case _ { throw TranslationError.uncounted(id, context); }
                 }
             }
             case _: Maybe<string>.none;
@@ -341,18 +315,14 @@ object GettextCatalog does Translating, Adding<GettextEntry, GettextCatalog> {
 
     // The .po file as text, to be written in the charset that its header names.
     string() is string {
-        let texts is @string = entries.map() -> entry {
-            entry.string();
-        };
+        let texts is @string = entries.map() -> entry { entry.string(); };
         let tail = PoComments(ending).string();
         (if tail == "": texts else: texts + [tail]).join("\n");
     }
 
     // The .mo file, with the translations that are to be shown, in the charset that the header names.
     mo() is @byte {
-        let shown = entries.filter() -> entry {
-            entry::Entry::shown;
-        };
+        let shown = entries.filter() -> entry { entry::Entry::shown; };
         MoBytes(shown, Charset(GettextCharset(self.head()).name())).bytes();
     }
 
@@ -588,13 +558,9 @@ hidden object PoReading {
         texts = Atomic(@string());
     }
 
-    entries() is @GettextEntry {
-        entries.value();
-    }
+    entries() is @GettextEntry { entries.value(); }
 
-    comments() is @GettextComment {
-        comments.value();
-    }
+    comments() is @GettextComment { comments.value(); }
 
     // Takes a line, without space at its ends and not empty, of a number.
     read(origin is string, number is int) is void {
@@ -646,27 +612,19 @@ hidden object PoReading {
         texts.replace([]);
     }
 
-    hidden wrong(reason is string) is GettextError {
-        GettextError.po(line.value(), reason);
-    }
+    hidden wrong(reason is string) is GettextError { GettextError.po(line.value(), reason); }
 
     // Puts the text of the field in its place.
     hidden close() is void {
         let value = text.value().string(charset.value(), begin.value());
         match field.value() {
-            case "msgctxt" {
-                context.replace(Maybe.some(value));
-            }
-            case "msgid" {
-                id.replace(Maybe.some(value));
-            }
+            case "msgctxt" { context.replace(Maybe.some(value)); }
+            case "msgid" { id.replace(Maybe.some(value)); }
             case "msgid_plural" {
                 confirm value != "" else throw self.wrong("an empty msgid_plural");
                 plural.replace(value);
             }
-            case _ {
-                texts.replace(texts.value() + [value]);
-            }
+            case _ { texts.replace(texts.value() + [value]); }
         }
     }
 
@@ -736,11 +694,9 @@ hidden object PoReading {
             case "|": [GettextComment(GettextCommentKind.previous, shown)];
             case "~": [GettextComment(GettextCommentKind.obsolete, shown)];
             case ",", "=" {
-                shown.split(",").filter() -> flag {
-                    flag.trim() != "";
-                }.map() -> flag {
-                    GettextComment(GettextCommentKind.flag, flag.trim());
-                };
+                shown.split(",")
+                    .filter() -> flag { flag.trim() != ""; }
+                    .map() -> flag { GettextComment(GettextCommentKind.flag, flag.trim()); };
             }
             case _: [GettextComment(
                 GettextCommentKind.translator,
@@ -765,12 +721,8 @@ hidden object PoReading {
             return self.unescaped(inner);
         }
         let parts is @PoText = RegexMatches(origin, Regex("\"((?:[^\"\\\\]|\\\\.)*)\""))
-            .map() -> part {
-                self.unescaped(part.capture(1).text());
-            };
-        parts.reduce(PoText("")) -> whole, part {
-            whole.joined(part, charset.value());
-        };
+            .map() -> part { self.unescaped(part.capture(1).text()); };
+        parts.reduce(PoText("")) -> whole, part { whole.joined(part, charset.value()); };
     }
 
     hidden unescaped(origin is string) is PoText {
@@ -791,10 +743,11 @@ hidden object PoReading {
             else {
                 plain.replace(part == "");
                 whole.replace(
-                    whole.value().joined(
-                        if part == "": PoText("\\") else: self.escape(part),
-                        charset.value()
-                    )
+                    whole.value()
+                        .joined(
+                            if part == "": PoText("\\") else: self.escape(part),
+                            charset.value()
+                        )
                 );
             }
         }
@@ -858,13 +811,9 @@ hidden object PoText {
         ) else: PoText(text + other.text());
     }
 
-    encoded() is bool {
-        encoded;
-    }
+    encoded() is bool { encoded; }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
     bytes(charset is string) is @byte {
         if encoded: bytes else: Charset(charset).encoded(text);
@@ -894,9 +843,7 @@ hidden object MoFile {
     }
 
     // Whether it is one.
-    valid() is bool {
-        bytes.size() >= 4 && self.word(0) == 2500072158;
-    }
+    valid() is bool { bytes.size() >= 4 && self.word(0) == 2500072158; }
 
     entries() is @GettextEntry {
         confirm (self.word(4) >> 16) < 2 else throw GettextError.mo(4, "an unknown version");
@@ -985,18 +932,14 @@ hidden object MoBytes {
                 Latin1Decoded(self.id(entry)).string();
             }
         );
-        let ids is @@byte = sorted.map() -> entry {
-            self.id(entry);
-        };
+        let ids is @@byte = sorted.map() -> entry { self.id(entry); };
         let texts is @@byte = sorted.map() -> entry {
             charset.encoded(entry::Entry::texts.join("\u{0}"));
         };
         let count = ids.size();
         let start = 28 + count * 16;
         let head = [2500072158, 0, count, 28, 28 + count * 8, 0, start]
-            .reduce(@byte()) -> bytes, number {
-                bytes + self.word(number);
-            };
+            .reduce(@byte()) -> bytes, number { bytes + self.word(number); };
         let all = ids + texts;
         let offset = Cell(start);
         let table = all.reduce(head) -> bytes, string {
@@ -1004,9 +947,7 @@ hidden object MoBytes {
             offset.replace(at + string.size() + 1);
             bytes + self.word(string.size()) + self.word(at);
         };
-        all.reduce(table) -> bytes, string {
-            bytes + string + [byte(0)];
-        };
+        all.reduce(table) -> bytes, string { bytes + string + [byte(0)]; };
     }
 
     hidden id(entry is GettextEntry) is @byte {
@@ -1036,13 +977,12 @@ object GettextPluralRule {
         confirm self.size > 0 else throw GettextError.rule("a language has one form or more");
         value = GettextFormula(
             fields[1].slice((fields[1].find("=") else 0) + 1, fields[1].length())
-        ).value();
+        )
+            .value();
     }
 
     // How many forms.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // The number of the form for count, from 0. InvalidArgument for a count below 0 or above 64 bits; GettextError.rule when the rule
     // divides by zero or gives a form that there is not.
@@ -1063,17 +1003,11 @@ hidden object GettextTerm {
 
     GettextTerm(:value, :after, :height);
 
-    value() is (int) is int {
-        value;
-    }
+    value() is (int) is int { value; }
 
-    after() is int {
-        after;
-    }
+    after() is int { after; }
 
-    height() is int {
-        height;
-    }
+    height() is int { height; }
 }
 
 // The formula of a rule.
@@ -1084,9 +1018,7 @@ hidden object GettextFormula {
     GettextFormula(text is string) {
         self.text = text;
         words = RegexMatches(text, Regex("[0-9]+|n|[=!<>]=|&&|\\|\\||[-+*/%<>!?:()]"))
-            .map() -> word {
-                word.text();
-            };
+            .map() -> word { word.text(); };
     }
 
     // What it gives for n.
@@ -1301,17 +1233,13 @@ hidden object GettextTesting {
     }
 
     // The first translation of a .po file.
-    text(po is string) is string {
-        GettextCatalog(po).items()[0]::Entry::texts[0];
-    }
+    text(po is string) is string { GettextCatalog(po).items()[0]::Entry::texts[0]; }
 
     // The bytes of a .mo file of big-endian words, the last of them its strings.
     words(numbers is ...int) is @byte {
         let all is @int = numbers...;
         let empty is @byte = [];
-        all.reduce(empty) -> bytes, number {
-            bytes + IntegerBytes(number, 4).bytes();
-        };
+        all.reduce(empty) -> bytes, number { bytes + IntegerBytes(number, 4).bytes(); };
     }
 
     // What the rule gives for count, or why it does not.
@@ -1336,9 +1264,7 @@ test "a catalog shows what is translated and not fuzzy" {
     test.ok(
         !russian.has("Close") && !russian.has("Save") && !russian.has("") && !russian.has("Print")
     );
-    let texts is @string = [1, 2, 5, 21].map() -> count {
-        russian.maybe("letter", count) else "";
-    };
+    let texts is @string = [1, 2, 5, 21].map() -> count { russian.maybe("letter", count) else ""; };
     test.is(texts, ["письмо", "письма", "писем", "письмо"]);
     test.throws(TranslationError) {
         russian.maybe("letter");
@@ -1426,7 +1352,8 @@ test "a context may be there and empty" {
 test "a .po file is read with its escapes, spaces and ends of lines" {
     let entry = GettextCatalog(
         "\u{feff}# translator\r\n#. extracted\r\n#, fuzzy, , c-format\r\n#= no-wrap\r\n\tmsgctxt \"меню\"\r\nmsgid \"é\" \"\\\"\\\\\"\r\n\"中\"\r\nmsgstr \"\\a\\b\\f\\n\\r\\t\\v\\'\\?\\101\\x42\"\r\n"
-    ).items()[0];
+    )
+        .items()[0];
     test.is(entry::Entry::context, Maybe.some("меню"));
     test.is(entry::Entry::id, "é\"\\中");
     test.is(entry::Entry::texts, ["\u{7}\u{8}\u{c}\n\r\t\u{b}'?AB"]);
@@ -1531,9 +1458,7 @@ test "a .mo file has what is to be shown" {
     let bytes = russian.mo();
     test.is(bytes.slice(0, 4), [byte(222), byte(18), byte(4), byte(149)]);
     let read = GettextCatalog(bytes);
-    let ids is @string = read.items().map() -> entry {
-        entry::Entry::id;
-    };
+    let ids is @string = read.items().map() -> entry { entry::Entry::id; };
     test.is(ids, ["", "letter", "Open"]);
     test.is(read.header("Language"), Maybe.some("ru"));
     test.is(read.maybe("Open", "menu"), Maybe.some("Открыть"));
@@ -1576,9 +1501,7 @@ test "a .mo file that is cut or points outside is refused" {
 
 test "a rule of plurals is that of C" {
     let forms = (rule is string, counts is @int) is @string {
-        counts.map() -> count {
-            GettextTesting().form(rule, count);
-        };
+        counts.map() -> count { GettextTesting().form(rule, count); };
     };
     let russian = "nplurals=3; plural=n%10==1&&n%100!=11?0:n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?1:2;";
     test.is(

@@ -29,24 +29,16 @@ object TerminalScreen {
     }
 
     // Clears region.
-    clear(region is ClearRegion) is void {
-        origin.clear(region);
-    }
+    clear(region is ClearRegion) is void { origin.clear(region); }
 
     // Moves the cursor to row and column, from 1.
-    move(row is int, column is int) is void {
-        origin.move(row, column);
-    }
+    move(row is int, column is int) is void { origin.move(row, column); }
 
     // Shows or hides the cursor.
-    display_cursor(visible is bool) is void {
-        origin.display_cursor(visible);
-    }
+    display_cursor(visible is bool) is void { origin.display_cursor(visible); }
 
     // Switches to the alternate screen, or back.
-    use_alternate_screen(enabled is bool) is void {
-        origin.use_alternate_screen(enabled);
-    }
+    use_alternate_screen(enabled is bool) is void { origin.use_alternate_screen(enabled); }
 }
 
 // Something that carries out screen operations.
@@ -105,14 +97,10 @@ object TerminalResizeReader does TerminalResizeReading {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        terminal_resize_closed(state);
-    }
+    closed() is bool { terminal_resize_closed(state); }
 
     // Stops listening.
-    close() is void {
-        terminal_resize_close(state);
-    }
+    close() is void { terminal_resize_close(state); }
 }
 
 // The size changes of a terminal.
@@ -191,21 +179,13 @@ hidden object RecordedScreen does TerminalScreenApplying {
         self.record("move " + row.string() + "," + column.string());
     }
 
-    display_cursor(visible is bool) is void {
-        self.record("cursor " + visible.string());
-    }
+    display_cursor(visible is bool) is void { self.record("cursor " + visible.string()); }
 
-    use_alternate_screen(enabled is bool) is void {
-        self.record("alternate " + enabled.string());
-    }
+    use_alternate_screen(enabled is bool) is void { self.record("alternate " + enabled.string()); }
 
-    calls() is @string {
-        calls.value();
-    }
+    calls() is @string { calls.value(); }
 
-    hidden record(call is string) is void {
-        calls.replace(calls.value() + [call]);
-    }
+    hidden record(call is string) is void { calls.replace(calls.value() + [call]); }
 }
 
 hidden object ScriptedResizes does TerminalResizeOpening, TerminalResizeReading {
@@ -217,9 +197,7 @@ hidden object ScriptedResizes does TerminalResizeOpening, TerminalResizeReading 
         finished = Atomic(false);
     }
 
-    async resizes() is TerminalResizeReading {
-        self;
-    }
+    async resizes() is TerminalResizeReading { self; }
 
     async size() is TerminalSize {
         let current = sizes.value().first();
@@ -227,13 +205,9 @@ hidden object ScriptedResizes does TerminalResizeOpening, TerminalResizeReading 
         current;
     }
 
-    closed() is bool {
-        finished.value();
-    }
+    closed() is bool { finished.value(); }
 
-    close() is void {
-        finished.replace(true);
-    }
+    close() is void { finished.replace(true); }
 }
 
 test "a screen passes its commands to the terminal" {

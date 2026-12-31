@@ -12,7 +12,5 @@ object CldrDayPeriods {
 
     // Period, start and end tick, and exactness per rule; empty for an
     // unknown tag.
-    rules(tag is string) is @string {
-        cldr_fields("dates.periods", tag);
-    }
+    rules(tag is string) is @string { cldr_fields("dates.periods", tag); }
 }

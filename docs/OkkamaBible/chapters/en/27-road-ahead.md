@@ -94,7 +94,7 @@ takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
 enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
 (#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
 `let … else` handle absence (#1604, #1605); an action forwards to a field
-with `uses` (#1586); and regexes became part of the language, checked by the
+with `uses` (#1586, now `by` in 0.13); and regexes became part of the language, checked by the
 compiler (#1546). Each is a shorter way to write what was already possible;
 Chapter 9 and Sections 6.11 and 16.3 describe them.
 
@@ -139,8 +139,9 @@ work the new entity would do that nothing present can.
 
 **A shorthand for data objects.** Chapter 3 conceded that some objects are
 just data: a point, a date, a row from a database. For them, an action per
-field is boilerplate, and a declaration that generated the constructor and
-the accessors would remove it. Against it stands the rule it would bend.
+field is boilerplate. The automatic constructor (§12.3) already accepts
+fields by name. Generating accessors too would remove that boilerplate,
+but it would also change a rule.
 The manifesto makes "an object answers questions about itself" the default
 and "an object hands out its fields" a decision written in the object; a
 record syntax would turn that around for every object declared with it, and

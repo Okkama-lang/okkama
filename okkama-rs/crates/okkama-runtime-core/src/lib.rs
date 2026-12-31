@@ -8,6 +8,7 @@ pub mod checksum;
 pub mod data;
 pub mod failure;
 pub mod float;
+pub mod interpolation;
 pub mod rat;
 pub mod heap;
 #[cfg(feature = "host")]

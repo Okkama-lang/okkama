@@ -145,9 +145,7 @@ hidden object DecodedRun {
         self.end = end;
     }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
     // With a word after the text between it and the last one.
     followed(
@@ -191,12 +189,7 @@ test "text goes into words and comes back" {
     let long = "Длинная строка заголовка с кириллицей и emoji 😀 чтобы разбиться на слова";
     let words = EncodedWord(long).string();
     test.ok(words.split(" ").size() > 2);
-    test.is(
-        words.split(" ").filter() -> word {
-            word.length() > 75;
-        }.size(),
-        0
-    );
+    test.is(words.split(" ").filter() -> word { word.length() > 75; }.size(), 0);
     test.is(DecodedWords(words).string(), long);
     test.is(DecodedWords(words.replace(" ", "\r\n ")).string(), long);
     test.throws(MimeError) {

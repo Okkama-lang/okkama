@@ -216,11 +216,8 @@ impl Checker<'_, '_> {
             }).collect::<Vec<_>>().join(", ");
             let result = method.result.as_ref().map_or_else(|| "void".into(), |ty| self.type_name(ty));
             let signature = format!("{owner}.{}(=> {}{}{}) is {result}", name.text, value.source(self.reg), if parameters.is_empty() { "" } else { ", " }, parameters);
-            let named = args.iter().filter(|arg| arg.name.is_some()).count();
-            if named != 0 && named != args.len() {
-                let arg = args.iter().find(|arg| arg.name.is_some() != args[0].name.is_some()).unwrap();
-                let at = arg.name.as_ref().map_or(arg.value.span, |name| name.span);
-                self.error(at, format!("A call cannot mix positional and named arguments; selected {signature}"));
+            if let Some(arg) = args.iter().skip_while(|arg| arg.name.is_none()).find(|arg| arg.name.is_none()) {
+                self.error(arg.span, format!("Positional argument after a named argument; selected {signature}"));
                 return Self::poisoned(span);
             }
             let selected = ast::Name { text: method.name.clone(), span: name.span };

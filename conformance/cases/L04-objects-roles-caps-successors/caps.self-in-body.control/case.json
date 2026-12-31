@@ -29,7 +29,7 @@
   "spec_refs": [
     "docs/agents/language.md#3.13",
     "docs/OkkamaBible/chapters/en/12-objects.md#12.8",
-    "docs/OkkamaBible/chapters/en/a-grammar.md#caps"
+    "docs/OkkamaBible/chapters/en/a-grammar.md#views"
   ],
   "budget": {
     "timeout_s": 30

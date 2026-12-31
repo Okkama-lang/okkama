@@ -89,31 +89,19 @@ object ServerEvent {
     }
 
     // The data as JSON.
-    json() is Json {
-        ParsedJson(data).root();
-    }
+    json() is Json { ParsedJson(data).root(); }
 
     // The parts. An event that was read has in id the last one the stream gave, "" before the first.
-    cap Event {
-        data is string {
-            data;
-        }
+    shows Event {
+        data is string { data; }
 
-        event is string {
-            event;
-        }
+        event is string { event; }
 
-        id is string {
-            id;
-        }
+        id is string { id; }
 
-        comment is string {
-            comment;
-        }
+        comment is string { comment; }
 
-        retry is Maybe<Duration> {
-            retry;
-        }
+        retry is Maybe<Duration> { retry; }
     }
 }
 
@@ -132,9 +120,7 @@ hidden object ServerEventFields {
         self.event = if event == "": "message" else: event;
     }
 
-    event() is string {
-        event;
-    }
+    event() is string { event; }
 }
 
 // An event as the stream has it.
@@ -154,12 +140,10 @@ hidden object ServerEventWire {
                 (wait::Span::seconds * 1000.rat()).numerator().string() + "\n";
             case _: "";
         };
-        Utf8Encoded(
-            (if comment == "": "" else: ": " + comment + "\n") +
-                (if event == "message": "" else: "event: " + event + "\n") +
-                (if id == "": "" else: "id: " + id + "\n") + retry + "data: " + self.data() +
-                "\n\n"
-        ).bytes();
+        Utf8Encoded((if comment == "": "" else: ": " + comment + "\n") +
+            (if event == "message": "" else: "event: " + event + "\n") +
+            (if id == "": "" else: "id: " + id + "\n") + retry + "data: " + self.data() +
+            "\n\n").bytes();
     }
 
     hidden data() is string {
@@ -219,9 +203,7 @@ object EventStream does Answering, Responding {
     }
 
     // None: HTTP goes on after it.
-    upgrading() is Maybe<Upgrading> {
-        Maybe<Upgrading>.none;
-    }
+    upgrading() is Maybe<Upgrading> { Maybe<Upgrading>.none; }
 }
 
 hidden object EventStreamBody does BodyOpening, Content {
@@ -237,25 +219,15 @@ hidden object EventStreamBody does BodyOpening, Content {
         opened = Atomic(false);
     }
 
-    media_type() is string {
-        "text/event-stream; charset=utf-8";
-    }
+    media_type() is string { "text/event-stream; charset=utf-8"; }
 
-    opening() is BodyOpening {
-        self;
-    }
+    opening() is BodyOpening { self; }
 
-    length() is Maybe<int> {
-        Maybe<int>.none;
-    }
+    length() is Maybe<int> { Maybe<int>.none; }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true)
@@ -341,9 +313,7 @@ hidden object EventStreamReading does BodyReading {
         Headers();
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     close() is void {
         if !stopped.ready() {
@@ -396,13 +366,9 @@ hidden object ServerEventParsing {
         retry = Atomic(Maybe<Duration>.none);
     }
 
-    last_id() is string {
-        last_id.value();
-    }
+    last_id() is string { last_id.value(); }
 
-    retry() is Maybe<Duration> {
-        retry.value();
-    }
+    retry() is Maybe<Duration> { retry.value(); }
 
     // Takes what was read; event() has given all events of the read before.
     read(chunk is @byte) is void {
@@ -483,12 +449,8 @@ hidden object ServerEventParsing {
         let rest = if colon < text.length(): text.slice(colon + 1, text.length()) else: "";
         let value = if rest.starts_with(" "): rest.slice(1, rest.length()) else: rest;
         match text.slice(0, colon) {
-            case "data" {
-                data.replace(data.value() + [value]);
-            }
-            case "event" {
-                type.replace(value);
-            }
+            case "data" { data.replace(data.value() + [value]); }
+            case "event" { type.replace(value); }
             case "id" {
                 if !value.contains("\u{0}") {
                     id.replace(value);
@@ -514,9 +476,7 @@ hidden object ServerEventParsing {
                 retry.replace(told);
                 ServerEvent(data: text, retry: time, event: type.value(), id: id.value());
             }
-            else {
-                ServerEvent(data: text, event: type.value(), id: id.value());
-            }
+            else { ServerEvent(data: text, event: type.value(), id: id.value()); }
         };
         let empty is @string = [];
         data.replace(empty);
@@ -593,19 +553,13 @@ object ServerEvents {
     }
 
     // The id of the last event that came, "" for none: Last-Event-ID of the next connection.
-    last_id() is string {
-        parsing.last_id();
-    }
+    last_id() is string { parsing.last_id(); }
 
     // How long to wait before the next connection, when the server has said it.
-    retry() is Maybe<Duration> {
-        parsing.retry();
-    }
+    retry() is Maybe<Duration> { parsing.retry(); }
 
     // Whether the stream has ended or was closed.
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
     // Stops reading and closes the body.
     close() is void {
@@ -638,9 +592,7 @@ hidden object EventTesting {
         texts.value();
     }
 
-    empty() is @string {
-        [];
-    }
+    empty() is @string { []; }
 
     // What a stream of these events writes.
     async written(events is ...ServerEvent) is string {
@@ -683,17 +635,11 @@ hidden object PiecesReading does BodyReading {
         origin.slice(start, end);
     }
 
-    trailers() is Headers {
-        Headers();
-    }
+    trailers() is Headers { Headers(); }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 async test "an event is written with the fields it has" {
@@ -851,7 +797,8 @@ test "a stream keeps its type" {
         EventStream(
             events: channel.receiving(),
             headers: Headers(Header(name: "Content-Type", value: "text/html"))
-        ).response();
+        )
+            .response();
     };
     test.throws(InvalidArgument) {
         EventStream(events: channel.receiving(), heartbeat: Duration(seconds: 0.rat()));
@@ -872,12 +819,7 @@ async test "a quiet stream sends an empty comment, and no event is lost to it" {
     for await ServerEvents(input) -> event {
         texts.replace(texts.value() + [event::Event::data]);
     }
-    test.is(
-        texts.value(),
-        (0..20).map() -> index {
-            index.string();
-        }
-    );
+    test.is(texts.value(), (0..20).map() -> index { index.string(); });
     await sender.wait();
 }
 

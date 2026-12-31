@@ -9,6 +9,9 @@ binary (`okkama-rs/crates/okkama-cli/src/agents/idioms.rs`). Every view is read 
 | from the worked example to `Related` | this repository | `okkama agents idioms OI-NNN` |
 | below the marker line | the catalogue, byte for byte | the same page, under `Accepted text` |
 
+The catalogue quotation retains its original wording. Its older term `cap` for a representation means a **view**
+in this toolchain. An object declares a view with `shows`.
+
 The guidance is derived advice and may not add rules: the accepted text wins, and the rules of the language are in
 `../language.md`. Its examples are written for these records; `../check.py` compiles and runs them.
 

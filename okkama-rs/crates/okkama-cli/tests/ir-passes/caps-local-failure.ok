@@ -11,7 +11,7 @@ object Pair {
         ^right = right - 1;
     }
 
-    cap View {
+    shows View {
         left is int {
             left
         }

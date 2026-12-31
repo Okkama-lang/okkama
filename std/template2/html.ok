@@ -31,34 +31,22 @@ object FilterInput {
     FilterInput();
 
     // Strings keep their original contents.
-    string(value is string) is string {
-        value;
-    }
+    string(value is string) is string { value; }
 
     // The ordinary textual spelling of int.
-    string(value is int) is string {
-        value.string();
-    }
+    string(value is int) is string { value.string(); }
 
     // The ordinary textual spelling of float.
-    string(value is float) is string {
-        value.string();
-    }
+    string(value is float) is string { value.string(); }
 
     // The ordinary textual spelling of rat.
-    string(value is rat) is string {
-        value.string();
-    }
+    string(value is rat) is string { value.string(); }
 
     // The ordinary textual spelling of bool.
-    string(value is bool) is string {
-        value.string();
-    }
+    string(value is bool) is string { value.string(); }
 
     // The ordinary textual spelling of char.
-    string(value is char) is string {
-        value.string();
-    }
+    string(value is char) is string { value.string(); }
 }
 
 // A role-checked invocation used by generated code. Built-ins are validated
@@ -83,9 +71,7 @@ object FilterCall {
 
     // Validates once; generated templates call this on their first rendering,
     // before the body, even for an invocation in a branch that is not selected.
-    validate() is void {
-        self.validated();
-    }
+    validate() is void { self.validated(); }
 
     // Applies the pure transformation after the cached argument validation.
     apply(value is string) is string {
@@ -103,9 +89,7 @@ object HtmlOut {
     HtmlOut(:destination);
 
     // Escapes every HTML-sensitive scalar, including both quotes.
-    text(value is string) is void {
-        destination.write(EscapedHtml(value).string());
-    }
+    text(value is string) is void { destination.write(EscapedHtml(value).string()); }
 
     // Writes explicitly trusted markup.
     text(value is Html) is void {
@@ -115,166 +99,102 @@ object HtmlOut {
     }
 
     // Streams explicitly trusted markup.
-    text(value is HtmlRendering) is void {
-        value.write(destination);
-    }
+    text(value is HtmlRendering) is void { value.write(destination); }
 
     // Writes an explicitly raw string.
-    raw(value is string) is void {
-        destination.write(value);
-    }
+    raw(value is string) is void { destination.write(value); }
 
     // Uniform HTML output for int.
-    text(value is int) is void {
-        self.text(FilterInput().string(value));
-    }
+    text(value is int) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for float.
-    text(value is float) is void {
-        self.text(FilterInput().string(value));
-    }
+    text(value is float) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for rat.
-    text(value is rat) is void {
-        self.text(FilterInput().string(value));
-    }
+    text(value is rat) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for bool.
-    text(value is bool) is void {
-        self.text(FilterInput().string(value));
-    }
+    text(value is bool) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for char.
-    text(value is char) is void {
-        self.text(FilterInput().string(value));
-    }
+    text(value is char) is void { self.text(FilterInput().string(value)); }
 
     // Raw output for Html.
-    raw(value is Html) is void {
-        self.text(value);
-    }
+    raw(value is Html) is void { self.text(value); }
 
     // Raw output for HtmlRendering.
-    raw(value is HtmlRendering) is void {
-        self.text(value);
-    }
+    raw(value is HtmlRendering) is void { self.text(value); }
 
     // Raw output for int.
-    raw(value is int) is void {
-        self.raw(FilterInput().string(value));
-    }
+    raw(value is int) is void { self.raw(FilterInput().string(value)); }
 
     // Raw output for float.
-    raw(value is float) is void {
-        self.raw(FilterInput().string(value));
-    }
+    raw(value is float) is void { self.raw(FilterInput().string(value)); }
 
     // Raw output for rat.
-    raw(value is rat) is void {
-        self.raw(FilterInput().string(value));
-    }
+    raw(value is rat) is void { self.raw(FilterInput().string(value)); }
 
     // Raw output for bool.
-    raw(value is bool) is void {
-        self.raw(FilterInput().string(value));
-    }
+    raw(value is bool) is void { self.raw(FilterInput().string(value)); }
 
     // Raw output for char.
-    raw(value is char) is void {
-        self.raw(FilterInput().string(value));
-    }
+    raw(value is char) is void { self.raw(FilterInput().string(value)); }
 
     // Uniform HTML output for string.
-    attribute(value is string) is void {
-        self.text(value);
-    }
+    attribute(value is string) is void { self.text(value); }
 
     // Uniform HTML output for Html.
-    attribute(value is Html) is void {
-        self.text(value);
-    }
+    attribute(value is Html) is void { self.text(value); }
 
     // Uniform HTML output for HtmlRendering.
-    attribute(value is HtmlRendering) is void {
-        self.text(value);
-    }
+    attribute(value is HtmlRendering) is void { self.text(value); }
 
     // Uniform HTML output for int.
-    attribute(value is int) is void {
-        self.text(FilterInput().string(value));
-    }
+    attribute(value is int) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for float.
-    attribute(value is float) is void {
-        self.text(FilterInput().string(value));
-    }
+    attribute(value is float) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for rat.
-    attribute(value is rat) is void {
-        self.text(FilterInput().string(value));
-    }
+    attribute(value is rat) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for bool.
-    attribute(value is bool) is void {
-        self.text(FilterInput().string(value));
-    }
+    attribute(value is bool) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for char.
-    attribute(value is char) is void {
-        self.text(FilterInput().string(value));
-    }
+    attribute(value is char) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for string.
-    rcdata(value is string) is void {
-        self.text(value);
-    }
+    rcdata(value is string) is void { self.text(value); }
 
     // Uniform HTML output for Html.
-    rcdata(value is Html) is void {
-        self.text(value);
-    }
+    rcdata(value is Html) is void { self.text(value); }
 
     // Uniform HTML output for HtmlRendering.
-    rcdata(value is HtmlRendering) is void {
-        self.text(value);
-    }
+    rcdata(value is HtmlRendering) is void { self.text(value); }
 
     // Uniform HTML output for int.
-    rcdata(value is int) is void {
-        self.text(FilterInput().string(value));
-    }
+    rcdata(value is int) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for float.
-    rcdata(value is float) is void {
-        self.text(FilterInput().string(value));
-    }
+    rcdata(value is float) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for rat.
-    rcdata(value is rat) is void {
-        self.text(FilterInput().string(value));
-    }
+    rcdata(value is rat) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for bool.
-    rcdata(value is bool) is void {
-        self.text(FilterInput().string(value));
-    }
+    rcdata(value is bool) is void { self.text(FilterInput().string(value)); }
 
     // Uniform HTML output for char.
-    rcdata(value is char) is void {
-        self.text(FilterInput().string(value));
-    }
+    rcdata(value is char) is void { self.text(FilterInput().string(value)); }
 }
 
 hidden object Sample does HtmlRendering {
     Sample();
 
-    write(destination is WritingText) is void {
-        destination.write("<b>partial</b>");
-    }
+    write(destination is WritingText) is void { destination.write("<b>partial</b>"); }
 
-    html() is Html {
-        Html.trusted("<b>partial</b>");
-    }
+    html() is Html { Html.trusted("<b>partial</b>"); }
 }
 
 test "uniform escaping and trusted overloads work in every place" {
@@ -337,9 +257,7 @@ hidden object CountingFilter does TemplateFilter {
 
     CountingFilter(:validations, :applications);
 
-    name() is string {
-        "counting";
-    }
+    name() is string { "counting"; }
 
     validate(arguments is @string) is void {
         validations.replace(validations.value() + 1);

@@ -140,7 +140,7 @@ impl Parser<'_> {
             span: start.to(end),
         };
         if self.eat(TokenKind::DoubleColon) {
-            let name = self.consume_name("Expect cap name after \"::\".")?;
+            let name = self.consume_name("Expect view name after \"::\".")?;
             let span = ty.span.to(name.span);
             ty = TypeExpr {
                 kind: TypeKind::Nested {

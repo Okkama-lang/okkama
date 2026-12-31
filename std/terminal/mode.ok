@@ -36,9 +36,7 @@ object AppliedTerminalMode {
     }
 
     // Applies it.
-    lease() is TerminalModeLease {
-        origin.apply(mode);
-    }
+    lease() is TerminalModeLease { origin.apply(mode); }
 }
 
 // A mode in effect.
@@ -49,18 +47,10 @@ object TerminalModeLease does Closing {
     // mode on origin.
     TerminalModeLease(origin is TerminalState, mode is TerminalMode) {
         let code = match mode {
-            case TerminalMode.cooked {
-                0;
-            }
-            case TerminalMode.cbreak {
-                1;
-            }
-            case TerminalMode.raw {
-                2;
-            }
-            case TerminalMode.secret {
-                3;
-            }
+            case TerminalMode.cooked { 0; }
+            case TerminalMode.cbreak { 1; }
+            case TerminalMode.raw { 2; }
+            case TerminalMode.secret { 3; }
         };
         state = try {
             terminal_mode_open(origin, code);
@@ -72,14 +62,10 @@ object TerminalModeLease does Closing {
     }
 
     // The mode.
-    mode() is TerminalMode {
-        mode;
-    }
+    mode() is TerminalMode { mode; }
 
     // Whether it was closed.
-    closed() is bool {
-        terminal_mode_closed(state);
-    }
+    closed() is bool { terminal_mode_closed(state); }
 
     // Restores the previous mode.
     close() is void {

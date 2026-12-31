@@ -8,12 +8,12 @@ object Bottle {
     has opened is bool = false;
     has sips is int = 0;
     Bottle() {}
-    open() is ^Bottle {
+    open() is ^Self {
         confirm !opened else throw AlreadyOpen.already_open;
         ^opened = true;
     }
     sip() is ^Bottle {
-        ^sips = sips + 1;
+        ^sips += 1;
     }
     state() is string { (if opened { "open"; } else { "closed"; }) + "/" + sips.string(); }
 }

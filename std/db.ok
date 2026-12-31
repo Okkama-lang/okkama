@@ -164,9 +164,7 @@ object DbNull does DbValue {
     DbNull();
 
     // DbCell.null_value.
-    cell() is DbCell {
-        DbCell.null_value;
-    }
+    cell() is DbCell { DbCell.null_value; }
 }
 
 // A boolean; SQLite stores 0 or 1.
@@ -187,9 +185,7 @@ object DbBoolean does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // An integer. SQLite takes 64 bits, PostgreSQL what the column holds.
@@ -210,9 +206,7 @@ object DbInteger does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // A float.
@@ -233,9 +227,7 @@ object DbFloating does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // An exact decimal. SQLite has none and stores the text, so the column should
@@ -257,9 +249,7 @@ object DbDecimal does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // A text.
@@ -280,9 +270,7 @@ object DbText does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // Bytes: a BLOB, a bytea.
@@ -303,9 +291,7 @@ object DbBytes does DbValue {
     }
 
     // What is stored.
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // A value read from a row, ready to be bound again.
@@ -314,9 +300,7 @@ hidden object DbStored does DbValue {
 
     DbStored(:cell);
 
-    cell() is DbCell {
-        cell;
-    }
+    cell() is DbCell { cell; }
 }
 
 // SQL and the values bound to its placeholders, to run more than once or to
@@ -338,21 +322,15 @@ object Statement {
         let given = values...;
         confirm given.size() <= 1024 else throw DbError.over_limit(1024, "values");
         self.text = text;
-        let cells is @DbCell = given.map() -> value {
-            value.cell();
-        };
+        let cells is @DbCell = given.map() -> value { value.cell(); };
         self.cells = cells;
     }
 
     // The SQL and what is bound to it.
-    cap Parts {
-        text is string {
-            text;
-        }
+    shows Parts {
+        text is string { text; }
 
-        cells is @DbCell {
-            cells;
-        }
+        cells is @DbCell { cells; }
     }
 }
 
@@ -365,9 +343,7 @@ object Execution {
 
     // The rows changed; none for a statement that changes no rows, such as
     // CREATE TABLE.
-    affected() is Maybe<int> {
-        affected;
-    }
+    affected() is Maybe<int> { affected; }
 }
 
 // A column of a result: its index, its name and the type it was declared with
@@ -380,18 +356,12 @@ object Column {
     Column(:index, :name, :declaration);
 
     // What it is.
-    cap Parts {
-        index is int {
-            index;
-        }
+    shows Parts {
+        index is int { index; }
 
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        declaration is string {
-            declaration;
-        }
+        declaration is string { declaration; }
     }
 }
 
@@ -420,23 +390,17 @@ object Row {
     Row(names is @string, values is @DbValue) {
         confirm names.size() == values.size()
             else throw InvalidArgument.because("a row has a value for every column");
-        let declarations is @string = names.map() -> name {
-            "";
-        };
+        let declarations is @string = names.map() -> name { ""; };
         schema = DbSchema(names: names, declarations: declarations);
         page = DbCells(values).page();
         base = 0;
     }
 
     // Its columns.
-    columns() is @Column {
-        DbColumns(schema: schema).columns();
-    }
+    columns() is @Column { DbColumns(schema: schema).columns(); }
 
     // Whether it has the column.
-    has(name is string) is bool {
-        schema.position(name) != -1;
-    }
+    has(name is string) is bool { schema.position(name) != -1; }
 
     // The value of a column, for a `match` on its cell() or to bind it again.
     value(name is string) is DbValue {
@@ -494,9 +458,7 @@ object Row {
     }
 
     // Bytes.
-    bytes(name is string) is @byte {
-        DbReading(page: page, at: self.at(name), name: name).bytes();
-    }
+    bytes(name is string) is @byte { DbReading(page: page, at: self.at(name), name: name).bytes(); }
 
     // A column that may be NULL: its readers give none then.
     maybe(name is string) is DbMaybeReader {
@@ -646,14 +608,10 @@ object DbRows does Closing {
     }
 
     // The columns.
-    columns() is @Column {
-        reading.columns();
-    }
+    columns() is @Column { reading.columns(); }
 
     // Whether it was closed; the end of the rows closes it.
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
     // Stops reading; the connection is free again.
     close() is void {
@@ -739,9 +697,7 @@ object Query {
     }
 
     // The rows one at a time, for `for await`.
-    async rows() is DbRows {
-        DbRows(await origin.reading(statement));
-    }
+    async rows() is DbRows { DbRows(await origin.reading(statement)); }
 }
 
 // What a Query asks for its rows: a connection, a transaction, a pool or a
@@ -861,18 +817,12 @@ object TransactionOptions {
     }
 
     // What was asked for.
-    cap Mode {
-        isolation is Isolation {
-            isolation;
-        }
+    shows Mode {
+        isolation is Isolation { isolation; }
 
-        read_only is bool {
-            read_only;
-        }
+        read_only is bool { read_only; }
 
-        deferrable is bool {
-            deferrable;
-        }
+        deferrable is bool { deferrable; }
     }
 }
 
@@ -935,9 +885,10 @@ hidden object DbColumns {
     columns() is @Column {
         let names = schema::Columns::names;
         let declarations = schema::Columns::declarations;
-        let columns is @Column = (0..names.size()).map() -> index {
-            Column(index: index, name: names[index], declaration: declarations[index]);
-        };
+        let columns is @Column = (0..names.size())
+            .map() -> index {
+                Column(index: index, name: names[index], declaration: declarations[index]);
+            };
         columns;
     }
 }
@@ -957,9 +908,7 @@ hidden object DbPageCell {
             case 3: DbCell.floating(page.float(at));
             case 4: DbCell.decimal(Decimal(page.text(at)));
             case 5: DbCell.text(page.text(at));
-            else {
-                DbCell.bytes(page.bytes(at));
-            }
+            else { DbCell.bytes(page.bytes(at)); }
         };
     }
 }
@@ -969,9 +918,7 @@ hidden object DbCells {
     has cells is @DbCell;
 
     DbCells(values is @DbValue) {
-        let cells is @DbCell = values.map() -> value {
-            value.cell();
-        };
+        let cells is @DbCell = values.map() -> value { value.cell(); };
         self.cells = cells;
     }
 
@@ -997,37 +944,27 @@ hidden object DbCells {
                         0;
                     }
                 }
-                case DbCell.integer(value) {
-                    value;
-                }
-                else {
-                    index;
-                }
+                case DbCell.integer(value) { value; }
+                else { index; }
             }
         };
         let floats is @float = cells.map() -> cell {
             match cell {
                 case DbCell.floating(value): value;
-                else {
-                    0.0;
-                }
+                else { 0.0; }
             };
         };
         let texts is @string = cells.map() -> cell {
             match cell {
                 case DbCell.text(value): value;
                 case DbCell.decimal(value): value.string();
-                else {
-                    "";
-                }
+                else { ""; }
             };
         };
         let blobs is @@byte = cells.map() -> cell {
             match cell {
                 case DbCell.bytes(value): value;
-                else {
-                    @byte();
-                }
+                else { @byte(); }
             };
         };
         DbPage(kinds: kinds, values: values, floats: floats, texts: texts, blobs: blobs);
@@ -1044,28 +981,20 @@ hidden object DbReading {
 
     int() is int {
         match page.kind(at) {
-            case 2 {
-                page.integer(at);
-            }
+            case 2 { page.integer(at); }
             case 4 {
                 let value = Decimal(page.text(at));
                 confirm value.rat().denominator() == 1 else throw self.malformed("int");
                 value.rat().numerator();
             }
-            else {
-                throw self.malformed("int");
-            }
+            else { throw self.malformed("int"); }
         }
     }
 
     decimal() is Decimal {
         match page.kind(at) {
-            case 2 {
-                Decimal(page.integer(at));
-            }
-            case 4 {
-                Decimal(page.text(at));
-            }
+            case 2 { Decimal(page.integer(at)); }
+            case 4 { Decimal(page.text(at)); }
             case 5 {
                 try {
                     Decimal(page.text(at));
@@ -1074,9 +1003,7 @@ hidden object DbReading {
                     throw self.malformed("decimal");
                 }
             }
-            else {
-                throw self.malformed("decimal");
-            }
+            else { throw self.malformed("decimal"); }
         }
     }
 
@@ -1087,12 +1014,8 @@ hidden object DbReading {
                 confirm value.abs() <= 9007199254740992 else throw self.malformed("float");
                 value.float();
             }
-            case 3 {
-                page.float(at);
-            }
-            else {
-                throw self.malformed("float");
-            }
+            case 3 { page.float(at); }
+            else { throw self.malformed("float"); }
         }
     }
 
@@ -1134,18 +1057,19 @@ test "a value binds as its own kind, and none binds NULL" {
         DbText("héllo"),
         DbBytes([1.byte()])
     ];
-    let cells is @DbCell = values.map() -> value {
-        value.cell();
-    };
-    test.is(cells, [
-        DbCell.null_value,
-        DbCell.boolean(true),
-        DbCell.integer(7),
-        DbCell.floating(1.5),
-        DbCell.decimal(Decimal("2.5")),
-        DbCell.text("héllo"),
-        DbCell.bytes([1.byte()])
-    ]);
+    let cells is @DbCell = values.map() -> value { value.cell(); };
+    test.is(
+        cells,
+        [
+            DbCell.null_value,
+            DbCell.boolean(true),
+            DbCell.integer(7),
+            DbCell.floating(1.5),
+            DbCell.decimal(Decimal("2.5")),
+            DbCell.text("héllo"),
+            DbCell.bytes([1.byte()])
+        ]
+    );
     test.is(DbBoolean(Maybe<bool>.none).cell(), DbCell.null_value);
     test.is(DbInteger(Maybe<int>.none).cell(), DbCell.null_value);
     test.is(DbFloating(Maybe<float>.none).cell(), DbCell.null_value);
@@ -1167,9 +1091,7 @@ test "a statement keeps its values apart from its SQL and has limits" {
     test.throws(InvalidArgument) {
         Statement("SELECT 1\u{0}");
     };
-    let many is @DbValue = (0..1025).map() -> index {
-        DbInteger(index);
-    };
+    let many is @DbValue = (0..1025).map() -> index { DbInteger(index); };
     test.throws(DbError) {
         Statement("SELECT 1", many...);
     };
@@ -1260,17 +1182,11 @@ hidden object DbTestBase does DbConnection, DbExecuting, DbRowSource, DbConnecti
         log = Atomic(@string());
     }
 
-    log() is @string {
-        log.value();
-    }
+    log() is @string { log.value(); }
 
-    note(what is string) is void {
-        log.replace(log.value() + [what]);
-    }
+    note(what is string) is void { log.replace(log.value() + [what]); }
 
-    async opened() is DbConnection {
-        self;
-    }
+    async opened() is DbConnection { self; }
 
     async execution(sql is string, values is ...DbValue) is Execution {
         let bound = values...;
@@ -1294,37 +1210,27 @@ hidden object DbTestBase does DbConnection, DbExecuting, DbRowSource, DbConnecti
         self.query(Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     async reading(statement is Statement) is RowReading {
         self.note(statement::Parts::text);
         DbTestRows(base: self, count: count);
     }
 
-    async prepared(sql is string) is PreparedStatement {
-        throw DbError.closed;
-    }
+    async prepared(sql is string) is PreparedStatement { throw DbError.closed; }
 
-    async transaction() is Transaction {
-        await self.transaction(TransactionOptions());
-    }
+    async transaction() is Transaction { await self.transaction(TransactionOptions()); }
 
     async transaction(options is TransactionOptions) is Transaction {
         self.note("begin");
         DbTestChange(self);
     }
 
-    closed() is bool {
-        false;
-    }
+    closed() is bool { false; }
 
     close() is void {}
 
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 }
 
 hidden object DbTestRows does RowReading {
@@ -1347,19 +1253,14 @@ hidden object DbTestRows does RowReading {
             count;
         };
         given.replace(to);
-        let rows is @Row = (from..to).map() -> index {
-            Row(names: ["n"], values: [DbInteger(index + 1)]);
-        };
+        let rows is @Row = (from..to)
+            .map() -> index { Row(names: ["n"], values: [DbInteger(index + 1)]); };
         rows;
     }
 
-    columns() is @Column {
-        [Column(index: 0, name: "n", declaration: "")];
-    }
+    columns() is @Column { [Column(index: 0, name: "n", declaration: "")]; }
 
-    close() is void {
-        base.note("closed");
-    }
+    close() is void { base.note("closed"); }
 }
 
 hidden object DbTestChange does Transaction, DbExecuting, DbRowSource {
@@ -1376,26 +1277,18 @@ hidden object DbTestChange does Transaction, DbExecuting, DbRowSource {
         await base.execution(Statement(sql, bound...));
     }
 
-    async execution(statement is Statement) is Execution {
-        await base.execution(statement);
-    }
+    async execution(statement is Statement) is Execution { await base.execution(statement); }
 
     query(sql is string, values is ...DbValue) is Query {
         let bound = values...;
         self.query(Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
-    async reading(statement is Statement) is RowReading {
-        await base.reading(statement);
-    }
+    async reading(statement is Statement) is RowReading { await base.reading(statement); }
 
-    async prepared(sql is string) is PreparedStatement {
-        await base.prepared(sql);
-    }
+    async prepared(sql is string) is PreparedStatement { await base.prepared(sql); }
 
     async commit() is void {
         open.replace(false);
@@ -1407,9 +1300,7 @@ hidden object DbTestChange does Transaction, DbExecuting, DbRowSource {
         base.note("rollback");
     }
 
-    active() is bool {
-        open.value();
-    }
+    active() is bool { open.value(); }
 }
 
 async test "a query gives one row, a row or none, or every row up to a limit" {

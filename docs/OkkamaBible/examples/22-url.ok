@@ -1,6 +1,6 @@
 module bible/url v1.0.0;
 
-// A URL taken apart through its cap, its query read by name, and a relative
+// A URL taken apart through its view, its query read by name, and a relative
 // reference resolved against it (RFC 3986).
 import "url/value" take ParsedUrl;
 import "url/query" take ParsedQuery;

@@ -58,8 +58,8 @@ still needs to handle retries and concurrent workers.
 ## Objects that own their rules
 
 - **Put the next step in the type.** Each state gives callers only the actions that make sense at that point.
-- **Keep the object, change what callers see.** A role gives a caller the actions it needs; a cap gives it a
-  named view of the data. Neither exposes the object's private fields.
+- **Keep the object, change what callers see.** A role gives a caller the actions it needs; an object shows a
+  named view of its data. Neither exposes the object's private fields.
 - **Leave fewer cases to guesswork.** "Not found" and "couldn't look it up" are different outcomes. Name them
   separately, and the compiler checks that a `match` handles every case.
 

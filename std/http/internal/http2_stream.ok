@@ -100,19 +100,13 @@ object Http2Stream {
     }
 
     // Its number.
-    id() is int {
-        id;
-    }
+    id() is int { id; }
 
     // Fires when bytes, an end, a failure or credit came.
-    changed() is Http2Signal {
-        changed;
-    }
+    changed() is Http2Signal { changed; }
 
     // How much may be sent now; below 0 after the peer made its windows smaller.
-    credit() is int {
-        credit.value();
-    }
+    credit() is int { credit.value(); }
 
     // size bytes less may be sent, or more when it is below 0. False when it is more than a window can be.
     spend(size is int) is bool {
@@ -130,14 +124,10 @@ object Http2Stream {
     }
 
     // The length that it said, or -1.
-    length() is int {
-        declared.value();
-    }
+    length() is int { declared.value(); }
 
     // Whether that head came.
-    headed() is bool {
-        headed.value();
-    }
+    headed() is bool { headed.value(); }
 
     // The bytes of a frame of size came. Http2Fault.stream when they may not.
     data(bytes is @byte, size is int) is void {
@@ -179,14 +169,10 @@ object Http2Stream {
     }
 
     // Whether the peer's side is over.
-    heard() is bool {
-        heard.value();
-    }
+    heard() is bool { heard.value(); }
 
     // The fields after the body.
-    trailers() is Headers {
-        trailers.value();
-    }
+    trailers() is Headers { trailers.value(); }
 
     // At most limit of the bytes that are here.
     take(limit is int) is @byte {
@@ -223,27 +209,19 @@ object Http2Stream {
     // Nobody reads it any more. How many bytes were here.
     silence() is int {
         deaf.replace(true);
-        let size is int = held.value().reduce(0) -> sum, piece {
-            sum + piece.size();
-        };
+        let size is int = held.value().reduce(0) -> sum, piece { sum + piece.size(); };
         held.replace([]);
         size;
     }
 
     // Whether nobody reads it.
-    deaf() is bool {
-        deaf.value();
-    }
+    deaf() is bool { deaf.value(); }
 
     // This side is over.
-    finish() is void {
-        sent.replace(true);
-    }
+    finish() is void { sent.replace(true); }
 
     // Whether this side is over.
-    sent() is bool {
-        sent.value();
-    }
+    sent() is bool { sent.value(); }
 
     // It broke for cause; only the first one counts.
     fail(cause is Error) is void {
@@ -254,9 +232,7 @@ object Http2Stream {
     }
 
     // Whether it broke.
-    failed() is bool {
-        failures.value().size() > 0;
-    }
+    failed() is bool { failures.value().size() > 0; }
 
     // Throws what it broke for, if it did.
     check() is void {
@@ -282,11 +258,9 @@ hidden object SignalTesting {
         true;
     }
 
-    fire() is void uses signal;
+    fire() is void by signal;
 
-    woken() is int {
-        woken.value();
-    }
+    woken() is int { woken.value(); }
 }
 
 async test "a signal wakes those who wait, and not those who come later" {
@@ -321,9 +295,7 @@ test "a window is told again by halves, and at once when nothing of it is left (
 
 test "what came is read in pieces of any size" {
     let stream = Http2Stream(id: 1, credit: 0, window: 100);
-    let bytes is @byte = (0..10).map() -> each {
-        each.byte();
-    };
+    let bytes is @byte = (0..10).map() -> each { each.byte(); };
     stream.head(-1);
     stream.data(bytes, 10);
     stream.data(bytes, 12);

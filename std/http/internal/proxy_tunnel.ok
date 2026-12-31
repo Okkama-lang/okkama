@@ -66,18 +66,14 @@ hidden object TunnelTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.write(bytes);
         self;
     }
 
-    text() is string {
-        Latin1Decoded(buffer.content()).string();
-    }
+    text() is string { Latin1Decoded(buffer.content()).string(); }
 }
 
 hidden object TunnelTesting {
@@ -96,17 +92,14 @@ hidden object TunnelTesting {
             output: output,
             url: ParsedUrl("https://example.test:8443/").parts(),
             fields: Headers(Header(name: "Proxy-Authorization", value: "Basic dGVzdA=="))
-        ).ready();
+        )
+            .ready();
     }
 
-    sent() is string {
-        output.text();
-    }
+    sent() is string { output.text(); }
 
     // What the proxy sent after its answer.
-    async rest() is string {
-        Latin1Decoded(await input.bytes(16)).string();
-    }
+    async rest() is string { Latin1Decoded(await input.bytes(16)).string(); }
 }
 
 async test "a tunnel sends CONNECT with the proxy's fields and is ready after a 2xx, skipping a 1xx" {

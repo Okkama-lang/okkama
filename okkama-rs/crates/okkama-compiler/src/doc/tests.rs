@@ -131,7 +131,7 @@ object Thing<T: Sequencing<string>> does Named {
         "no";
     }
 
-    cap Head {
+    shows Head {
         status is int {
             1;
         }
@@ -194,7 +194,7 @@ fn declarations_own_the_comment_right_above_and_hidden_ones_vanish() {
     assert_eq!(thing.members[4].signature, "async write(bytes is @byte) is void");
     assert_eq!(thing.members[4].doc.as_ref().unwrap().text, "Written somewhere.");
     assert_eq!(thing.members[3].doc.as_ref().unwrap().text, "The name.");
-    assert_eq!(thing.members[6].signature, "cap Head { status is int }");
+    assert_eq!(thing.members[6].signature, "shows Head { status is int }");
     assert!(thing.members[6].doc.is_none());
     assert_eq!(thing.members_named("write").len(), 2);
     let named = doc.item("Named").unwrap();
@@ -393,7 +393,7 @@ fn doctest_metadata_never_silently_skips_marked_examples() {
 
 #[test]
 fn missing_docs_counts_real_declarations_overloads_cases_caps_and_hidden() {
-    let text = "module demo;\n// Public.\nobject Public {\n    // Construct.\n    Public();\n    // First overload.\n    read(x is int) is int { x; }\n    read(x is string) is string { x; }\n    hidden secret() is void {}\n    // A view.\n    cap View {\n        value is int { 1; }\n    }\n}\n// States.\nenum State = (\n    // Ready.\n    ready,\n    waiting\n);\nhidden object Secret { Secret(); action() is void {} }\n// Reader.\nrole Reader { read() is int; }\n";
+    let text = "module demo;\n// Public.\nobject Public {\n    // Construct.\n    Public();\n    // First overload.\n    read(x is int) is int { x; }\n    read(x is string) is string { x; }\n    hidden secret() is void {}\n    // A view.\n    shows View {\n        value is int { 1; }\n    }\n}\n// States.\nenum State = (\n    // Ready.\n    ready,\n    waiting\n);\nhidden object Secret { Secret(); action() is void {} }\n// Reader.\nrole Reader { read() is int; }\n";
     let coverage = doc(text).coverage();
     assert_eq!(coverage.total, 11);
     assert_eq!(coverage.documented, 7);
@@ -459,10 +459,22 @@ fn inline_enum_cases_have_named_comment_docs_without_code_edits() {
 
 #[test]
 fn coverage_excludes_caps_of_hidden_owners_and_does_not_inherit_parent_comments() {
-    let hidden = doc("module demo;\nhidden object Secret {}\n// Hidden view.\ncap Secret::View { value is int { 1; } }\n");
+    let hidden = doc("module demo;\nhidden object Secret {}\n// Hidden view.\nshows Secret::View { value is int { 1; } }\n");
     assert_eq!(hidden.coverage().total, 0);
-    let public = doc("module demo;\n// Object docs cannot document the inline constructor.\nobject Public { Public(); }\n// Cap docs cannot document the inline field.\ncap Public::View { value is int { 1; } }\n");
+    let public = doc("module demo;\n// Object docs cannot document the inline constructor.\nobject Public { Public(); }\n// View docs cannot document the inline field.\nshows Public::View { value is int { 1; } }\n");
     assert_eq!((public.coverage().documented, public.coverage().total), (2, 4));
+}
+
+#[test]
+fn view_headings_keep_the_declaration_keyword_and_json_schema() {
+    use super::publish;
+    let module = doc("module demo; object Order {} shows Order::Card { id is int { 1; } }");
+    for output in [publish::module_html(&module), publish::module_man(&module)] {
+        assert!(output.contains("view Order::Card"), "{output}");
+        assert!(output.contains("shows Order::Card"), "{output}");
+    }
+    let data: serde_json::Value = serde_json::from_str(&publish::json(&[module])).unwrap();
+    assert_eq!(data["modules"][0]["items"][1]["kind"], "cap");
 }
 
 #[test]

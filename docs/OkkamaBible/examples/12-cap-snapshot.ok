@@ -1,7 +1,7 @@
 module bible/cap_snapshot v1.0.0;
 
-// A cap stays bound to the version of the object it was taken from; a
-// successor has caps of its own.
+// A view stays bound to the version of the object it was taken from; a
+// successor has views of its own.
 import "io/stdout" take Stdout;
 
 object Order {
@@ -11,7 +11,7 @@ object Order {
 
     settled() is ^Order { ^paid = true; }
 
-    cap Status {
+    shows Status {
         line is string { "#" + number.string() + (if paid { " paid"; } else { " open"; }); }
     }
 }

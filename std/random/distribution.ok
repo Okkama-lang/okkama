@@ -58,9 +58,7 @@ object UniformIntegers does Distribution<int> {
     }
 
     // The next value.
-    sample() is int {
-        random.integer(beginning, ending);
-    }
+    sample() is int { random.integer(beginning, ending); }
 }
 
 // Floats spread evenly from start up to stop.
@@ -79,9 +77,7 @@ object UniformFloats does Distribution<float> {
     }
 
     // The next value.
-    sample() is float {
-        distribution_uniform(beginning, ending, random.float());
-    }
+    sample() is float { distribution_uniform(beginning, ending, random.float()); }
 }
 
 // The normal (Gaussian) distribution.
@@ -144,9 +140,7 @@ object ExponentialDistribution does Distribution<float> {
     }
 
     // The next value.
-    sample() is float {
-        -distribution_log(1.0 - random.float()) / rate;
-    }
+    sample() is float { -distribution_log(1.0 - random.float()) / rate; }
 }
 
 // The gamma distribution.
@@ -171,9 +165,7 @@ object GammaDistribution does Distribution<float> {
     }
 
     // The next value.
-    sample() is float {
-        scale * (GammaUnit(random: random, shape: shape).sample());
-    }
+    sample() is float { scale * (GammaUnit(random: random, shape: shape).sample()); }
 }
 
 hidden object GammaUnit {
@@ -256,9 +248,7 @@ object BetaDistribution does Distribution<float> {
     }
 
     // The next value.
-    sample() is float {
-        BetaSample(random: random, alpha: alpha, beta: beta).sample();
-    }
+    sample() is float { BetaSample(random: random, alpha: alpha, beta: beta).sample(); }
 }
 
 hidden object BetaSample {
@@ -466,9 +456,7 @@ object ParetoDistribution does Distribution<float> {
     }
 
     // The next value.
-    sample() is float {
-        scale / distribution_power(1.0 - random.float(), 1.0 / shape);
-    }
+    sample() is float { scale / distribution_power(1.0 - random.float(), 1.0 / shape); }
 }
 
 // The Weibull distribution.
@@ -515,9 +503,7 @@ object Choices<T> does Distribution<T> {
     }
 
     // The next value.
-    sample() is T {
-        origin.item(random.integer(0, origin.size()));
-    }
+    sample() is T { origin.item(random.integer(0, origin.size())); }
 }
 
 // One of the values, as likely as its weight.
@@ -538,9 +524,8 @@ object WeightedChoices<T> does Distribution<T> {
         confirm values.size() == weights.size() else throw UnequalSizes.unequal;
         confirm values.size() > 0
             else throw InvalidDistribution.because("weighted choices require non-empty values");
-        let valid is bool = (0..weights.size()).reduce(true) -> valid, index {
-            valid && weights.item(index) >= 0.0;
-        };
+        let valid is bool = (0..weights.size())
+            .reduce(true) -> valid, index { valid && weights.item(index) >= 0.0; };
         confirm valid
             else throw InvalidDistribution.because("weights must be non-negative");
         let maximum is float = (0..weights.size()).reduce(0.0) -> largest, index {
@@ -557,9 +542,8 @@ object WeightedChoices<T> does Distribution<T> {
         origin = values;
         self.weights = weights;
         scaling = maximum;
-        let normalized is float = (0..weights.size()).reduce(0.0) -> sum, index {
-            sum + weights.item(index) / maximum;
-        };
+        let normalized is float = (0..weights.size())
+            .reduce(0.0) -> sum, index { sum + weights.item(index) / maximum; };
         total = normalized;
     }
 
@@ -648,9 +632,8 @@ object Samples<T> does Distribution<@T> {
         }
         else {
             let no_positions is List<int> = EmptyList();
-            let positions is List<int> = (0..origin.size()).reduce(no_positions) -> items, index {
-                items.prefix(index);
-            };
+            let positions is List<int> = (0..origin.size())
+                .reduce(no_positions) -> items, index { items.prefix(index); };
             let no_selected is List<int> = EmptyList();
             let reversed is List<int> = IndexSamples(
                 random: random,
@@ -661,9 +644,7 @@ object Samples<T> does Distribution<@T> {
             let ordered is List<int> = reversed.reduce(EmptyList()) -> items, index {
                 items.prefix(index);
             };
-            ordered.map() -> index {
-                origin.item(index);
-            };
+            ordered.map() -> index { origin.item(index); };
         }
     }
 }
@@ -732,9 +713,7 @@ object ListRemoval<T> {
             origin.tail();
         }
         else {
-            ListRemoval(origin: origin.tail(), index: index - 1)
-                .remainder()
-                .prefix(origin.first());
+            ListRemoval(origin: origin.tail(), index: index - 1).remainder().prefix(origin.first());
         }
     }
 }
@@ -751,9 +730,7 @@ object PermutationSamples<T> does Distribution<@T> {
     }
 
     // The next value.
-    sample() is @T {
-        Samples(random: random, values: origin, count: origin.size()).sample();
-    }
+    sample() is @T { Samples(random: random, values: origin, count: origin.size()).sample(); }
 }
 
 // A parameter the distribution does not take; message says which.
@@ -762,9 +739,7 @@ enum InvalidDistribution is Error = (because(message is string));
 test "seeded samples keep each distribution's shape" {
     let random = PcgRandom(seed: 42);
     let normal = NormalDistribution(random: random, mean: 10.0, deviation: 2.0);
-    let total = (0..2000).reduce(0.0) -> sum, n {
-        sum + normal.sample();
-    };
+    let total = (0..2000).reduce(0.0) -> sum, n { sum + normal.sample(); };
     test.ok(total / 2000.0 > 9.8 && total / 2000.0 < 10.2);
     let gamma = GammaDistribution(random: random, shape: 0.5, scale: 2.0);
     let beta = BetaDistribution(random: random, alpha: 2.0, beta: 5.0);
@@ -791,9 +766,7 @@ test "choices honour weights and samples are distinct" {
     let picked = Samples(random: random, values: [1, 2, 3, 4, 5, 6], count: 4).sample();
     test.is(picked.size(), 4);
     let distinct = picked.reduce(0) -> count, item {
-        count + picked.filter() -> other {
-            other == item;
-        }.size();
+        count + picked.filter() -> other { other == item; }.size();
     };
     test.is(distinct, 4);
 }

@@ -218,9 +218,7 @@ object XmlRpcValue {
     }
 
     // The value at index of this array; XmlRpcError.missing past the end.
-    at(index is int) is XmlRpcValue {
-        XmlRpcItems(self.items()).at(index);
-    }
+    at(index is int) is XmlRpcValue { XmlRpcItems(self.items()).at(index); }
 
     // The number of values of an array, or of members of a struct.
     size() is int {
@@ -240,14 +238,10 @@ object XmlRpcValue {
     }
 
     // Whether this struct has the member, even when it is nil.
-    has(name is string) is bool {
-        self.names().contains(name);
-    }
+    has(name is string) is bool { self.names().contains(name); }
 
     // The member called name; XmlRpcError.missing when there is none.
-    get(name is string) is XmlRpcValue {
-        self.member(name) else throw XmlRpcError.missing(name);
-    }
+    get(name is string) is XmlRpcValue { self.member(name) else throw XmlRpcError.missing(name); }
 
     // A member that may be absent or nil: `order.maybe("note").text() else ""`. One of another kind is still
     // XmlRpcError.wrong_kind.
@@ -261,24 +255,16 @@ object XmlRpcValue {
     }
 
     // The member as a string.
-    text(name is string) is string {
-        XmlRpcNamed(name: name, value: self.get(name)).text();
-    }
+    text(name is string) is string { XmlRpcNamed(name: name, value: self.get(name)).text(); }
 
     // The member as an int.
-    int(name is string) is int {
-        XmlRpcNamed(name: name, value: self.get(name)).int();
-    }
+    int(name is string) is int { XmlRpcNamed(name: name, value: self.get(name)).int(); }
 
     // The member as true or false.
-    boolean(name is string) is bool {
-        XmlRpcNamed(name: name, value: self.get(name)).boolean();
-    }
+    boolean(name is string) is bool { XmlRpcNamed(name: name, value: self.get(name)).boolean(); }
 
     // The member as an exact number, a double or an int.
-    number(name is string) is Decimal {
-        XmlRpcNamed(name: name, value: self.get(name)).number();
-    }
+    number(name is string) is Decimal { XmlRpcNamed(name: name, value: self.get(name)).number(); }
 
     // The member as a date and time.
     datetime(name is string) is LocalDateTime {
@@ -286,14 +272,10 @@ object XmlRpcValue {
     }
 
     // The member as bytes.
-    bytes(name is string) is @byte {
-        XmlRpcNamed(name: name, value: self.get(name)).bytes();
-    }
+    bytes(name is string) is @byte { XmlRpcNamed(name: name, value: self.get(name)).bytes(); }
 
     // The values of the member's array: `order.list("lines").map() -> line { … }`.
-    list(name is string) is @XmlRpcValue {
-        XmlRpcNamed(name: name, value: self.get(name)).items();
-    }
+    list(name is string) is @XmlRpcValue { XmlRpcNamed(name: name, value: self.get(name)).items(); }
 
     // The value as a document has it: `<value><int>7</int></value>`.
     string() is string {
@@ -323,22 +305,18 @@ object XmlRpcValue {
                 "<base64>" + Base64Encoded(value).string() + "</base64>";
             }
             case XmlRpcContent.array(items) {
-                let written is @string = items.map() -> item {
-                    item.string();
-                };
+                let written is @string = items.map() -> item { item.string(); };
                 "<array><data>" + written.join("") + "</data></array>";
             }
             case XmlRpcContent.structure(names, values) {
-                let written is @string = (0..names.size()).map() -> index {
-                    "<member><name>" + XmlRpcText(names[index]).escaped() + "</name>" +
-                        values[index]
-                        .string() + "</member>";
-                };
+                let written is @string = (0..names.size())
+                    .map() -> index {
+                        "<member><name>" + XmlRpcText(names[index]).escaped() + "</name>" +
+                            values[index].string() + "</member>";
+                    };
                 "<struct>" + written.join("") + "</struct>";
             }
-            case _ {
-                "<nil/>";
-            }
+            case _ { "<nil/>"; }
         } + "</value>";
     }
 
@@ -350,9 +328,7 @@ object XmlRpcValue {
                     case _: Maybe<XmlRpcValue>.none;
                 }
             }
-            else {
-                throw self.wrong(XmlRpcKind.structure);
-            }
+            else { throw self.wrong(XmlRpcKind.structure); }
         }
     }
 
@@ -410,14 +386,10 @@ object XmlRpcField {
     }
 
     // Read by XmlRpcValue(fields:), which writes the member.
-    cap Member {
-        name is string {
-            name;
-        }
+    shows Member {
+        name is string { name; }
 
-        value is XmlRpcValue {
-            value;
-        }
+        value is XmlRpcValue { value; }
     }
 }
 
@@ -429,12 +401,8 @@ hidden object XmlRpcFields {
     }
 
     content() is XmlRpcContent {
-        let names is @string = fields.map() -> field {
-            field::Member::name;
-        };
-        let values is @XmlRpcValue = fields.map() -> field {
-            field::Member::value;
-        };
+        let names is @string = fields.map() -> field { field::Member::name; };
+        let values is @XmlRpcValue = fields.map() -> field { field::Member::value; };
         match XmlRpcNames(names).repeated() {
             case Maybe.some(name) {
                 throw InvalidArgument.because("a struct has one member of a name: " + name);
@@ -566,9 +534,7 @@ object XmlRpcMaybeReader {
     }
 
     // The member, of any kind.
-    value() is Maybe<XmlRpcValue> {
-        value;
-    }
+    value() is Maybe<XmlRpcValue> { value; }
 
     // The member as a string.
     text() is Maybe<string> {
@@ -635,9 +601,7 @@ hidden object XmlRpcText {
         self.origin = origin;
     }
 
-    writable() is bool {
-        !(origin =~ m/[\x{0}-\x{8}\x{b}\x{c}\x{e}-\x{1f}\x{fffe}\x{ffff}]/);
-    }
+    writable() is bool { !(origin =~ m/[\x{0}-\x{8}\x{b}\x{c}\x{e}-\x{1f}\x{fffe}\x{ffff}]/); }
 
     checked() is string {
         confirm self.writable()
@@ -719,9 +683,7 @@ hidden object XmlRpcDouble {
         value;
     }
 
-    string() is string {
-        value.string(1);
-    }
+    string() is string { value.string(1); }
 }
 
 // A method call: a name and parameters.
@@ -744,26 +706,18 @@ object XmlRpcCall {
     }
 
     // The name of the method.
-    cap Call {
-        method is string {
-            method;
-        }
+    shows Call {
+        method is string { method; }
     }
 
     // The parameters.
-    items() is @XmlRpcValue {
-        parameters;
-    }
+    items() is @XmlRpcValue { parameters; }
 
     // The number of parameters.
-    size() is int {
-        parameters.size();
-    }
+    size() is int { parameters.size(); }
 
     // The parameter at index, from 0: `call.at(0).text()`. XmlRpcError.missing when there is none.
-    at(index is int) is XmlRpcValue {
-        XmlRpcItems(parameters).at(index);
-    }
+    at(index is int) is XmlRpcValue { XmlRpcItems(parameters).at(index); }
 
     // The call as an XML document.
     string() is string {
@@ -782,9 +736,7 @@ hidden object XmlRpcMethod {
         self.name = name;
     }
 
-    valid() is bool {
-        name =~ m/^[A-Za-z0-9_.:\/]{1,256}$/;
-    }
+    valid() is bool { name =~ m/^[A-Za-z0-9_.:\/]{1,256}$/; }
 
     checked() is string {
         confirm self.valid()
@@ -832,14 +784,10 @@ object ParsedXmlRpc {
     }
 
     // The call that it is; XmlRpcError.invalid when it is not one.
-    call() is XmlRpcCall {
-        XmlRpcParsing(text).call();
-    }
+    call() is XmlRpcCall { XmlRpcParsing(text).call(); }
 
     // The value of the response that it is; XmlRpcError.fault when it is a fault, XmlRpcError.invalid when it is no response.
-    result() is XmlRpcValue {
-        XmlRpcParsing(text).result();
-    }
+    result() is XmlRpcValue { XmlRpcParsing(text).result(); }
 }
 
 // The bytes of a document as text; charset is what the message says of it, which goes before what the document says.
@@ -954,18 +902,10 @@ hidden object XmlRpcParsing {
         let piece = self.piece();
         let end = piece.find(">") else throw XmlRpcError.invalid("an unfinished tag");
         match piece.slice(0, end) {
-            case "string" {
-                XmlRpcValue(self.text("string"));
-            }
-            case "int" {
-                XmlRpcValue(XmlRpcInteger(self.text("int")).value());
-            }
-            case "i4" {
-                XmlRpcValue(XmlRpcInteger(self.text("i4")).value());
-            }
-            case "i8" {
-                XmlRpcValue(XmlRpcInteger(self.text("i8")).value());
-            }
+            case "string" { XmlRpcValue(self.text("string")); }
+            case "int" { XmlRpcValue(XmlRpcInteger(self.text("int")).value()); }
+            case "i4" { XmlRpcValue(XmlRpcInteger(self.text("i4")).value()); }
+            case "i8" { XmlRpcValue(XmlRpcInteger(self.text("i8")).value()); }
             case "boolean" {
                 match self.text("boolean").trim() {
                     case "1": XmlRpcValue(true);
@@ -973,29 +913,19 @@ hidden object XmlRpcParsing {
                     case _: throw XmlRpcError.invalid("a boolean is 0 or 1");
                 }
             }
-            case "double" {
-                XmlRpcValue(XmlRpcFloating(self.text("double")).value());
-            }
+            case "double" { XmlRpcValue(XmlRpcFloating(self.text("double")).value()); }
             case "dateTime.iso8601" {
                 XmlRpcValue(XmlRpcMoment(self.text("dateTime.iso8601")).value());
             }
-            case "base64" {
-                XmlRpcValue(bytes: self.bytes());
-            }
+            case "base64" { XmlRpcValue(bytes: self.bytes()); }
             case "nil" {
                 confirm self.text("nil").trim() == ""
                     else throw XmlRpcError.invalid("nil holds nothing");
                 XmlRpcValue();
             }
-            case "array" {
-                self.array(depth);
-            }
-            case "struct" {
-                self.structure(depth);
-            }
-            else {
-                throw XmlRpcError.invalid("a value of a type that is not known");
-            }
+            case "array" { self.array(depth); }
+            case "struct" { self.structure(depth); }
+            else { throw XmlRpcError.invalid("a value of a type that is not known"); }
         }
     }
 
@@ -1056,9 +986,7 @@ hidden object XmlRpcParsing {
         pieces[place.value()];
     }
 
-    hidden pass() is void {
-        place.replace(place.value() + 1);
-    }
+    hidden pass() is void { place.replace(place.value() + 1); }
 
     // Takes a tag with nothing but space after it.
     hidden tag(tag is string) is void {
@@ -1238,12 +1166,14 @@ object XmlRpcClient does XmlRpcCalling {
     // The value that call returns. XmlRpcError: fault when the service answers with one, refused for a status other than
     // 2xx, invalid when the answer is no response.
     async result(call is XmlRpcCall) is XmlRpcValue {
-        let reply = await origin.response(Request(
-            url: url,
-            method: Method.post,
-            content: TextBody(text: call.string(), media_type: "text/xml; charset=utf-8"),
-            headers: headers
-        ));
+        let reply = await origin.response(
+            Request(
+                url: url,
+                method: Method.post,
+                content: TextBody(text: call.string(), media_type: "text/xml; charset=utf-8"),
+                headers: headers
+            )
+        );
         if reply::Head::class != StatusClass.successful {
             reply.reading().close();
             throw XmlRpcError.refused(reply::Head::status);
@@ -1466,7 +1396,8 @@ test "a value is written as the specification has it" {
         XmlRpcValue(
             XmlRpcField("a&b", XmlRpcValue(items: [XmlRpcValue(true), XmlRpcValue()])),
             XmlRpcField("c", XmlRpcValue(bytes: [0.byte()]))
-        ).string(),
+        )
+            .string(),
         "<value><struct><member><name>a&amp;b</name><value><array><data><value><boolean>1</boolean></value><value><nil/></value></data></array></value></member>" +
             "<member><name>c</name><value><base64>AA==</base64></value></member></struct></value>"
     );
@@ -1671,9 +1602,7 @@ hidden object XmlRpcSite does Exchanging {
         seen = Atomic("");
     }
 
-    seen() is string {
-        seen.value();
-    }
+    seen() is string { seen.value(); }
 
     async response(request is Request) is ClientResponse {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
@@ -1684,18 +1613,18 @@ hidden object XmlRpcSite does Exchanging {
         seen.replace(request::Head::headers.maybe("Authorization").text() else "");
         let response = match request::Head::target.path() {
             case "/rpc" {
-                let answer = await XmlRpcHandling(calling: XmlRpcService(), limit: 400).handling(
-                    request,
-                    HttpRequestContext(details: details, cancellation: Cancellation().cancelling())
-                );
+                let answer = await XmlRpcHandling(calling: XmlRpcService(), limit: 400)
+                    .handling(
+                        request,
+                        HttpRequestContext(
+                            details: details,
+                            cancellation: Cancellation().cancelling()
+                        )
+                    );
                 answer.response();
             }
-            case "/page" {
-                Response(status: Status.ok, content: TextBody("<html>Log in</html>"));
-            }
-            else {
-                Response(status: Status.not_found);
-            }
+            case "/page" { Response(status: Status.ok, content: TextBody("<html>Log in</html>")); }
+            else { Response(status: Status.not_found); }
         };
         ClientResponse(request: request, response: response, details: details);
     }

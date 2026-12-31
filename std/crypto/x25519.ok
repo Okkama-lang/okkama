@@ -54,9 +54,7 @@ object X25519PublicKey {
     }
 
     // Its 32 bytes.
-    bytes() is @byte {
-        key;
-    }
+    bytes() is @byte { key; }
 }
 
 test "X25519 matches RFC 7748 section 6.1" {
@@ -89,9 +87,7 @@ test "new keys agree, and bad ones are refused" {
         mine.shared_secret(theirs.public_key()).matches(theirs.shared_secret(mine.public_key())),
         true
     );
-    let zero is @byte = (0..32).map() -> i {
-        0.byte();
-    };
+    let zero is @byte = (0..32).map() -> i { 0.byte(); };
     test.is(
         test.throws(CryptoError) {
             mine.shared_secret(X25519PublicKey(zero));

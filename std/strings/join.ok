@@ -52,9 +52,8 @@ object Joined {
                 maximum_items: maximum_items,
                 maximum_length: maximum_length
             )
-        ) -> parts, value {
-            parts.following(value);
-        }.string();
+        ) -> parts, value { parts.following(value); }
+            .string();
     }
 }
 
@@ -93,12 +92,9 @@ object JoinedParts {
 
     // The parts joined.
     string() is string {
-        let backwards is @string = values.map() -> value {
-            value;
-        };
-        let ordered is @string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
+        let backwards is @string = values.map() -> value { value; };
+        let ordered is @string = (0..backwards.size())
+            .map() -> index { backwards[backwards.size() - 1 - index]; };
         ordered.join(separator);
     }
 }

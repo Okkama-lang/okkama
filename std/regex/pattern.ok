@@ -102,21 +102,11 @@ object Regex {
         selected_flags = flags;
         let numbers is @int = flags.map() -> flag {
             match flag {
-                case RegexFlag.ascii {
-                    0;
-                }
-                case RegexFlag.ignore_case {
-                    1;
-                }
-                case RegexFlag.multiline {
-                    2;
-                }
-                case RegexFlag.dot_all {
-                    3;
-                }
-                else {
-                    4;
-                }
+                case RegexFlag.ascii { 0; }
+                case RegexFlag.ignore_case { 1; }
+                case RegexFlag.multiline { 2; }
+                case RegexFlag.dot_all { 3; }
+                else { 4; }
             }
         };
         codes = numbers;
@@ -124,14 +114,10 @@ object Regex {
     }
 
     // The expression and flags it was made from.
-    cap Source {
-        expression is string {
-            source;
-        }
+    shows Source {
+        expression is string { source; }
 
-        flags is @RegexFlag {
-            selected_flags;
-        }
+        flags is @RegexFlag { selected_flags; }
     }
 
     // Does the text contain a match?
@@ -141,9 +127,7 @@ object Regex {
     }
 
     // The leftmost match, if there is one.
-    first(origin is string) is Maybe<RegexMatch> {
-        self.search(origin, 0);
-    }
+    first(origin is string) is Maybe<RegexMatch> { self.search(origin, 0); }
 
     // Every non-overlapping match from left to right, as RegexMatches walks
     // them: after an empty match the search moves on by one scalar.
@@ -170,9 +154,7 @@ object Regex {
     // and ${name}.
     replaced(origin is string, by is string) is string {
         self.prepare();
-        let flags = codes.reduce(0) -> bits, code {
-            bits | (1 << code);
-        };
+        let flags = codes.reduce(0) -> bits, code { bits | (1 << code); };
         regex_literal_replaced(source, flags, by.split("$").join("$$"), true, origin);
     }
 
@@ -180,17 +162,12 @@ object Regex {
     // adjacent and trailing parts stay.
     parts(origin is string) is @string {
         let matches = self.all(origin);
-        let starts is @int = matches.map() -> each {
-            each.range()::Bounds::start;
-        };
-        let ends is @int = matches.map() -> each {
-            each.range()::Bounds::end;
-        };
+        let starts is @int = matches.map() -> each { each.range()::Bounds::start; };
+        let ends is @int = matches.map() -> each { each.range()::Bounds::end; };
         let lefts = [0] + ends;
         let rights = starts + [origin.length()];
-        let pieces is @string = (0..rights.size()).map() -> index {
-            origin.slice(lefts[index], rights[index]);
-        };
+        let pieces is @string = (0..rights.size())
+            .map() -> index { origin.slice(lefts[index], rights[index]); };
         pieces;
     }
 
@@ -289,18 +266,10 @@ object Regex {
 
     hidden limit_kind(code is int) is RegexLimit {
         match code {
-            case 0 {
-                RegexLimit.expression_size;
-            }
-            case 1 {
-                RegexLimit.nesting;
-            }
-            case 2 {
-                RegexLimit.groups;
-            }
-            else {
-                RegexLimit.states;
-            }
+            case 0 { RegexLimit.expression_size; }
+            case 1 { RegexLimit.nesting; }
+            case 2 { RegexLimit.groups; }
+            else { RegexLimit.states; }
         }
     }
 }
@@ -315,13 +284,9 @@ hidden object RegexScan {
         self.found = found;
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    found() is @RegexMatch {
-        found;
-    }
+    found() is @RegexMatch { found; }
 
     // A non-empty match ends where the next search starts; after an empty
     // one the search moves on by one scalar.
@@ -371,14 +336,10 @@ object RegexMatchObservation {
     }
 
     // Whether there is a match.
-    found() is bool {
-        self.observed().found();
-    }
+    found() is bool { self.observed().found(); }
 
     // The match; NoRegexMatch when there is none.
-    match() is RegexMatching {
-        self.observed().match();
-    }
+    match() is RegexMatching { self.observed().match(); }
 
     // The query, prepared on the first question and kept (#491).
     hidden observed() is RegexQueryObservation {
@@ -464,12 +425,8 @@ test "a regex reports its groups, flags and syntax errors" {
 test "the first way that matches is the match, as in Perl (#1546)" {
     let first = (expression is string, origin is string) is string {
         match Regex(expression).first(origin) {
-            case Maybe.some(found) {
-                found.text();
-            }
-            case Maybe.none {
-                "nothing";
-            }
+            case Maybe.some(found) { found.text(); }
+            case Maybe.none { "nothing"; }
         }
     };
     test.is(first("a|ab", "ab"), "a");
@@ -487,7 +444,8 @@ test "the first way that matches is the match, as in Perl (#1546)" {
             regex: Regex("a|ab"),
             range: RegexRange(start: 0, end: 2),
             mode: RegexQuery.entire
-        ).found()
+        )
+            .found()
     );
 }
 
@@ -504,25 +462,16 @@ test "a Unicode property class matches its set (#1220)" {
     test.ok(Regex("\\p{L}+").found("Ελλάδα"));
     test.is(Regex("^\\p{L}+$").found("Ελλάδα1"), false);
     test.is(
-        Regex("[\\p{Lu}\\p{Nd}_]+").all("Ab_٣9 x").map() -> each {
-            each.text();
-        },
+        Regex("[\\p{Lu}\\p{Nd}_]+").all("Ab_٣9 x").map() -> each { each.text(); },
         ["A", "_٣9"]
     );
     test.is(
-        Regex("\\P{Script=Latin}+").all("abc Δέλτα").map() -> each {
-            each.text();
-        },
+        Regex("\\P{Script=Latin}+").all("abc Δέλτα").map() -> each { each.text(); },
         [" Δέλτα"]
     );
     test.ok(Regex("^\\pL\\p{sc=Grek}\\p{scx=Hira}$").found("aαー"));
     test.ok(Regex("^\\p{ Uppercase-letter }\\p{WHITE_SPACE}\\p{emoji}$").found("Ä 😀"));
-    test.is(
-        Regex("[^\\p{L}]+").all("ab12cd").map() -> each {
-            each.text();
-        },
-        ["12"]
-    );
+    test.is(Regex("[^\\p{L}]+").all("ab12cd").map() -> each { each.text(); }, ["12"]);
     // ignore_case keeps the set; ascii keeps its ASCII part, and \P the rest.
     test.is(Regex(expression: "\\p{Lu}", flags: [RegexFlag.ignore_case]).found("a"), false);
     test.ok(Regex(expression: "[\\p{Lu}x]", flags: [RegexFlag.ignore_case]).found("X"));
@@ -566,7 +515,8 @@ test "an observation finds a match inside a range" {
             regex: digits,
             range: whole,
             mode: RegexQuery.entire
-        ).found()
+        )
+            .found()
     );
     test.ok(
         RegexMatchObservation(
@@ -574,7 +524,8 @@ test "an observation finds a match inside a range" {
             regex: Regex(expression: "abc", flags: [RegexFlag.ignore_case]),
             range: RegexRange(start: 0, end: 3),
             mode: RegexQuery.entire
-        ).found()
+        )
+            .found()
     );
     test.is(
         try {
@@ -583,7 +534,8 @@ test "an observation finds a match inside a range" {
                 regex: digits,
                 range: RegexRange(start: 0, end: 9),
                 mode: RegexQuery.first
-            ).found();
+            )
+                .found();
             "found";
         }
         catch RegexRangeOutsideInput.range(start, end, length) {
@@ -598,7 +550,9 @@ test "an observation finds a match inside a range" {
                 regex: digits,
                 range: RegexRange(start: 0, end: 3),
                 mode: RegexQuery.first
-            ).match().text();
+            )
+                .match()
+                .text();
         }
         catch error is NoRegexMatch {
             "none";
@@ -626,12 +580,8 @@ test "a regex answers the common questions itself" {
     test.ok(!date.found("no dates"));
     let year = (origin is string) is int {
         match date.first(origin) {
-            case Maybe.some(due) {
-                due.int("year");
-            }
-            else {
-                0;
-            }
+            case Maybe.some(due) { due.int("year"); }
+            else { 0; }
         }
     };
     test.is(year(text), 2026);
@@ -653,9 +603,7 @@ test "a regex answers the common questions itself" {
     test.is(Regex(",").parts(""), [""]);
     // An empty match moves on by one scalar: x* matches at 0, 1, 2 and 3.
     let empty = Regex("x*").all("a😀b");
-    let starts is @int = empty.map() -> each {
-        each.range()::Bounds::start;
-    };
+    let starts is @int = empty.map() -> each { each.range()::Bounds::start; };
     test.is(starts, [0, 1, 2, 3]);
     test.is(Regex("x*").replaced(origin: "a😀b", by: "-"), "-a-😀-b-");
     test.is(Regex("x*").parts("ab"), ["", "a", "b", ""]);

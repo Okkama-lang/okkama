@@ -18,9 +18,7 @@ object DbSchema {
     }
 
     // The column's index; -1 when none has the name, -2 when several do.
-    position(name is string) is int {
-        native_db.db_position(state, name);
-    }
+    position(name is string) is int { native_db.db_position(state, name); }
 
     // Whether another result has the same columns.
     matches(names is @string, declarations is @string) is bool {
@@ -28,18 +26,12 @@ object DbSchema {
     }
 
     // The names and the declared types, by index.
-    cap Columns {
-        names is @string {
-            names;
-        }
+    shows Columns {
+        names is @string { names; }
 
-        declarations is @string {
-            declarations;
-        }
+        declarations is @string { declarations; }
 
-        size is int {
-            names.size();
-        }
+        size is int { names.size(); }
     }
 }
 
@@ -75,29 +67,19 @@ object DbPage {
     }
 
     // The kind of a cell.
-    kind(at is int) is int {
-        kinds[at];
-    }
+    kind(at is int) is int { kinds[at]; }
 
     // An integer, or a boolean as 0 or 1.
-    integer(at is int) is int {
-        values[at];
-    }
+    integer(at is int) is int { values[at]; }
 
     // A float.
-    float(at is int) is float {
-        floats[values[at]];
-    }
+    float(at is int) is float { floats[values[at]]; }
 
     // A text, or a decimal as text.
-    text(at is int) is string {
-        texts[values[at]];
-    }
+    text(at is int) is string { texts[values[at]]; }
 
     // The bytes.
-    bytes(at is int) is @byte {
-        blobs[values[at]];
-    }
+    bytes(at is int) is @byte { blobs[values[at]]; }
 }
 
 test "a page reads its cells by place, a schema its columns by name" {

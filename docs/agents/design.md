@@ -1,8 +1,8 @@
-# Okkama application design (v0.7)
+# Okkama application design (v0.8)
 
-**This guide is 42 KB, more than many tools show of one command.** Read it in
+**This guide is 44 KB, more than many tools show of one command.** Read it in
 steps, one command per tool call and no filter: start with
-`okkama agents design 0-5`, each step ends with the command of the next one.
+`okkama agents design 0-4`, each step ends with the command of the next one.
 `okkama agents design --index` lists the steps and every section with its size;
 `okkama agents design 3` prints one section alone.
 
@@ -149,6 +149,17 @@ ensure the invariants of the result. Do not make the client assemble one
 transition from a series of field replacements. Account for how the successor is
 used on every path of execution, including early exit.
 
+**Choose when to establish each fact.** If a request starts with many
+checks, trace each fact back to the change that established it. Could the
+owner of that change keep an answer ready for later requests? Weigh the
+work saved against the cost of keeping the answer current.
+A direct check may be simpler.
+
+A vending machine can update its menu when a slot is stocked, emptied or
+disabled. The keypad then asks whether the menu offers A5. The amount paid
+belongs to this purchase. The menu alone cannot settle whether the machine
+may dispense the item (AD-04).
+
 **The test of a changed rule.** In your head, change one domain rule and keep the
 external requirements as they are. Which clients have to reorder their calls,
 change their conditions or repeat a check? If the mandatory order expresses one
@@ -159,6 +170,7 @@ keep that choice.
 ### Checklist AD-02 · The owner of a rule
 
 - [ ] Which rule does the task change? Who enforces it at creation, at restoration and at a transition? Follow every affected path.
+- [ ] Which checks belong to the change that establishes a fact? Which still depend on this request? Who would keep an earlier answer current?
 - [ ] Which relation is required between arguments that are each acceptable? Can its check be bypassed? Can you get public answers that contradict each other, or tie a value to someone else's resource?
 - [ ] Change one rule in your head. Which clients are forced to change the order of their calls, and why does that knowledge belong to them?
 - [ ] Is the original value preserved after a transition? Follow the successor to every exit, including a failure after it was created.
@@ -174,14 +186,14 @@ rewritten.
 | What the client needs | Solution |
 |---|---|
 | To ask for behaviour | Pass the object. Declare a `role` if it helps to narrow the available actions or to make implementations interchangeable |
-| To receive a representation | Pass a `cap` limited by the meaning of that interaction. Computed information without external effects is fine |
+| To receive a representation | Pass a view limited by the meaning of that interaction. Computed information without external effects is fine |
 | To tell apart a closed set of meaningful outcomes | Use an enum with payloads (a variant). Put the `match` with the owner of the interpretation |
 | To choose one of several implementations of behaviour | Use polymorphism through a role. Spare the client from dispatching on the implementation's type |
 | To express an acceptable absence | Use `Maybe<T>`. When omission, explicit clearing and passing a value differ, keep all three meanings (`Presence<T>`) |
 
 Keep a plain value when it expresses the contract completely. Do not create a
-role for every object or a cap for every field. Do not move domain decisions
-into a consumer through a wide cap, a universal data structure or a set of
+role for every object or a view for every field. Do not move domain decisions
+into a consumer through a wide view, a universal data structure or a set of
 getters.
 
 Tell apart equality of whole values, domain equivalence and the identity of a
@@ -217,26 +229,26 @@ is a separate path. Examine it when the promise reserves creation or withdrawal
 across the application. A role alone establishes no such authorisation rule.
 Do not charge the code for a defect that requires rewriting the provider.
 
-### Representation independence of caps
+### Representation independence of views
 
-For each cap, name its consumers and what they may rely on as stable. Two
-consumers may share a cap if they understand its information in the same way and
+For each view, name its consumers and what they may rely on as stable. Two
+consumers may share a view if they understand its information in the same way and
 require the same guarantees when it changes. Matching names and types of fields
 are not enough.
 
-**The same criterion holds inside one module.** Several caps may rest on a
+**The same criterion holds inside one module.** Several views may rest on a
 common fact or computation of the owner while meaning, units, precision and the
 moment of observation coincide. Even an unformatted number may express a
 decision for one consumer. For example, a rounded duration is good enough to
 estimate a waiting time but may change the decision whether a deadline has
 passed. If rounding is part of a shared rule, fix it with the owner of the rule.
 
-When a consumer needs information from another consumer's cap, establish what
+When a consumer needs information from another consumer's view, establish what
 exactly it needs.
 
 - If it makes a decision that belongs to the source object, ask that object for an action or a meaningful answer.
 - If the consumer is responsible for the decision, give it the smallest sufficient information with the needed units, precision and meaning. Do not recover it from formatted text, a localized value or a display order when those properties are not part of its contract.
-- If several representations need a common computation, leave it with the owner of the meaning. Do not make one public cap a necessary intermediary of another to reuse a computation.
+- If several representations need a common computation, leave it with the owner of the meaning. Do not make one public view a necessary intermediary of another to reuse a computation.
 
 **Test of independence.** In your head, change what may be changed for one
 consumer, keeping the meaning of the source value. Check that the independent
@@ -246,14 +258,14 @@ after formatting. If a result changed, find the hidden dependency and remove it,
 or state explicitly why the contract is shared. Check the `fake`
 implementations too.
 
-**Before you split a cap**, name the concrete independent need, the piece of
+**Before you split a view**, name the concrete independent need, the piece of
 information disclosed in excess, or the permitted change of one representation
 that would break the promise to another consumer. If both receive one exact fact
-on the same conditions and each chooses its outward form itself, the shared cap
+on the same conditions and each chooses its outward form itself, the shared view
 may stay. Compare the benefit of the split with the price of keeping two
 descriptions of one fact in step.
 
-A value may use a peer's cap to answer a question it owns. Two weights can
+A value may use a peer's view to answer a question it owns. Two weights can
 compare exact quantities in a shared unit. Keep the comparison in the weight
 object. A rounded shipping label has a different contract.
 
@@ -263,7 +275,7 @@ object. A rounded shipping label has a different contract.
 - [ ] Which events may each participant declare? Can it declare, in its own name, that someone else's work is complete?
 - [ ] What can the producer base each permitted outcome on at the moment of the answer? Which fact appears only at the next step?
 - [ ] In a thought experiment, change the permitted format or precision of another consumer's representation. Do order, selection, equality and the decisions of independent consumers hold, `fake` included?
-- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the caps of one module too. Which concrete dependency or excess authority would a split remove?
+- [ ] For a shared value, name the guarantee both consumers rely on. If one may change it on its own, where does the other get the original fact? Check the views of one module too. Which concrete dependency or excess authority would a split remove?
 
 ## 4. Define the meaning of state and effects
 
@@ -325,11 +337,19 @@ Find repeated accesses to resources, especially inside walks and while building
 representations. Defer computations that are not needed yet. Remember a result
 only when it is justifiably stable for as long as it is used.
 
+**Try to invalidate an earlier answer.** Suppose A5 stays on the menu after
+the last bar sells or expires. Time alone can change the answer.
+What keeps each condition true until the machine acts? A reservation may
+secure the last bar while its expiry still matters. For each condition left
+open, have the owner enforce it as part of the operation that depends on it.
+A second read followed by an unprotected action leaves the same gap.
+
 ### Checklist AD-04 · The moment of observation and commit
 
 - [ ] Where does the computation of a value end and the external effect begin? Can the representation be obtained without reaching the live resource again?
 - [ ] Who determines the need for access, the period of ownership and the mechanism of acquiring the resource? Who answers for the release on every exit?
 - [ ] If the resource changes between two observations, is the composite answer still acceptable? For a promised snapshot, name what ties its parts together.
+- [ ] Change a fact or advance the clock after selection. What protects the decision until the effect, and what does the client learn if the condition lapses?
 - [ ] If two clients act on the same state, which outcomes are acceptable? Say where, and against which version, the client's decision is protected.
 - [ ] If you found an unacceptable outcome, does it reproduce on the original version? Check the limits of the task against AD-09 before changing behaviour.
 
@@ -351,7 +371,7 @@ transaction.
 **Try removal first.** Can the disputed step disappear without moving a duty
 or losing a guarantee? Before adding a role, callback or wrapper, compare the
 simpler collaboration with the proposed one on the same client.
-For a new object, role, cap, result variant or intermediary, name at least one
+For a new object, role, view, result variant or intermediary, name at least one
 concrete gain. Which rule gets an owner, which authority disappears, which
 guarantee can now be expressed or which dependency can be isolated? Count the
 price in new names, places of assembly, conversions and duties of the client. If
@@ -364,13 +384,25 @@ has to reproduce the conditions under which one inner transition of a
 participant is allowed, apply the test of a changed rule from AD-02. Even a
 single client can take an object's decision away from it.
 
+**One object may speak for a group (OI-060).** A client can ask a book to
+revise a sentence on page 58. The book may delegate every action and still
+own the promise to return a revised book with the other pages intact. Try
+replacing individual pages with chapters that locate the text internally.
+Can the client make the same request without learning how to find the text
+or rebuild the book?
+
+Now put a second object in front of the book. It forwards the same request
+to the same public contract, with the same authority and guarantees. If the
+client can use the book directly without learning anything new or taking on
+a duty, remove that extra object. Calling it a proxy adds no justification.
+
 **The two-pass removal test.** First remove the whole object in your head and
 connect its participants directly. Which promise disappears? Which rule,
 conversion or mandatory sequence moves to the wrong owner? If clients would have
 to coordinate the actions of several participants themselves, the object has a
 responsibility of its own.
 
-Then check each delegating action. Direct delegation through `uses` is right
+Then check each delegating action. Direct delegation through `by` is right
 when it expresses part of the object's promise, keeps access narrow or spares
 the client from knowing about an inner participant. If an action opens another
 object's operation for no reason, remove it within the permitted changes of the
@@ -382,6 +414,7 @@ to rebuild the whole. Check each action on its own merits.
 
 - [ ] Can you remove the step before adding a boundary? Which decision, transition or guarantee would the client then have to preserve?
 - [ ] What does the client lose if the whole object is removed? What changes if the object is kept and only one delegating action is removed? Compare the knowledge and authority the client needs in each case.
+- [ ] If every action delegates, what promise does the group make through this object? Change how the work is divided inside. Which detail would reach the client if it called the participants directly?
 - [ ] Do the reverse check. Do independent clients repeat the same sequence with the same conditions of stopping and recovery? Establish whether that sequence has a meaning of its own.
 - [ ] If one object makes decisions for several participants, whom does each decision belong to? Check that the coordination leaves the participants their own rules.
 
@@ -651,5 +684,9 @@ The guide rests on the accepted idioms of Okkama (`okkama agents idioms`), on
 experiments with the encapsulation of effects and the collaboration of objects,
 and on Romain Rochegude's article [Rethinking Hexagonal Architecture with Elegant
 Objects](https://dev.to/roroche/rethinking-hexagonal-architecture-with-elegant-objects-278j).
-Independence of caps and the separation of fake and fixture develop OI-009,
+Independence of views and the separation of fake and fixture develop OI-009,
 OI-064 and OI-061 as recommendations for design and review.
+
+The vending machine and book examples adapt David West's *Object Thinking*,
+chapter 4. The checks for stale state and the immutable revision are applications
+to Okkama.

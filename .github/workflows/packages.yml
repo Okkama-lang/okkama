@@ -249,7 +249,7 @@ jobs:
           gh release delete "$name" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$name" dist/* --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
             --target "$GITHUB_SHA" --title "$name" \
-            --notes "Nightly build of develop at $GITHUB_SHA. Unstable: use a tagged release for anything real."
+            --notes "Nightly build of develop at $GITHUB_SHA. Unstable: use a tagged release for anything real. For action delegation, replace uses with by after the signature (#1794)."
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
             --jq '[.[] | select(.tagName | startswith("okkama-nightly-"))] | sort_by(.createdAt) | reverse | .[14:][] | .tagName' |
             while read -r old; do gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done

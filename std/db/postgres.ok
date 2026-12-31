@@ -76,14 +76,10 @@ object PostgresCredentials {
     }
 
     // The user and the password.
-    cap Credentials {
-        user is string {
-            user;
-        }
+    shows Credentials {
+        user is string { user; }
 
-        password is Maybe<SecretBytes> {
-            password;
-        }
+        password is Maybe<SecretBytes> { password; }
     }
 }
 
@@ -129,26 +125,16 @@ object PostgresOptions {
     }
 
     // What was given.
-    cap Settings {
-        database is string {
-            database;
-        }
+    shows Settings {
+        database is string { database; }
 
-        application is string {
-            application;
-        }
+        application is string { application; }
 
-        md5 is bool {
-            md5;
-        }
+        md5 is bool { md5; }
 
-        cleartext is bool {
-            cleartext;
-        }
+        cleartext is bool { cleartext; }
 
-        batch is int {
-            batch;
-        }
+        batch is int { batch; }
     }
 }
 
@@ -175,28 +161,18 @@ object PostgresTransport does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Closes both directions.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     // The bytes from the server and to it, and the way to cancel.
-    cap Channels {
-        input is AsyncReading {
-            input;
-        }
+    shows Channels {
+        input is AsyncReading { input; }
 
-        output is AsyncWriting {
-            output;
-        }
+        output is AsyncWriting { output; }
 
-        cancel is Maybe<PostgresTransporting> {
-            cancel;
-        }
+        cancel is Maybe<PostgresTransporting> { cancel; }
     }
 }
 
@@ -256,13 +232,8 @@ object PostgresTls does PostgresTransporting {
     async transport() is PostgresTransport {
         let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
             .connection();
-        await PgTlsStart(
-            tcp: tcp,
-            server: server,
-            policy: policy,
-            cancel: endpoint,
-            clock: clock
-        ).transport();
+        await PgTlsStart(tcp: tcp, server: server, policy: policy, cancel: endpoint, clock: clock)
+            .transport();
     }
 }
 
@@ -307,7 +278,8 @@ hidden object PgTlsStart {
             server: server,
             policy: policy,
             clock: clock
-        ).connection();
+        )
+            .connection();
         published.set();
         let again is PostgresTransporting = PostgresTcp(cancel);
         PostgresTransport(
@@ -356,7 +328,8 @@ hidden object PgHostTransport does PostgresTransporting {
                     keep_alive: true,
                     no_delay: true,
                     clock: clock
-                ).connection();
+                )
+                    .connection();
             }
         };
         let remote = tcp.endpoints().remote_endpoint();
@@ -367,7 +340,8 @@ hidden object PgHostTransport does PostgresTransporting {
                 policy: TlsClientPolicy(SystemTrustStore()),
                 cancel: remote,
                 clock: clock
-            ).transport();
+            )
+                .transport();
         }
         let again is PostgresTransporting = PostgresTcp(remote);
         PostgresTransport(
@@ -396,12 +370,8 @@ hidden object PgUrl {
                 "a PostgreSQL URL starts with postgres:// or postgresql://"
             );
         let named = match parsed::Parts::host {
-            case Maybe.some(host) {
-                host != "";
-            }
-            else {
-                false;
-            }
+            case Maybe.some(host) { host != ""; }
+            else { false; }
         };
         confirm named else throw InvalidArgument.because("a PostgreSQL URL names its host");
         parts = parsed;
@@ -443,20 +413,12 @@ hidden object PgUrl {
 
     transport(clock is Timing) is PostgresTransporting {
         let port = match parts::Parts::port {
-            case Maybe.some(number) {
-                number;
-            }
-            else {
-                5432;
-            }
+            case Maybe.some(number) { number; }
+            else { 5432; }
         };
         let host = match parts::Parts::host {
-            case Maybe.some(text) {
-                text;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(text) { text; }
+            else { ""; }
         };
         let address is Maybe<IpAddress> = if parts.host_kind() == UrlHostKind.address {
             Maybe.some(parts.host_address());
@@ -483,16 +445,12 @@ hidden object PgUrl {
             || mode == "require"
             || mode == "verify-ca"
             || mode == "verify-full"
-            else throw InvalidArgument.because(
-                "sslmode " + mode +
-                    " is not supported: use disable, require, verify-ca or verify-full"
-            );
+            else throw InvalidArgument.because("sslmode " + mode +
+            " is not supported: use disable, require, verify-ca or verify-full");
         mode;
     }
 
-    hidden application() is string {
-        self.parameter("application_name", "okkama");
-    }
+    hidden application() is string { self.parameter("application_name", "okkama"); }
 
     // Every parameter is understood or refused, never ignored.
     hidden parameter(name is string, fallback is string) is string {
@@ -501,32 +459,22 @@ hidden object PgUrl {
                 for query.split("&") -> pair {
                     let key = pair.split("=")[0];
                     confirm key == "" || key == "sslmode" || key == "application_name"
-                        else throw InvalidArgument.because(
-                            "unsupported URL parameter " + key
-                        );
+                        else throw InvalidArgument.because("unsupported URL parameter " + key);
                 }
                 ParsedQuery(query).parameters().maybe(name).text() else fallback;
             }
-            else {
-                fallback;
-            }
+            else { fallback; }
         }
     }
 
     hidden userinfo() is string {
         match parts::Parts::userinfo {
-            case Maybe.some(info) {
-                info;
-            }
-            else {
-                throw InvalidArgument.because("a PostgreSQL URL names its user");
-            }
+            case Maybe.some(info) { info; }
+            else { throw InvalidArgument.because("a PostgreSQL URL names its user"); }
         }
     }
 
-    hidden decoded(text is string) is string {
-        Utf8Decoded(PercentDecoded(text).bytes()).string();
-    }
+    hidden decoded(text is string) is string { Utf8Decoded(PercentDecoded(text).bytes()).string(); }
 }
 
 hidden object PgTransportUnpublished {
@@ -552,9 +500,7 @@ hidden object PgCancelRequest does PgCancelling {
     routed() is bool {
         match through {
             case Maybe.some(_): true;
-            else {
-                false;
-            }
+            else { false; }
         }
     }
 
@@ -565,15 +511,17 @@ hidden object PgCancelRequest does PgCancelling {
             case Maybe.some(way) {
                 let transport = await way.transport();
                 defer transport.close();
-                await PgOutput(transport::Channels::output).send(
-                    PgUntypedFrame(
-                        @byte(
-                            PgInt32(80877102).bytes()...,
-                            PgInt32(process).bytes()...,
-                            secret...
+                await PgOutput(transport::Channels::output)
+                    .send(
+                        PgUntypedFrame(
+                            @byte(
+                                PgInt32(80877102).bytes()...,
+                                PgInt32(process).bytes()...,
+                                secret...
+                            )
                         )
-                    ).bytes()
-                );
+                            .bytes()
+                    );
                 // The server answers nothing and closes the connection once
                 // the backend has been signalled.
                 loop {
@@ -653,7 +601,8 @@ object PostgresDatabase does DbConnecting {
             md5: options::Settings::md5,
             cleartext: options::Settings::cleartext,
             entropy: entropy
-        ).server();
+        )
+            .server();
         let connection = PostgresConnection(
             PgSession(
                 origin: channel,
@@ -669,14 +618,10 @@ object PostgresDatabase does DbConnecting {
     }
 
     // The same, as any DbConnecting.
-    async opened() is DbConnection {
-        await self.connection();
-    }
+    async opened() is DbConnection { await self.connection(); }
 
     // Its options.
-    options() is PostgresOptions {
-        options;
-    }
+    options() is PostgresOptions { options; }
 }
 
 // A connection to a PostgreSQL server.
@@ -695,9 +640,7 @@ object PostgresConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // The same with a Statement.
-    async execution(statement is Statement) is Execution {
-        await session.execution(statement, 0);
-    }
+    async execution(statement is Statement) is Execution { await session.execution(statement, 0); }
 
     // A query, to be asked for one(), maybe(), all(limit) or rows().
     query(sql is string, values is ...DbValue) is Query {
@@ -706,14 +649,10 @@ object PostgresConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // The same with a Statement.
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     // Runs a statement for its rows; what a Query asks for.
-    async reading(statement is Statement) is RowReading {
-        await session.reading(statement, 0);
-    }
+    async reading(statement is Statement) is RowReading { await session.reading(statement, 0); }
 
     // Prepares sql, to run many times with new values.
     async prepared(sql is string) is PreparedStatement {
@@ -726,9 +665,7 @@ object PostgresConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // Begins a transaction with the server's defaults.
-    async transaction() is Transaction {
-        await self.transaction(TransactionOptions());
-    }
+    async transaction() is Transaction { await self.transaction(TransactionOptions()); }
 
     // Begins a transaction with options.
     async transaction(options is TransactionOptions) is Transaction {
@@ -736,24 +673,16 @@ object PostgresConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     }
 
     // The version the server reported.
-    server_version() is string {
-        session.server_version();
-    }
+    server_version() is string { session.server_version(); }
 
     // Whether it was closed.
-    closed() is bool {
-        session.closed();
-    }
+    closed() is bool { session.closed(); }
 
     // Closes it: the server rolls back an open transaction.
-    close() is void {
-        session.close();
-    }
+    close() is void { session.close(); }
 
     // true at once: every operation has finished when it returns.
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 
     destroy {
         session.close();
@@ -788,9 +717,7 @@ hidden object PostgresTransaction does Transaction, DbExecuting, DbRowSource {
         Query(origin: self, statement: Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     async reading(statement is Statement) is RowReading {
         self.check();
@@ -834,9 +761,7 @@ hidden object PostgresTransaction does Transaction, DbExecuting, DbRowSource {
         }
     }
 
-    active() is bool {
-        outcome.value() == 0 && session.active(token);
-    }
+    active() is bool { outcome.value() == 0 && session.active(token); }
 
     destroy {
         if outcome.value() == 0 {
@@ -880,9 +805,7 @@ hidden object PostgresPrepared does PreparedStatement, DbRowSource, Closing {
         await session.prepared_reading(plan, statement, stopped, token);
     }
 
-    closed() is bool {
-        stopped.ready() || session.prepared_closed(token);
-    }
+    closed() is bool { stopped.ready() || session.prepared_closed(token); }
 
     close() is void {
         if !stopped.ready() {
@@ -962,7 +885,8 @@ hidden object PgTlsTestServer {
                 identity: TlsIdentity(certificates: PG_TLS_TEST_CERTIFICATE, key: PG_TLS_TEST_KEY)
             ),
             protocols: []
-        ).connection();
+        )
+            .connection();
         secure.close();
         request.size().string();
     }
@@ -979,9 +903,7 @@ hidden object PgTestRefusal {
     word() is string {
         match failure {
             case CertificateError.expired: "expired";
-            else {
-                "refused";
-            }
+            else { "refused"; }
         }
     }
 }
@@ -1059,9 +981,7 @@ test "credentials and options say what they are given" {
     let bare is PostgresCredentials = PostgresCredentials("app");
     test.ok(match bare::Credentials::password {
         case Maybe.some(_): false;
-        else {
-            true;
-        }
+        else { true; }
     });
     test.is(PostgresCredentials("app", SecretBytes("secret"))::Credentials::user, "app");
     test.throws(InvalidArgument) {
@@ -1107,9 +1027,7 @@ async test "a TCP transport joins the server's two directions and knows how to c
     let transport is PostgresTransport = await transporting.transport();
     test.ok(match transport::Channels::cancel {
         case Maybe.some(_): true;
-        else {
-            false;
-        }
+        else { false; }
     });
     await transport::Channels::output.write([1.byte(), 2.byte(), 3.byte()]);
     test.is(await transport::Channels::input.bytes(16), [1.byte(), 2.byte(), 3.byte()]);

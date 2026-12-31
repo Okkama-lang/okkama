@@ -113,9 +113,7 @@ object ParsedTar {
     }
 
     // Whether it has an entry at path.
-    has(path is string) is bool {
-        self.places().has(path);
-    }
+    has(path is string) is bool { self.places().has(path); }
 
     // The entry at path; ArchiveError.missing when there is none.
     get(path is string) is ArchiveEntry {
@@ -152,9 +150,8 @@ object ParsedTar {
     hidden placed() is %string:int {
         let entries = self.entries();
         let empty is %string:int = [:];
-        (0..entries.size()).reduce(empty) -> places, index {
-            places + [entries[index].path(): index];
-        };
+        (0..entries.size())
+            .reduce(empty) -> places, index { places + [entries[index].path(): index]; };
     }
 }
 
@@ -223,9 +220,7 @@ object TarWriting does ArchiveWriting, Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        stage.value() == TarStage.closed;
-    }
+    closed() is bool { stage.value() == TarStage.closed; }
 }
 
 // Where a TarWriting or a TarReading is.
@@ -256,9 +251,7 @@ hidden object TarHeader {
             "";
         };
         let mode = match metadata.mode() {
-            case Maybe.some(mode) {
-                mode.bits();
-            }
+            case Maybe.some(mode) { mode.bits(); }
             case Maybe.none {
                 if directory {
                     493;
@@ -299,18 +292,15 @@ hidden object TarHeader {
                     entry.path(),
                     "more than a USTAR header holds"
                 );
-            let records = Utf8Encoded(
-                TarRecord("path", path, plain_path).string() +
-                    TarRecord("linkpath", link, plain_link).string() +
-                    TarRecord("uname", owner.user(), plain_user).string() +
-                    TarRecord("gname", owner.group(), plain_group).string() +
-                    TarRecord("uid", owner.user_id().string(), owner.user_id() < 2097152).string() +
-                    TarRecord("gid", owner.group_id().string(), owner.group_id() < 2097152)
-                    .string() +
-                    TarRecord("mtime", TarTime(seconds).string(), plain_time).string() +
-                    TarRecord("size", size.string(), size < 8589934592).string() +
-                    TarRecord("comment", comment, comment == "").string()
-            ).bytes();
+            let records = Utf8Encoded(TarRecord("path", path, plain_path).string() +
+                TarRecord("linkpath", link, plain_link).string() +
+                TarRecord("uname", owner.user(), plain_user).string() +
+                TarRecord("gname", owner.group(), plain_group).string() +
+                TarRecord("uid", owner.user_id().string(), owner.user_id() < 2097152).string() +
+                TarRecord("gid", owner.group_id().string(), owner.group_id() < 2097152).string() +
+                TarRecord("mtime", TarTime(seconds).string(), plain_time).string() +
+                TarRecord("size", size.string(), size < 8589934592).string() +
+                TarRecord("comment", comment, comment == "").string()).bytes();
             TarBlock(name: "PaxHeaders/entry", flag: 120, size: records.size()).bytes() +
                 records +
                 Utf8Encoded("\u{0}".repeat((512 - records.size() % 512) % 512)).bytes();
@@ -541,12 +531,8 @@ hidden object TarBlock {
             self.short(minor) +
             Utf8Encoded(prefix + nul.repeat(167 - prefix.length())).bytes();
         // The sum counts its own eight bytes as spaces.
-        let start = head.reduce(256) -> sum, value {
-            sum + value.int();
-        };
-        let sum = tail.reduce(start) -> sum, value {
-            sum + value.int();
-        };
+        let start = head.reduce(256) -> sum, value { sum + value.int(); };
+        let sum = tail.reduce(start) -> sum, value { sum + value.int(); };
         head + self.short(sum).slice(1, 8) + [byte(32)] + tail;
     }
 
@@ -702,24 +688,16 @@ hidden object TarWalk {
     }
 
     // How many bytes it has been given.
-    at() is int {
-        at;
-    }
+    at() is int { at; }
 
     // Whether the last block was the end.
-    ended() is bool {
-        over;
-    }
+    ended() is bool { over; }
 
     // How many bytes of content come next, with the zeros that fill their last block.
-    awaited() is int {
-        (size + 511 >> 9) * 512;
-    }
+    awaited() is int { (size + 511 >> 9) * 512; }
 
     // The entries read since the last taken().
-    entries() is @ArchiveEntry {
-        entries;
-    }
+    entries() is @ArchiveEntry { entries; }
 
     // Without the entries, which the caller has.
     taken() is ^TarWalk {
@@ -760,9 +738,8 @@ hidden object TarWalk {
     content(bytes is @byte) is ^TarWalk {
         ^at = at + bytes.size();
         let padding = bytes.size() - size;
-        confirm ByteRange(source: bytes, start: size, end: bytes.size()).equals(
-            zeros.slice(0, padding)
-        )
+        confirm ByteRange(source: bytes, start: size, end: bytes.size())
+            .equals(zeros.slice(0, padding))
             else throw ArchiveError.malformed("nonzero entry padding");
         let content = bytes.slice(0, size);
         let header = fields else throw InvalidState.because("no header before the content");
@@ -801,12 +778,8 @@ hidden object TarFields {
 
     TarFields(block is @byte) {
         self.block = block;
-        let sum = block.reduce(0) -> sum, value {
-            sum + value.int();
-        };
-        let own = (148..156).reduce(0) -> sum, index {
-            sum + block[index].int();
-        };
+        let sum = block.reduce(0) -> sum, value { sum + value.int(); };
+        let own = (148..156).reduce(0) -> sum, index { sum + block[index].int(); };
         confirm TarNumber(block: block, at: 148, width: 8).int() == sum - own + 256
             else throw ArchiveError.malformed("header checksum mismatch");
         // "ustar", then NUL "00" in POSIX and two spaces and NUL in GNU.
@@ -820,9 +793,7 @@ hidden object TarFields {
     }
 
     // The type of the entry: the character code of its flag.
-    flag() is int {
-        block[156].int();
-    }
+    flag() is int { block[156].int(); }
 
     // Whether it is no entry but an extended header: x and g are PAX ones, for the next entry and for all that follow, L
     // and K a GNU name and the target of a link.
@@ -831,9 +802,7 @@ hidden object TarFields {
         flag == 120 || flag == 103 || flag == 76 || flag == 75;
     }
 
-    number(at is int, width is int) is int {
-        TarNumber(block: block, at: at, width: width).int();
-    }
+    number(at is int, width is int) is int { TarNumber(block: block, at: at, width: width).int(); }
 
     // The text up to the first NUL.
     text(at is int, width is int) is string {
@@ -894,9 +863,8 @@ hidden object TarNumber {
     int() is int {
         let first = block[at].int();
         if first >= 128 {
-            let magnitude = (at + 1..at + width).reduce(first & 127) -> value, index {
-                value * 256 + block[index].int();
-            };
+            let magnitude = (at + 1..at + width)
+                .reduce(first & 127) -> value, index { value * 256 + block[index].int(); };
             return if (first & 64) != 0 {
                 magnitude - 2.pow(width * 8 - 1);
             }
@@ -936,17 +904,11 @@ hidden object TarAttributes {
     }
 
     // Whether there was any header, be it an empty one.
-    present() is bool {
-        given;
-    }
+    present() is bool { given; }
 
-    has(key is string) is bool {
-        given && values.has(key);
-    }
+    has(key is string) is bool { given && values.has(key); }
 
-    get(key is string) is string {
-        values[key];
-    }
+    get(key is string) is string { values[key]; }
 
     // With the records of a PAX header.
     applied(payload is @byte) is ^TarAttributes {
@@ -983,13 +945,9 @@ hidden object TarRecords {
         at = 0;
     }
 
-    over() is bool {
-        at == bytes.size();
-    }
+    over() is bool { at == bytes.size(); }
 
-    values() is %string:string {
-        values;
-    }
+    values() is %string:string { values; }
 
     // After the next record: a length that counts the whole record, a space, a keyword, "=", a value and a newline.
     following() is ^TarRecords {
@@ -1075,12 +1033,8 @@ hidden object TarMember {
             comment: self.given("comment")
         );
         match header.flag() {
-            case 0, 48, 55 {
-                ArchiveFile(path: path, bytes: content, metadata: metadata);
-            }
-            case 53 {
-                ArchiveDirectory(path: path, metadata: metadata);
-            }
+            case 0, 48, 55 { ArchiveFile(path: path, bytes: content, metadata: metadata); }
+            case 53 { ArchiveDirectory(path: path, metadata: metadata); }
             case 49 {
                 ArchiveLink(
                     path: path,
@@ -1089,21 +1043,11 @@ hidden object TarMember {
                     metadata: metadata
                 );
             }
-            case 50 {
-                ArchiveLink(path: path, target: self.target(), metadata: metadata);
-            }
-            case 51 {
-                self.device(path, ArchiveKind.character_device, metadata);
-            }
-            case 52 {
-                self.device(path, ArchiveKind.block_device, metadata);
-            }
-            case 54 {
-                ArchiveFifo(path: path, metadata: metadata);
-            }
-            else {
-                throw ArchiveError.unsupported("an entry of type " + header.text(156, 1));
-            }
+            case 50 { ArchiveLink(path: path, target: self.target(), metadata: metadata); }
+            case 51 { self.device(path, ArchiveKind.character_device, metadata); }
+            case 52 { self.device(path, ArchiveKind.block_device, metadata); }
+            case 54 { ArchiveFifo(path: path, metadata: metadata); }
+            else { throw ArchiveError.unsupported("an entry of type " + header.text(156, 1)); }
         }
     }
 
@@ -1265,13 +1209,9 @@ hidden object ForgedTar {
         ^made = forged.bytes();
     }
 
-    bytes() is @byte {
-        made;
-    }
+    bytes() is @byte { made; }
 
-    sealed() is @byte {
-        made + Utf8Encoded("\u{0}".repeat(1024)).bytes();
-    }
+    sealed() is @byte { made + Utf8Encoded("\u{0}".repeat(1024)).bytes(); }
 }
 
 // What reading an archive whole and as a stream gives: its paths and sizes, or the failure, the same both ways.
@@ -1293,9 +1233,7 @@ hidden object ReadTar {
         };
         let streamed = try {
             let reading = TarReading(source: ByteBuffer(bytes), limits: limits);
-            self.shown(reading.map() -> entry {
-                entry;
-            });
+            self.shown(reading.map() -> entry { entry; });
         }
         catch failure is ArchiveError {
             failure.text();
@@ -1305,9 +1243,7 @@ hidden object ReadTar {
     }
 
     hidden shown(entries is @ArchiveEntry) is string {
-        let parts = entries.map() -> entry {
-            entry.path() + " " + entry.size().string();
-        };
+        let parts = entries.map() -> entry { entry.path() + " " + entry.size().string(); };
         parts.join(", ");
     }
 }
@@ -1352,12 +1288,8 @@ test "what Python writes is read with everything in it" {
         );
     }
     let long = "имя".repeat(40) + ".txt";
-    let pax = ParsedTar(
-        GzipDecompressed(Base64Decoded(origin: TAR_PAX).bytes()).bytes()
-    ).get(long);
-    let gnu = ParsedTar(
-        GzipDecompressed(Base64Decoded(origin: TAR_GNU).bytes()).bytes()
-    ).get(long);
+    let pax = ParsedTar(GzipDecompressed(Base64Decoded(origin: TAR_PAX).bytes()).bytes()).get(long);
+    let gnu = ParsedTar(GzipDecompressed(Base64Decoded(origin: TAR_GNU).bytes()).bytes()).get(long);
     test.is(pax.metadata().modified().unix_duration()::Span::seconds, rat(-3, 2));
     test.is(pax.metadata().comment(), "чай");
     test.is(gnu.metadata().modified().unix_duration()::Span::seconds, (-2).rat());
@@ -1391,12 +1323,8 @@ test "a written TAR archive reads back with everything in it" {
     let bytes = TarArchive(entries).bytes();
     let tar = ParsedTar(bytes);
     ReadTar(bytes).string();
-    let same = tar.entries().map() -> entry {
-        entry.path();
-    };
-    let given = entries.map() -> entry {
-        entry.path();
-    };
+    let same = tar.entries().map() -> entry { entry.path(); };
+    let given = entries.map() -> entry { entry.path(); };
     test.is(same, given);
     for entries -> entry {
         let read = tar.get(entry.path());
@@ -1466,15 +1394,10 @@ test "a TAR archive that lies is refused" {
     for [1, 511, 512, 513, 1023, 1024, 1536, 1537, 2047] -> size {
         test.is(ReadTar(sealed.slice(0, size)).string(), malformed("truncated archive"));
     }
-    test.is(
-        ReadTar(sealed + [byte(0), byte(1)]).string(),
-        malformed("nonzero data after the end")
-    );
+    test.is(ReadTar(sealed + [byte(0), byte(1)]).string(), malformed("nonzero data after the end"));
     test.is(ReadTar(sealed + [byte(0)]).string(), "a 1");
     let changed = (at is int, value is int) is string {
-        ReadTar(
-            sealed.slice(0, at) + [byte(value)] + sealed.slice(at + 1, sealed.size())
-        ).string();
+        ReadTar(sealed.slice(0, at) + [byte(value)] + sealed.slice(at + 1, sealed.size())).string();
     };
     test.is(changed(0, 98), malformed("header checksum mismatch"));
     test.is(changed(148, 57), malformed("invalid octal field"));
@@ -1534,7 +1457,8 @@ test "the extended headers of a TAR archive are held to their form" {
                 .extended(120, "8 path=\n")
                 .member(block, "x")
                 .sealed()
-        ).string(),
+        )
+            .string(),
         "a 1"
     );
     test.is(read(76, "b/c\u{0}"), "b/c 1");
@@ -1560,10 +1484,7 @@ test "the extended headers of a TAR archive are held to their form" {
     for ["", "b", "b\u{0}c\u{0}"] -> name {
         test.ok(read(76, name).starts_with("ArchiveError.malformed("));
     }
-    test.is(
-        read(120, "22 GNU.sparse.major=1\n"),
-        "ArchiveError.unsupported(\"sparse files\")"
-    );
+    test.is(read(120, "22 GNU.sparse.major=1\n"), "ArchiveError.unsupported(\"sparse files\")");
     test.is(
         read(120, "21 hdrcharset=BINARY\n"),
         "ArchiveError.unsupported(\"a name that is not UTF-8\")"
@@ -1579,7 +1500,8 @@ test "a TAR archive is read within its limits" {
         ArchiveFile("a", "123"),
         ArchiveFile("чай", "1234"),
         ArchiveFile("вода", "")
-    ).bytes();
+    )
+        .bytes();
     let over = (limits is ArchiveLimits, limit is string, maximum is int) is void {
         test.is(
             ReadTar(bytes, limits).string(),
@@ -1622,9 +1544,7 @@ hidden object SlowReading does Reading {
 test "a stream may come in pieces and ends once" {
     let bytes = TarArchive(ArchiveFile("a", "123"), ArchiveFile("b", "x".repeat(600))).bytes();
     let reading = TarReading(SlowReading(ByteBuffer(bytes)));
-    let sizes = reading.map() -> entry {
-        entry.size();
-    };
+    let sizes = reading.map() -> entry { entry.size(); };
     test.is(sizes, [3, 600]);
     test.is(reading.batch().size(), 0);
     let cut = TarReading(ByteBuffer(bytes.slice(0, 1500)));
@@ -1650,9 +1570,7 @@ hidden object BreakingWriting does Writing {
         left = Atomic(writes);
     }
 
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     write(bytes is @byte) is void {
         let before = left.value();
@@ -1661,9 +1579,7 @@ hidden object BreakingWriting does Writing {
         target.write(bytes);
     }
 
-    flush() is void {
-        target.flush();
-    }
+    flush() is void { target.flush(); }
 }
 
 test "an entry a TAR archive refuses leaves it whole" {
@@ -1736,8 +1652,7 @@ test "a tar.gz goes through a codec both ways" {
     tar.close();
     packed.close();
     test.ok(file.size() < 1000);
-    let seen = TarReading(CodedReading(file, GzipDecompressor())).map() -> entry {
-        entry.path() + " " + entry.size().string();
-    };
+    let seen = TarReading(CodedReading(file, GzipDecompressor()))
+        .map() -> entry { entry.path() + " " + entry.size().string(); };
     test.is(seen.join(", "), "a.txt 20000, b.txt 6");
 }

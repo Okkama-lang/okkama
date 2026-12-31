@@ -59,14 +59,10 @@ object SqliteSession does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        sqlite.sqlite_closed(state);
-    }
+    closed() is bool { sqlite.sqlite_closed(state); }
 
     // Closes it: what is open ends, a transaction rolls back.
-    close() is void {
-        sqlite.sqlite_close(state);
-    }
+    close() is void { sqlite.sqlite_close(state); }
 
     // Waits until the worker is idle.
     async settled() is bool {
@@ -167,9 +163,7 @@ object SqliteSession does Closing {
 
     // Finalizes prepared statement id.
     unprepare(id is int) is void {
-        let kept is @int = transaction_prepared.value().filter() -> entry {
-            entry != id;
-        };
+        let kept is @int = transaction_prepared.value().filter() -> entry { entry != id; };
         transaction_prepared.replace(kept);
         if reader_prepared.value() == id && reader.value() > 0 {
             self.release(reader.value(), false);
@@ -180,9 +174,7 @@ object SqliteSession does Closing {
     }
 
     // Whether the statements token prepared have ended.
-    prepared_closed(token is int) is bool {
-        self.closed() || (token > 0 && !self.active(token));
-    }
+    prepared_closed(token is int) is bool { self.closed() || (token > 0 && !self.active(token)); }
 
     // Opens a BLOB for token; the reply has its number and size.
     async opened_blob(
@@ -291,14 +283,12 @@ object SqliteSession does Closing {
             if reply.done() {
                 return reply.copies();
             }
-            await clock.wait(Duration(
-                seconds: if reply.busy() {
-                    rat(5, 1000);
-                }
-                else {
-                    0.rat();
-                }
-            ));
+            await clock.wait(Duration(seconds: if reply.busy() {
+                rat(5, 1000);
+            }
+            else {
+                0.rat();
+            }));
         }
     }
 
@@ -600,15 +590,14 @@ hidden object SqliteRows does RowReading, Closing {
     columns() is @Column {
         let names = schema::Columns::names;
         let declarations = schema::Columns::declarations;
-        let columns is @Column = (0..names.size()).map() -> index {
-            Column(index: index, name: names[index], declaration: declarations[index]);
-        };
+        let columns is @Column = (0..names.size())
+            .map() -> index {
+                Column(index: index, name: names[index], declaration: declarations[index]);
+            };
         columns;
     }
 
-    closed() is bool {
-        stopped.value() || source_closed.ready() || owner.prepared_closed(token);
-    }
+    closed() is bool { stopped.value() || source_closed.ready() || owner.prepared_closed(token); }
 
     close() is void {
         if stopped.compare_and_replace(false, true) {
@@ -709,34 +698,22 @@ object SqliteReply {
     }
 
     // The number of what was opened.
-    identifier() is int {
-        sqlite.sqlite_reply_id(state);
-    }
+    identifier() is int { sqlite.sqlite_reply_id(state); }
 
     // The size of an opened BLOB.
-    size() is int {
-        Number(sqlite.sqlite_reply_info(state)["size"]).int();
-    }
+    size() is int { Number(sqlite.sqlite_reply_info(state)["size"]).int(); }
 
     // The bytes read from a BLOB.
-    bytes() is @byte {
-        sqlite.sqlite_reply_blob_bytes(state);
-    }
+    bytes() is @byte { sqlite.sqlite_reply_blob_bytes(state); }
 
     // Whether a backup is complete.
-    done() is bool {
-        sqlite.sqlite_reply_info(state)["done"] == "1";
-    }
+    done() is bool { sqlite.sqlite_reply_info(state)["done"] == "1"; }
 
     // Whether a step of a backup found the database busy.
-    busy() is bool {
-        sqlite.sqlite_reply_info(state)["busy"] == "1";
-    }
+    busy() is bool { sqlite.sqlite_reply_info(state)["busy"] == "1"; }
 
     // The pages a backup has copied.
-    copies() is int {
-        Number(sqlite.sqlite_reply_info(state)["copies"]).int();
-    }
+    copies() is int { Number(sqlite.sqlite_reply_info(state)["copies"]).int(); }
 
     // What each statement of a script did.
     executions() is @Execution {
@@ -762,24 +739,16 @@ object SqliteReply {
     }
 
     // Whether the cursor reached its end.
-    ended() is bool {
-        sqlite.sqlite_reply_eof(state);
-    }
+    ended() is bool { sqlite.sqlite_reply_eof(state); }
 
     // Why the first page of a cursor failed: kind, code and message, or nothing.
-    deferred() is @string {
-        sqlite.sqlite_reply_deferred(state);
-    }
+    deferred() is @string { sqlite.sqlite_reply_deferred(state); }
 
     // The names of the columns.
-    names() is @string {
-        sqlite.sqlite_reply_names(state);
-    }
+    names() is @string { sqlite.sqlite_reply_names(state); }
 
     // The types they were declared with.
-    declarations() is @string {
-        sqlite.sqlite_reply_declarations(state);
-    }
+    declarations() is @string { sqlite.sqlite_reply_declarations(state); }
 
     // The rows of this page.
     rows(schema is DbSchema) is @Row {
@@ -794,9 +763,8 @@ object SqliteReply {
             texts: sqlite.sqlite_reply_texts(state),
             blobs: sqlite.sqlite_reply_blobs(state)
         );
-        let rows is @Row = (0..count).map() -> index {
-            Row(schema: schema, page: page, row: index);
-        };
+        let rows is @Row = (0..count)
+            .map() -> index { Row(schema: schema, page: page, row: index); };
         rows;
     }
 }
@@ -811,36 +779,16 @@ hidden object SqliteFailureKind {
 
     kind() is DbFailureKind {
         match origin {
-            case "connection" {
-                DbFailureKind.connection;
-            }
-            case "constraint" {
-                DbFailureKind.constraint;
-            }
-            case "syntax" {
-                DbFailureKind.syntax;
-            }
-            case "data" {
-                DbFailureKind.data;
-            }
-            case "permission" {
-                DbFailureKind.permission;
-            }
-            case "busy" {
-                DbFailureKind.busy;
-            }
-            case "cancelled" {
-                DbFailureKind.cancelled;
-            }
-            case "resource" {
-                DbFailureKind.resource;
-            }
-            case "unsupported" {
-                DbFailureKind.unsupported;
-            }
-            else {
-                DbFailureKind.unexpected;
-            }
+            case "connection" { DbFailureKind.connection; }
+            case "constraint" { DbFailureKind.constraint; }
+            case "syntax" { DbFailureKind.syntax; }
+            case "data" { DbFailureKind.data; }
+            case "permission" { DbFailureKind.permission; }
+            case "busy" { DbFailureKind.busy; }
+            case "cancelled" { DbFailureKind.cancelled; }
+            case "resource" { DbFailureKind.resource; }
+            case "unsupported" { DbFailureKind.unsupported; }
+            else { DbFailureKind.unexpected; }
         }
     }
 }
@@ -860,9 +808,7 @@ object SqliteWorkerFailure {
             case "invalid_input": DbFailureKind.data;
             case "resource_exhausted": DbFailureKind.resource;
             case "timed_out": DbFailureKind.timeout;
-            else {
-                DbFailureKind.connection;
-            }
+            else { DbFailureKind.connection; }
         };
         DbError.failed(kind, operation, origin.code(), "SQLite worker failed");
     }
@@ -888,9 +834,7 @@ hidden object SqliteBackupCleanup {
 
     SqliteBackupCleanup(:owner, :id);
 
-    close() is void {
-        owner.backup_close(id);
-    }
+    close() is void { owner.backup_close(id); }
 }
 
 // An end that was interrupted: a commit may have happened, so the connection

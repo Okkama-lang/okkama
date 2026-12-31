@@ -33,9 +33,7 @@ object Utf8Encoded does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        utf8_encode(origin);
-    }
+    bytes() is @byte { utf8_encode(origin); }
 }
 
 // UTF-8 bytes as text.
@@ -58,9 +56,7 @@ object Utf8Decoded {
     }
 
     // The text, with U+FFFD for every piece that is not UTF-8, as browsers read a page.
-    lenient() is string {
-        utf8_lenient(origin);
-    }
+    lenient() is string { utf8_lenient(origin); }
 }
 
 // Text as UTF-16 bytes.
@@ -75,9 +71,7 @@ object Utf16Encoded does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        utf16_encoded(origin, order == ByteOrder.big);
-    }
+    bytes() is @byte { utf16_encoded(origin, order == ByteOrder.big); }
 }
 
 // UTF-16 bytes as text.
@@ -115,9 +109,7 @@ object Utf32Encoded does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        utf32_encoded(origin, order == ByteOrder.big);
-    }
+    bytes() is @byte { utf32_encoded(origin, order == ByteOrder.big); }
 }
 
 // UTF-32 bytes as text.

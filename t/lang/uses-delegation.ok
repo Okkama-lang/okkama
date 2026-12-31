@@ -24,7 +24,7 @@ object Reader<T> does Reading<T> {
 
     Reader(:origin);
 
-    read(value is T) is T uses origin;
+    read(value is T) is T by origin;
 }
 
 object Generic<T> {
@@ -32,7 +32,7 @@ object Generic<T> {
 
     Generic(:origin);
 
-    read(value is T) is T uses origin;
+    read(value is T) is T by origin;
 }
 
 // Observe evaluation order before the wrapper binds its arguments.
@@ -119,34 +119,34 @@ object Delegated {
 
     Delegated(:origin, :lease);
 
-    value() is int uses origin;
+    value() is int by origin;
 
-    combine(first is int, second is int = 7) is int uses origin;
+    combine(first is int, second is int = 7) is int by origin;
 
-    combine(first is string, second is string) is string uses origin;
+    combine(first is string, second is string) is string by origin;
 
-    defaulted(value is int = 3) is int uses origin;
+    defaulted(value is int = 3) is int by origin;
 
-    bound(value is Atomic<int> = Atomic(0)) is Atomic<int> uses origin;
+    bound(value is Atomic<int> = Atomic(0)) is Atomic<int> by origin;
 
-    closed() is bool uses origin;
+    closed() is bool by origin;
 
     // The lease example: each action chooses its receiver independently.
-    close() is void uses lease;
+    close() is void by lease;
 
-    accepting() is bool uses origin;
+    accepting() is bool by origin;
 
     manual() is int {
         5;
     }
 
-    fail() is int uses origin;
+    fail() is int by origin;
 
-    async later(value is int) is int uses origin;
+    async later(value is int) is int by origin;
 
-    async finish() is void uses lease;
+    async finish() is void by lease;
 
-    async fail_later() is int uses origin;
+    async fail_later() is int by origin;
 }
 
 object Handwritten {
@@ -177,7 +177,7 @@ object ArrayView {
 
     ArrayView(:origin);
 
-    size() is int uses origin;
+    size() is int by origin;
 }
 
 object StringView {
@@ -185,7 +185,7 @@ object StringView {
 
     StringView(:origin);
 
-    contains(needle is string) is bool uses origin;
+    contains(needle is string) is bool by origin;
 }
 
 // #1586: a shielded region close keeps cancellation pending until the
@@ -235,7 +235,7 @@ object DelegatedHold {
 
     DelegatedHold(:origin);
 
-    async hold(gate is HoldGate) is int uses origin;
+    async hold(gate is HoldGate) is int by origin;
 }
 
 object ExplicitHold {

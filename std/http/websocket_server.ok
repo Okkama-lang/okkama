@@ -88,9 +88,7 @@ object WebSocketUpgrade does Answering, Upgrading {
     }
 
     // 101, which code around handlers sees; the fields of the handshake are written by upgraded().
-    response() is Response {
-        Response(status: Status.switching_protocols);
-    }
+    response() is Response { Response(status: Status.switching_protocols); }
 
     // This upgrade.
     upgrading() is Maybe<Upgrading> {
@@ -148,10 +146,12 @@ object WebSocketUpgrade does Answering, Upgrading {
         if access.allowed(connection::Connection::request, connection::Connection::site) {
             return Maybe<WebSocketRefusal>.none;
         }
-        Maybe.some(WebSocketRefusal(
-            status: Status.forbidden,
-            text: "A page of this origin may not open a WebSocket here."
-        ));
+        Maybe.some(
+            WebSocketRefusal(
+                status: Status.forbidden,
+                text: "A page of this origin may not open a WebSocket here."
+            )
+        );
     }
 
     // Writes response within the time for an opening.
@@ -175,18 +175,14 @@ hidden object UpgradeTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.write(bytes);
         self;
     }
 
-    text() is string {
-        Latin1Decoded(buffer.content()).string();
-    }
+    text() is string { Latin1Decoded(buffer.content()).string(); }
 }
 
 // Gives its bytes, then waits as a connection whose peer is quiet does.
@@ -215,13 +211,9 @@ hidden object UpgradeHolding does AsyncReading, Closing {
         left.slice(0, size);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object UpgradeTestRequest {
@@ -265,9 +257,7 @@ hidden object UpgradeTestApplication does WebSocketHandling {
         await connection.message();
     }
 
-    text() is string {
-        first.value();
-    }
+    text() is string { first.value(); }
 }
 
 // An upgrade request over memory, answered by an application.
@@ -304,26 +294,22 @@ hidden object UpgradeTestExchange {
             protocols: protocols,
             closing: Duration(seconds: rat(1, 5))
         );
-        await upgrade.upgraded(UpgradedConnection(
-            request: Request(head: head),
-            site: ParsedUrl("http://example.test/").parts(),
-            input: WebSocketPrefixedInput(input, arriving.kept()),
-            output: output,
-            owner: input
-        ));
+        await upgrade.upgraded(
+            UpgradedConnection(
+                request: Request(head: head),
+                site: ParsedUrl("http://example.test/").parts(),
+                input: WebSocketPrefixedInput(input, arriving.kept()),
+                output: output,
+                owner: input
+            )
+        );
     }
 
-    message() is string {
-        application.text();
-    }
+    message() is string { application.text(); }
 
-    written() is string {
-        output.text();
-    }
+    written() is string { output.text(); }
 
-    closed() is bool {
-        input.closed();
-    }
+    closed() is bool { input.closed(); }
 }
 
 test "an upgrade answers with 101 and takes the connection; its times are over 0" {

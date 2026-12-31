@@ -1,0 +1,10 @@
+{
+  "Object view": {
+    "prefix": "shows",
+    "body": ["shows ${1:Card} {", "    ${2:label} is ${3:string} { ${4:name}; }", "}"]
+  },
+  "Module view": {
+    "prefix": "shows external",
+    "body": ["shows ${1:Customer}::${2:Card} {", "    ${3:label} is ${4:string} { $1::${5:name}; }", "}"]
+  }
+}

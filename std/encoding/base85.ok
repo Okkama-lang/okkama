@@ -32,9 +32,7 @@ object Base85Encoded {
     }
 
     // The text.
-    string() is string {
-        base85_text(origin, alphabet == Base85Alphabet.ascii85);
-    }
+    string() is string { base85_text(origin, alphabet == Base85Alphabet.ascii85); }
 }
 
 // Base85 text back to bytes.

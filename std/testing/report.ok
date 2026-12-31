@@ -27,21 +27,11 @@ hidden object TestStatusName {
 
     string() is string {
         match origin {
-            case TestStatus.passed {
-                "passed";
-            }
-            case TestStatus.failed {
-                "failed";
-            }
-            case TestStatus.skipped {
-                "skipped";
-            }
-            case TestStatus.timed_out {
-                "timed_out";
-            }
-            else {
-                "crashed";
-            }
+            case TestStatus.passed { "passed"; }
+            case TestStatus.failed { "failed"; }
+            case TestStatus.skipped { "skipped"; }
+            case TestStatus.timed_out { "timed_out"; }
+            else { "crashed"; }
         }
     }
 }
@@ -123,13 +113,17 @@ object HumanTestReport {
         let records is @string = (0..results.size()).map() -> index {
             let result = results.item(index);
             let failures = result.failures();
-            let problems is @string = (0..failures.size()).map() -> at {
-                self.line("  " + ReportText(TestFailureText(failures.item(at)).string()).string());
-            };
+            let problems is @string = (0..failures.size())
+                .map() -> at {
+                    self.line(
+                        "  " + ReportText(TestFailureText(failures.item(at)).string()).string()
+                    );
+                };
             self.line(
                 TestStatusName(result::Outcome::status).string() + " " + ReportText(
                     result::Outcome::name
-                ).string() + (if result::Outcome::skip_reason != "" {
+                )
+                    .string() + (if result::Outcome::skip_reason != "" {
                     " (" + ReportText(result::Outcome::skip_reason).string() + ")";
                 }
                 else {
@@ -171,9 +165,7 @@ object HumanTestReport {
         else {
             64;
         };
-        let prefix is @byte = (0..count).map() -> index {
-            bytes[index];
-        };
+        let prefix is @byte = (0..count).map() -> index { bytes[index]; };
         self.line("  " + label + "(hex)=" + HexEncoded(prefix).string() + (if count < bytes.size() {
             "... " + bytes.size().string() + " bytes";
         }
@@ -199,19 +191,19 @@ object TapTestReport {
             let result = results.item(index);
             let status = result::Outcome::status;
             let failures = result.failures();
-            let diagnostics is @string = (0..failures.size()).map() -> at {
-                "# " + ReportText(TestFailureText(failures.item(at)).string()).string() + "\n";
-            };
+            let diagnostics is @string = (0..failures.size())
+                .map() -> at {
+                    "# " + ReportText(TestFailureText(failures.item(at)).string()).string() + "\n";
+                };
             (if status == TestStatus.passed || status == TestStatus.skipped {
                 "ok ";
             }
             else {
                 "not ok ";
-            }) + (index + 1).string() + " - " + ReportText(result::Outcome::name).string().split(
-                "#"
-            ).join(
-                "\\#"
-            ) +
+            }) + (index + 1).string() + " - " + ReportText(result::Outcome::name)
+                .string()
+                .split("#")
+                .join("\\#") +
                 (if status == TestStatus.skipped {
                 " # SKIP" + (if result::Outcome::skip_reason != "" {
                     " " + ReportText(result::Outcome::skip_reason).string();
@@ -227,9 +219,7 @@ object TapTestReport {
                 .nanoseconds()
                 .string() + "\n" +
                 "# stdout(hex)=" + HexEncoded(result.output()::Captured::output)
-                .string() + "\n# stderr(hex)=" + HexEncoded(
-                    result.output()::Captured::errors
-                )
+                .string() + "\n# stderr(hex)=" + HexEncoded(result.output()::Captured::errors)
                 .string() + "\n" +
                 (if result.output()::Captured::truncated {
                 "# captured output truncated\n";
@@ -260,9 +250,8 @@ object JsonTestReport {
     string() is string {
         let results = origin.results();
         let counts = origin.counts();
-        let values is @Json = (0..results.size()).map() -> index {
-            self.result(results.item(index));
-        };
+        let values is @Json = (0..results.size())
+            .map() -> index { self.result(results.item(index)); };
         Json(
             JsonField("seed", Json(origin.seed())),
             JsonField("start_unix_ns", Json(origin.start().unix_duration().nanoseconds().string())),
@@ -277,14 +266,14 @@ object JsonTestReport {
                 )
             ),
             JsonField("results", Json(items: values))
-        ).string();
+        )
+            .string();
     }
 
     hidden result(result is TestResult) is Json {
         let failures = result.failures();
-        let problems is @Json = (0..failures.size()).map() -> index {
-            self.failure(failures.item(index));
-        };
+        let problems is @Json = (0..failures.size())
+            .map() -> index { self.failure(failures.item(index)); };
         Json(
             JsonField("name", Json(result::Outcome::name)),
             JsonField("status", Json(TestStatusName(result::Outcome::status).string())),
@@ -361,9 +350,8 @@ object JUnitTestReport {
         // to validate every constant name with a Unicode regex and traverse
         // the tree again for namespaces, depths and serialization.
         let classname = self.attribute(suite);
-        let children is @string = (0..results.size()).map() -> index {
-            self.result(results.item(index), classname);
-        };
+        let children is @string = (0..results.size())
+            .map() -> index { self.result(results.item(index), classname); };
         let body = "<testsuite xmlns=\"\" name=\"" + classname +
             "\" tests=\"" + counts.total().string() +
             "\" failures=\"" + failed.string() +
@@ -481,9 +469,7 @@ hidden object JUnitSeconds {
     string() is string {
         let digits = origin.nanoseconds().string();
         if digits.length() <= 9 {
-            let zeroes is @string = (0..9 - digits.length()).map() -> index {
-                "0";
-            };
+            let zeroes is @string = (0..9 - digits.length()).map() -> index { "0"; };
             "0." + zeroes.join("") + digits;
         }
         else {
@@ -500,7 +486,8 @@ test "empty TAP report carries an explicit skipped plan" {
     test.is(
         TapTestReport(
             TestReport(start: Instant(duration), duration: duration, seed: 0, results: [])
-        ).string(),
+        )
+            .string(),
         "TAP version 13\n1..0 # SKIP empty report\n# seed=0\n"
     );
 }
@@ -511,7 +498,8 @@ test "JUnit empty suite preserves declaration attributes and properties" {
         JUnitTestReport(
             origin: TestReport(start: Instant(zero), duration: zero, seed: 42, results: []),
             suite: "s"
-        ).string(),
+        )
+            .string(),
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite xmlns=\"\" name=\"s\" tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"0.000000000\"><properties xmlns=\"\"><property xmlns=\"\" name=\"seed\" value=\"42\"/><property xmlns=\"\" name=\"start_unix_ns\" value=\"0\"/><property xmlns=\"\" name=\"captured-output-encoding\" value=\"base64\"/></properties></testsuite>"
     );
 }
@@ -553,7 +541,8 @@ test "JUnit separates failures errors skips and escapes attributes and text" {
     let xml = JUnitTestReport(
         origin: TestReport(start: Instant(duration), duration: duration, seed: 7, results: results),
         suite: "s&<>\"'é"
-    ).string();
+    )
+        .string();
     test.ok(
         xml.contains(
             "name=\"s&amp;&lt;&gt;&quot;'é\" tests=\"5\" failures=\"1\" errors=\"2\" skipped=\"1\" time=\"1.234567890\""

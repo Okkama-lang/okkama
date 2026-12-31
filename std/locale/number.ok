@@ -124,38 +124,22 @@ object NumberFormat {
     }
 
     // All of it; the two numbers of digits after the point mean nothing when usual is set.
-    cap Rules {
-        integer is int {
-            integer;
-        }
+    shows Rules {
+        integer is int { integer; }
 
-        minimum_fraction is int {
-            minimum;
-        }
+        minimum_fraction is int { minimum; }
 
-        maximum_fraction is int {
-            maximum;
-        }
+        maximum_fraction is int { maximum; }
 
-        usual is bool {
-            usual;
-        }
+        usual is bool { usual; }
 
-        rounding is Rounding {
-            rounding;
-        }
+        rounding is Rounding { rounding; }
 
-        grouping is NumberGrouping {
-            grouping;
-        }
+        grouping is NumberGrouping { grouping; }
 
-        sign is NumberSign {
-            sign;
-        }
+        sign is NumberSign { sign; }
 
-        notation is NumberNotation {
-            notation;
-        }
+        notation is NumberNotation { notation; }
     }
 }
 
@@ -182,14 +166,10 @@ object LocaleNumbers {
     }
 
     // A number. LocaleError.number for one of more than 1024 digits before the point.
-    text(value is Decimal) is string {
-        self.plain().text(value, value < 0);
-    }
+    text(value is Decimal) is string { self.plain().text(value, value < 0); }
 
     // The same.
-    text(value is int) is string {
-        self.plain().text(Decimal(value), value < 0);
-    }
+    text(value is int) is string { self.plain().text(Decimal(value), value < 0); }
 
     // The same, with the fewest digits that mean this float.
     text(value is float) is string {
@@ -209,41 +189,27 @@ object LocaleNumbers {
     }
 
     // A share as a percent: 0.25 is `25 %`.
-    percent(value is Decimal) is string {
-        self.hundredths().text(value * 100, value < 0);
-    }
+    percent(value is Decimal) is string { self.hundredths().text(value * 100, value < 0); }
 
     // The same.
-    percent(value is int) is string {
-        self.percent(Decimal(value));
-    }
+    percent(value is int) is string { self.percent(Decimal(value)); }
 
     // The same.
-    percent(value is float) is string {
-        self.percent(Decimal(value.string()));
-    }
+    percent(value is float) is string { self.percent(Decimal(value.string())); }
 
     // A share in thousandths: 0.025 is `25 ‰`.
-    per_mille(value is Decimal) is string {
-        self.thousandths().text(value * 1000, value < 0);
-    }
+    per_mille(value is Decimal) is string { self.thousandths().text(value * 1000, value < 0); }
 
     // The same.
-    per_mille(value is int) is string {
-        self.per_mille(Decimal(value));
-    }
+    per_mille(value is int) is string { self.per_mille(Decimal(value)); }
 
     // The same.
-    per_mille(value is float) is string {
-        self.per_mille(Decimal(value.string()));
-    }
+    per_mille(value is float) is string { self.per_mille(Decimal(value.string())); }
 
     // The number that a person typed. The separators of groups may be left out, but not stand elsewhere than the language has
     // them: `1.5` is no German number. Any space, apostrophe and minus will do, and the digits may be 0 to 9. LocaleError.number
     // for a text that is no number.
-    number(text is string) is Decimal {
-        self.reader().number(text);
-    }
+    number(text is string) is Decimal { self.reader().number(text); }
 
     // The same for a whole number, `1.234,0` too.
     int(text is string) is int {
@@ -254,31 +220,19 @@ object LocaleNumbers {
     }
 
     // The text with its digits 0 to 9 in the digits of the language.
-    digits(text is string) is string {
-        data.localized(text);
-    }
+    digits(text is string) is string { data.localized(text); }
 
     // The signs that the language writes numbers with.
-    cap Symbols {
-        decimal is string {
-            data::Symbols::decimal;
-        }
+    shows Symbols {
+        decimal is string { data::Symbols::decimal; }
 
-        group is string {
-            data::Symbols::group;
-        }
+        group is string { data::Symbols::group; }
 
-        plus is string {
-            data::Symbols::plus;
-        }
+        plus is string { data::Symbols::plus; }
 
-        minus is string {
-            data::Symbols::minus;
-        }
+        minus is string { data::Symbols::minus; }
 
-        percent is string {
-            data::Symbols::percent;
-        }
+        percent is string { data::Symbols::percent; }
     }
 
     hidden plain() is NumberWriter {
@@ -387,9 +341,7 @@ object LocaleMoney {
     }
 
     // The same.
-    text(amount is int) is string {
-        self.text(Decimal(amount));
-    }
+    text(amount is int) is string { self.text(Decimal(amount)); }
 }
 
 // A currency of ISO 4217.
@@ -405,9 +357,7 @@ object Currency does Comparing<Currency> {
     }
 
     // Its code.
-    code() is string {
-        code;
-    }
+    code() is string { code; }
 
     // How many digits its amounts have after the point; none for what has no smaller unit, such as gold.
     digits() is Maybe<int> {
@@ -415,9 +365,7 @@ object Currency does Comparing<Currency> {
     }
 
     // By the code.
-    order(other is Currency) is Order {
-        code.order(other.code());
-    }
+    order(other is Currency) is Order { code.order(other.code()); }
 }
 
 // What a format says to the writers.
@@ -428,13 +376,9 @@ hidden object FormatNotation {
         self.format = format;
     }
 
-    compact() is bool {
-        self.long() || format::Rules::notation == NumberNotation.compact_short;
-    }
+    compact() is bool { self.long() || format::Rules::notation == NumberNotation.compact_short; }
 
-    long() is bool {
-        format::Rules::notation == NumberNotation.compact_long;
-    }
+    long() is bool { format::Rules::notation == NumberNotation.compact_long; }
 
     exponential() is bool {
         format::Rules::notation == NumberNotation.scientific
@@ -494,9 +438,7 @@ hidden object MoneyWriting {
         };
         self.profile = profile;
         fields = table.fields(profile);
-        let rows is @@string = chain.map() -> tag {
-            table.currency(tag, currency.code());
-        };
+        let rows is @@string = chain.map() -> tag { table.currency(tag, currency.code()); };
         translations = (0..9).map() -> index {
             rows.reduce("") -> found, row {
                 if found == "" && row.size() == 9: row[index] else: found;
@@ -547,9 +489,8 @@ hidden object MoneyWriting {
     // The patterns of a currency are four: for accounts or not, and for a symbol that has a letter beside the number or not.
     hidden pattern(accounting is bool, alpha is bool) is NumberPattern {
         let start = (if accounting: 8 else: 0) + (if alpha: 16 else: 0);
-        let values is @string = fields.slice(start, start + 8).map() -> text {
-            text.replace("¤", "{currency}");
-        };
+        let values is @string = fields.slice(start, start + 8)
+            .map() -> text { text.replace("¤", "{currency}"); };
         NumberPattern(values);
     }
 
@@ -568,9 +509,8 @@ hidden object MoneyWriting {
         let frame = self.pattern(accounting, alpha);
         if long || accounting {
             let source = data.compact(long);
-            return source.keys().reduce([:]) -> made, key {
-                made + [key: self.wrapped(source[key], frame)];
-            };
+            return source.keys()
+                .reduce([:]) -> made, key { made + [key: self.wrapped(source[key], frame)]; };
         }
         let source = CldrCurrencies().compact(profile);
         let ordinary = self.pattern(false, alpha);
@@ -642,13 +582,10 @@ hidden object CurrencyNames {
     // The amount with the name for a plural category.
     around(amount is string, category is string) is string {
         let index = ["zero", "one", "two", "few", "many", "other"].index_of(category) else 5;
-        let units is @string = [fields[32 + index], fields[37], "{0} {1}"].filter() -> unit {
-            unit != "";
-        };
+        let units is @string = [fields[32 + index], fields[37], "{0} {1}"]
+            .filter() -> unit { unit != ""; };
         let names is @string = [translations[index + 1], translations[6], translations[0], code]
-            .filter() -> name {
-                name != "";
-            };
+            .filter() -> name { name != ""; };
         units[0].replace("{1}", names[0]).replace("{0}", amount);
     }
 }
@@ -670,50 +607,28 @@ hidden object NumberData {
     }
 
     // The signs, the separators and how many digits stand before the first separator at least.
-    cap Symbols {
-        decimal is string {
-            symbols[0];
-        }
+    shows Symbols {
+        decimal is string { symbols[0]; }
 
-        group is string {
-            symbols[1];
-        }
+        group is string { symbols[1]; }
 
-        plus is string {
-            symbols[2];
-        }
+        plus is string { symbols[2]; }
 
-        minus is string {
-            symbols[3];
-        }
+        minus is string { symbols[3]; }
 
-        percent is string {
-            symbols[4];
-        }
+        percent is string { symbols[4]; }
 
-        per_mille is string {
-            symbols[5];
-        }
+        per_mille is string { symbols[5]; }
 
-        exponential is string {
-            symbols[6];
-        }
+        exponential is string { symbols[6]; }
 
-        not_a_number is string {
-            symbols[7];
-        }
+        not_a_number is string { symbols[7]; }
 
-        infinity is string {
-            symbols[8];
-        }
+        infinity is string { symbols[8]; }
 
-        threshold is int {
-            digits::Keys::threshold;
-        }
+        threshold is int { digits::Keys::threshold; }
 
-        system is string {
-            digits::Keys::system;
-        }
+        system is string { digits::Keys::system; }
     }
 
     // The pattern of numbers, of numbers with an exponent, or of a percent.
@@ -727,19 +642,13 @@ hidden object NumberData {
     }
 
     // The patterns of compact numbers, by the power of ten and the plural category, as in `3:one`.
-    compact(long is bool) is %string:string {
-        CldrNumbers().compact(digits::Keys::patterns, long);
-    }
+    compact(long is bool) is %string:string { CldrNumbers().compact(digits::Keys::patterns, long); }
 
     // The text with its digits 0 to 9 in the digits of the locale.
-    localized(text is string) is string {
-        digits.localized(text);
-    }
+    localized(text is string) is string { digits.localized(text); }
 
     // The text with the digits of the locale as 0 to 9.
-    plain(text is string) is string {
-        digits.plain(text);
-    }
+    plain(text is string) is string { digits.plain(text); }
 }
 
 // The kinds of patterns that a locale has for numbers.
@@ -770,41 +679,25 @@ hidden object NumberPattern {
     }
 
     // The texts with their marks: {minus}, {percent}, {currency}.
-    cap Affixes {
-        prefix is string {
-            values[0];
-        }
+    shows Affixes {
+        prefix is string { values[0]; }
 
-        suffix is string {
-            values[1];
-        }
+        suffix is string { values[1]; }
 
-        negative_prefix is string {
-            values[2];
-        }
+        negative_prefix is string { values[2]; }
 
-        negative_suffix is string {
-            values[3];
-        }
+        negative_suffix is string { values[3]; }
     }
 
     // The sizes.
-    cap Sizes {
-        primary is int {
-            primary;
-        }
+    shows Sizes {
+        primary is int { primary; }
 
-        secondary is int {
-            secondary;
-        }
+        secondary is int { secondary; }
 
-        exponent is int {
-            exponent;
-        }
+        exponent is int { exponent; }
 
-        zeros is int {
-            zeros;
-        }
+        zeros is int { zeros; }
     }
 }
 
@@ -818,9 +711,7 @@ hidden object NumberFrame {
     }
 
     // The text in the frame.
-    around(text is string) is string {
-        before + text + after;
-    }
+    around(text is string) is string { before + text + after; }
 }
 
 // The three frames of a pattern: without a sign, with a minus, with a plus.
@@ -839,11 +730,11 @@ hidden object NumberFrames {
             if !text.contains("{") {
                 return text;
             }
-            text.replace("{minus}", sign).replace("{plus}", data::Symbols::plus).replace(
-                "{percent}",
-                percent
-            )
-                .replace("{permille}", data::Symbols::per_mille).replace("{currency}", label);
+            text.replace("{minus}", sign)
+                .replace("{plus}", data::Symbols::plus)
+                .replace("{percent}", percent)
+                .replace("{permille}", data::Symbols::per_mille)
+                .replace("{currency}", label);
         };
         let minus = data::Symbols::minus;
         let added = data::Symbols::plus;
@@ -901,14 +792,10 @@ hidden object DigitRules {
     }
 
     // Digits before the point, and the fewest after it.
-    cap Limits {
-        integer is int {
-            integer;
-        }
+    shows Limits {
+        integer is int { integer; }
 
-        minimum is int {
-            minimum;
-        }
+        minimum is int { minimum; }
     }
 
     // The value by these rules.
@@ -941,19 +828,13 @@ hidden object RoundedNumber {
     }
 
     // Whether it is zero.
-    zero() is bool {
-        digits == "0";
-    }
+    zero() is bool { digits == "0"; }
 
     // Whether it is one.
-    one() is bool {
-        digits == "1" && exponent == 0;
-    }
+    one() is bool { digits == "1" && exponent == 0; }
 
     // The power of ten of its first digit.
-    magnitude() is int {
-        digits.length() - 1 + exponent;
-    }
+    magnitude() is int { digits.length() - 1 + exponent; }
 
     // The digits before the point, at least one.
     whole() is string {
@@ -1104,9 +985,10 @@ hidden object NumberWriter {
         }
         let first = rest % secondary;
         let count = ((rest - first) / secondary).int();
-        let middle is @string = (0..count).map() -> index {
-            whole.slice(first + index * secondary, first + (index + 1) * secondary);
-        };
+        let middle is @string = (0..count)
+            .map() -> index {
+                whole.slice(first + index * secondary, first + (index + 1) * secondary);
+            };
         let end = whole.slice(rest, whole.length());
         let parts is @string = if first == 0: middle + [end] else: [whole.slice(0, first)] +
             middle + [end];
@@ -1144,11 +1026,9 @@ hidden object NumberWriter {
 
     // The largest power of ten up to size that has a pattern, or -1.
     hidden bucket(size is int) is int {
-        once let powers is @int = compacts.keys().filter() -> key {
-            key.ends_with(":other");
-        }.map() -> key {
-            Number(key.slice(0, key.length() - 6)).int();
-        };
+        once let powers is @int = compacts.keys()
+            .filter() -> key { key.ends_with(":other"); }
+            .map() -> key { Number(key.slice(0, key.length() - 6)).int(); };
         powers.reduce(-1) -> found, power {
             if power > found && power <= size: power else: found;
         };
@@ -1221,14 +1101,10 @@ hidden object WrittenNumber {
     }
 
     // Both.
-    cap Parts {
-        text is string {
-            text;
-        }
+    shows Parts {
+        text is string { text; }
 
-        number is RoundedNumber {
-            number;
-        }
+        number is RoundedNumber { number; }
     }
 }
 
@@ -1277,15 +1153,11 @@ hidden object NumberReader {
         );
     }
 
-    hidden negative(text is string) is bool {
-        text.starts_with(minus) || text.starts_with("-");
-    }
+    hidden negative(text is string) is bool { text.starts_with(minus) || text.starts_with("-"); }
 
     // The text without the sign before it.
     hidden unsigned(text is string) is string {
-        let sign = [minus, "-", plus, "+"].find() -> sign {
-            text.starts_with(sign);
-        };
+        let sign = [minus, "-", plus, "+"].find() -> sign { text.starts_with(sign); };
         text.slice((sign else "").length(), text.length());
     }
 
@@ -1312,9 +1184,7 @@ hidden object NumberReader {
         let placed = first > 0
             && first <= size
             && groups[end].length() == pattern::Sizes::primary
-            && groups.slice(1, end).all() -> part {
-                part.length() == size;
-            };
+            && groups.slice(1, end).all() -> part { part.length() == size; };
         if placed: Maybe.some(groups.join("")) else: Maybe.none;
     }
 }
@@ -1421,9 +1291,8 @@ test "a large number may be short" {
     test.is(LocaleNumbers("ru", long).text(5000000), "5 миллионов");
     test.is(LocaleNumbers("ja", long).text(12345678), "1,235万");
     test.is(
-        LocaleNumbers("de", NumberFormat(fraction: 1, notation: NumberNotation.compact_short)).text(
-            1500000
-        ),
+        LocaleNumbers("de", NumberFormat(fraction: 1, notation: NumberNotation.compact_short))
+            .text(1500000),
         "1,5\u{a0}Mio."
     );
     test.is(
@@ -1453,9 +1322,8 @@ test "a share is a percent, and what is no number has a name" {
     );
     test.is(german.text(NumberSpecial.not_a_number), "NaN");
     test.is(
-        LocaleNumbers("en", NumberFormat(sign: NumberSign.always)).text(
-            NumberSpecial.positive_infinity
-        ),
+        LocaleNumbers("en", NumberFormat(sign: NumberSign.always))
+            .text(NumberSpecial.positive_infinity),
         "+∞"
     );
 }
@@ -1551,7 +1419,8 @@ test "money has the digits and the place of its currency" {
             locale: "en-CA",
             currency: "USD",
             display: CurrencyDisplay.narrow_symbol
-        ).text(5),
+        )
+            .text(5),
         "US$5.00$5.00"
     );
     let named = (locale is string, amount is int) is string {

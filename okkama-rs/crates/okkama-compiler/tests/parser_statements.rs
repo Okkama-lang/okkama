@@ -72,6 +72,9 @@ fn statement_errors() {
             "^Opened = true;",
             "Expect successor field name after \"^\".",
         ),
+        ("^n /= 2;", "Expect \"=\" after successor field name."),
+        ("^n.update();", "Expect \"=\" after successor field name."),
+        ("^n + = 1;", "Write +=, -= or *= as one operator after a successor field."),
         ("^opened true;", "Expect \"=\" after successor field name."),
         ("defer close()", "Expect \";\" after defer statement."),
         ("1 2;", "Expect \";\" after expression."),
@@ -785,4 +788,12 @@ fn array_patterns_computed_call_arguments_are_literals() {
     // Structural payloads keep their own rest validation and nesting.
     parse_ok(&wrap("match e { case E.data([[x, tail...]]): x; else { 0; } }"));
     assert_rejects(&wrap("match e { case E.data([a..., b...]): 0; else { 1; } }"), "Only one rest");
+}
+
+#[test]
+fn cap_bindings_require_nonempty_named_selections_and_well_formed_aliases() {
+    parse_ok(&wrap("let (:id as customerId, :name) = customer::Public; 0;"));
+    for selection in ["()", "(id)", "(:id as)", "(:id as _)", "(:id as 42)", "(:id as :other)", "(:id, name)"] {
+        assert!(parse_in(&wrap(&format!("let {selection} = card;")), ParseMode::Full).is_err(), "{selection}");
+    }
 }

@@ -63,9 +63,7 @@ object UnescapedHtml {
     }
 
     // The text, each reference read once: `&amp;lt;` is `&lt;`.
-    string() is string {
-        HtmlReferences(origin, false).string();
-    }
+    string() is string { HtmlReferences(origin, false).string(); }
 }
 
 // What a page consists of.
@@ -114,19 +112,13 @@ object HtmlTag {
     }
 
     // Its name, in lower case when read from a page.
-    name() is string {
-        tag;
-    }
+    name() is string { tag; }
 
     // The names of its attributes, sorted, in lower case when read from a page.
-    names() is @string {
-        values.keys();
-    }
+    names() is @string { values.keys(); }
 
     // Whether it has the attribute.
-    has(name is string) is bool {
-        values.has(name);
-    }
+    has(name is string) is bool { values.has(name); }
 
     // The value of the attribute, its references read; "" when it is written without one, and nothing when it is absent.
     attribute(name is string) is Maybe<string> {
@@ -139,15 +131,14 @@ object HtmlTag {
     }
 
     // Whether it ends with `/>`.
-    self_closing() is bool {
-        closing;
-    }
+    self_closing() is bool { closing; }
 
     // The tag as HTML, the values quoted and escaped.
     string() is string {
-        let written = values.keys().reduce("<" + tag) -> text, key {
-            text + " " + key + "=\"" + EscapedHtml(values[key]).string() + "\"";
-        };
+        let written = values.keys()
+            .reduce("<" + tag) -> text, key {
+                text + " " + key + "=\"" + EscapedHtml(values[key]).string() + "\"";
+            };
         if closing {
             written + " />";
         }
@@ -167,16 +158,10 @@ object ParsedHtml does Iterating<HtmlEvent> {
     }
 
     // The start of a walk.
-    cursor() is Cursor<HtmlEvent> {
-        self.reader().cursor(0, "");
-    }
+    cursor() is Cursor<HtmlEvent> { self.reader().cursor(0, ""); }
 
     // All the events.
-    items() is @HtmlEvent {
-        self.map() -> event {
-            event;
-        };
-    }
+    items() is @HtmlEvent { self.map() -> event { event; }; }
 
     // The start tags of that name, in order.
     tags(name is string) is @HtmlTag {
@@ -191,9 +176,7 @@ object ParsedHtml does Iterating<HtmlEvent> {
                         found;
                     }
                 }
-                else {
-                    found;
-                }
+                else { found; }
             }
         };
     }
@@ -203,9 +186,7 @@ object ParsedHtml does Iterating<HtmlEvent> {
         let text = TextBuffer();
         for self -> event {
             match event {
-                case HtmlEvent.text(part) {
-                    text.write(part);
-                }
+                case HtmlEvent.text(part) { text.write(part); }
                 else {}
             }
         }
@@ -240,9 +221,7 @@ hidden object HtmlCursor does Cursor<HtmlEvent> {
         }
     }
 
-    item() is HtmlEvent {
-        event else throw IterationEnded.ended;
-    }
+    item() is HtmlEvent { event else throw IterationEnded.ended; }
 
     successor() is Cursor<HtmlEvent> {
         confirm self.available() else throw IterationEnded.ended;
@@ -259,17 +238,11 @@ hidden object HtmlTagRead {
 
     HtmlTagRead(:tag, :values, :closing, :after);
 
-    name() is string {
-        tag;
-    }
+    name() is string { tag; }
 
-    start() is HtmlEvent {
-        HtmlEvent.start(HtmlTag(tag, values, closing));
-    }
+    start() is HtmlEvent { HtmlEvent.start(HtmlTag(tag, values, closing)); }
 
-    end() is int {
-        after;
-    }
+    end() is int { after; }
 }
 
 // The tokenizer of the HTML standard, section 13.2.5. Every action goes forward from a place and answers with another:
@@ -484,11 +457,7 @@ hidden object HtmlReader {
         let name = self.lower(at, end);
         let sign = self.space_end(end);
         if self.code(sign) != 61 {
-            return self.attributes(
-                sign,
-                tag,
-                self.valued(values, name, "")
-            );
+            return self.attributes(sign, tag, self.valued(values, name, ""));
         }
         let begin = self.space_end(sign + 1);
         if begin >= size {
@@ -550,13 +519,9 @@ hidden object HtmlReader {
         }
     }
 
-    hidden letter(c is int) is bool {
-        (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
-    }
+    hidden letter(c is int) is bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90); }
 
-    hidden space(c is int) is bool {
-        c == 32 || c == 10 || c == 9 || c == 12;
-    }
+    hidden space(c is int) is bool { c == 32 || c == 10 || c == 9 || c == 12; }
 
     // Where markup begins: `<` before a letter, `!`, `?`, or `/` with something after it.
     hidden text_end(from is int) is int {
@@ -720,11 +685,9 @@ hidden object HtmlReader {
                 }
                 else {
                     if !commented.value() {
-                        commented.replace(
-                            self.code(at + 1) == 33
-                                && self.code(at + 2) == 45
-                                && self.code(at + 3) == 45
-                        );
+                        commented.replace(self.code(at + 1) == 33
+                            && self.code(at + 2) == 45
+                            && self.code(at + 3) == 45);
                     }
                     else {
                         if !nested.value() && self.stands(at + 1, "script") {
@@ -805,9 +768,7 @@ hidden object HtmlReferences {
         "&" + part;
     }
 
-    hidden continues(following is string) is bool {
-        following =~ m/^[A-Za-z0-9=]/;
-    }
+    hidden continues(following is string) is bool { following =~ m/^[A-Za-z0-9=]/; }
 
     // What a name stands for, "" when for nothing.
     hidden meaning(name is string) is string {
@@ -1479,7 +1440,8 @@ test "events come in the order of the page" {
     test.is(
         HtmlLog(
             "<!DOCTYPE html><P Class='a &amp; b' hidden>Fish &amp; chips<br/><!-- c --></p><?go now?>"
-        ).lines(),
+        )
+            .lines(),
         [
             "doctype html",
             "<p class=\"a &amp; b\" hidden=\"\">",
@@ -1509,10 +1471,7 @@ test "a tag answers by the names of its attributes" {
 
 test "a tag is written with its values escaped, and read back the same" {
     let tag = HtmlTag("a", ["href": "/?q=\"x\"&copy=<2>", "title": "it's"]);
-    test.is(
-        tag.string(),
-        "<a href=\"/?q=&quot;x&quot;&amp;copy=&lt;2&gt;\" title=\"it&#39;s\">"
-    );
+    test.is(tag.string(), "<a href=\"/?q=&quot;x&quot;&amp;copy=&lt;2&gt;\" title=\"it&#39;s\">");
     test.is(ParsedHtml(tag.string()).tags("a"), [tag]);
     test.is(HtmlTag("br").string(), "<br>");
     test.is(
@@ -1535,7 +1494,8 @@ test "the text of a page is what stands between its tags" {
     test.is(
         ParsedHtml(
             "<title>A &amp; <b></title><style>p {}</style><p>One <b>two</b></p><script>x</script><!--c--> three"
-        ).text(),
+        )
+            .text(),
         "A & <b>One two three"
     );
 }
@@ -1658,7 +1618,8 @@ test "contents that are not markup end at their own end tag" {
     test.is(
         HtmlLog(
             "<STYLE>&amp;<x></stylex></ style></STYLE >a<title>&amp;<b></b></title><textarea><p>"
-        ).lines(),
+        )
+            .lines(),
         [
             "<style>",
             "raw &amp;<x></stylex></ style>",
@@ -1683,10 +1644,7 @@ test "contents that are not markup end at their own end tag" {
             "raw <b></xmp"
         ]
     );
-    test.is(
-        HtmlLog("<plaintext></plaintext><b>").lines(),
-        ["<plaintext>", "raw </plaintext><b>"]
-    );
+    test.is(HtmlLog("<plaintext></plaintext><b>").lines(), ["<plaintext>", "raw </plaintext><b>"]);
 }
 
 test "a script hides a script in its comment" {
@@ -1721,8 +1679,6 @@ test "a hostile page takes time in proportion to its length" {
     for ["<a ", "</a ", "<a b='", "</>", "<!-", "<script><!--", "&", "&#", "<?"] -> part {
         test.ok(ParsedHtml(part.repeat(2000)).items().size() < 4001);
     }
-    let many = (0..500).map() -> i {
-        "a" + i.string() + "=1";
-    };
+    let many = (0..500).map() -> i { "a" + i.string() + "=1"; };
     test.is(ParsedHtml("<p " + many.join(" ") + ">").tags("p")[0].names().size(), 500);
 }

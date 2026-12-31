@@ -71,14 +71,10 @@ object LocaleDates {
     }
 
     // A date.
-    text(value is Date) is string {
-        self.day(value);
-    }
+    text(value is Date) is string { self.day(value); }
 
     // A time of day. Without a zone the full and the long style are written as the medium one.
-    text(value is TimeOfDay) is string {
-        self.clock().text(Date(1, 1, 1), value, "");
-    }
+    text(value is TimeOfDay) is string { self.clock().text(Date(1, 1, 1), value, ""); }
 
     // A date with its time.
     text(value is LocalDateTime) is string {
@@ -121,9 +117,7 @@ object LocaleDates {
     }
 
     // The name of our era: `Anno Domini`, `AD`.
-    era(width is NameWidth = NameWidth.wide) is string {
-        data.era(WidthLetters(width).count());
-    }
+    era(width is NameWidth = NameWidth.wide) is string { data.era(WidthLetters(width).count()); }
 
     // The name that a zone has at an instant, `Central European Summer Time`; `GMT+2` when the language has none. Any width but
     // the wide one is the short name.
@@ -215,13 +209,9 @@ hidden object DateData {
     }
 
     // The tags that names are looked for in.
-    tags() is @string {
-        tags;
-    }
+    tags() is @string { tags; }
 
-    date(style is DateStyle) is DatePattern {
-        self.pattern(167 + StyleIndex(style).index());
-    }
+    date(style is DateStyle) is DatePattern { self.pattern(167 + StyleIndex(style).index()); }
 
     // The full and the long pattern name the zone, so a time without one has the medium pattern.
     time(style is DateStyle, zoned is bool) is DatePattern {
@@ -229,9 +219,7 @@ hidden object DateData {
         self.pattern(171 + (if !zoned && index < 2: 2 else: index));
     }
 
-    joint(style is DateStyle) is string {
-        table.field(profile, 175 + StyleIndex(style).index());
-    }
+    joint(style is DateStyle) is string { table.field(profile, 175 + StyleIndex(style).index()); }
 
     hidden pattern(field is int) is DatePattern {
         DatePattern(self, table.program(Number(table.field(profile, field)).int()));
@@ -255,9 +243,7 @@ hidden object DateData {
         table.field(profile, 72 + (if alone: 28 else: 0) + width * 7 + index);
     }
 
-    era(letters is int) is string {
-        table.field(profile, 128 + self.width(letters));
-    }
+    era(letters is int) is string { table.field(profile, 128 + self.width(letters)); }
 
     // Some languages have no word for a part of the day that others have; then it is AM or PM.
     period(time is TimeOfDay, letters is int, flexible is bool) is string {
@@ -282,9 +268,7 @@ hidden object DateData {
     }
 
     // The plus and the minus of the locale.
-    signs() is @string {
-        CldrNumbers().profile(digits::Keys::signs).slice(2, 4);
-    }
+    signs() is @string { CldrNumbers().profile(digits::Keys::signs).slice(2, 4); }
 
     hidden width(letters is int) is int {
         match letters {
@@ -336,15 +320,9 @@ hidden object DatePattern {
     DatePattern(data is DateData, program is string) {
         let values = program.split("|");
         let count = (values.size() / 3).int();
-        let letters is @int = (0..count).map() -> index {
-            Number(values[index * 3 + 1]).int();
-        };
-        kinds = (0..count).map() -> index {
-            values[index * 3];
-        };
-        literals = (0..count).map() -> index {
-            values[index * 3 + 2];
-        };
+        let letters is @int = (0..count).map() -> index { Number(values[index * 3 + 1]).int(); };
+        kinds = (0..count).map() -> index { values[index * 3]; };
+        literals = (0..count).map() -> index { values[index * 3 + 2]; };
         zone = (0..count).reduce(0) -> found, index {
             if values[index * 3] == "z": letters[index] else: found;
         };
@@ -353,9 +331,7 @@ hidden object DatePattern {
     }
 
     // The letters of the field of the zone; 0 when the pattern has none.
-    zone() is int {
-        zone;
-    }
+    zone() is int { zone; }
 
     text(date is Date, time is TimeOfDay, zone is string) is string {
         let parts is @string = (0..kinds.size()).map() -> index {
@@ -439,10 +415,9 @@ hidden object ZoneNames {
         let signed = forms[0].split(";")[if seconds < 0: 1 else: 0];
         let pattern = if wide: signed else: signed.replace("HH", "H");
         let separator = pattern.split("H").last().split("m")[0];
-        let before = pattern.split("m")[0].replace("HH", data.number(hour, 2)).replace(
-            "H",
-            data.number(hour, 1)
-        );
+        let before = pattern.split("m")[0]
+            .replace("HH", data.number(hour, 2))
+            .replace("H", data.number(hour, 1));
         let written = if !wide && minute == 0 && second == 0 {
             before.slice(0, before.length() - separator.length());
         }
@@ -461,9 +436,9 @@ hidden object ZoneNames {
         (0..(intervals.size() / 3).int()).reduce("") -> found, index {
             if found == ""
                 && at >= Number(intervals[index * 3]).int().rat()
-                && at < Number(
-                    intervals[index * 3 + 1]
-                ).int().rat(): intervals[index * 3 + 2] else: found;
+                && at < Number(intervals[index * 3 + 1])
+                .int()
+                .rat(): intervals[index * 3 + 2] else: found;
         };
     }
 
@@ -498,9 +473,7 @@ hidden object ZoneNames {
 
     // The patterns of the hours, of the whole offset, and the text of none, each from the first of the locales that has it.
     hidden forms() is @string {
-        let rows is @@string = data.tags().map() -> tag {
-            table.gmt(tag);
-        };
+        let rows is @@string = data.tags().map() -> tag { table.gmt(tag); };
         (0..3).map() -> index {
             rows.reduce("") -> found, row {
                 if found == "" && row.size() == 3: row[index] else: found;

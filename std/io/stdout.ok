@@ -45,19 +45,13 @@ object Stdout does Writing, WritingText {
 
     // Writes the bytes of a ByteSource exactly, for example
     // `Utf8Encoded(text)`.
-    write(source is ByteSource) is void {
-        self.write_bytes(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write_bytes(source.bytes()); }
 
     // Writes the bytes as they are.
-    write(bytes is @byte) is void {
-        self.write_bytes(bytes);
-    }
+    write(bytes is @byte) is void { self.write_bytes(bytes); }
 
     // Writes out what the buffer holds.
-    flush() is void {
-        stdout_flush();
-    }
+    flush() is void { stdout_flush(); }
 
     // Writes the strings as UTF-8, one after another, with nothing between
     // them.
@@ -95,14 +89,10 @@ object Stderr does Writing, WritingText {
     Stderr();
 
     // Writes the bytes of a ByteSource exactly.
-    write(source is ByteSource) is void {
-        self.write_bytes(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write_bytes(source.bytes()); }
 
     // Writes the bytes as they are.
-    write(bytes is @byte) is void {
-        self.write_bytes(bytes);
-    }
+    write(bytes is @byte) is void { self.write_bytes(bytes); }
 
     // Nothing to do: standard error is not buffered.
     flush() is void {}

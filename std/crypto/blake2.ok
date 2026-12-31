@@ -34,24 +34,16 @@ object Blake2bMac does Digesting {
     }
 
     // The tag, 64 bytes.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The tag as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // Whether tag is the right one.
-    matches(tag is @byte) is bool {
-        ConstantTimeEqual(self.bytes(), tag).matches();
-    }
+    matches(tag is @byte) is bool { ConstantTimeEqual(self.bytes(), tag).matches(); }
 
     // The same with a tag in lowercase hex.
-    matches(hex is string) is bool {
-        ConstantTimeEqual(self.hex(), hex).matches();
-    }
+    matches(hex is string) is bool { ConstantTimeEqual(self.hex(), hex).matches(); }
 
     // The tag of the message so far and then origin; this one stays as it is.
     state(origin is @byte) is ^Blake2bMac {
@@ -84,24 +76,16 @@ object Blake2sMac does Digesting {
     }
 
     // The tag, 32 bytes.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The tag as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // Whether tag is the right one.
-    matches(tag is @byte) is bool {
-        ConstantTimeEqual(self.bytes(), tag).matches();
-    }
+    matches(tag is @byte) is bool { ConstantTimeEqual(self.bytes(), tag).matches(); }
 
     // The same with a tag in lowercase hex.
-    matches(hex is string) is bool {
-        ConstantTimeEqual(self.hex(), hex).matches();
-    }
+    matches(hex is string) is bool { ConstantTimeEqual(self.hex(), hex).matches(); }
 
     // The tag of the message so far and then origin; this one stays as it is.
     state(origin is @byte) is ^Blake2sMac {
@@ -115,9 +99,7 @@ object Blake2sMac does Digesting {
 }
 
 test "keyed BLAKE2 matches its reference vectors" {
-    let key is @byte = (0..64).map() -> i {
-        i.byte();
-    };
+    let key is @byte = (0..64).map() -> i { i.byte(); };
     test.is(
         Blake2bMac(SecretBytes(key)).hex(),
         "10ebb67700b1868efb4417987acf4690ae9d972fb7a590c2f02871799aaa4786b5e996e8f0f4eb981fc214b005f42d2ff4233499391653df7aefcbc13fc51568"

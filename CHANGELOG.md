@@ -6,7 +6,51 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Tools
+
+- `okkama fmt` and editor formatting keep short single-expression actions,
+  computed fields, collection blocks and braced match arms on one line
+  (#1812, #1806). The 100-column limit includes indentation and punctuation.
+  Long chains wrap at calls. Arm spelling and optional semicolons stay as written.
+
 ### Language
+
+- Single backticks interpolate expressions from left to right (#1811). Write
+  `` `Order {id:06} costs {price:>10.2f}` `` for a padded ID and a fixed-point
+  price. Double literal braces. Format specifications are checked at compile
+  time. Decimal rounding stays exact. The editor understands expressions
+  inside substitutions. Double quotes, raw fences and runtime patterns with
+  `Formatted` retain their meanings.
+- SPB 24 combines whole division and string formatting. Rebuild existing `.spb` files.
+
+- **Breaking (#1807)** Declare a view (formerly “capability”) with `shows` instead of `cap` in both positions.
+  Change only the declaration keyword. Types, acquisition and reads still use
+  `Customer::BusinessCard`, `customer::BusinessCard` and `card::full_name`.
+  Both `shows()` and `cap()` remain valid action names.
+
+  ```diff
+   object Customer {
+       has name is string;
+  -    cap BusinessCard {
+  +    shows BusinessCard {
+           full_name is string { name; }
+       }
+   }
+  -cap Customer::Persistence {
+  +shows Customer::Persistence {
+       stored_name is string { Customer::name; }
+   }
+  ```
+
+- Objects with no constructor accept named fields. Any explicit constructor disables this form (#1795).
+- An object action can return `^Self` with the current type arguments (#1797).
+- Successor updates support `+=`, `-=` and `*=`. They read the original field even after a staged write (#1798).
+- Group delegated signatures with `by store { count() is int; reset() is void; }` (#1800).
+- Select fields from a view once, in order, with optional aliases, e.g. `let (:id as key, :name) = card;` (#1803).
+- Positional arguments may precede named arguments on actions and full constructors. A call such as
+  `payment.send(amount, currency: code)` evaluates arguments in source order, then omitted defaults (#1805).
+- **Action delegation (#1794).** Replace `uses` with `by` after the signature, e.g. `close() is void by origin;`.
+  The old spelling is a syntax error. Both words remain available as identifiers.
 
 - **Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661).** `[+] [-] [*] [/] [%] [&]
   [|] [^]` fold a flat array or an integer range into `Maybe<T>`; `[<] [<=] [>] [>=]` compare adjacent elements into

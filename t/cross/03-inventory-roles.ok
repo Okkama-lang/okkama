@@ -14,7 +14,7 @@ object Warehouse does Stock, Membership<string> {
 object StockDesk does Stock {
     has warehouse is Stock;
     StockDesk(:warehouse);
-    quantity(sku is string) is int uses warehouse;
+    quantity(sku is string) is int by warehouse;
 }
 object PickList<T> does Membership<T> {
     has entries is @T;

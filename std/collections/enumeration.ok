@@ -48,14 +48,10 @@ object Indexed<T> {
     }
 
     // Its position.
-    index() is int {
-        offset;
-    }
+    index() is int { offset; }
 
     // The item.
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 }
 
 // The items of origin with their positions: `for Enumerated(names) -> entry
@@ -71,9 +67,7 @@ object Enumerated<T> does Iterating<Indexed<T>> {
     }
 
     // Walks the items.
-    cursor() is Cursor<Indexed<T>> {
-        EnumeratedCursor(origin: origin.cursor(), position: start);
-    }
+    cursor() is Cursor<Indexed<T>> { EnumeratedCursor(origin: origin.cursor(), position: start); }
 }
 
 hidden object EnumeratedCursor<T> does Cursor<Indexed<T>> {
@@ -82,13 +76,9 @@ hidden object EnumeratedCursor<T> does Cursor<Indexed<T>> {
 
     EnumeratedCursor(:origin, :position);
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
-    item() is Indexed<T> {
-        Indexed(index: position, item: origin.item());
-    }
+    item() is Indexed<T> { Indexed(index: position, item: origin.item()); }
 
     successor() is Cursor<Indexed<T>> {
         EnumeratedCursor(origin: origin.successor(), position: position + 1);
@@ -97,15 +87,15 @@ hidden object EnumeratedCursor<T> does Cursor<Indexed<T>> {
 
 test "enumerated numbers items from zero or a chosen start" {
     test.is(
-        Enumerated(["a", "b", "c"]).map() -> indexed {
-            indexed.index().string() + indexed.item();
-        }.join(","),
+        Enumerated(["a", "b", "c"])
+            .map() -> indexed { indexed.index().string() + indexed.item(); }
+            .join(","),
         "0a,1b,2c"
     );
     test.is(
-        Enumerated(["x", "y"], 1).map() -> line {
-            line.index().string() + ":" + line.item();
-        }.join(" "),
+        Enumerated(["x", "y"], 1)
+            .map() -> line { line.index().string() + ":" + line.item(); }
+            .join(" "),
         "1:x 2:y"
     );
     let first = Enumerated(origin: ["a", "b"]).cursor();

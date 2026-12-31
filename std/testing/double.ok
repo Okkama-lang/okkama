@@ -30,14 +30,10 @@ object Recorded<T> {
     }
 
     // Its position, from 0.
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     // The value.
-    value() is T {
-        value;
-    }
+    value() is T { value; }
 }
 
 // Values recorded in order.
@@ -71,12 +67,9 @@ object RecordedCalls<T> {
     // The records, in order.
     records() is Sequencing<Recorded<T>> {
         CheckContext().verify();
-        let reversed is @Recorded<T> = cell.value().map() -> record {
-            record;
-        };
-        let snapshot is @Recorded<T> = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - index - 1];
-        };
+        let reversed is @Recorded<T> = cell.value().map() -> record { record; };
+        let snapshot is @Recorded<T> = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - index - 1]; };
         snapshot;
     }
 
@@ -102,9 +95,7 @@ object Stub<T> {
         CheckContext().verify();
         let size = values.size();
         confirm size >= 0 && size <= 65536 else throw InvalidTestDouble.because("stub capacity");
-        let snapshot is @T = (0..size).map() -> index {
-            values.item(index);
-        };
+        let snapshot is @T = (0..size).map() -> index { values.item(index); };
         origin = snapshot;
         position = backend.test_state_open(size);
     }

@@ -76,9 +76,7 @@ object NativeDecompressor does Coding {
     }
 
     // The bytes after the end of the compressed stream, once it has ended.
-    remainder() is @byte {
-        codec_remainder(state);
-    }
+    remainder() is @byte { codec_remainder(state); }
 }
 
 // The runtime codec for a format; CompressionError.unsupported where the

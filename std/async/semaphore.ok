@@ -41,14 +41,10 @@ object Semaphore {
     }
 
     // Waits for a permit; close it to give it back.
-    async permit() is Permit {
-        panic "Semaphore.permit is a VM intrinsic";
-    }
+    async permit() is Permit { panic "Semaphore.permit is a VM intrinsic"; }
 
     // How many permits are free now.
-    permits() is int {
-        panic "Semaphore.permits is a VM intrinsic";
-    }
+    permits() is int { panic "Semaphore.permits is a VM intrinsic"; }
 }
 
 // One taken permit.
@@ -59,14 +55,10 @@ object Permit does Closing {
     }
 
     // Whether the permit is closed.
-    closed() is bool {
-        panic "Permit.closed is a VM intrinsic";
-    }
+    closed() is bool { panic "Permit.closed is a VM intrinsic"; }
 
     // Closes the permit; closing again does nothing.
-    close() is void {
-        panic "Permit.close is a VM intrinsic";
-    }
+    close() is void { panic "Permit.close is a VM intrinsic"; }
 }
 
 async test "permits are counted and given back" {

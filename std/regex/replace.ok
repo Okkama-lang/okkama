@@ -60,9 +60,7 @@ object LiteralRegexReplacement does ReplacingRegexMatch {
     }
 
     // value.
-    replacement(found is RegexMatching) is string {
-        origin;
-    }
+    replacement(found is RegexMatching) is string { origin; }
 }
 
 // A template with `$1` or `${name}` for groups and `$$` for a dollar.
@@ -138,13 +136,9 @@ hidden object ReplacementToken {
         origin = text;
     }
 
-    kind() is string {
-        classification;
-    }
+    kind() is string { classification; }
 
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 }
 
 hidden object ReplacementTokens does Iterating<ReplacementToken> {
@@ -154,9 +148,7 @@ hidden object ReplacementTokens does Iterating<ReplacementToken> {
         origin = tokens;
     }
 
-    cursor() is Cursor<ReplacementToken> {
-        ReplacementTokenCursor(tokens: origin, position: 0);
-    }
+    cursor() is Cursor<ReplacementToken> { ReplacementTokenCursor(tokens: origin, position: 0); }
 }
 
 hidden object ReplacementTokenCursor does Cursor<ReplacementToken> {
@@ -168,9 +160,7 @@ hidden object ReplacementTokenCursor does Cursor<ReplacementToken> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is ReplacementToken {
         confirm self.available() else throw IterationEnded.ended;
@@ -221,14 +211,10 @@ object RegexSubstitution {
     }
 
     // The text after replacing.
-    string() is string {
-        self.substitution().string();
-    }
+    string() is string { self.substitution().string(); }
 
     // How many matches were replaced.
-    amount() is int {
-        self.substitution().amount();
-    }
+    amount() is int { self.substitution().amount(); }
 
     hidden matches() is Iterating<RegexMatching> {
         let found = RegexMatches(origin: source, regex: pattern);
@@ -329,13 +315,9 @@ hidden object RegexSubstitutionResult {
         quantity = amount;
     }
 
-    string() is string {
-        rendered;
-    }
+    string() is string { rendered; }
 
-    amount() is int {
-        quantity;
-    }
+    amount() is int { quantity; }
 }
 
 // A template that refers to a group the pattern lacks; offset says where.
@@ -437,7 +419,8 @@ test "a regex replaces the way a literal substitution does" {
                 origin: pair[1],
                 regex: regex,
                 replacing: LiteralRegexReplacement("<$1>")
-            ).string()
+            )
+                .string()
         );
     }
 }
@@ -454,7 +437,8 @@ test "a replacement is chosen per match: literal text or an expanded template" {
             origin: "Ada Lovelace",
             regex: Regex("\\w+"),
             replacing: LiteralRegexReplacement("N")
-        ).string(),
+        )
+            .string(),
         "N N"
     );
 }

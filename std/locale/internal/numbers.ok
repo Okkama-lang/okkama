@@ -13,14 +13,10 @@ object CldrNumbers {
     // Default, native, traditional and finance numbering systems, minimum
     // grouping digits, the locale's systems and their profiles; empty for an
     // unknown tag.
-    row(tag is string) is @string {
-        cldr_fields("numbers.row", tag);
-    }
+    row(tag is string) is @string { cldr_fields("numbers.row", tag); }
 
     // Symbols, then the decimal, scientific and percent patterns.
-    profile(id is int) is @string {
-        cldr_fields("numbers.profile", id.string());
-    }
+    profile(id is int) is @string { cldr_fields("numbers.profile", id.string()); }
 
     // Compact patterns by "exponent:category".
     compact(id is int, long is bool) is %string:string {
@@ -32,9 +28,8 @@ object CldrNumbers {
         };
         let pairs = cldr_fields(table, id.string());
         let empty is %string:string = [:];
-        (0..(pairs.size() / 2).int()).reduce(empty) -> kept, index {
-            kept + [pairs[index * 2]: pairs[index * 2 + 1]];
-        };
+        (0..(pairs.size() / 2).int())
+            .reduce(empty) -> kept, index { kept + [pairs[index * 2]: pairs[index * 2 + 1]]; };
     }
 
     // The ten digits of a numeric system; empty for an unknown one.

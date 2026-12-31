@@ -36,14 +36,10 @@ object Deque<T> does Iterating<T>, Sizing {
     }
 
     // Walks the items from the front.
-    cursor() is Cursor<T> {
-        self.ends().items().cursor();
-    }
+    cursor() is Cursor<T> { self.ends().items().cursor(); }
 
     // How many items.
-    size() is int {
-        self.ends().size();
-    }
+    size() is int { self.ends().size(); }
 
     // The item at index from the front; OutOfRange outside the deque.
     item(index is int) is T {
@@ -54,34 +50,22 @@ object Deque<T> does Iterating<T>, Sizing {
     }
 
     // The front item; EmptySequence when there is none.
-    first() is T {
-        self.ends().first();
-    }
+    first() is T { self.ends().first(); }
 
     // The back item; EmptySequence when there is none.
-    last() is T {
-        self.ends().reversed().first();
-    }
+    last() is T { self.ends().reversed().first(); }
 
     // This deque with value in front.
-    prefix(value is T) is Deque<T> {
-        self.holding(self.ends().prefix(value));
-    }
+    prefix(value is T) is Deque<T> { self.holding(self.ends().prefix(value)); }
 
     // This deque with value at the back.
-    suffix(value is T) is Deque<T> {
-        self.holding(self.ends().suffix(value));
-    }
+    suffix(value is T) is Deque<T> { self.holding(self.ends().suffix(value)); }
 
     // This deque without its front item; EmptySequence when there is none.
-    tail() is Deque<T> {
-        self.holding(self.ends().tail());
-    }
+    tail() is Deque<T> { self.holding(self.ends().tail()); }
 
     // This deque without its back item; EmptySequence when there is none.
-    body() is Deque<T> {
-        self.holding(self.ends().reversed().tail().reversed());
-    }
+    body() is Deque<T> { self.holding(self.ends().reversed().tail().reversed()); }
 
     hidden holding(ends is DequeEnds<T>) is ^Deque<T> {
         ^changed = Maybe.some(ends);
@@ -95,9 +79,7 @@ object Deque<T> does Iterating<T>, Sizing {
     }
 
     hidden gathered() is DequeEnds<T> {
-        once let ends = Halves(source.map() -> item {
-            item;
-        }).ends();
+        once let ends = Halves(source.map() -> item { item; }).ends();
         ends;
     }
 }
@@ -110,9 +92,7 @@ hidden object DequeEnds<T> {
 
     DequeEnds(:front, :back);
 
-    size() is int {
-        front.size() + back.size();
-    }
+    size() is int { front.size() + back.size(); }
 
     // The front item; a lone item may be on the other side.
     first() is T {
@@ -141,17 +121,11 @@ hidden object DequeEnds<T> {
         }
     }
 
-    reversed() is DequeEnds<T> {
-        DequeEnds(front: back, back: front);
-    }
+    reversed() is DequeEnds<T> { DequeEnds(front: back, back: front); }
 
     items() is @T {
-        let ending = back.map() -> item {
-            item;
-        };
-        front.map() -> item {
-            item;
-        } + ending.reversed();
+        let ending = back.map() -> item { item; };
+        front.map() -> item { item; } + ending.reversed();
     }
 
     balanced() is DequeEnds<T> {
@@ -183,9 +157,7 @@ hidden object Halves<T> {
     // The items as a list from the last one.
     hidden listed(items is @T) is List<T> {
         let empty is List<T> = EmptyList();
-        items.reduce(empty) -> list, item {
-            list.prefix(item);
-        };
+        items.reduce(empty) -> list, item { list.prefix(item); };
     }
 }
 
@@ -222,9 +194,7 @@ test "a deque reads, adds and drops at both ends" {
         }),
         -1
     );
-    let grown = (0..50).reduce(Deque([0])) -> items, n {
-        items.suffix(n + 1);
-    };
+    let grown = (0..50).reduce(Deque([0])) -> items, n { items.suffix(n + 1); };
     test.is(grown.item(25), 25);
     test.is(grown.body().last(), 49);
 }
@@ -259,11 +229,6 @@ test "items keep their order whichever end they go through" {
             grown;
         }
     };
-    test.is(
-        queue.map() -> item {
-            item;
-        },
-        model
-    );
+    test.is(queue.map() -> item { item; }, model);
     test.is(queue.size(), model.size());
 }

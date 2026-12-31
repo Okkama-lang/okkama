@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.interpolation.order",
+  "title": "evaluation and textual conversion stop at the first failure",
+  "purpose": "The marks and string conversion print 1s2 once before the result. The second string prints 3 and !, then throws before 4. The handler observes the original error.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.INTERPOLATION",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1s2=1probe2\n3!=caught\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "#1811"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1811",
+    "expected_basis": "The marks and string conversion print 1s2 once before the result. The second string prints 3 and !, then throws before 4. The handler observes the original error."
+  },
+  "status": "mandatory"
+}

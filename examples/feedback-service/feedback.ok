@@ -23,7 +23,7 @@ object Feedback {
     }
 
     // What the form shows.
-    cap Form {
+    shows Form {
         name is string { name; }
         surname is string { surname; }
         email is string { email; }

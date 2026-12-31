@@ -87,28 +87,18 @@ object Http2Frame {
     }
 
     // Its type, its stream, its flags and its bytes.
-    cap Frame {
-        kind is int {
-            kind;
-        }
+    shows Frame {
+        kind is int { kind; }
 
-        stream is int {
-            stream;
-        }
+        stream is int { stream; }
 
-        flags is int {
-            flags;
-        }
+        flags is int { flags; }
 
-        payload is @byte {
-            payload;
-        }
+        payload is @byte { payload; }
     }
 
     // Whether it carries flag.
-    flagged(flag is int) is bool {
-        flags & flag != 0;
-    }
+    flagged(flag is int) is bool { flags & flag != 0; }
 
     // The payload of DATA and HEADERS without the padding and the priority.
     content() is @byte {
@@ -197,9 +187,7 @@ object Http2Input {
     }
 
     // How many bytes are here.
-    size() is int {
-        held.value().size() - at.value();
-    }
+    size() is int { held.value().size() - at.value(); }
 
     // Whether what is here begins as bytes do, as far as it goes.
     begins(bytes is @byte) is bool {
@@ -209,9 +197,7 @@ object Http2Input {
     }
 
     // Whether what is here is the beginning of a DATA frame.
-    data() is bool {
-        self.size() >= 9 && held.value()[at.value() + 3].int() == H2_DATA;
-    }
+    data() is bool { self.size() >= 9 && held.value()[at.value() + 3].int() == H2_DATA; }
 
     // The next frame when it is here whole. Http2Fault.connection for one that is too long.
     frame() is Maybe<Http2Frame> {
@@ -295,23 +281,23 @@ test "a frame says its size, its kind, its flags and its stream" {
             stream: 257,
             payload: Latin1Encoded("abc").bytes(),
             flags: H2_END_STREAM
-        ).bytes(),
+        )
+            .bytes(),
         [0.byte(), 0.byte(), 3.byte(), 0.byte(), 1.byte(), 0.byte(), 0.byte(), 1.byte(), 1.byte()] +
             Latin1Encoded("abc").bytes()
     );
 }
 
 test "content is without padding and priority" {
-    let five = [0, 0, 0, 1, 7].map() -> each {
-        each.byte();
-    };
+    let five = [0, 0, 0, 1, 7].map() -> each { each.byte(); };
     test.is(
         Http2Frame(
             kind: H2_HEADERS,
             stream: 1,
             payload: [2.byte()] + five + Latin1Encoded("head").bytes() + [0.byte(), 0.byte()],
             flags: H2_PADDED | H2_PRIORITIZED
-        ).content(),
+        )
+            .content(),
         Latin1Encoded("head").bytes()
     );
     test.is(
@@ -324,7 +310,8 @@ test "content is without padding and priority" {
             stream: 1,
             payload: [3.byte()] + Latin1Encoded("ab").bytes(),
             flags: H2_PADDED
-        ).content();
+        )
+            .content();
     };
     test.throws(Http2Fault) {
         Http2Frame(
@@ -332,7 +319,8 @@ test "content is without padding and priority" {
             stream: 1,
             payload: Latin1Encoded("abc").bytes(),
             flags: H2_PRIORITIZED
-        ).content();
+        )
+            .content();
     };
 }
 
@@ -358,9 +346,7 @@ async test "frames come out whole, whatever the chunks" {
 }
 
 async test "a frame of more than 16384 bytes is refused before it is here" {
-    let input = Http2Input(OneChunk([[0, 64, 1, 0, 0, 0, 0, 0, 1].map() -> each {
-        each.byte();
-    }]));
+    let input = Http2Input(OneChunk([[0, 64, 1, 0, 0, 0, 0, 0, 1].map() -> each { each.byte(); }]));
     await input.more();
     test.throws(Http2Fault) {
         input.frame();

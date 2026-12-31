@@ -52,7 +52,8 @@ object ParsedXml {
             origin: origin,
             maximum_depth: maximum_depth,
             maximum_events: maximum_events
-        ).events();
+        )
+            .events();
         confirm events.error() == "" else throw InvalidXml.located(events.offset(), events.error());
         let start = XmlParseFrame(
             name: "",
@@ -173,21 +174,13 @@ hidden object XmlParseFrame {
     root() is XmlElement {
         let found = children.reduce(Maybe<XmlElement>.none) -> chosen, node {
             match node.element() {
-                case Maybe.some(element) {
-                    Maybe.some(element);
-                }
-                else {
-                    chosen;
-                }
+                case Maybe.some(element) { Maybe.some(element); }
+                else { chosen; }
             }
         };
         match found {
-            case Maybe.some(element) {
-                element;
-            }
-            else {
-                throw InvalidXml.located(0, "no root element");
-            }
+            case Maybe.some(element) { element; }
+            else { throw InvalidXml.located(0, "no root element"); }
         }
     }
 }
@@ -226,12 +219,10 @@ hidden object XmlNamespaces {
 }
 
 test "a document reads into a tree with json-style readers" {
-    let feed = ParsedXml(
-        "<?xml version=\"1.0\"?>\n<rss version=\"2.0\"><channel>" +
-            "<item><title>Tea &amp; cake</title><link>a</link></item>" +
-            "<item><title><![CDATA[<b>Чай</b>]]></title></item>" +
-            "<!--end--></channel></rss>\n"
-    ).document();
+    let feed = ParsedXml("<?xml version=\"1.0\"?>\n<rss version=\"2.0\"><channel>" +
+        "<item><title>Tea &amp; cake</title><link>a</link></item>" +
+        "<item><title><![CDATA[<b>Чай</b>]]></title></item>" +
+        "<!--end--></channel></rss>\n").document();
     test.is(feed.root().name().lexical(), "rss");
     test.is(feed.root().attribute("version"), "2.0");
     let items = feed.root().children("channel")[0].children("item");
@@ -261,7 +252,8 @@ test "a document reads into a tree with json-style readers" {
 test "namespaces resolve and what the tree writes reads back" {
     let atom = ParsedXml(
         "<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:m=\"urn:m\"><entry m:id=\"7\"><title>Hi</title></entry></feed>"
-    ).document();
+    )
+        .document();
     let root = atom.root();
     test.is(root.name().namespace(), "http://www.w3.org/2005/Atom");
     test.is(root.children("entry")[0].attribute("m:id"), "7");

@@ -135,7 +135,7 @@ pub enum Item {
     Test(TestDecl),
     NativeAction(NativeActionDecl),
     NativeObject(NativeObjectDecl),
-    /// `cap Owner::Name { ... }` declared outside its owner.
+    /// `shows Owner::Name { ... }` declared outside its owner.
     Cap(CapDecl),
     /// The entry point. The grammar allows only `main()` at module scope.
     Action(ActionDecl),
@@ -212,8 +212,8 @@ pub struct HasDecl {
     pub span: Span,
 }
 
-/// `cap Name { field is T { body } ... }` inside an object, or
-/// `cap Owner::Name { ... }` at module scope.
+/// `shows Name { field is T { body } ... }` inside an object, or
+/// `shows Owner::Name { ... }` at module scope.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapDecl {
     pub owner: Option<Name>,
@@ -305,8 +305,10 @@ impl Visibility {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionDecl {
     pub keyed: Option<Box<(Option<Name>, Expr)>>,
-    /// Written direct receiver of `uses field;` (#1586); body is synthesized during analysis.
+    /// Written direct receiver of `by field;` (#1586); body is synthesized during analysis.
     pub delegate: Option<Name>,
+    /// Common source extent of a written delegation group. Each action keeps its own signature.
+    pub delegation_group: Option<Span>,
     pub is_async: bool,
     pub visibility: Visibility,
     pub name: Name,

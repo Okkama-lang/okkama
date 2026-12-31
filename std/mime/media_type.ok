@@ -50,10 +50,8 @@ object MediaType {
         subtype = read::Type::subtype;
         let empty is %string:string = [:];
         let lowered = parameters.keys().reduce(empty) -> kept, key {
-            kept + [
-                key.lower(): if key.lower() == "charset": parameters[key]
-                    .lower() else: parameters[key]
-            ];
+            kept + [key.lower(): if key.lower() == "charset": parameters[key]
+                .lower() else: parameters[key]];
         };
         WrittenParameters("a media type", lowered).string();
         self.parameters = lowered;
@@ -66,28 +64,18 @@ object MediaType {
     }
 
     // Every parameter by its name.
-    parameters() is %string:string {
-        parameters;
-    }
+    parameters() is %string:string { parameters; }
 
     // The type as a field has it, the parameters in the order of their names.
-    string() is string {
-        name + WrittenParameters("a media type", parameters).string();
-    }
+    string() is string { name + WrittenParameters("a media type", parameters).string(); }
 
     // `text/html`, and its halves.
-    cap Type {
-        name is string {
-            name;
-        }
+    shows Type {
+        name is string { name; }
 
-        type is string {
-            type;
-        }
+        type is string { type; }
 
-        subtype is string {
-            subtype;
-        }
+        subtype is string { subtype; }
     }
 }
 

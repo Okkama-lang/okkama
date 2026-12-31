@@ -70,9 +70,7 @@ object BasicAuthorization does Authorization {
     }
 
     // `Authorization: Basic …`.
-    header() is Header {
-        Header(name: "Authorization", value: "Basic " + self.encoded());
-    }
+    header() is Header { Header(name: "Authorization", value: "Basic " + self.encoded()); }
 
     // `Proxy-Authorization: Basic …`.
     proxy_header() is Header {
@@ -254,16 +252,12 @@ object AuthenticationChallenges {
     }
 
     // Every one, in the order of the server.
-    items() is @AuthenticationChallenge {
-        items;
-    }
+    items() is @AuthenticationChallenge { items; }
 
     // The first challenge of a scheme, "basic", in any case, or none.
     maybe(scheme is string) is Maybe<AuthenticationChallenge> {
         let name = scheme.lower();
-        items.find() -> item {
-            item::Challenge::scheme == name;
-        };
+        items.find() -> item { item::Challenge::scheme == name; };
     }
 }
 
@@ -299,19 +293,13 @@ object AuthenticationChallenge {
     }
 
     // Every parameter by its name, in lower case.
-    parameters() is %string:string {
-        parameters;
-    }
+    parameters() is %string:string { parameters; }
 
     // The scheme in lower case, "digest", and the token, if there is one.
-    cap Challenge {
-        scheme is string {
-            scheme;
-        }
+    shows Challenge {
+        scheme is string { scheme; }
 
-        token is Maybe<string> {
-            token;
-        }
+        token is Maybe<string> { token; }
     }
 }
 
@@ -325,9 +313,8 @@ hidden object ChallengeMembers {
     }
 
     challenges() is @AuthenticationChallenge {
-        let starts is @int = (0..members.size()).filter() -> index {
-            !(members[index] =~ m/^[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]*=/);
-        };
+        let starts is @int = (0..members.size())
+            .filter() -> index { !(members[index] =~ m/^[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]*=/); };
         confirm members.size() == 0 || (starts.size() > 0 && starts[0] == 0)
             else throw ChallengeRefusal("a parameter without a scheme").error();
         (0..starts.size()).map() -> index {
@@ -384,9 +371,7 @@ hidden object ChallengeRefusal {
         self.reason = reason;
     }
 
-    error() is HttpError {
-        HttpError.field("WWW-Authenticate", reason);
-    }
+    error() is HttpError { HttpError.field("WWW-Authenticate", reason); }
 }
 
 // A server that answers with the credentials it got.
@@ -416,9 +401,7 @@ hidden object EchoServer does Exchanging {
         );
     }
 
-    asked() is int {
-        asked.value();
-    }
+    asked() is int { asked.value(); }
 }
 
 // Asks for a new token once when the old one is refused.
@@ -469,10 +452,7 @@ async test "credentials go to the URLs of the scope and nowhere else" {
 async test "a scope without a slash at the end is the path itself and what is under it" {
     let api = Authorizing(EchoServer(), "https://example.test/v1", BearerAuthorization("t"));
     for ["https://example.test/v1", "https://example.test/v1/a"] -> url {
-        test.is(
-            (await api.response(Request(url: url)))::Head::headers.text("X-Got"),
-            "Bearer t"
-        );
+        test.is((await api.response(Request(url: url)))::Head::headers.text("X-Got"), "Bearer t");
     }
     test.is(
         (await api.response(Request(url: "https://example.test/v12")))::Head::headers.text("X-Got"),
@@ -554,9 +534,7 @@ test "challenges are divided from the parameters of one" {
     let offered = AuthenticationChallenges(
         "Basic realm=\"legacy\", Digest realm = \"a, \\\"b\\\"\",nonce=n, , Negotiate YWJj==, NTLM"
     );
-    let schemes is @string = offered.items().map() -> item {
-        item::Challenge::scheme;
-    };
+    let schemes is @string = offered.items().map() -> item { item::Challenge::scheme; };
     test.is(schemes.join(" "), "basic digest negotiate ntlm");
     let digest = offered.items()[1];
     test.is(digest.parameter("Realm"), Maybe.some("a, \"b\""));

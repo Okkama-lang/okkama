@@ -85,31 +85,21 @@ object Option {
     }
 
     // The option as declared.
-    cap Spec {
+    shows Spec {
         // Its long name, without dashes.
-        name is string {
-            long;
-        }
+        name is string { long; }
 
         // Its letter, "" when there is none.
-        short is string {
-            letter;
-        }
+        short is string { letter; }
 
         // The word for the value in the usage text.
-        value is string {
-            placeholder;
-        }
+        value is string { placeholder; }
 
         // Whether it may be given many times.
-        repeated is bool {
-            many;
-        }
+        repeated is bool { many; }
 
         // What the usage text says of it.
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // Its key in settings(): the name unless another was given.
@@ -147,21 +137,15 @@ object Flag {
     }
 
     // The flag as declared.
-    cap Spec {
+    shows Spec {
         // Its long name, without dashes.
-        name is string {
-            long;
-        }
+        name is string { long; }
 
         // Its letter, "" when there is none.
-        short is string {
-            letter;
-        }
+        short is string { letter; }
 
         // What the usage text says of it.
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // Its key in settings(): the name unless another was given.
@@ -207,21 +191,15 @@ object Operand {
     }
 
     // The operand as declared.
-    cap Spec {
+    shows Spec {
         // Its name in the usage text.
-        name is string {
-            label;
-        }
+        name is string { label; }
 
         // How many values it takes.
-        count is OperandCount {
-            amount;
-        }
+        count is OperandCount { amount; }
 
         // What the usage text says of it.
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // Its key in settings(): the name unless another was given.
@@ -264,9 +242,7 @@ object CliCommand {
     ) {
         confirm name != ""
             && !name.starts_with("-")
-            && utf8_encode(name).all() -> code {
-                code.int() > 32 && code.int() != 127;
-            }
+            && utf8_encode(name).all() -> code { code.int() > 32 && code.int() != 127; }
             else throw InvalidArgument.because("a command name is a word without a dash in front");
         confirm commands.size() == 0 || operands.size() == 0
             else throw InvalidArgument.because("a command with subcommands takes no operands");
@@ -290,37 +266,25 @@ object CliCommand {
     }
 
     // The command as declared.
-    cap Spec {
+    shows Spec {
         // The word it is called by.
-        name is string {
-            label;
-        }
+        name is string { label; }
 
         // What the usage text says of it.
-        summary is string {
-            text;
-        }
+        summary is string { text; }
     }
 
     // Its options.
-    options() is @Option {
-        declared_options;
-    }
+    options() is @Option { declared_options; }
 
     // Its flags, --help not among them.
-    flags() is @Flag {
-        declared_flags;
-    }
+    flags() is @Flag { declared_flags; }
 
     // Its operands.
-    operands() is @Operand {
-        declared_operands;
-    }
+    operands() is @Operand { declared_operands; }
 
     // Its subcommands.
-    commands() is @CliCommand {
-        declared_commands;
-    }
+    commands() is @CliCommand { declared_commands; }
 
     // What the arguments of this process ask for.
     invocation() is Invocation {
@@ -328,10 +292,8 @@ object CliCommand {
             ProcessArguments().strings();
         }
         catch ArgumentFailure.encoding(index, _) {
-            throw CliPath([self]).mistake(
-                "argument " + (index + 1).string() + " is not UTF-8 text",
-                index
-            );
+            throw CliPath([self])
+                .mistake("argument " + (index + 1).string() + " is not UTF-8 text", index);
         };
         self.invocation(arguments);
     }
@@ -373,67 +335,49 @@ object Invocation {
 
     // What arguments ask of command: command.invocation(arguments).
     Invocation(command is CliCommand, arguments is @string) {
-        let read = (0..arguments.size()).reduce(CliReader(command)) -> reader, index {
-            reader.read(arguments[index], index);
-        };
+        let read = (0..arguments.size())
+            .reduce(CliReader(command)) -> reader, index { reader.read(arguments[index], index); };
         selected = read.selected(arguments.size());
         readings = read.readings();
         count = arguments.size();
     }
 
     // The command the arguments selected: the root or a subcommand.
-    command() is CliCommand {
-        selected.command();
-    }
+    command() is CliCommand { selected.command(); }
 
     // The names of the commands from the root to the selected one.
-    path() is @string {
-        selected.names();
-    }
+    path() is @string { selected.names(); }
 
     // The usage text of the selected command, under its whole path.
-    usage(width is int = 80) is string {
-        selected.usage(width);
-    }
+    usage(width is int = 80) is string { selected.usage(width); }
 
     // The value of an option or an operand, the last one if there are several.
     text(name is string) is Maybe<string> {
         match self.reading(name) {
-            case Maybe.some(reading) {
-                Maybe.some(reading.text());
-            }
-            else {
-                Maybe<string>.none;
-            }
+            case Maybe.some(reading) { Maybe.some(reading.text()); }
+            else { Maybe<string>.none; }
         }
     }
 
     // Every value of an option or an operand, in order.
     texts(name is string) is @string {
         let kind = self.kind(name);
-        readings.filter() -> reading {
-            reading.of(kind, name);
-        }.map() -> reading {
-            reading.text();
-        };
+        readings.filter() -> reading { reading.of(kind, name); }
+            .map() -> reading { reading.text(); };
     }
 
     // The value as int; CliFailure.mistake when it is not one.
     int(name is string) is Maybe<int> {
         match self.reading(name) {
             case Maybe.some(reading) {
-                Maybe.some(
-                    try {
-                        Number(reading.text()).int();
-                    }
-                    catch failure is Error {
-                        throw self.refusal(reading, "an integer");
-                    }
-                );
+                Maybe.some(try {
+                    Number(reading.text()).int();
+                }
+                catch failure is Error {
+                    throw self.refusal(reading, "an integer");
+                });
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 
@@ -441,18 +385,14 @@ object Invocation {
     float(name is string) is Maybe<float> {
         match self.reading(name) {
             case Maybe.some(reading) {
-                Maybe.some(
-                    try {
-                        Number(reading.text()).float();
-                    }
-                    catch failure is Error {
-                        throw self.refusal(reading, "a number");
-                    }
-                );
+                Maybe.some(try {
+                    Number(reading.text()).float();
+                }
+                catch failure is Error {
+                    throw self.refusal(reading, "a number");
+                });
             }
-            else {
-                Maybe<float>.none;
-            }
+            else { Maybe<float>.none; }
         }
     }
 
@@ -460,18 +400,14 @@ object Invocation {
     bool(name is string) is Maybe<bool> {
         match self.reading(name) {
             case Maybe.some(reading) {
-                Maybe.some(
-                    try {
-                        Truth(reading.text()).bool();
-                    }
-                    catch failure is Error {
-                        throw self.refusal(reading, "true or false");
-                    }
-                );
+                Maybe.some(try {
+                    Truth(reading.text()).bool();
+                }
+                catch failure is Error {
+                    throw self.refusal(reading, "true or false");
+                });
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 
@@ -479,9 +415,7 @@ object Invocation {
     flag(name is string) is bool {
         confirm selected.declares(CliKind.flag, name)
             else throw InvalidArgument.because("the command line declares no flag " + name);
-        readings.any() -> reading {
-            reading.of(CliKind.flag, name);
-        };
+        readings.any() -> reading { reading.of(CliKind.flag, name); };
     }
 
     // The program's own refusal of a value, reported like the others: name is an option, a flag or an operand.
@@ -494,9 +428,7 @@ object Invocation {
         else {
             self.kind(name);
         };
-        let given = readings.filter() -> reading {
-            reading.of(kind, name);
-        };
+        let given = readings.filter() -> reading { reading.of(kind, name); };
         let reading = if given.size() > 0 {
             given.last();
         }
@@ -508,28 +440,21 @@ object Invocation {
 
     // The operands, all of them in order.
     operands() is @string {
-        readings.filter() -> reading {
-            reading.operand();
-        }.map() -> reading {
-            reading.text();
-        };
+        readings.filter() -> reading { reading.operand(); }.map() -> reading { reading.text(); };
     }
 
     // Everything that was given, to layer over configuration: a value under the key of its declaration, `true` for a
     // flag; the source of each is its spelling, "--port". Two declarations of one command with the same key are
     // SettingError.duplicate at the first question.
     settings() is Settings {
-        let sources is @SettingSource = selected.commands().map() -> command {
-            CliSettings(command: command, readings: readings);
-        };
+        let sources is @SettingSource = selected.commands()
+            .map() -> command { CliSettings(command: command, readings: readings); };
         Settings(sources);
     }
 
     hidden reading(name is string) is Maybe<CliReading> {
         let kind = self.kind(name);
-        let found = readings.filter() -> reading {
-            reading.of(kind, name);
-        };
+        let found = readings.filter() -> reading { reading.of(kind, name); };
         if found.size() == 0 {
             Maybe<CliReading>.none;
         }
@@ -574,13 +499,9 @@ hidden object CliReading {
         self.index = index;
     }
 
-    of(kind is CliKind, name is string) is bool {
-        self.kind == kind && self.name == name;
-    }
+    of(kind is CliKind, name is string) is bool { self.kind == kind && self.name == name; }
 
-    operand() is bool {
-        kind == CliKind.operand;
-    }
+    operand() is bool { kind == CliKind.operand; }
 
     label() is string {
         if kind == CliKind.operand {
@@ -591,13 +512,9 @@ hidden object CliReading {
         }
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 }
 
 // The commands from the root to the selected one.
@@ -608,36 +525,22 @@ hidden object CliPath {
         self.origin = origin;
     }
 
-    command() is CliCommand {
-        origin.last();
-    }
+    command() is CliCommand { origin.last(); }
 
-    commands() is @CliCommand {
-        origin;
-    }
+    commands() is @CliCommand { origin; }
 
-    names() is @string {
-        origin.map() -> command {
-            command::Spec::name;
-        };
-    }
+    names() is @string { origin.map() -> command { command::Spec::name; }; }
 
     declares(kind is CliKind, name is string) is bool {
         origin.any() -> command {
             if kind == CliKind.option {
-                command.options().any() -> option {
-                    option::Spec::name == name;
-                };
+                command.options().any() -> option { option::Spec::name == name; };
             }
             else if kind == CliKind.flag {
-                command.flags().any() -> flag {
-                    flag::Spec::name == name;
-                };
+                command.flags().any() -> flag { flag::Spec::name == name; };
             }
             else {
-                command.operands().any() -> operand {
-                    operand::Spec::name == name;
-                };
+                command.operands().any() -> operand { operand::Spec::name == name; };
             }
         };
     }
@@ -648,10 +551,7 @@ hidden object CliPath {
 
     mistake(message is string, index is int) is CliFailure {
         let program = self.names().join(" ");
-        CliFailure.mistake(
-            program + ": " + message + "\nTry '" + program + " --help'.\n",
-            index
-        );
+        CliFailure.mistake(program + ": " + message + "\nTry '" + program + " --help'.\n", index);
     }
 }
 
@@ -698,9 +598,7 @@ hidden object CliReader {
         }
     }
 
-    readings() is @CliReading {
-        readings;
-    }
+    readings() is @CliReading { readings; }
 
     // The way to the selected command, when nothing is missing after size arguments.
     selected(size is int) is CliPath {
@@ -809,9 +707,7 @@ hidden object CliReader {
     hidden once(option is Option, index is int) is void {
         let name = option::Spec::name;
         if !option::Spec::repeated {
-            confirm !readings.drop(start).any() -> reading {
-                reading.of(CliKind.option, name);
-            }
+            confirm !readings.drop(start).any() -> reading { reading.of(CliKind.option, name); }
                 else throw path.mistake("--" + name + ": given twice", index);
         }
     }
@@ -827,15 +723,10 @@ hidden object CliReader {
     // only the token with other dashes, as for -interface read as -i nterface.
     hidden option_hint(token is string, exact is bool) is string {
         let command = path.command();
-        let options = command.options().map() -> option {
-            option::Spec::name;
-        };
-        let flags = command.flags().map() -> flag {
-            flag::Spec::name;
-        };
-        let meant = CliSuggestion(names: options + flags + ["help"], exact: exact).meant(
-            token.split("=").first()
-        );
+        let options = command.options().map() -> option { option::Spec::name; };
+        let flags = command.flags().map() -> flag { flag::Spec::name; };
+        let meant = CliSuggestion(names: options + flags + ["help"], exact: exact)
+            .meant(token.split("=").first());
         if meant == "" {
             "";
         }
@@ -845,9 +736,7 @@ hidden object CliReader {
     }
 
     hidden command_hint(token is string) is string {
-        let names = path.command().commands().map() -> child {
-            child::Spec::name;
-        };
+        let names = path.command().commands().map() -> child { child::Spec::name; };
         let meant = CliSuggestion(names: names, exact: false).meant(token);
         if meant == "" {
             "";
@@ -936,11 +825,8 @@ hidden object CliSyntax {
     has positions is %string:int;
 
     CliSyntax(options is @Option, flags is @Flag) {
-        let spellings is @@string = options.map() -> option {
-            option.names();
-        } + flags.map() -> flag {
-            flag.names();
-        };
+        let spellings is @@string = options.map() -> option { option.names(); } +
+            flags.map() -> flag { flag.names(); };
         let nothing is %string:int = [:];
         let known = (0..spellings.size()).reduce(nothing) -> all, index {
             spellings[index].reduce(all) -> some, spelling {
@@ -956,9 +842,7 @@ hidden object CliSyntax {
         positions = known;
     }
 
-    declares(spelling is string) is bool {
-        positions.has(spelling);
-    }
+    declares(spelling is string) is bool { positions.has(spelling); }
 
     position(spelling is string) is Maybe<int> {
         if positions.has(spelling) {
@@ -969,17 +853,11 @@ hidden object CliSyntax {
         }
     }
 
-    valued(position is int) is bool {
-        position < options.size();
-    }
+    valued(position is int) is bool { position < options.size(); }
 
-    option(position is int) is Option {
-        options[position];
-    }
+    option(position is int) is Option { options[position]; }
 
-    flag(position is int) is Flag {
-        flags[position - options.size()];
-    }
+    flag(position is int) is Flag { flags[position - options.size()]; }
 }
 
 // The rules of operands: each name is new, a repeated one is last, a required one does not follow an optional one.
@@ -1020,35 +898,31 @@ hidden object CliSettings does SettingSource {
     }
 
     entries() is @Setting {
-        let keys = command.options().map() -> option {
-            option.key();
-        } + command.flags().map() -> flag {
-            flag.key();
-        } + command.operands().map() -> operand {
-            operand.key();
-        };
+        let keys = command.options().map() -> option { option.key(); } + command.flags()
+            .map() -> flag { flag.key(); } + command.operands().map() -> operand { operand.key(); };
         for 0..keys.size() -> at {
             confirm !keys.take(at).contains(keys[at])
                 else throw SettingError.duplicate(keys[at], "command line");
         }
         let nothing is @Setting = [];
-        let valued = command.options().reduce(nothing) -> all, option {
-            all + self.given(option.key(), CliKind.option, option::Spec::name);
-        };
-        let flagged = command.flags().reduce(valued) -> all, flag {
-            // A flag is true once, however often it was given.
-            all + self.given(flag.key(), CliKind.flag, flag::Spec::name);
-        };
-        command.operands().reduce(flagged) -> all, operand {
-            all + self.given(operand.key(), CliKind.operand, operand::Spec::name);
-        };
+        let valued = command.options()
+            .reduce(nothing) -> all, option {
+                all + self.given(option.key(), CliKind.option, option::Spec::name);
+            };
+        let flagged = command.flags()
+            .reduce(valued) -> all, flag {
+                // A flag is true once, however often it was given.
+                all + self.given(flag.key(), CliKind.flag, flag::Spec::name);
+            };
+        command.operands()
+            .reduce(flagged) -> all, operand {
+                all + self.given(operand.key(), CliKind.operand, operand::Spec::name);
+            };
     }
 
     // The setting under key, or none when the declaration was not given.
     hidden given(key is string, kind is CliKind, name is string) is @Setting {
-        let given = readings.filter() -> reading {
-            reading.of(kind, name);
-        };
+        let given = readings.filter() -> reading { reading.of(kind, name); };
         if given.size() == 0 {
             return [];
         }
@@ -1061,9 +935,7 @@ hidden object CliSettings does SettingSource {
         [
             Setting(
                 key: key,
-                values: values.map() -> reading {
-                    reading.text();
-                },
+                values: values.map() -> reading { reading.text(); },
                 source: given.first().label()
             )
         ];
@@ -1085,9 +957,7 @@ hidden object CliSuggestion {
         if word.size() == 0 || word.size() > 128 {
             return "";
         }
-        let distances = names.map() -> name {
-            self.distance(word, utf8_encode(name));
-        };
+        let distances = names.map() -> name { self.distance(word, utf8_encode(name)); };
         let nearest = distances.reduce(3) -> least, distance {
             if distance < least {
                 distance;
@@ -1096,9 +966,8 @@ hidden object CliSuggestion {
                 least;
             }
         };
-        let near = (0..names.size()).filter() -> index {
-            nearest < 3 && distances[index] == nearest;
-        };
+        let near = (0..names.size())
+            .filter() -> index { nearest < 3 && distances[index] == nearest; };
         if near.size() == 1 {
             names[near[0]];
         }
@@ -1141,9 +1010,7 @@ hidden object CliSuggestion {
 
     // Levenshtein distance, one row at a time.
     hidden edits(left is @byte, right is @byte) is int {
-        let first is @int = (0..=right.size()).map() -> index {
-            index;
-        };
+        let first is @int = (0..=right.size()).map() -> index { index; };
         (0..left.size()).reduce(first) -> above, row {
             (0..right.size()).reduce([row + 1]) -> current, column {
                 let cost = if left[row] == right[column] {
@@ -1183,16 +1050,13 @@ hidden object CliUsage {
     }
 
     string() is string {
-        let commands = command.commands().map() -> child {
-            CliRow(left: child::Spec::name, text: child::Spec::summary);
-        };
-        let operands = command.operands().map() -> operand {
-            CliRow(left: self.named(operand), text: operand::Spec::help);
-        };
+        let commands = command.commands()
+            .map() -> child { CliRow(left: child::Spec::name, text: child::Spec::summary); };
+        let operands = command.operands()
+            .map() -> operand { CliRow(left: self.named(operand), text: operand::Spec::help); };
         let options = self.options();
-        let column = (commands + operands + options).reduce(0) -> widest, row {
-            row.wider(widest);
-        } + 4;
+        let column = (commands + operands + options)
+            .reduce(0) -> widest, row { row.wider(widest); } + 4;
         let summary = if command::Spec::summary == "" {
             "";
         }
@@ -1256,15 +1120,15 @@ hidden object CliUsage {
                 text: option::Spec::help
             );
         };
-        let flags = command.flags().map() -> flag {
-            CliRow(left: self.spelled(flag::Spec::short, flag::Spec::name), text: flag::Spec::help);
-        };
-        let taken = command.options().any() -> option {
-            option::Spec::short == "h";
-        }
-            || command.flags().any() -> flag {
-                flag::Spec::short == "h";
+        let flags = command.flags()
+            .map() -> flag {
+                CliRow(
+                    left: self.spelled(flag::Spec::short, flag::Spec::name),
+                    text: flag::Spec::help
+                );
             };
+        let taken = command.options().any() -> option { option::Spec::short == "h"; }
+            || command.flags().any() -> flag { flag::Spec::short == "h"; };
         let letter = if taken {
             "";
         }
@@ -1287,9 +1151,7 @@ hidden object CliUsage {
         if rows.size() == 0 {
             return "";
         }
-        "\n" + title + ":\n" + rows.map() -> row {
-            row.string(column, width);
-        }.join("");
+        "\n" + title + ":\n" + rows.map() -> row { row.string(column, width); }.join("");
     }
 }
 
@@ -1352,22 +1214,20 @@ hidden object CliText {
 
     lines() is @string {
         let nothing is @string = [];
-        text.split("\n").reduce(nothing) -> lines, line {
-            lines + self.wrapped(line);
-        };
+        text.split("\n").reduce(nothing) -> lines, line { lines + self.wrapped(line); };
     }
 
     hidden wrapped(line is string) is @string {
-        let words = line.split(" ").filter() -> word {
-            word != "";
-        };
+        let words = line.split(" ").filter() -> word { word != ""; };
         if words.size() == 0 {
             return [""];
         }
         let start = CliLine(words[0], DisplayWidth(words[0]).columns());
-        words.drop(1).reduce(start) -> filled, word {
-            filled.added(word, DisplayWidth(word).columns(), width);
-        }.lines();
+        words.drop(1)
+            .reduce(start) -> filled, word {
+                filled.added(word, DisplayWidth(word).columns(), width);
+            }
+            .lines();
     }
 }
 
@@ -1404,9 +1264,7 @@ hidden object CliLine {
         };
     }
 
-    lines() is @string {
-        before + [filled];
-    }
+    lines() is @string { before + [filled]; }
 }
 
 // The shells a completion script is written for.
@@ -1432,19 +1290,17 @@ hidden object ShellCompletion {
 
     string() is string {
         let nothing is %string:bool = [:];
-        let words = self.words(command).reduce(nothing) -> known, word {
-            known + [word: true];
-        }.keys();
+        let words = self.words(command)
+            .reduce(nothing) -> known, word { known + [word: true]; }
+            .keys();
         if shell == CompletionShell.fish {
             return self.fish(words);
         }
         let program = self.quoted(command::Spec::name);
-        let function = "_okkama_" + utf8_encode(command::Spec::name).map() -> code {
-            code.int().string();
-        }.join("_");
-        let literals = words.map() -> word {
-            self.quoted(word);
-        }.join(" ");
+        let function = "_okkama_" + utf8_encode(command::Spec::name)
+            .map() -> code { code.int().string(); }
+            .join("_");
+        let literals = words.map() -> word { self.quoted(word); }.join(" ");
         if shell == CompletionShell.bash {
             function +
                 "() {\n  local candidate cur=\"${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=()\n  for candidate in " +
@@ -1459,15 +1315,11 @@ hidden object ShellCompletion {
     }
 
     hidden words(origin is CliCommand) is @string {
-        let options = origin.options().reduce(["--help", "-h"]) -> all, option {
-            all + option.names();
-        };
-        let flags = origin.flags().reduce(options) -> all, flag {
-            all + flag.names();
-        };
-        origin.commands().reduce(flags) -> all, child {
-            all + [child::Spec::name] + self.words(child);
-        };
+        let options = origin.options()
+            .reduce(["--help", "-h"]) -> all, option { all + option.names(); };
+        let flags = origin.flags().reduce(options) -> all, flag { all + flag.names(); };
+        origin.commands()
+            .reduce(flags) -> all, child { all + [child::Spec::name] + self.words(child); };
     }
 
     hidden fish(words is @string) is string {
@@ -1485,9 +1337,7 @@ hidden object ShellCompletion {
         }.join("");
     }
 
-    hidden quoted(word is string) is string {
-        "'" + word.replace("'", "'\"'\"'") + "'";
-    }
+    hidden quoted(word is string) is string { "'" + word.replace("'", "'\"'\"'") + "'"; }
 
     hidden escaped(word is string) is string {
         "'" + word.replace("\\", "\\\\").replace("'", "\\'") + "'";
@@ -1565,9 +1415,7 @@ hidden object Answer {
     }
 
     // The first line of the answer.
-    line(arguments is @string) is string {
-        self.to(arguments).split("\n").first();
-    }
+    line(arguments is @string) is string { self.to(arguments).split("\n").first(); }
 }
 
 test "a malformed value is refused where it stands" {
@@ -1739,9 +1587,8 @@ test "bad arguments are refused with their index" {
         ["a"],
         ["a", "b", "c"],
         ["--mode", "x", "--mode", "y", "a", "b"]
-    ].map() -> arguments {
-        answer.line(arguments);
-    };
+    ]
+        .map() -> arguments { answer.line(arguments); };
     test.is(lines, [
         "0 copy: --mode: needs a value",
         "1 copy: --mode: needs a value",
@@ -1778,9 +1625,8 @@ test "a refusal names the declared spelling it clearly meant, and only then" {
         ["--hepl"],
         ["-pinterface"],
         ["-pinterfase"]
-    ].map() -> arguments {
-        answer.line(arguments);
-    };
+    ]
+        .map() -> arguments { answer.line(arguments); };
     test.is(lines, [
         "0 serve: -interface: unknown option; did you mean --interface?",
         "0 serve: ---interface: unknown option; did you mean --interface?",
@@ -1805,9 +1651,8 @@ test "a refusal names the declared spelling it clearly meant, and only then" {
         name: "todo",
         commands: [CliCommand(name: "add"), CliCommand(name: "list"), CliCommand(name: "lint")]
     );
-    let children is @string = [["ad"], ["lst"], ["lit"], ["remove"]].map() -> arguments {
-        Answer(todo).line(arguments);
-    };
+    let children is @string = [["ad"], ["lst"], ["lit"], ["remove"]]
+        .map() -> arguments { Answer(todo).line(arguments); };
     test.is(children, [
         "0 todo: ad: unknown command; did you mean add?",
         "0 todo: lst: unknown command; did you mean list?",
@@ -1826,7 +1671,8 @@ test "what was given becomes settings under the keys of the declarations" {
     let tool = CliCommand(name: "tool", options: [Option(name: "tag")], commands: [run]);
     let settings = tool.invocation(
         ["--tag", "a", "run", "--port", "80", "--quiet", "--quiet", "--tag", "b", "x", "y"]
-    ).settings();
+    )
+        .settings();
     test.is(settings.int("server.port"), 80);
     test.is(settings.source("server.port"), "--port");
     test.is(settings.list("quiet"), ["true"]);
@@ -1965,17 +1811,14 @@ test "usage stands in two columns wrapped at words" {
             Flag(name: "b", help: "one two three four five six seven eight")
         ]
     );
-    test.is(
-        long.usage(38).split("\n").slice(3, 9),
-        [
-            "      --a-name-that-is-far-too-long-for-a-column",
-            "              First",
-            "      --b     one two three four five",
-            "              six seven eight",
-            "  -h, --help  Show this help",
-            "",
-        ]
-    );
+    test.is(long.usage(38).split("\n").slice(3, 9), [
+        "      --a-name-that-is-far-too-long-for-a-column",
+        "              First",
+        "      --b     one two three four five",
+        "              six seven eight",
+        "  -h, --help  Show this help",
+        "",
+    ]);
 }
 
 test "completion holds every spelling and subcommand" {
@@ -1995,8 +1838,7 @@ test "completion holds every spelling and subcommand" {
     );
     test.ok(tool.completion(CompletionShell.bash).ends_with(" -- 'it'\"'\"'s'\n"));
     test.ok(
-        tool.completion(CompletionShell.zsh).contains(
-            "compadd -- '--all' '--help' '--name' '-h' '-n' 'add'\n"
-        )
+        tool.completion(CompletionShell.zsh)
+            .contains("compadd -- '--all' '--help' '--name' '-h' '-n' 'add'\n")
     );
 }

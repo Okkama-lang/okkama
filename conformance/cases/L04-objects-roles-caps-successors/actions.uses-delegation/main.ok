@@ -47,11 +47,13 @@ object Wallet does Naming {
 
     Wallet(:counter, :label, :out);
 
-    total(step is int = 10) is int uses counter;
-    pair(left is int, right is int) is string uses counter;
-    touch() is void uses counter;
-    name() is string uses label;
-    hidden code() is string uses counter;
+    by counter {
+        total(step is int = 10) is int;
+        pair(left is int, right is int) is string;
+        touch() is void;
+    }
+    name() is string by label;
+    hidden code() is string by counter;
 
     shown() is string {
         "[" + self.code() + "]";
@@ -71,7 +73,8 @@ main() is int {
     out.writeln(wallet.pair(right: wallet.mark(2), left: wallet.mark(1)));
     wallet.touch();
     out.writeln(wallet.name(), " ", wallet.shown());
-    let uses = 3;
+    let by = 3;
+    let uses = by;
     out.writeln(uses.string());
     0;
 }

@@ -38,9 +38,7 @@ object Base64Encoded {
     }
 
     // The text.
-    string() is string {
-        base64_text(origin, alphabet == Base64Alphabet.url, padding);
-    }
+    string() is string { base64_text(origin, alphabet == Base64Alphabet.url, padding); }
 }
 
 // Base64 text back to bytes.

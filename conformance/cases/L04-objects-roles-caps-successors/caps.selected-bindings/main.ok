@@ -1,0 +1,62 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+hidden enum Refused is Error = (read);
+
+hidden object Card<T> {
+    has value is T;
+
+    Card(:value);
+
+    destroy {
+        Stdout().writeln("release");
+    }
+
+    shows Public {
+        id is T {
+            Stdout().writeln("id");
+            value;
+        }
+
+        name is string {
+            Stdout().writeln("name");
+            "Ada";
+        }
+
+        omitted is int {
+            Stdout().writeln("unexpected");
+            0;
+        }
+
+        failed is int {
+            Stdout().writeln("failed");
+            throw Refused.read;
+        }
+    }
+}
+
+hidden object Source {
+    Source();
+
+    card() is Card<int>::Public {
+        Stdout().writeln("source");
+        Card(value: 7)::Public;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let (:name, :id as number) = Source().card();
+    let other = Card(value: "B")::Public;
+    let (:id as code) = other;
+    out.writeln(name, " ", number.string(), " ", code);
+    try {
+        let (:id as first, :failed as second, :name as last_name) = other;
+        out.writeln(first, second.string(), last_name);
+    }
+    catch error is Refused {
+        out.writeln("caught");
+    }
+    0;
+}

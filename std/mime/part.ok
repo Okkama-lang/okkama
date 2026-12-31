@@ -148,34 +148,22 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
     }
 
     // This part.
-    part() is MimePart {
-        self;
-    }
+    part() is MimePart { self; }
 
     // The header fields.
-    headers() is MessageHeaders {
-        headers;
-    }
+    headers() is MessageHeaders { headers; }
 
     // The part as it is sent: the header, an empty line and the encoded body.
-    bytes() is @byte {
-        head + body;
-    }
+    bytes() is @byte { head + body; }
 
     // Its type; "text/plain" when no field names one. MimeError.malformed for a Content-Type that is not one.
-    type() is MediaType {
-        MediaType(headers.maybe("Content-Type").text() else fallback);
-    }
+    type() is MediaType { MediaType(headers.maybe("Content-Type").text() else fallback); }
 
     // Whether it is made of parts.
-    multipart() is bool {
-        self.type()::Type::type == "multipart";
-    }
+    multipart() is bool { self.type()::Type::type == "multipart"; }
 
     // How the body is encoded; seven_bit when no field says.
-    encoding() is TransferEncoding {
-        PartEncoding(headers).encoding();
-    }
+    encoding() is TransferEncoding { PartEncoding(headers).encoding(); }
 
     // Its Content-Disposition, or none.
     disposition() is Maybe<ContentDisposition> {
@@ -198,9 +186,7 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
     }
 
     // The bytes of the body as they were before they were sent.
-    content() is @byte {
-        TransferDecoded(body, self.encoding()).bytes();
-    }
+    content() is @byte { TransferDecoded(body, self.encoding()).bytes(); }
 
     // The body as a text, in the charset that Content-Type names, UTF-8 when it names none. Its lines end with LF.
     // MimeError.charset for one that std does not know.
@@ -234,9 +220,7 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
         }
         confirm level < limits::Limits::levels else throw MimeError.too_many("levels");
         let empty is @MimePart = [];
-        let found = self.parts().reduce(empty) -> found, part {
-            found + part.leaves();
-        };
+        let found = self.parts().reduce(empty) -> found, part { found + part.leaves(); };
         confirm found.size() <= limits::Limits::parts else throw MimeError.too_many("parts");
         found;
     }
@@ -252,30 +236,20 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
     }
 
     // part + field: with one more field. A field that says the encoding has the body encoded anew.
-    plus(field is MessageHeader) is MimePart {
-        self.having(headers + field);
-    }
+    plus(field is MessageHeader) is MimePart { self.having(headers + field); }
 
     // part - name: without the fields of the name.
-    minus(name is string) is MimePart {
-        self.having(headers - name);
-    }
+    minus(name is string) is MimePart { self.having(headers - name); }
 
     // With field in place of every field of its name.
-    replaced(field is MessageHeader) is MimePart {
-        self.having(headers.replaced(field));
-    }
+    replaced(field is MessageHeader) is MimePart { self.having(headers.replaced(field)); }
 
     // With the fields of a mail before its own: MimePart("Hello").headed(headers). A field that both have, such as
     // Content-Type, is that of the part, which says what the body is.
     headed(headers is MessageHeaders) is ^MimePart {
         let own = self.headers.items();
-        let above = own.reduce(headers) -> fields, field {
-            fields - field.name();
-        };
-        let fields = own.reduce(above) -> fields, field {
-            fields + field;
-        };
+        let above = own.reduce(headers) -> fields, field { fields - field.name(); };
+        let fields = own.reduce(above) -> fields, field { fields + field; };
         ^headers = fields;
         ^head = PartHead(fields).bytes();
     }
@@ -360,9 +334,7 @@ object Multipart does MimeEntity {
         let entities is @MimeEntity = parts...;
         confirm entities.size() > 0 else throw InvalidArgument.because("a multipart needs a part");
         self.subtype = subtype;
-        self.parts = entities.map() -> entity {
-            entity.part();
-        };
+        self.parts = entities.map() -> entity { entity.part(); };
         given = "";
         preamble = "";
         epilogue = "";
@@ -383,9 +355,7 @@ object Multipart does MimeEntity {
                 "a boundary has 1 to 70 letters, digits and '()+_,-./:=? and no space at its end"
             );
         self.subtype = subtype;
-        self.parts = parts.map() -> entity {
-            entity.part();
-        };
+        self.parts = parts.map() -> entity { entity.part(); };
         given = boundary;
         self.preamble = preamble;
         self.epilogue = epilogue;
@@ -469,9 +439,7 @@ hidden object FreeBoundary {
 
     hidden free(boundary is string) is bool {
         let line = Utf8Encoded("--" + boundary).bytes();
-        texts.reduce(true) -> free, text {
-            free && ByteSearch(text, line).from(0) < 0;
-        };
+        texts.reduce(true) -> free, text { free && ByteSearch(text, line).from(0) < 0; };
     }
 }
 
@@ -530,9 +498,7 @@ hidden object PartHead {
     }
 
     // The fields and the empty line.
-    bytes() is @byte {
-        headers.bytes() + [13.byte(), 10.byte()];
-    }
+    bytes() is @byte { headers.bytes() + [13.byte(), 10.byte()]; }
 }
 
 hidden object PartEncoding {
@@ -571,22 +537,14 @@ object MimeLimits {
     }
 
     // The limits.
-    cap Limits {
-        bytes is int {
-            bytes;
-        }
+    shows Limits {
+        bytes is int { bytes; }
 
-        header_bytes is int {
-            header_bytes;
-        }
+        header_bytes is int { header_bytes; }
 
-        parts is int {
-            parts;
-        }
+        parts is int { parts; }
 
-        levels is int {
-            levels;
-        }
+        levels is int { levels; }
     }
 }
 
@@ -619,22 +577,14 @@ object ParsedMime {
     }
 
     // What a part is made from; used inside mime.
-    cap Source {
-        bytes is @byte {
-            origin;
-        }
+    shows Source {
+        bytes is @byte { origin; }
 
-        limits is MimeLimits {
-            limits;
-        }
+        limits is MimeLimits { limits; }
 
-        fallback is string {
-            fallback;
-        }
+        fallback is string { fallback; }
 
-        level is int {
-            level;
-        }
+        level is int { level; }
     }
 }
 
@@ -676,17 +626,11 @@ hidden object MultipartDivision {
         epilogue = body.slice(found[found.size() - 1].end(), body.size());
     }
 
-    parts() is @MimePart {
-        parts;
-    }
+    parts() is @MimePart { parts; }
 
-    preamble() is @byte {
-        preamble;
-    }
+    preamble() is @byte { preamble; }
 
-    epilogue() is @byte {
-        epilogue;
-    }
+    epilogue() is @byte { epilogue; }
 }
 
 hidden object GatheredLines {
@@ -696,9 +640,7 @@ hidden object GatheredLines {
         self.lines = lines;
     }
 
-    lines() is @BoundaryLine {
-        lines;
-    }
+    lines() is @BoundaryLine { lines; }
 
     end() is int {
         if lines.size() == 0: 0 else: lines.last().end();
@@ -720,17 +662,11 @@ hidden object BoundaryLine {
         self.closing = closing;
     }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
-    closing() is bool {
-        closing;
-    }
+    closing() is bool { closing; }
 }
 
 // The lines `--boundary` and `--boundary--` of a body. What only begins as one is text.
@@ -772,9 +708,7 @@ hidden object BoundaryLines {
         }
     }
 
-    hidden dash(at is int) is bool {
-        at < body.size() && body[at] == 45.byte();
-    }
+    hidden dash(at is int) is bool { at < body.size() && body[at] == 45.byte(); }
 
     // The first byte at from or after it that is no space.
     hidden blank(from is int) is int {
@@ -794,9 +728,7 @@ hidden object BoundaryPlace {
         self.at = at;
     }
 
-    at() is int {
-        at;
-    }
+    at() is int { at; }
 
     following(at is int) is ^BoundaryPlace {
         ^at = at;
@@ -810,9 +742,7 @@ hidden object Wire {
         self.text = text;
     }
 
-    part() is MimePart {
-        ParsedMime(Latin1Encoded(text).bytes()).part();
-    }
+    part() is MimePart { ParsedMime(Latin1Encoded(text).bytes()).part(); }
 }
 
 test "a text goes out in the encoding that suits it" {
@@ -891,9 +821,7 @@ test "parts are put together and come apart" {
     test.is(read.parts().size(), 2);
     test.is(read.parts()[0].parts()[1].text(), "<p>Hi</p>");
     test.is(
-        read.leaves().map() -> part {
-            part.type()::Type::name;
-        },
+        read.leaves().map() -> part { part.type()::Type::name; },
         ["text/plain", "text/html", "application/octet-stream"]
     );
     test.is(read.leaves()[2].content(), @byte(7));
@@ -920,7 +848,8 @@ test "a boundary stands in no part" {
         boundary: "x y",
         preamble: "before",
         epilogue: "after"
-    ).part();
+    )
+        .part();
     test.is(
         Utf8Decoded(given.bytes()).string(),
         "Content-Type: multipart/mixed; boundary=\"x y\"\r\n\r\nbefore\r\n--x y\r\nContent-Type: text/plain; charset=utf-8\r\n\r\na\r\n--x y--\r\nafter"
@@ -952,16 +881,12 @@ test "a multipart is read as mail programs write it" {
         ["--x\r\n\r\na\r\n\r\n--x--\r\n--x\r\n\r\nb", "a\n"],
     ] -> given {
         let part = Wire("Content-Type: multipart/mixed; boundary=x\r\n\r\n" + given[0]).part();
-        test.is(
-            part.parts().map() -> child {
-                child.text();
-            }.join("|"),
-            given[1]
-        );
+        test.is(part.parts().map() -> child { child.text(); }.join("|"), given[1]);
     }
     let digest = Wire(
         "Content-Type: multipart/digest; boundary=x\r\n\r\n--x\r\n\r\nSubject: a\r\n\r\nb\r\n--x--"
-    ).part();
+    )
+        .part();
     test.is(digest.parts()[0].type().string(), "message/rfc822");
     test.is(ParsedMime(digest.parts()[0].content()).part().text(), "b");
 }
@@ -969,7 +894,8 @@ test "a multipart is read as mail programs write it" {
 test "a wrong body does not hide the rest" {
     let mail = Wire(
         "Subject: x\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\na\r\n--x\r\nContent-Transfer-Encoding: base64\r\n\r\naGkaa\r\n--x--"
-    ).part();
+    )
+        .part();
     test.is(mail.headers().text("Subject"), "x");
     test.is(mail.parts()[0].text(), "a");
     test.throws(MimeError) {
@@ -1032,12 +958,10 @@ test "the fields of a part are changed" {
 }
 
 test "the fields of a mail stand before those of its part" {
-    let mail = MimePart("Hi", "text/html").headed(
-        MessageHeaders(
-            MessageHeader("Subject", "Lunch"),
-            MessageHeader("Content-Type", "text/plain"),
-        )
-    );
+    let mail = MimePart("Hi", "text/html").headed(MessageHeaders(
+        MessageHeader("Subject", "Lunch"),
+        MessageHeader("Content-Type", "text/plain"),
+    ));
     test.is(
         Utf8Decoded(mail.bytes()).string(),
         "Subject: Lunch\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHi"
@@ -1052,8 +976,6 @@ test "the parts of a mail may be files, texts and multiparts together" {
         Multipart("alternative", MimePart("Hi"), MimePart("<p>Hi</p>", "text/html")),
     ];
     let mail = Multipart(subtype: "mixed", parts: entities).part();
-    let names is @string = mail.leaves().map() -> part {
-        part.type()::Type::name;
-    };
+    let names is @string = mail.leaves().map() -> part { part.type()::Type::name; };
     test.is(names, ["text/plain", "text/plain", "text/plain", "text/html"]);
 }

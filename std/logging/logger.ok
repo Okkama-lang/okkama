@@ -66,24 +66,16 @@ object Logger does Adding<JsonField, Logger> {
     }
 
     // What it was made with.
-    cap Settings {
-        name is string {
-            name;
-        }
+    shows Settings {
+        name is string { name; }
 
-        level is LogLevel {
-            level;
-        }
+        level is LogLevel { level; }
 
-        fields is Json {
-            fields;
-        }
+        fields is Json { fields; }
     }
 
     // Drains the destination, shared with the loggers made from this one.
-    async drain() is void {
-        await destination.drain();
-    }
+    async drain() is void { await destination.drain(); }
 
     // Logs message at debug with fields; below the level it is one comparison
     // and nothing is built. Of two fields with one name the later counts, here
@@ -239,9 +231,7 @@ object Logger does Adding<JsonField, Logger> {
             Json(given);
         }
         catch JsonError.duplicate_member(_) {
-            given.reduce(Json(fields: [])) -> known, field {
-                known + field;
-            };
+            given.reduce(Json(fields: [])) -> known, field { known + field; };
         };
         if bare: added else: fields.merged(added);
     }
@@ -258,9 +248,7 @@ test "a logger writes its levels and leaves the rest unbuilt" {
     log.critical("down", InvalidState.because("disk"), JsonField("disk", "/var"));
     log.log(LogLevel.info, "a", JsonField("n", 1));
     log.log(LogLevel.warning, "b", InvalidState.because("c"));
-    let lines is @string = kept.records().map() -> record {
-        record.text_line();
-    };
+    let lines is @string = kept.records().map() -> record { record.text_line(); };
     let time = "2023-11-14T22:13:20Z level=";
     test.is(lines, [
         time + "INFO name=\"shop\" process=7 message=\"started\" fields={}",
@@ -322,14 +310,16 @@ test "a child, a logger with fields, and the later of two equal names" {
     request.debug("query");
     request.debug("query", JsonField("try", 2), JsonField("ms", 3));
     log.info("twice", JsonField("a", 1), JsonField("b", 2), JsonField("a", 3));
-    let texts is @string = kept.records().map() -> record {
-        record::Entry::name + " " + record::Entry::fields.string();
-    };
-    test.is(texts, [
-        "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":1}",
-        "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":2,\"ms\":3}",
-        "shop {\"region\":\"eu\",\"a\":3,\"b\":2}"
-    ]);
+    let texts is @string = kept.records()
+        .map() -> record { record::Entry::name + " " + record::Entry::fields.string(); };
+    test.is(
+        texts,
+        [
+            "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":1}",
+            "shop.db {\"region\":\"eu\",\"request\":\"r-1\",\"try\":2,\"ms\":3}",
+            "shop {\"region\":\"eu\",\"a\":3,\"b\":2}"
+        ]
+    );
     test.is(request::Settings::name, "shop.db");
     test.ok(request::Settings::level == LogLevel.debug);
     test.is(request::Settings::fields.size(), 3);
@@ -377,13 +367,9 @@ hidden object LoggerDrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is string, level is LogLevel) is bool {
-        false;
-    }
+    enabled(name is string, level is LogLevel) is bool { false; }
 
-    async drain() is void {
-        count.replace(count.value() + 1);
-    }
+    async drain() is void { count.replace(count.value() + 1); }
 }
 
 async test "loggers and decorators delegate drain even when disabled" {

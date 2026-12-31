@@ -58,24 +58,16 @@ object MessageHeader {
     }
 
     // The name as it was spelled.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // The name in lowercase, as it is matched.
-    lowercase() is string {
-        key;
-    }
+    lowercase() is string { key; }
 
     // The value on one line.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // Whether this is the field name, in any case.
-    named(name is string) is bool {
-        key == name.lower();
-    }
+    named(name is string) is bool { key == name.lower(); }
 }
 
 // Where a name or a value is wrong. It is looked for only when one is.
@@ -150,9 +142,7 @@ object MessageHeaders does Adding<MessageHeader, MessageHeaders>,
     }
 
     // Every field, in order.
-    items() is @MessageHeader {
-        fields;
-    }
+    items() is @MessageHeader { fields; }
 
     // Whether a field has the name.
     has(name is string) is bool {
@@ -184,32 +174,22 @@ object MessageHeaders does Adding<MessageHeader, MessageHeaders>,
     // The values of every field of the name, in order: a line for each Received.
     values(name is string) is @string {
         let key = name.lower();
-        let matching is @MessageHeader = fields.filter() -> field {
-            field.lowercase() == key;
-        };
-        matching.map() -> field {
-            field.value();
-        };
+        let matching is @MessageHeader = fields.filter() -> field { field.lowercase() == key; };
+        matching.map() -> field { field.value(); };
     }
 
     // fields + field: with one more field at the end.
-    plus(field is MessageHeader) is MessageHeaders {
-        MessageHeaders(fields + [field], limit);
-    }
+    plus(field is MessageHeader) is MessageHeaders { MessageHeaders(fields + [field], limit); }
 
     // fields - name: without every field of the name.
     minus(name is string) is MessageHeaders {
         let key = name.lower();
-        let kept is @MessageHeader = fields.filter() -> field {
-            field.lowercase() != key;
-        };
+        let kept is @MessageHeader = fields.filter() -> field { field.lowercase() != key; };
         MessageHeaders(kept, limit);
     }
 
     // With field in place of every field of its name, at the end.
-    replaced(field is MessageHeader) is MessageHeaders {
-        self.minus(field.name()).plus(field);
-    }
+    replaced(field is MessageHeader) is MessageHeaders { self.minus(field.name()).plus(field); }
 
     // The fields as they are sent, each on a line of its own that ends with CRLF. A line over 78 characters is folded at its
     // spaces. MessageError.too_many over limit bytes, and MessageError.field for a line that cannot be folded to 998.
@@ -246,9 +226,7 @@ object MessageHeaderMaybeReader {
     }
 
     // The value, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 }
 
 // A line over 78 characters on several lines. It breaks before spaces, but not after a backslash, where a space is quoted.
@@ -297,9 +275,7 @@ hidden object FoldedLines {
         }
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // The head of a message in bytes: its fields, up to the empty line. A line ends with CRLF, or with LF as in the files of
@@ -330,14 +306,10 @@ object MessageHead {
     }
 
     // The fields.
-    headers() is MessageHeaders {
-        headers;
-    }
+    headers() is MessageHeaders { headers; }
 
     // Where the body starts, after the empty line.
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 hidden object MessageHeadLines {
@@ -364,9 +336,7 @@ hidden object MessageHeadLines {
         end = line.end();
     }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
     headers() is MessageHeaders {
         let text = try {
@@ -380,9 +350,8 @@ hidden object MessageHeadLines {
         }
         let lines = (text =~ s/\r?\n([ \t])/$1/g).split("\n");
         let count = if text.ends_with("\n"): lines.size() - 1 else: lines.size();
-        let fields is @MessageHeader = (0..count).map() -> index {
-            self.field(index, lines[index]);
-        };
+        let fields is @MessageHeader = (0..count)
+            .map() -> index { self.field(index, lines[index]); };
         MessageHeaders(fields, limit);
     }
 
@@ -421,13 +390,9 @@ hidden object MessageLine {
         self.end = end;
     }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
     ended(end is int) is ^MessageLine {
         ^end = end;
@@ -462,12 +427,7 @@ test "fields are added, taken away and replaced" {
         MessageHeader("Bcc", "b@example.test")
     );
     let changed = fields + MessageHeader("Subject", "Hi") - "bcc";
-    test.is(
-        changed.items().map() -> field {
-            field.name();
-        }.join(","),
-        "To,Subject"
-    );
+    test.is(changed.items().map() -> field { field.name(); }.join(","), "To,Subject");
     test.is(
         changed.replaced(MessageHeader("to", "c@example.test")).values("To").join(","),
         "c@example.test"
@@ -506,17 +466,10 @@ test "a folded value is joined, and spaces around it are removed" {
 }
 
 test "a long line is folded at its spaces" {
-    let words is @string = (0..30).map() -> index {
-        "word" + index.string();
-    };
+    let words is @string = (0..30).map() -> index { "word" + index.string(); };
     let wire = Utf8Decoded(MessageHeaders(MessageHeader("Subject", words.join(" "))).bytes())
         .string();
-    test.is(
-        wire.split("\r\n").filter() -> line {
-            line.length() > 78;
-        }.size(),
-        0
-    );
+    test.is(wire.split("\r\n").filter() -> line { line.length() > 78; }.size(), 0);
     test.is(wire.split("\r\n").size(), 4);
     test.is(MessageHead(Utf8Encoded(wire).bytes()).headers().text("Subject"), words.join(" "));
     let long = "x".repeat(999);

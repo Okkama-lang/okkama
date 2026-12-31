@@ -51,14 +51,10 @@ object ExchangeDetails {
     }
 
     // The local and remote addresses.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        endpoints;
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { endpoints; }
 
     // The HTTP version.
-    version() is HttpVersion {
-        version;
-    }
+    version() is HttpVersion { version; }
 
     // Whether it came over TLS.
     secure() is bool {
@@ -69,9 +65,7 @@ object ExchangeDetails {
     }
 
     // The TLS details; none over plain TCP.
-    tls() is Maybe<TlsDetails> {
-        tls;
-    }
+    tls() is Maybe<TlsDetails> { tls; }
 }
 
 // Sends a request and answers what came back: a client, or a decorator of one.
@@ -113,20 +107,16 @@ object ExchangeHop {
     }
 
     // The request and the response.
-    cap Exchange {
-        request is Request {
-            request;
-        }
+    shows Exchange {
+        request is Request { request; }
 
-        response is Response {
-            response;
-        }
+        response is Response { response; }
     }
 }
 
 // What a client got back for a request: the final response, the hops before
-// it and how it travelled. Its head is the cap `Head` and the exchange around
-// it the cap `Exchange`. The body is read once: whole with `bytes()`, `text()`
+// it and how it travelled. Its head is the view `Head` and the exchange around
+// it the view `Exchange`. The body is read once: whole with `bytes()`, `text()`
 // or `json()`, or piece by piece through `reading()`.
 object ClientResponse {
     has request is Request;
@@ -158,52 +148,32 @@ object ClientResponse {
     }
 
     // The status, its code and class, the fields and the version.
-    cap Head {
-        status is Status {
-            response::Head::status;
-        }
+    shows Head {
+        status is Status { response::Head::status; }
 
-        code is int {
-            response::Head::code;
-        }
+        code is int { response::Head::code; }
 
-        class is StatusClass {
-            response::Head::class;
-        }
+        class is StatusClass { response::Head::class; }
 
-        headers is Headers {
-            response::Head::headers;
-        }
+        headers is Headers { response::Head::headers; }
 
-        version is HttpVersion {
-            response::Head::version;
-        }
+        version is HttpVersion { response::Head::version; }
     }
 
     // The request that got it, the response, the hops before it and the
     // details.
-    cap Exchange {
-        request is Request {
-            request;
-        }
+    shows Exchange {
+        request is Request { request; }
 
-        response is Response {
-            response;
-        }
+        response is Response { response; }
 
-        history is @ExchangeHop {
-            history;
-        }
+        history is @ExchangeHop { history; }
 
-        details is ExchangeDetails {
-            details;
-        }
+        details is ExchangeDetails { details; }
     }
 
     // The body piece by piece; whoever takes it closes it.
-    reading() is BodyReading {
-        response.body().reading();
-    }
+    reading() is BodyReading { response.body().reading(); }
 
     // The whole body; the client's body limit bounds it.
     async bytes() is @byte {
@@ -266,9 +236,7 @@ hidden object ExchangeBodyBytes does AsyncReading {
         self.input = input;
     }
 
-    async bytes(limit is int) is @byte {
-        await input.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await input.bytes(limit); }
 }
 
 async test "a client response reads its head through caps and its body whole" {

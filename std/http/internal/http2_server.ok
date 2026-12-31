@@ -92,7 +92,7 @@ object Http2ServerSession does Closing, Http2Side {
     }
 
     // Whether it is over.
-    closed() is bool uses connection;
+    closed() is bool by connection;
 
     // Ends the connection at once: the server stops, which the requests on it are told before they are cancelled (#1533).
     close() is void {
@@ -262,21 +262,17 @@ object Http2ServerSession does Closing, Http2Side {
         }
     }
 
-    handling() is Handling {
-        handling;
-    }
+    // The handler that answers requests on this connection.
+    handling() is Handling { handling; }
 
-    details() is ExchangeDetails {
-        details;
-    }
+    // Connection details shared by all exchanges.
+    details() is ExchangeDetails { details; }
 
-    policy() is ServerPolicy {
-        policy;
-    }
+    // The limits and timeouts for exchanges on this connection.
+    policy() is ServerPolicy { policy; }
 
-    clock() is Timing {
-        clock;
-    }
+    // The clock used for request and body deadlines.
+    clock() is Timing { clock; }
 
     // The task of the request on the stream id is over. One that broke down takes the connection with it.
     left(id is int, whole is bool) is void {
@@ -340,9 +336,7 @@ hidden object Http2ServerSettlement {
         self.session = session;
     }
 
-    async close() is void {
-        await session.settle();
-    }
+    async close() is void { await session.settle(); }
 }
 
 // A request and its answer.
@@ -382,18 +376,12 @@ hidden object Http2ServerExchange {
         said = Atomic(nothing);
     }
 
-    id() is int {
-        stream.id();
-    }
+    id() is int { stream.id(); }
 
     // Names its task, for cancel().
-    hold(running is Future<bool>) is void {
-        work.replace([running]);
-    }
+    hold(running is Future<bool>) is void { work.replace([running]); }
 
-    cancelled() is bool {
-        cancellation.cancelling().requested();
-    }
+    cancelled() is bool { cancellation.cancelling().requested(); }
 
     cancel() is void {
         cancellation.cancel();
@@ -441,10 +429,8 @@ hidden object Http2ServerExchange {
     hidden async answer() is void {
         let timeout = session.policy()::Policy::timeouts::Timeouts::handling;
         let response = try {
-            let handled = session.handling().handling(
-                Request(head: head, body: self.body()),
-                context
-            );
+            let handled = session.handling()
+                .handling(Request(head: head, body: self.body()), context);
             let answer = if timeout::Span::seconds == 0.rat() {
                 await handled;
             }
@@ -600,9 +586,7 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
         }
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         confirm !broken.value() else throw NetworkClosed.closed;
@@ -611,9 +595,7 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
         self;
     }
 
-    closed() is bool {
-        over.value();
-    }
+    closed() is bool { over.value(); }
 
     close() is void {
         over.replace(true);
@@ -621,9 +603,7 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
     }
 
     // Takes no more bytes.
-    break() is void {
-        broken.replace(true);
-    }
+    break() is void { broken.replace(true); }
 
     // Says bytes in one piece.
     say(bytes is @byte) is void {
@@ -640,14 +620,16 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
             last if rest.size() < 9;
             let end = 9 + ((rest[0].int() << 16) | (rest[1].int() << 8) | rest[2].int());
             last if rest.size() < end;
-            all.replace(all.value() + [
-                Http2Frame(
-                    kind: rest[3].int(),
-                    stream: (rest[7].int() << 8) | rest[8].int(),
-                    payload: rest.slice(9, end),
-                    flags: rest[4].int()
-                )
-            ]);
+            all.replace(
+                all.value() + [
+                    Http2Frame(
+                        kind: rest[3].int(),
+                        stream: (rest[7].int() << 8) | rest[8].int(),
+                        payload: rest.slice(9, end),
+                        flags: rest[4].int()
+                    )
+                ]
+            );
             bytes.replace(rest.slice(end, rest.size()));
         }
         all.value();
@@ -703,9 +685,7 @@ hidden object ServerProbe does Handling, ExchangeWatching {
         if path == "/long" {
             return Response(
                 status: Status.ok,
-                body: ByteBody((0..100000).map() -> _each {
-                    120.byte();
-                })
+                body: ByteBody((0..100000).map() -> _each { 120.byte(); })
             );
         }
         if path == "/none" {
@@ -727,13 +707,9 @@ hidden object ServerProbe does Handling, ExchangeWatching {
         }]);
     }
 
-    ends() is @string {
-        ends.value();
-    }
+    ends() is @string { ends.value(); }
 
-    open() is void {
-        gate.set();
-    }
+    open() is void { gate.set(); }
 }
 
 hidden object ServerTesting {
@@ -769,21 +745,13 @@ hidden object ServerTesting {
         );
     }
 
-    peer() is ServerPeer {
-        peer;
-    }
+    peer() is ServerPeer { peer; }
 
-    probe() is ServerProbe {
-        probe;
-    }
+    probe() is ServerProbe { probe; }
 
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 
-    session() is Http2ServerSession {
-        session;
-    }
+    session() is Http2ServerSession { session; }
 
     // What a client begins with.
     start(window is int = 65535) is @byte {
@@ -802,14 +770,18 @@ hidden object ServerTesting {
         Http2Frame(
             kind: H2_HEADERS,
             stream: stream,
-            payload: HpackEncoded([
-                HpackField(":method", method),
-                HpackField(":scheme", "http"),
-                HpackField(":authority", "a.test"),
-                HpackField(":path", path)
-            ] + more).bytes(),
+            payload: HpackEncoded(
+                [
+                    HpackField(":method", method),
+                    HpackField(":scheme", "http"),
+                    HpackField(":authority", "a.test"),
+                    HpackField(":path", path)
+                ] + more
+            )
+                .bytes(),
             flags: flags | (if ending: H2_END_STREAM else: 0)
-        ).bytes();
+        )
+            .bytes();
     }
 
     data(stream is int, text is string, ending is bool) is @byte {
@@ -818,13 +790,12 @@ hidden object ServerTesting {
             stream: stream,
             payload: Latin1Encoded(text).bytes(),
             flags: if ending: H2_END_STREAM else: 0
-        ).bytes();
+        )
+            .bytes();
     }
 
     // Serves in the background.
-    async served() is bool {
-        await session.serve();
-    }
+    async served() is bool { await session.serve(); }
 
     // Ends the client's side, and waits until the server is done.
     async over(group is FutureGroup<bool>) is void {
@@ -870,13 +841,9 @@ async test "a connection that ends early ends quietly, wherever it does" {
     let left = ServerTesting();
     let group is FutureGroup<bool> = FutureGroup();
     group.start(left.served());
-    left.peer().say(
-        left.start() +
-            Http2Frame(kind: H2_PING, payload: Latin1Encoded("12345678").bytes()).bytes() +
-            Http2Frame(kind: H2_GOAWAY, payload: (0..8).map() -> _each {
-                0.byte();
-            }).bytes()
-    );
+    left.peer().say(left.start() +
+        Http2Frame(kind: H2_PING, payload: Latin1Encoded("12345678").bytes()).bytes() +
+        Http2Frame(kind: H2_GOAWAY, payload: (0..8).map() -> _each { 0.byte(); }).bytes());
     let answer = await left.peer().frame(H2_PING, 0);
     test.ok(answer.flagged(H2_ACK));
     test.is(Latin1Decoded(answer::Frame::payload).string(), "12345678");
@@ -951,14 +918,12 @@ async test "a request that cannot be taken is answered without its handler" {
     group.start(testing.served());
     let long = HpackField("x-long", "a".repeat(400));
     let large = HpackField("x-large", "a".repeat(290));
-    peer.say(
-        testing.start() +
-            testing.head(1, "/", true, "GET", [long]) +
-            testing.head(3, "/", true, "GET", [large, large, large]) +
-            testing.head(5, "/", false, "POST", [HpackField("content-length", "11")]) +
-            testing.head(7, "/", false, "POST", [HpackField("expect", "200-ok")]) +
-            testing.head(9, "/")
-    );
+    peer.say(testing.start() +
+        testing.head(1, "/", true, "GET", [long]) +
+        testing.head(3, "/", true, "GET", [large, large, large]) +
+        testing.head(5, "/", false, "POST", [HpackField("content-length", "11")]) +
+        testing.head(7, "/", false, "POST", [HpackField("expect", "200-ok")]) +
+        testing.head(9, "/"));
     for [[1, 431], [3, 431], [5, 413], [7, 417], [9, 200]] -> pair {
         test.is(await peer.status(pair[0]), pair[1].string());
     }
@@ -1091,9 +1056,10 @@ async test "a hundred streams are open at once, and no more" {
     let group is FutureGroup<bool> = FutureGroup();
     group.start(testing.served());
     let empty is @byte = [];
-    peer.say(testing.start() + (0..101).reduce(empty) -> sum, index {
-        sum + testing.head(2 * index + 1, "/wait");
-    });
+    peer.say(
+        testing.start() + (0..101)
+            .reduce(empty) -> sum, index { sum + testing.head(2 * index + 1, "/wait"); }
+    );
     test.is((await peer.frame(H2_RST_STREAM, 201)).number(), H2_REFUSED_STREAM);
     testing.probe().open();
     test.is(await peer.status(199), "200");

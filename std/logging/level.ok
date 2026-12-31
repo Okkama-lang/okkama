@@ -40,9 +40,7 @@ object LogLevelName does Comparing<LogLevelName> {
     }
 
     // The level.
-    level() is LogLevel {
-        origin;
-    }
+    level() is LogLevel { origin; }
 
     // `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
     string() is string {
@@ -56,9 +54,7 @@ object LogLevelName does Comparing<LogLevelName> {
     }
 
     // less when this level matters less than the other.
-    order(other is LogLevelName) is Order {
-        self.rank().order(other.rank());
-    }
+    order(other is LogLevelName) is Order { self.rank().order(other.rank()); }
 
     // 0 for debug to 4 for critical.
     rank() is int {
@@ -79,9 +75,8 @@ test "levels have names, are read from them and compare" {
         LogLevel.warning,
         LogLevel.error,
         LogLevel.critical
-    ].map() -> level {
-        LogLevelName(level).string();
-    };
+    ]
+        .map() -> level { LogLevelName(level).string(); };
     test.is(names, ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
     for 0..names.size() -> index {
         test.is(LogLevelName(names[index]).rank(), index);
