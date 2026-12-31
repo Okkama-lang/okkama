@@ -403,7 +403,12 @@ impl Checker<'_, '_> {
                         }
                     }
                     _ => {
-                        self.error(pattern.span, "Pattern belongs to a different enum");
+                        let message = format!(
+                            "Pattern {} cannot match a value of type {}",
+                            self.pattern_text(pattern),
+                            self.type_name(ty)
+                        );
+                        self.error(pattern.span, message);
                         return None;
                     }
                 }
@@ -933,21 +938,49 @@ impl Checker<'_, '_> {
         )
     }
 
-    /// A variant pattern in a scalar `match` over a role (#1438): reported
-    /// at the pattern instead of being read as a value whose names are
-    /// undefined. Its names exist, with an error type, as `let`s in
-    /// `bindings`. `false` when the pattern is an ordinary value.
-    pub(super) fn role_variant_pattern(&mut self, pattern: &ast::Expr, subject: &Ty, bindings: &mut Vec<Stmt>) -> bool {
-        if !matches!(subject, Ty::Role(..)) {
-            return false;
-        }
+    /// A variant pattern in a `match` over a value that is no variant: a
+    /// role (#1438) or any other type (#1823). It is reported at the pattern
+    /// instead of being read as a value whose names are undefined. Its names
+    /// exist, with an error type, as `let`s in `bindings`. `false` when the
+    /// pattern is an ordinary value. `map` is the map whose subscript is the
+    /// subject, as written.
+    pub(super) fn foreign_variant_pattern(
+        &mut self,
+        pattern: &ast::Expr,
+        map: Option<&str>,
+        subject: &Ty,
+        bindings: &mut Vec<Stmt>,
+    ) -> bool {
         let Some(id) = self.variant_pattern_enum(pattern) else {
             return false;
         };
-        let message = self.role_pattern_message(pattern, subject, id);
-        self.error(pattern.span, message);
+        let message = match subject {
+            Ty::Role(..) => Some(self.role_pattern_message(pattern, subject, id)),
+            // The subject is reported already, or gives no value to match.
+            Ty::Error | Ty::Never => None,
+            _ => Some(self.foreign_pattern_message(pattern, map, subject, id)),
+        };
+        if let Some(message) = message {
+            self.error(pattern.span, message);
+        }
         self.poison_pattern(strip_grouping(pattern), bindings);
         true
+    }
+
+    /// Why a variant pattern on a value of another type is refused (#1823). `map[key]` is that value itself, which is
+    /// where a `Maybe` is expected most often.
+    fn foreign_pattern_message(&mut self, pattern: &ast::Expr, map: Option<&str>, subject: &Ty, id: EnumId) -> String {
+        let mut message = format!(
+            "Pattern {} cannot match a value of type {}",
+            self.pattern_text(pattern),
+            self.type_name(subject)
+        );
+        if self.reg.enums[id.0].name == "Maybe" && let Some(map) = map {
+            message.push_str(&format!(
+                "; a subscript gives the value itself: ask `{map}.has(key)`, or name another value with `{map}[key] else …`"
+            ));
+        }
+        message
     }
 
     /// `.name` in a pattern (#1607): the case of the enum `ty`, the type the
